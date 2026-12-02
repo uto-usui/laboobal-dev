@@ -1,227 +1,46 @@
 import { color, smooth, wrap } from './palette.ts'
+import {
+  type Crossing,
+  hash,
+  railHeight,
+  type Route,
+  SEA_LEVEL,
+} from './route.ts'
+
+export { hash, railHeight, Route, scenes, SEA_LEVEL } from './route.ts'
 
 export const SECTION = 40
 export const RING = 36
 export const STEP = 5
 export const COLUMNS = SECTION / STEP + 1
-export const SEA_LEVEL = -1.4
 export const TERRAIN_FAR = 1420
 
-export const scenes = ['town', 'seaside', 'farmland', 'meadow'] as const
-export type SceneName = (typeof scenes)[number]
-
-// 標高、水の近さ、人の密度、木の密度。
-const land = [
-  [1.4, 0.15, 0.94, 0.5],
-  [0.1, 0.98, 0.07, 0.25],
-  [2.6, 0.08, 0.24, 0.46],
-  [3.8, 0.03, 0.035, 0.16],
-]
-const permutations = [
-  '0123',
-  '0132',
-  '0213',
-  '0231',
-  '0312',
-  '0321',
-  '1023',
-  '1032',
-  '1203',
-  '1230',
-  '1302',
-  '1320',
-  '2013',
-  '2031',
-  '2103',
-  '2130',
-  '2301',
-  '2310',
-  '3012',
-  '3021',
-  '3102',
-  '3120',
-  '3201',
-  '3210',
-]
-
-export function hash(seed: number, cell: number, lane: number) {
-  // 上位の桁も混ぜ、短い周期で同じ起伏に戻らないようにする。
-  let n =
-    seed ^
-    Math.imul(cell, 0x9e3779b1) ^
-    Math.imul(Math.floor(cell / 0x100000000), 0x85ebca77) ^
-    Math.imul(lane, 0xc2b2ae3d)
-  n = Math.imul(n ^ (n >>> 16), 0x7feb352d)
-  n = Math.imul(n ^ (n >>> 15), 0x846ca68b)
-  return ((n ^ (n >>> 16)) >>> 0) / 0x100000000
-}
-
-function noise(seed: number, x: number, lane: number) {
-  const at = Math.floor(x)
-  const a = hash(seed, at, lane)
-  return a + (hash(seed, at + 1, lane) - a) * smooth(x - at)
-}
-
-const BOOK = 5800
 const mix = (a: number, b: number, t: number) => a + (b - a) * t
-const OPENING_LIMIT = 300
 
-export class Route {
-  readonly first: number
-  readonly offset: number
-  readonly seed: number
-  readonly start: SceneName | undefined
+function groveNoise(
+  seed: number,
+  s: number,
+  u: number,
+  size: number,
+  lane: number,
+) {
+  const x = Math.floor(s / size)
+  const z = Math.floor(u / size)
+  const along = smooth(s / size - x)
+  const across = smooth(u / size - z)
+  const row = lane + Math.imul(z, 97)
+  return mix(
+    mix(hash(seed, x, row), hash(seed, x + 1, row), along),
+    mix(hash(seed, x, row + 97), hash(seed, x + 1, row + 97), along),
+    across,
+  )
+}
 
-  constructor(seed: number, start: SceneName | undefined) {
-    this.seed = seed
-    this.start = start
-    this.first = start ? scenes.indexOf(start) : 1
-    this.offset = start ? 500 : 225
-  }
-
-  order(book: number): string {
-    if (book === 0)
-      return permutations[
-        this.first * 6 + Math.floor(hash(this.seed, 0, 6) * 6)
-      ]
-    let raw = permutations[Math.floor(hash(this.seed, book, 6) * 24)]
-    if (book === -1 && Number(raw[3]) === this.first)
-      raw = permutations[this.swapIndex(raw, 2)]
-    const previousLast =
-      book === 1
-        ? this.order(0)[3]
-        : permutations[Math.floor(hash(this.seed, book - 1, 6) * 24)][3]
-    // 前の組の末尾と重なれば最初の二つを入れ替える。末尾は変えない。
-    return raw[0] === previousLast ? permutations[this.swapIndex(raw, 0)] : raw
-  }
-
-  private swapIndex(order: string, at: number) {
-    let i = 0
-    while (
-      permutations[i][at] !== order[at + 1] ||
-      permutations[i][at + 1] !== order[at] ||
-      permutations[i][2 - at] !== order[2 - at]
-    )
-      i++
-    return i
-  }
-
-  split(book: number, pair: number) {
-    // 二場面ずつ長さを分け合う。片方の場面の生成に、前の場面の状態が要らない。
-    return 700 + 1500 * hash(this.seed, book, 15 + pair)
-  }
-
-  locate(s: number, result: Float64Array) {
-    const x = s + this.offset
-    const book = Math.floor(x / BOOK)
-    const within = x - book * BOOK
-    const pair = within >= BOOK / 2 ? 1 : 0
-    const middle = this.split(book, pair)
-    const inPair = within - (pair * BOOK) / 2
-    const second = inPair >= middle
-    const index = pair * 2 + Number(second)
-    const order = this.order(book)
-    result[0] = Number(order[index])
-    result[1] = Number(index === 0 ? this.order(book - 1)[3] : order[index - 1])
-    result[2] =
-      book * BOOK - this.offset + (pair * BOOK) / 2 + (second ? middle : 0)
-    result[3] = second ? BOOK / 2 - middle : middle
-    result[4] = 250 + 200 * hash(this.seed, book, 21 + index)
-    result[5] = book * 4 + index
-  }
-
-  sample(s: number, out: Float64Array, scene: Float64Array) {
-    this.locate(s, scene)
-    const next = land[scene[0]]
-    const before = land[scene[1]]
-    const t =
-      !this.start && scene[5] === 0 ? 1 : smooth((s - scene[2]) / scene[4])
-    for (let i = 0; i < 4; i++) out[i] = mix(before[i], next[i], t)
-    out[4] = mix(Number(scene[1] === 2), Number(scene[0] === 2), t)
-    // 出だしの海岸線は種を替えても同じ場所に来る。逆向きに送るときも町の奥でつなぐ。
-    if (!this.start && s > -720 && s <= OPENING_LIMIT) {
-      const opening = smooth((s + 215) / 322)
-      const intoTown = smooth((s + 720) / 350)
-      for (let i = 0; i < 4; i++)
-        out[i] = mix(out[i], mix(land[0][i], land[1][i], opening), intoTown)
-      out[4] *= 1 - intoTown
-    }
-  }
-
-  curve(s: number) {
-    return (
-      this.landNoise(s, 205, 43) * 28 -
-      14 +
-      (this.landNoise(s, 82, 44) - 0.5) * 4
-    )
-  }
-
-  grade(s: number) {
-    return (
-      (this.landNoise(s, 250, 41) - 0.5) * 2.6 +
-      (this.landNoise(s, 95, 42) - 0.5) * 0.45
-    )
-  }
-
-  private landNoise(s: number, size: number, lane: number, routePosition = s) {
-    const seeded = Math.max(
-      smooth((routePosition - 300) / 700),
-      smooth((-routePosition - 300) / 700),
-    )
-    const initially = noise(117, s / size, lane)
-    return mix(
-      initially,
-      noise(this.seed, s / size, lane),
-      this.start ? 1 : seeded,
-    )
-  }
-
-  shore(s: number, water: number) {
-    const coast =
-      13 +
-      180 * (1 - smooth((water - 0.33) / 0.63)) +
-      627 * (1 - smooth((water - 0.15) / 0.4))
-    const opening = this.start
-      ? 0
-      : smooth((s + 640) / 360) * (1 - smooth((s - 225) / 190))
-    const headland = 13 + 158 * (1 - smooth((s + 260) / 450))
-    return (
-      mix(coast, headland, opening) + (this.landNoise(s, 71, 19) - 0.5) * 10
-    )
-  }
-
-  bank(s: number, shore: number) {
-    const opening = this.start
-      ? 0
-      : smooth((s + 320) / 110) * (1 - smooth((s - 230) / 200))
-    return Math.max(smooth((590 - shore) / 486), opening * 0.86)
-  }
-
-  ground(
-    s: number,
-    u: number,
-    altitude: number,
-    shore: number,
-    grade: number,
-    bank = this.bank(s, shore),
-  ) {
-    const far = smooth((Math.abs(u) - 5) / 60)
-    const swell = (this.landNoise(s + u * 1.06, 81, 51, s) - 0.5) * 6
-    const cut = bank * 2.5 * (1 - smooth((u + 9) / 5.8)) * smooth((u + 44) / 19)
-    // 車輪の隙間まで海が入り込まないよう、海側にも草の路肩を残す。
-    const verge =
-      bank * 3.05 * smooth((u - 2.6) / 1.8) * (1 - smooth((u - 6.1) / 5.3))
-    const dry = grade + far * (altitude + swell) - cut + verge
-    return mix(SEA_LEVEL, dry, smooth((shore - u) / 7 + 0.16))
-  }
-
-  heading(s: number) {
-    return Math.atan2(this.curve(s + 1) - this.curve(s - 1), 2)
-  }
-
-  targetSpeed(people: number) {
-    return 15 - 4 * smooth((people - 0.34) / 0.58)
-  }
+function woodlandDensity(seed: number, s: number, u: number, relief: number) {
+  const patch =
+    0.73 * groveNoise(seed, s, u, 53, 872) +
+    0.27 * groveNoise(seed, s, u, 21, 891)
+  return relief * smooth((patch - 0.25) / 0.25)
 }
 
 export const rows: number[] = []
@@ -248,8 +67,12 @@ for (let z = 300; z <= TERRAIN_FAR; z += 40) rows.push(z)
 
 export const HEIGHT_START = -288
 export const HEIGHT_STEP = 12
-export const HEIGHT_ROWS = 49
-export const TERRAIN_STRIDE = 7
+export const BASE_HEIGHT_ROWS = 49
+export const NEAR_START = rows.indexOf(-12)
+export const NEAR_END = rows.indexOf(22)
+export const SURFACE_ROW_OFFSET = BASE_HEIGHT_ROWS + 1
+export const HEIGHT_ROWS = SURFACE_ROW_OFFSET + Math.ceil(rows.length / 2)
+export const TERRAIN_STRIDE = 8
 export const TERRAIN_VERTICES = COLUMNS * rows.length
 export const INSTANCE_STRIDE = 13
 export const LINE_STRIDE = 12
@@ -262,14 +85,15 @@ export const shape = {
   hip: 4,
   field: 5,
   glow: 6,
+  canopy: 7,
 }
-export const capacities = [48, 29, 12, 12, 8, 8, 2]
-export const portraitCapacities = [1, 7, 1, 0, 0, 0, 0]
-const eveningLampCapacities = [2, 0, 0, 0, 0, 0, 1]
+export const capacities = [56, 29, 12, 12, 8, 8, 2, 64]
+export const portraitCapacities = [1, 7, 1, 0, 0, 0, 0, 0]
+const eveningLampCapacities = [2, 0, 0, 0, 0, 0, 1, 0]
 export const instanceCapacities = capacities.map(
   (size, mesh) => size + portraitCapacities[mesh] + eveningLampCapacities[mesh],
 )
-export const LINE_CAPACITY = 37
+export const LINE_CAPACITY = 48
 
 export const material = {
   plain: 0,
@@ -289,6 +113,9 @@ export const material = {
   roof: 15,
   trunk: 16,
   lampPost: 17,
+  railSolid: 18,
+  canopy: 19,
+  bore: 20,
 }
 
 export class SectionData {
@@ -301,6 +128,7 @@ export class SectionData {
   readonly lines = new Float32Array(LINE_CAPACITY * LINE_STRIDE)
   lineCount = 0
   portrait = false
+  water = false
 
   add(
     mesh: number,
@@ -328,7 +156,7 @@ export class SectionData {
         (this.portrait ? portraitCapacities[mesh] : 0) +
         (eveningLamp ? eveningLampCapacities[mesh] : 0)
     )
-      return
+      return false
     this.counts[mesh]++
     writeObject(
       this.objects[mesh],
@@ -345,6 +173,7 @@ export class SectionData {
       key,
       detail,
     )
+    return true
   }
 
   line(
@@ -437,13 +266,11 @@ export function writeLine(
   out[at + 11] = shadow
 }
 
-export const railHeight = (route: Route, s: number) => route.grade(s) + 2.25
 const wireHeight = (x: number) =>
   10.1 - 1.65 * 4 * (x / SECTION) * (1 - x / SECTION)
 
 export class SectionGenerator {
   readonly data = new SectionData()
-  readonly scene = new Float64Array(6)
   readonly land = new Float64Array(5)
 
   readonly route: Route
@@ -452,47 +279,138 @@ export class SectionGenerator {
     this.route = route
   }
 
-  terrain(origin: number) {
-    const { route, land, scene, data } = this
-    for (let col = 0; col < COLUMNS; col++) {
+  private bed(u: number, bank: number) {
+    return (
+      1 -
+      mix(
+        smooth((Math.abs(u) - 2.55) / 2.15),
+        smooth((Math.abs(u) - 2.68) / 0.66),
+        bank,
+      )
+    )
+  }
+
+  private ground(s: number, u: number, shore: number, grade: number) {
+    const route = this.route
+    const bore = route.tunnelAt(s, 45)
+    const ground = route.ground(
+      s,
+      u,
+      this.land[0],
+      shore,
+      grade,
+      route.bank(s, shore),
+      route.opening(s),
+    )
+    return bore ? ground + this.tunnelRise(bore, s, u, shore) : ground
+  }
+
+  private tunnelRise(bore: Crossing, s: number, u: number, shore: number) {
+    const { route } = this
+    const end = Math.min(s - bore.start, bore.end - s)
+    const front = smooth((-u - 4) / 37)
+    const back = smooth((u - 7) / 36)
+    const crest = route.ridge(s + u * 0.54, 36, 940)
+    const spur = route.ridge(s - u * 0.61, 61, 941)
+    // 口の前は開けて、尾根は口の真上から両側へ形を変えながら続く。
+    const face = smooth((end + 4 - front * 16 + back * 27) / (24 + front * 9))
+    const rise = (20 + crest * 17 + spur * 20) * face
+    const slope =
+      1 - smooth((Math.abs(u - 9 - spur * 9) - 8) / (u < 0 ? 77 : 151))
+    const coast = 1 - smooth((u - 3) / 26) * (1 - smooth((shore - u) / 127))
+    return rise * slope * coast
+  }
+
+  private free(s: number, u: number, room: number) {
+    const reach = this.route.at(s)
+    if (reach.bridge.covers(s, 120) && reach.bridge.channel(s, u) > -room)
+      return false
+    return (
+      Math.abs(u) > (u < 0 ? 65 : 158) ||
+      !this.route.tunnelAt(s, room + 16, reach)
+    )
+  }
+
+  terrain(origin: number, first = 0, end = COLUMNS) {
+    const { route, land, data } = this
+    for (let col = first; col < end; col++) {
       const x = col * STEP
       const s = origin + x
-      route.sample(s, land, scene)
-      const center = route.curve(s)
-      const grade = route.grade(s)
+      const reach = route.at(s)
+      route.sampleSurface(s, land, reach)
+      const center = route.curve(s, reach)
+      const grade = route.grade(s, reach)
       const shore = route.shore(s, land[1])
       const bank = route.bank(s, shore)
+      const intro = route.opening(s)
+      const valley = route.valley(land[0]) * (1 - intro)
+      const bridge = reach.bridge.covers(s, 90) ? reach.bridge : undefined
+      const bore = route.tunnelAt(s, 45, reach)
       for (let row = 0; row < rows.length; row++) {
         const u = rows[row]
         const at = (col * rows.length + row) * TERRAIN_STRIDE
-        const dry = route.ground(s, u, land[0], shore, grade, bank)
-        const bed =
-          1 -
-          mix(
-            smooth((Math.abs(u) - 2.55) / 2.15),
-            smooth((Math.abs(u) - 2.68) / 0.66),
-            bank,
-          )
+        const dry = route.ground(s, u, land[0], shore, grade, bank, intro)
+        const channel = bridge ? bridge.channel(s, u) : -100
+        const riverbed = mix(
+          mix(dry, grade + 2.04, this.bed(u, bank)),
+          SEA_LEVEL - 3,
+          smooth((channel + 7) / 13),
+        )
+        const rise = bore ? this.tunnelRise(bore, s, u, shore) : 0
+        const height = riverbed + rise
+        const wet = bridge !== undefined && channel > -13
+        if (wet) data.water = true
+        const tunnel = bore?.covers(s, 2)
         data.terrain[at] = x
-        data.terrain[at + 1] = mix(dry, grade + 2.04, bed)
+        data.terrain[at + 1] = height
         data.terrain[at + 2] = center + u
         data.terrain[at + 3] = u - shore
         data.terrain[at + 4] = u
-        data.terrain[at + 5] = land[4]
-        data.terrain[at + 6] = bank
+        data.terrain[at + 5] = tunnel ? 0 : land[4]
+        data.terrain[at + 6] = wet
+          ? smooth((channel + 20) / 25)
+          : tunnel
+            ? -1
+            : 0
+        const relief = Math.max(valley, smooth(rise / 17))
+        const cover =
+          relief > 0 && u < shore - 9 && height > -4
+            ? woodlandDensity(route.seed, s, u, relief) *
+              smooth((Math.abs(u) - 8) / 17) *
+              (1 - smooth((u - 220) / 160))
+            : 0
+        // 同じ属性に林床の濃さと地形の強さを入れ、頂点で分けて補間する。
+        data.terrain[at + 7] = 2 * Math.round(cover * 255) + relief
+        // 高さだけを読む行は一画素の R と G に隣り合う二行を置く。
+        const surface = (SURFACE_ROW_OFFSET + (row >> 1)) * COLUMNS + col
+        data.heights[surface * 2 + (row & 1)] = height
       }
-      for (let row = 0; row < HEIGHT_ROWS; row++) {
+      const datum = (BASE_HEIGHT_ROWS * COLUMNS + col) * 2
+      data.heights[datum] = center
+      data.heights[datum + 1] = intro
+      for (let row = 0; row < BASE_HEIGHT_ROWS; row++) {
         const z = HEIGHT_START + row * HEIGHT_STEP
         const u = z - center
         const at = (row * COLUMNS + col) * 2
-        data.heights[at] = route.ground(s, u, land[0], shore, grade, bank)
-        data.heights[at + 1] = z - center - shore
+        const dry = route.ground(s, u, land[0], shore, grade, bank, intro)
+        const channel = bridge ? bridge.channel(s, u) : -100
+        const height =
+          mix(dry, SEA_LEVEL, smooth((channel + 7) / 13)) +
+          (bore ? this.tunnelRise(bore, s, u, shore) : 0)
+        data.heights[at] = height
+        data.heights[at + 1] = u - shore
       }
     }
   }
 
   fill(index: number, portrait = false) {
-    const { route, data, land, scene } = this
+    this.data.water = false
+    this.terrain(index * SECTION)
+    this.populate(index, portrait)
+  }
+
+  populate(index: number, portrait: boolean) {
+    const { route, data, land } = this
     const origin = index * SECTION
     data.portrait = false
     data.counts.fill(0)
@@ -501,8 +419,8 @@ export class SectionGenerator {
       data.objects[mesh].fill(0)
     data.lines.fill(0)
 
-    this.terrain(origin)
     this.track(origin)
+    this.structures(origin)
 
     let houses = 0
     for (let row = 0; row < 7; row++) {
@@ -511,32 +429,44 @@ export class SectionGenerator {
         const lane = row * 19 + 80
         const s = origin + col * 20 + 4 + 12 * hash(route.seed, cell, lane)
         const u = 14 + row * 35 + 24 * hash(route.seed, cell, lane + 1)
-        route.sample(s, land, scene)
+        route.sampleSurface(s, land)
         if (rollsIntoFarmland(land[4], route.seed, cell, lane)) continue
         const shore = route.shore(s, land[1])
-        if (u > shore - 12) continue
+        if (u > shore - 12 || !this.free(s, u, 9)) continue
         const grade = route.grade(s)
-        const y = route.ground(s, u, land[0], shore, grade)
+        const y = this.ground(s, u, shore, grade)
         const curve = route.curve(s)
         const z = u + curve
         const roll = hash(route.seed, cell, lane + 2)
         const suppress = !route.start && s > -37 && s < 235
         const endOfTown =
           !route.start && s >= -94 && s < -49 && row < 2 && col === 0
+        const opening = route.opening(s) === 1
         const house =
-          endOfTown || (!suppress && roll < land[2] * (row < 3 ? 0.65 : 0.73))
+          endOfTown ||
+          (!suppress &&
+            (opening || route.valley(land[0]) < 0.45 || u < 26) &&
+            roll < land[2] * (row < 3 ? 0.65 : 0.73))
         if (house) {
           const building = land[2] > 0.88 && houses === 9 && row >= 3
           this.house(index, s, y, z, u, cell, lane, building)
           houses++
         }
-        if (house || roll > 1 - land[3] * 0.88) {
+        const copse = opening
+          ? 1
+          : smooth((groveNoise(route.seed, s, u, 63, 832) - 0.49) / 0.34) *
+            (1 - route.valley(land[0])) *
+            (1 - land[2] * 0.88)
+        const garden =
+          house && (opening || hash(route.seed, cell, lane + 12) < 0.76)
+        if (garden || (!house && roll > 1 - land[3] * 0.88 * copse)) {
           this.tree(index, s + (house ? 8 : 0), u + (house ? 4 : 0), cell, lane)
           if (house && hash(route.seed, cell, lane + 14) < 0.4)
             this.tree(index, s - 8, u + 7, cell, lane + 7)
         }
       }
     }
+    this.woodland(index, origin)
     this.hamlet(index, origin)
     this.foreground(index, origin)
     this.streetlight(index, origin)
@@ -548,10 +478,10 @@ export class SectionGenerator {
   }
 
   streetlight(index: number, origin: number) {
-    const { route, land, scene } = this
+    const { route, land } = this
     const key = hash(route.seed, index, 321)
     const s = origin + 7 + 25 * key
-    route.sample(s, land, scene)
+    route.sampleSurface(s, land)
     const shore = route.shore(s, land[1])
     const coastal = shore < 46
     const inTown = land[2] > 0.5 && !coastal
@@ -567,7 +497,7 @@ export class SectionGenerator {
   }
 
   private eveningStreetlight(origin: number) {
-    const { route, land, scene } = this
+    const { route, land } = this
     // 道の奥の草地に置く。区間をまたいでも間隔は 66〜78m に収まる。
     const spacing = 72
     const offset = 71
@@ -575,7 +505,7 @@ export class SectionGenerator {
     const slot = Math.floor((origin - offset - jitter) / spacing) + 1
     const at = slot * spacing + offset + jitter * hash(route.seed, slot, 322)
     if (at < origin || at >= origin + SECTION) return
-    route.sample(at, land, scene)
+    route.sampleSurface(at, land)
     const inland = route.shore(at, land[1])
     if (land[2] > 0.5 && inland >= 46)
       this.lamp(origin, at, 45, inland, false, 1)
@@ -589,10 +519,11 @@ export class SectionGenerator {
     coastal: boolean,
     evening: -1 | 0 | 1,
   ) {
-    const { route, land, data } = this
+    const { route, data } = this
+    if (!this.free(s, u, 5)) return
     const x = s - origin
     const z = route.curve(s) + u
-    const y = route.ground(s, u, land[0], shore, route.grade(s))
+    const y = this.ground(s, u, shore, route.grade(s))
     const height = evening > 0 ? 8.1 : 5.5
     data.add(
       shape.box,
@@ -713,6 +644,301 @@ export class SectionGenerator {
     }
   }
 
+  private structures(origin: number) {
+    const { route, data } = this
+    const reach = route.at(origin + SECTION * 0.5)
+    const bore = route.tunnelAt(origin + SECTION * 0.5, SECTION, reach)
+    if (bore) {
+      for (let side = 0; side <= 1; side++) {
+        const s = side ? bore.end : bore.start
+        if (s < origin || s >= origin + SECTION) continue
+        const x = s - origin
+        const y = railHeight(route, s)
+        const z = route.curve(s)
+        const angle = route.heading(s) + (side ? -0.62 : 0.62)
+        const stone = bore.key < 0.55 ? 0xbab8b1 : 0xaaa8a2
+        const span = 5.9 + bore.key * 0.6
+        const inset = side ? -2.4 : 2.4
+        for (let edge = -1; edge <= 1; edge += 2)
+          data.add(
+            shape.box,
+            x - Math.sin(angle) * span * edge,
+            y + 4.25,
+            z + Math.cos(angle) * span * edge,
+            3.4,
+            10.1,
+            3.2,
+            stone,
+            angle,
+          )
+        // 枠の後ろに暗い内壁を置く。列車は口の面を越えた分だけ隠れる。
+        data.add(
+          shape.box,
+          x + inset * Math.cos(angle),
+          y + 4.1,
+          z + inset * Math.sin(angle),
+          0.7,
+          10.3,
+          2 * span,
+          0x2f3432,
+          angle,
+          material.bore,
+        )
+        data.add(
+          shape.box,
+          x,
+          y + 9.75,
+          z,
+          3.5,
+          2.35,
+          2 * span + 3.2,
+          stone,
+          angle,
+        )
+      }
+    }
+    const bridge = reach.bridge
+    if (!bridge.covers(origin + SECTION * 0.5, SECTION)) return
+    const steel = 0x53656a
+    const start = Math.max(origin, bridge.start)
+    const end = Math.min(origin + SECTION, bridge.end)
+    for (let a = start; a < end; a += STEP) {
+      const b = Math.min(a + STEP, end)
+      const middle = (a + b) * 0.5
+      data.add(
+        shape.box,
+        middle - origin,
+        railHeight(route, middle) - 0.82,
+        route.curve(middle),
+        (b - a) * 1.015,
+        1.45,
+        6.45,
+        steel,
+        route.heading(middle),
+        material.railSolid,
+        0,
+        route.pitch(middle),
+      )
+    }
+    const length = bridge.end - bridge.start
+    const bays = length > 88 ? 4 : 3
+    for (let i = 0; i < bays; i++) {
+      const a =
+        bridge.start +
+        length *
+          (i === 0
+            ? 0
+            : (i + (hash(route.seed, reach.number, 680 + i) - 0.5) * 0.44) /
+              bays)
+      const b =
+        bridge.start +
+        length *
+          (i + 1 === bays
+            ? 1
+            : (i + 1 + (hash(route.seed, reach.number, 681 + i) - 0.5) * 0.44) /
+              bays)
+      if (a < origin || a >= origin + SECTION) continue
+      const ya = railHeight(route, a)
+      const yb = railHeight(route, b)
+      const za = route.curve(a)
+      const zb = route.curve(b)
+      const top = 3.9 + bridge.key * 1.7
+      for (let side = -1; side <= 1; side += 2) {
+        const z = side * 3.1
+        data.line(
+          a - origin,
+          ya + top,
+          za + z,
+          b - origin,
+          yb + top,
+          zb + z,
+          0.38,
+          steel,
+          1,
+          1,
+        )
+        data.line(
+          a - origin,
+          ya - 0.4,
+          za + z,
+          a - origin,
+          ya + top,
+          za + z,
+          0.42,
+          steel,
+          1,
+          1,
+        )
+        const rise = i % 2 === 0
+        data.line(
+          a - origin,
+          ya + (rise ? -0.4 : top),
+          za + z,
+          b - origin,
+          yb + (rise ? top : -0.4),
+          zb + z,
+          0.37,
+          steel,
+          1,
+          1,
+        )
+        if (i === bays - 1)
+          data.line(
+            b - origin,
+            yb - 0.4,
+            zb + z,
+            b - origin,
+            yb + top,
+            zb + z,
+            0.42,
+            steel,
+            1,
+            1,
+          )
+      }
+      if (i > 0) {
+        const h = Math.max(1.1, ya - SEA_LEVEL)
+        data.add(
+          shape.box,
+          a - origin,
+          SEA_LEVEL + h * 0.5 - 1.35,
+          za,
+          3.35,
+          h + 1.05,
+          6.7,
+          0x817e72,
+          route.heading(a),
+        )
+      }
+    }
+  }
+
+  private woodland(index: number, origin: number) {
+    const { route, land, data } = this
+    if (route.opening(origin + SECTION * 0.5) === 1) {
+      // 出だしの絵で見えている、奥の木立も残す。
+      for (let row = 0; row < 8; row++) {
+        const lane = 650 + row * 11
+        const s = origin + 4 + 31 * hash(route.seed, index, lane)
+        route.sampleSurface(s, land)
+        if (
+          hash(route.seed, index, lane + 1) <
+          smooth((land[0] - 7) / 15) * land[3]
+        )
+          this.tree(
+            index,
+            s,
+            265 + row * 32 + 29 * hash(route.seed, index, lane + 2),
+            index,
+            lane,
+          )
+      }
+      return
+    }
+    const center = origin + SECTION * 0.5
+    route.sampleSurface(center, land)
+    if (route.valley(land[0]) === 0 && !route.tunnelAt(center, 65)) return
+    for (let row = -7; row < 23; row++) {
+      const distance =
+        row < -1
+          ? -31 + (row + 2) * 13
+          : row === -1
+            ? -9
+            : 14 + row * 9 + Math.max(0, row - 8) ** 2 * 0.86
+      const columns = row < 9 ? 4 : 3
+      for (let col = 0; col < columns; col++) {
+        const lane = 980 + (row + 7) * 32 + col * 7
+        const s =
+          origin +
+          ((col + 0.06 + 0.88 * hash(route.seed, index, lane)) / columns) *
+            SECTION
+        const u =
+          distance +
+          (hash(route.seed, index, lane + 1) - 0.5) * (row < 9 ? 13 : 23)
+        const reach = route.at(s)
+        route.sampleSurface(s, land, reach)
+        const shore = route.shore(s, land[1])
+        if (
+          u > shore - 9 ||
+          (reach.bridge.covers(s, 120) && reach.bridge.channel(s, u) > -9)
+        )
+          continue
+        const bore = route.tunnelAt(s, 45, reach)
+        const rise = bore ? this.tunnelRise(bore, s, u, shore) : 0
+        // 袖壁と線路の見通しを空け、山の上まで来たところから冠を重ねる。
+        if (bore && Math.abs(u) < 24 && rise < 15) continue
+        if (
+          bore &&
+          u > -55 &&
+          u < 10 &&
+          Math.min(Math.abs(s - bore.start), Math.abs(s - bore.end)) < 34
+        )
+          continue
+        if (row === -1 && rise < 22) continue
+        const intro = route.opening(s)
+        const valley = route.valley(land[0]) * (1 - intro)
+        const density =
+          woodlandDensity(
+            route.seed,
+            s,
+            u,
+            Math.max(valley, smooth((rise - 2) / 12)),
+          ) * (u < 0 ? mix(0.31, 0.92, smooth(rise / 14)) : 1)
+        const crestTrees = smooth((rise - 12) / 20) * 0.59
+        if (hash(route.seed, index, lane + 2) >= Math.max(density, crestTrees))
+          continue
+        const grade = route.grade(s, reach)
+        const bank = route.bank(s, shore)
+        const ground = route.ground(s, u, land[0], shore, grade, bank, intro)
+        const y = ground + rise
+        if (y < -4 && u < 0) continue
+        const slope =
+          (route.ground(s, u + 6, land[0], shore, grade, bank, intro) -
+            ground +
+            (bore ? this.tunnelRise(bore, s, u + 6, shore) - rise : 0)) /
+          6
+        const pointed =
+          hash(route.seed, index, lane + 3) <
+          0.18 +
+            0.62 * smooth((y - 15) / 42) +
+            0.17 * smooth((slope - 0.1) / 0.49)
+        const key = hash(route.seed, index, lane + 4)
+        const width = mix(6.9, 13.9, key) * (1 + Math.max(0, row - 6) * 0.043)
+        const height = width * (pointed ? 1.36 : 0.86)
+        const tint =
+          color.trees[pointed ? 3 : key < 0.34 ? 0 : key < 0.82 ? 1 : 2]
+        const z = u + route.curve(s, reach)
+        const crown = data.add(
+          shape.canopy,
+          s - origin,
+          y + height * (pointed ? 0.5 : 0.55),
+          z,
+          width * (pointed ? 0.83 : 1),
+          height,
+          width,
+          tint,
+          key * 6.28,
+          material.canopy,
+          key,
+          Number(pointed),
+        )
+        if (crown && !pointed && Math.abs(u) < 64 && key < 0.27)
+          data.add(
+            shape.box,
+            s - origin,
+            y + height * 0.1,
+            z,
+            width * 0.075,
+            height * 0.32,
+            width * 0.07,
+            color.timber,
+            0,
+            material.trunk,
+          )
+      }
+    }
+  }
+
   tree(
     index: number,
     s: number,
@@ -721,13 +947,13 @@ export class SectionGenerator {
     lane: number,
     shrub = false,
   ) {
-    const { route, data, land, scene } = this
-    route.sample(s, land, scene)
+    const { route, data, land } = this
+    route.sampleSurface(s, land)
     const shore = route.shore(s, land[1])
-    if (u > shore - 3) return
+    if (u > shore - 3 || !this.free(s, u, 4)) return
     const x = s - index * SECTION
     const z = u + route.curve(s)
-    const y = route.ground(s, u, land[0], shore, route.grade(s))
+    const y = this.ground(s, u, shore, route.grade(s))
     const type = Math.floor(hash(route.seed, cell, lane + 4) * 5)
     const key = hash(route.seed, cell, lane + 5)
     if (shrub) {
@@ -761,19 +987,8 @@ export class SectionGenerator {
       return
     }
     const size = 4.8 + (type % 3) * 2 + key * 1.1
-    data.add(
-      shape.box,
-      x,
-      y + size * 0.19,
-      z,
-      size * 0.12,
-      size * 0.53,
-      size * 0.11,
-      color.timber,
-      0,
-      material.trunk,
-    )
-    data.add(
+    // 区間の上限まで葉が入った場合は、幹だけが残らないようにする。
+    const crown = data.add(
       type < 3 ? shape.round : shape.pointed,
       x,
       y + size * 0.79,
@@ -785,6 +1000,19 @@ export class SectionGenerator {
       key,
       material.foliage,
       key,
+    )
+    if (!crown) return
+    data.add(
+      shape.box,
+      x,
+      y + size * 0.19,
+      z,
+      size * 0.12,
+      size * 0.53,
+      size * 0.11,
+      color.timber,
+      0,
+      material.trunk,
     )
   }
 
@@ -864,13 +1092,13 @@ export class SectionGenerator {
   }
 
   private hamlet(index: number, origin: number) {
-    const { route, land, scene } = this
+    const { route, land } = this
     const group = Math.floor(index / 3)
     const slot = index - group * 3
     if (slot === 2) return
     const s = group * 3 * SECTION + 32
     const u = this.hamletRow(group)
-    route.sample(s, land, scene)
+    route.sampleSurface(s, land)
     const shore = route.shore(s, land[1])
     if (land[4] < 0.44 || u + 17 > shore) return
     const count = 3 + Math.floor(hash(route.seed, group, 331) * 4)
@@ -879,8 +1107,9 @@ export class SectionGenerator {
       const lane = 334 + i * 23
       const x = origin + (slot === 0 ? 29 : 6) + (i > 3 ? 8 : 0)
       const row = u + (i < 2 ? -9 : i < 4 ? 7 : 16)
+      if (!this.free(x, row, 9)) continue
       const z = route.curve(x) + row
-      const y = route.ground(x, row, land[0], shore, route.grade(x))
+      const y = this.ground(x, row, shore, route.grade(x))
       this.house(index, x, y, z, row, group, lane)
       this.tree(index, x + (slot === 0 ? -10 : 10), row + 3, group, lane)
     }
@@ -892,41 +1121,47 @@ export class SectionGenerator {
       const lane = 460 + row * 17
       const s = origin + 5 + 30 * hash(this.route.seed, index, lane)
       const u = -143 - row * 65 - 45 * hash(this.route.seed, index, lane + 1)
-      this.tree(index, s, u, index, lane, true)
+      if (
+        this.route.opening(s) === 1 ||
+        groveNoise(this.route.seed, s, u, 51, 832) > 0.54
+      )
+        this.tree(index, s, u, index, lane, true)
     }
-    if (wrap(index, 2) === 0) {
-      const lane = 524
-      const s = origin + 12 + 17 * hash(this.route.seed, index, lane)
-      const u = -173 - 116 * hash(this.route.seed, index, lane + 1)
+    const lane = 524
+    const s = origin + 12 + 17 * hash(this.route.seed, index, lane)
+    const u = -173 - 116 * hash(this.route.seed, index, lane + 1)
+    if (
+      this.route.opening(s) === 1
+        ? wrap(index, 2) === 0
+        : groveNoise(this.route.seed, s, u, 65, 832) > 0.67
+    )
       this.tree(index, s, u, index, lane)
-    }
   }
 
   foreground(index: number, origin: number) {
-    const { route, data, land, scene } = this
+    const { route, data, land } = this
     const grove = Math.floor(origin / 150) + 1
     const tree = grove * 150 - 24 + 11 * hash(route.seed, grove, 218)
     if (tree >= origin && tree < origin + SECTION) {
-      route.sample(tree, land, scene)
-      if (land[4] < 0.44)
-        this.tree(
-          index,
-          tree,
-          -81 - 17 * hash(route.seed, grove, 219),
-          grove,
-          218,
-        )
+      route.sampleSurface(tree, land)
+      const u = -81 - 17 * hash(route.seed, grove, 219)
+      if (land[4] < 0.44 && route.opening(tree) === 1)
+        this.tree(index, tree, u, grove, 218)
     }
     for (let row = 0; row < 5; row++) {
       const lane = 220 + row * 17
       const s = origin + 4 + 32 * hash(route.seed, index, lane)
       const u = -23 - row * 23 - hash(route.seed, index, lane + 1) * 16
-      route.sample(s, land, scene)
-      if (
-        (row === 0 && land[4] < 0.44) ||
-        (land[4] < 0.44 &&
-          hash(route.seed, index, lane + 2) < 0.21 + land[3] * 0.38)
-      )
+      route.sampleSurface(s, land)
+      const chance =
+        route.opening(s) === 1
+          ? row === 0
+            ? 1
+            : 0.21 + land[3] * 0.38
+          : smooth((groveNoise(route.seed, s, u, 47, 832) - 0.36) / 0.29) *
+            (0.55 + land[3] * 0.44) *
+            (1 - land[2] * 0.77)
+      if (land[4] < 0.44 && hash(route.seed, index, lane + 2) < chance)
         this.tree(index, s, u, index, lane, true)
     }
 
@@ -937,10 +1172,16 @@ export class SectionGenerator {
       const key = hash(route.seed, index, lane)
       const s = origin + 19 + key * 6
       const u = row * 30 + 4 + key * 4
-      route.sample(s, land, scene)
+      route.sampleSurface(s, land)
       const curve = route.curve(s)
       const shore = route.shore(s, land[1])
-      if (land[4] < 0.18 || u + 18 > shore || key > land[4] + 0.12) continue
+      if (
+        !this.free(s, u, 26) ||
+        land[4] < 0.18 ||
+        u + 18 > shore ||
+        key > land[4] + 0.12
+      )
+        continue
       if (
         wrap(index, 3) < 2 &&
         Math.abs(u - this.hamletRow(Math.floor(index / 3))) < 31
@@ -965,12 +1206,12 @@ export class SectionGenerator {
       )
     }
     const s = origin + 20
-    route.sample(s, land, scene)
+    route.sampleSurface(s, land)
     const shore = route.shore(s, land[1])
     const center = route.curve(s)
     if (land[2] > 0.48 || land[4] > 0.52) {
       const at = land[4] > 0.52 ? 18.5 : 29
-      if (at < shore - 4)
+      if (at < shore - 4 && this.free(s, at, 26))
         data.add(
           shape.field,
           20,

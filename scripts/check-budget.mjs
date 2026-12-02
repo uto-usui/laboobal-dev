@@ -29,8 +29,8 @@ const BUDGET = {
   },
   // 上の分け方に収まらないデモ。ライブラリがデモのチャンクに入っているもの
   demoOverride: {
-    // 4 場面の区間生成、WebGL 2 の描画と GLSL、一日の光と影、context の復元。26.9（2026-12-03）
-    'nagame-train': 27,
+    // 5 場面の区間生成と植生、トンネルと鉄橋、水面への映り込み、斜面の陰影と影の投影。33.3 KB（2026-12-03）
+    'nagame-train': 34,
     // ScrollTrigger。45.3
     'tweenmax-visual-range-animation-class': 52,
     // lil-gui、WGSL の格子の流体と冠毛。22.9（2026-11-19）

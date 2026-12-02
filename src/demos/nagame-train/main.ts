@@ -17,6 +17,8 @@ import {
   timeOfDay,
   wrap,
 } from './palette'
+import type { RouteStart } from './route'
+import { Stance } from './stance'
 import { View } from './view'
 import {
   birdAt,
@@ -32,7 +34,7 @@ import {
 const TWO_PI = 2 * Math.PI
 const MAX_YAW = toRadian(3)
 const FOLLOW = 0.35
-const QUALITY = [2, 1.5, 1]
+const QUALITY = [2, 1.5, 1, 1, 1, 0.75]
 const CAR_SPACING = 20.1
 const REFRESH_RATES = [144, 120, 100, 90, 75, 60, 50, 48, 40, 30]
 
@@ -43,89 +45,34 @@ function numeric(value: string | null) {
 }
 
 function options(query: URLSearchParams) {
-  const scene = scenes.find((name) => name === query.get('scene'))
+  const requested = query.get('scene')
+  const scene: RouteStart | undefined =
+    requested === 'bridge' || requested === 'tunnel'
+      ? requested
+      : scenes.find((name) => name === requested)
   const time = query.get('t')
   const phase =
     time && Object.hasOwn(timeOfDay, time)
       ? timeOfDay[time as keyof typeof timeOfDay]
       : numeric(time)
   const stance = query.get('stance')
+  const distance = numeric(query.get('s'))
   return {
     seed:
       numeric(query.get('seed')) ??
       crypto.getRandomValues(new Uint32Array(1))[0],
     scene,
+    distance: distance === undefined ? undefined : clamp(distance, -1e9, 1e9),
     phase: phase === undefined ? undefined : clamp(phase, 0, 1),
-    stance: stance === 'high' ? 1 : stance === 'low' ? 0 : undefined,
+    stance:
+      stance === 'high'
+        ? 1
+        : stance === 'middle'
+          ? -1
+          : stance === 'low'
+            ? 0
+            : undefined,
     speed: clamp(numeric(query.get('speed')) ?? 1, 0.1, 24),
-  }
-}
-
-// 場面の長さから通常の速さでの滞在秒を求める。送った絵も同じ構えになる。
-class Stance {
-  private readonly seconds = new Float64Array(145)
-  private readonly scene = new Float64Array(6)
-  private readonly land = new Float64Array(5)
-  private readonly sampleScene = new Float64Array(6)
-  private number = Infinity
-  private start = 0
-  private duration = 0
-  private step = 0
-
-  constructor(
-    readonly route: Route,
-    readonly forced: number | undefined,
-  ) {}
-
-  at(s: number) {
-    if (this.forced !== undefined) return this.forced
-    this.route.locate(s, this.scene)
-    const current = this.scene[0]
-    const start = this.scene[2]
-    const length = this.scene[3]
-    const number = this.scene[5]
-    if (number !== this.number) {
-      this.number = number
-      this.start = start
-      this.duration = 0
-      // 10分の間に長い高所が二つ重ならないよう、交互の組の前半で一度だけ上がる。
-      const place = wrap(number, 8)
-      if ((current === 0 || current === 2) && place < 2) {
-        if (place === 1) {
-          this.route.locate(start - 1, this.sampleScene)
-          const previous = this.sampleScene[0]
-          const previousLength = this.sampleScene[3]
-          // 前の場面が120秒に達し得る場合は、そちらに枠を取っておく。
-          if (
-            (previous === 0 && previousLength >= 1320) ||
-            (previous === 2 && previousLength >= 1700)
-          )
-            return 0
-        }
-        this.step = length / (this.seconds.length - 1)
-        for (let i = 1; i < this.seconds.length; i++) {
-          this.route.sample(
-            start + (i - 0.5) * this.step,
-            this.land,
-            this.sampleScene,
-          )
-          this.duration += this.step / this.route.targetSpeed(this.land[2])
-          this.seconds[i] = this.duration
-        }
-      }
-    }
-    if (this.duration < 120 || (!this.route.start && s < 300)) return 0
-    const step = clamp(
-      (s - this.start) / this.step,
-      0,
-      this.seconds.length - 1.00001,
-    )
-    const before = Math.floor(step)
-    const elapsed =
-      this.seconds[before] +
-      (this.seconds[before + 1] - this.seconds[before]) * (step - before)
-    const ascent = Math.max(0, this.duration - 180)
-    return smooth(Math.min(elapsed - ascent, this.duration - elapsed) / 40)
   }
 }
 
@@ -142,6 +89,14 @@ class Pacing {
 
   get ratio() {
     return QUALITY[this.level]
+  }
+
+  get reflections() {
+    return this.level < 3
+  }
+
+  get farShadows() {
+    return this.level < 4
   }
 
   step(raw: number) {
@@ -204,6 +159,9 @@ function fillTrain(renderer: Renderer, view: View, route: Route, s: number) {
     const x = center - view.x
     const z = route.curve(center)
     const yaw = route.heading(center)
+    const pitch = route.pitch(center) * (1 - route.opening(center))
+    const lift = Math.sin(pitch)
+    const hidden = route.tunnelAt(center)?.covers(center, -10)
     const c = Math.cos(yaw)
     const t = Math.sin(yaw)
     const head = car === 2
@@ -219,30 +177,38 @@ function fillTrain(renderer: Renderer, view: View, route: Route, s: number) {
       color.train[0],
       yaw,
       head ? material.head : material.train,
+      0,
+      pitch,
     )
     writeObject(
       renderer.trainDetails,
       car * 2,
       x - 0.55 * c,
-      track + 7.3,
+      track + 7.3 - 0.55 * lift,
       z - 0.55 * t,
       4.6,
       0.57,
       2.26,
       color.train[2],
       yaw,
+      material.railSolid,
+      0,
+      pitch,
     )
     writeObject(
       renderer.trainDetails,
       car * 2 + 1,
       x + 10 * c,
-      track + 0.94,
+      track + 0.94 + 10 * lift,
       z + 10 * t,
       head ? 0 : 1.55,
       0.65,
       0.91,
       color.wheels,
       yaw,
+      material.railSolid,
+      0,
+      pitch,
     )
     for (let wheel = 0; wheel < 4; wheel++) {
       const offset = wheel < 2 ? -6.7 + wheel * 1.82 : 4.88 + (wheel - 2) * 1.82
@@ -250,16 +216,19 @@ function fillTrain(renderer: Renderer, view: View, route: Route, s: number) {
         renderer.wheels,
         car * 4 + wheel,
         x + offset * c,
-        track + 0.65,
+        track + 0.65 + offset * lift,
         z + offset * t,
         1.62,
         1.35,
         3.21,
         color.wheels,
         yaw,
+        material.railSolid,
+        0,
+        pitch,
       )
     }
-    renderer.trainLights[car * 3] = x
+    renderer.trainLights[car * 3] = hidden ? 9999 : x
     renderer.trainLights[car * 3 + 1] = z
     renderer.trainLights[car * 3 + 2] = yaw
   }
@@ -315,10 +284,10 @@ class Scenery {
   private readonly route: Route
   private readonly stance: Stance
   private readonly pacing = new Pacing()
+  private readonly initialS: number
   private readonly gusts = new Float64Array(9)
   private readonly point = new Float64Array(2)
   private readonly land = new Float64Array(5)
-  private readonly sampleScene = new Float64Array(6)
   private renderer?: Renderer
   private stopInteractive?: () => void
   private gustCount = 0
@@ -344,10 +313,20 @@ class Scenery {
     readonly config: ReturnType<typeof options>,
   ) {
     this.route = new Route(config.seed, config.scene)
+    this.initialS = config.distance ?? this.route.initialS
+    this.s = this.initialS
+    if (this.s !== 0) this.velocity = this.speedAtStart()
+    this.chase = this.s - this.velocity / FOLLOW
     this.stance = new Stance(this.route, config.stance)
     const rect = canvas.getBoundingClientRect()
     this.view.width = Math.max(1, rect.width)
     this.view.height = Math.max(1, rect.height)
+  }
+
+  private speedAtStart() {
+    if (this.initialS === 0) return 15
+    this.route.sample(this.initialS, this.land)
+    return this.route.targetSpeed(this.initialS, this.land[2])
   }
 
   private setSize() {
@@ -356,8 +335,10 @@ class Scenery {
       this.pacing.ratio,
       Math.sqrt(2_000_000 / (this.view.width * this.view.height)),
     )
-    this.canvas.width = Math.max(1, Math.round(this.view.width * dpr))
-    this.canvas.height = Math.max(1, Math.round(this.view.height * dpr))
+    const width = Math.max(1, Math.round(this.view.width * dpr))
+    const height = Math.max(1, Math.round(this.view.height * dpr))
+    if (this.canvas.width !== width) this.canvas.width = width
+    if (this.canvas.height !== height) this.canvas.height = height
   }
 
   private create() {
@@ -380,8 +361,9 @@ class Scenery {
   private draw(immediate = false) {
     const renderer = this.renderer
     if (!renderer || this.gl.isContextLost()) return
-    this.route.sample(this.s, this.land, this.sampleScene)
     const { view, route, s } = this
+    const reach = route.at(s)
+    route.sampleSurface(s, this.land, reach)
     renderer.phase =
       this.config.phase ?? wrap(timeOfDay.dusk + s / DAY_DISTANCE, 1)
     renderer.townEvening =
@@ -404,16 +386,20 @@ class Scenery {
     const lag = this.reduced ? 0 : this.chase + this.velocity / FOLLOW - s
     const travel = Math.min(5.2, view.span * 0.023)
     const anchor = s + clamp(lag, -travel, travel)
+    const stance = this.stance.at(s)
+    const curve = route.curve(s)
     view.update(
       anchor,
       railHeight(route, s),
-      route.curve(s),
-      this.stance.at(s),
+      curve,
+      Math.max(0, stance),
       this.yaw,
       renderer.sun[2] < 0 ? -renderer.sun[0] : renderer.sun[0],
       renderer.sun[3],
       coastal,
+      Math.max(0, -stance),
     )
+    view.eye[0] = curve * (1 - route.opening(s))
     const head = s + CAR_SPACING
     view.keepHeadInView(
       s + 30.15,
@@ -445,6 +431,12 @@ class Scenery {
       renderer.gusts[output + 2] = active ? age : 0
       renderer.gusts[output + 3] = active ? 2.8 : 0
     }
+    const bore = route.tunnelAt(s, 36, reach)
+    renderer.bore[0] = bore ? bore.start - at : 0
+    renderer.bore[1] = bore ? bore.end - at : 0
+    renderer.reflections = this.pacing.reflections
+    renderer.reflection = renderer.reflections && reach.bridge.covers(s, 31)
+    renderer.farShadows = this.pacing.farShadows
     fillTrain(renderer, view, route, s)
     fillBirds(renderer, view, route.seed, s, this.config.scene === undefined)
     renderer.draw(view)
@@ -454,7 +446,7 @@ class Scenery {
     if (!this.renderer || !this.pacing.step(raw)) return
     const dt = this.pacing.quantum
     const simulation = dt * this.config.speed
-    const target = this.route.targetSpeed(this.land[2])
+    const target = this.route.targetSpeed(this.s, this.land[2])
     this.velocity += clamp(
       target - this.velocity,
       -0.5 * simulation,
@@ -592,9 +584,9 @@ class Scenery {
       if (!reduced) this.stopInput()
     })
     autoplayLoop(this.auto, () => {
-      this.s = 0
-      this.velocity = 15
-      this.chase = -this.velocity / FOLLOW
+      this.s = this.initialS
+      this.velocity = this.speedAtStart()
+      this.chase = this.s - this.velocity / FOLLOW
       this.windTime = 0
       this.gustCount = 0
       this.yaw = 0
@@ -611,6 +603,7 @@ if (button && canvas) {
     alpha: false,
     antialias: true,
     depth: true,
+    stencil: true,
     powerPreference: 'default',
   })
   if (gl)

@@ -1,6 +1,7 @@
 const FOV = Math.tan(Math.PI / 20)
 const RAD = Math.PI / 180
 export const HIGH_ANGLE = 24
+const MIDDLE_ANGLE = 15
 
 export class View {
   readonly matrix = new Float32Array(16)
@@ -9,6 +10,7 @@ export class View {
   width = 1
   height = 1
   x = 0
+  middle = 0
   private offsetY = 0
   private yaw = 0
   private pitch = 0
@@ -28,11 +30,15 @@ export class View {
     sunX: number,
     night: number,
     coastal: number,
+    middle = 0,
   ) {
+    this.middle = middle
     const aspect = this.width / this.height
     const span = this.span
     const distance = span / (2 * FOV * aspect)
-    const beta = (3.65 + (HIGH_ANGLE - 3.65) * stance) * RAD
+    // 中ほどでは線路の高さを保ちながら、上端の視線を約600m先へ落とす。
+    const beta =
+      (3.65 + (HIGH_ANGLE - 3.65) * stance + (17.87 - 3.65) * middle) * RAD
     const depth = distance * Math.cos(beta)
     const screenCenter = Math.min(0.385, 0.585 - 30 / span)
     const center = anchor + (0.5 - screenCenter) * span
@@ -41,13 +47,15 @@ export class View {
     this.eye[1] = railY + distance * Math.sin(beta)
     this.eye[2] = centerZ - depth
     this.yaw = yaw
-    this.pitch = (5 + (HIGH_ANGLE - 5) * stance) * RAD
+    this.pitch =
+      (5 + (HIGH_ANGLE - 5) * stance + (MIDDLE_ANGLE - 5) * middle) * RAD
     this.scaleX = FOV * aspect
     const cy = Math.cos(yaw)
     const sy = Math.sin(yaw)
     const cp = Math.cos(this.pitch)
     const sp = Math.sin(this.pitch)
-    this.offsetY = -0.38 + 0.16 * stance - Math.tan(this.pitch - beta) / FOV
+    this.offsetY =
+      -0.38 + 0.16 * stance + 0.22 * middle - Math.tan(this.pitch - beta) / FOV
     this.frame[0] = stance
     this.frame[1] = (1 + sp / (cp * FOV) + this.offsetY) * 0.5
     this.frame[2] =

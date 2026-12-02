@@ -53,6 +53,11 @@ const uniformNames = [
   'uCapacity',
   'uPass',
   'uEye',
+  'uMiddle',
+  'uFarShadows',
+  'uReflections',
+  'uGroundShadows',
+  'uBore',
   'uTrainLights[0]',
 ] as const
 
@@ -93,9 +98,10 @@ class Instances {
     readonly count: number,
     readonly slots: number,
     readonly stride = INSTANCE_STRIDE,
+    sharedBuffer?: WebGLBuffer,
   ) {
     this.vao = gl.createVertexArray()!
-    this.buffer = gl.createBuffer()!
+    this.buffer = sharedBuffer ?? gl.createBuffer()!
     this.vertices = vertices ? vertices.length / 6 : 6
     this.length = count * slots
     gl.bindVertexArray(this.vao)
@@ -109,7 +115,8 @@ class Instances {
       gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 24, 12)
     }
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer)
-    gl.bufferData(gl.ARRAY_BUFFER, this.length * stride * 4, gl.DYNAMIC_DRAW)
+    if (!sharedBuffer)
+      gl.bufferData(gl.ARRAY_BUFFER, this.length * stride * 4, gl.DYNAMIC_DRAW)
     for (let location = 2; location <= 5; location++) {
       gl.enableVertexAttribArray(location)
       gl.vertexAttribPointer(
@@ -146,7 +153,8 @@ const MASK_WIDTH = 1024
 const MASK_HEIGHT = 1024
 const HALF_RING = RING / 2
 const BUILD_MS = 1.5
-const EMPTY = -100_000
+const BUILD_MARGIN_MS = 0.25
+const EMPTY = Infinity
 
 export class Renderer {
   readonly screen = new Float32Array(4)
@@ -160,6 +168,11 @@ export class Renderer {
   readonly gusts = new Float32Array(12)
   phase = 0
   townEvening = 0
+  reflection = false
+  reflections = true
+  farShadows = true
+  readonly bore = new Float32Array(2)
+  private groundShadows = false
 
   readonly train = new Float32Array(3 * INSTANCE_STRIDE)
   readonly trainDetails = new Float32Array(6 * INSTANCE_STRIDE)
@@ -174,6 +187,7 @@ export class Renderer {
   private readonly chunks: Instances[]
   private readonly lines: Instances
   private readonly trainBatch: Instances
+  private readonly trainShadowBatch: Instances
   private readonly trainDetailBatch: Instances
   private readonly wheelBatch: Instances
   private readonly birdBatch: Instances
@@ -186,9 +200,12 @@ export class Renderer {
   private readonly shadowTarget: WebGLFramebuffer
   private readonly heightMap: WebGLTexture
   private readonly indices = new Float64Array(RING).fill(EMPTY)
+  private readonly water = new Uint8Array(RING)
   private readonly origins = new Float32Array(RING)
   private readonly generator: SectionGenerator
   private portrait = false
+  private pending = EMPTY
+  private builtColumns = 0
 
   constructor(
     readonly gl: WebGL2RenderingContext,
@@ -216,12 +233,21 @@ export class Renderer {
       geometry.hip,
       geometry.field,
       geometry.glow,
+      geometry.canopy,
     ]
     this.chunks = meshes.map(
       (mesh, i) => new Instances(gl, mesh, instanceCapacities[i], RING),
     )
     this.lines = new Instances(gl, undefined, LINE_CAPACITY, RING, LINE_STRIDE)
     this.trainBatch = new Instances(gl, geometry.train, 3, 1)
+    this.trainShadowBatch = new Instances(
+      gl,
+      geometry.trainShadow,
+      3,
+      1,
+      INSTANCE_STRIDE,
+      this.trainBatch.buffer,
+    )
     this.trainDetailBatch = new Instances(gl, geometry.box, 6, 1)
     this.wheelBatch = new Instances(gl, geometry.wheel, 12, 1)
     this.birdBatch = new Instances(gl, geometry.bird, 9, 1)
@@ -238,8 +264,10 @@ export class Renderer {
     )
     gl.enableVertexAttribArray(0)
     gl.enableVertexAttribArray(1)
+    gl.enableVertexAttribArray(2)
     gl.vertexAttribPointer(0, 3, gl.FLOAT, false, TERRAIN_STRIDE * 4, 0)
     gl.vertexAttribPointer(1, 4, gl.FLOAT, false, TERRAIN_STRIDE * 4, 12)
+    gl.vertexAttribPointer(2, 1, gl.FLOAT, false, TERRAIN_STRIDE * 4, 28)
 
     const elements = new Uint16Array(
       RING * (COLUMNS - 1) * (rows.length - 1) * 6,
@@ -317,7 +345,6 @@ export class Renderer {
   private upload(index: number) {
     const gl = this.gl
     const slot = wrap(index, RING)
-    this.generator.fill(index, this.portrait)
     const data = this.generator.data
     gl.bindBuffer(gl.ARRAY_BUFFER, this.terrainBuffer)
     gl.bufferSubData(
@@ -341,6 +368,7 @@ export class Renderer {
     for (let i = 0; i < this.chunks.length; i++)
       this.chunks[i].update(slot, data.objects[i])
     this.lines.update(slot, data.lines)
+    this.water[slot] = Number(data.water)
     this.indices[slot] = index
   }
 
@@ -352,26 +380,47 @@ export class Renderer {
     }
     const index = Math.floor(center / SECTION)
     if (now) {
-      for (let i = index - HALF_RING; i < index + HALF_RING; i++)
-        if (this.indices[wrap(i, RING)] !== i) this.upload(i)
+      this.pending = EMPTY
+      for (let i = index - HALF_RING; i < index + HALF_RING; i++) {
+        if (this.indices[wrap(i, RING)] === i) continue
+        this.generator.fill(i, portrait)
+        this.upload(i)
+      }
       return
     }
+
     const deadline = performance.now() + BUILD_MS
-    let uploaded = false
-    for (let step = 0; step < HALF_RING; step++) {
-      const next = index + step
-      const before = index - step - 1
-      if (this.indices[wrap(next, RING)] !== next) {
-        if (uploaded || performance.now() >= deadline) return
-        this.upload(next)
-        uploaded = true
+    if (this.pending < index - HALF_RING || this.pending >= index + HALF_RING) {
+      this.pending = EMPTY
+      // 画面外の輪を進行方向から埋める。手で送った後も同じ優先順になる。
+      for (let step = 0; step < HALF_RING && this.pending === EMPTY; step++) {
+        const ahead = index + step
+        const behind = index - step - 1
+        if (this.indices[wrap(ahead, RING)] !== ahead) this.pending = ahead
+        else if (this.indices[wrap(behind, RING)] !== behind)
+          this.pending = behind
       }
-      if (this.indices[wrap(before, RING)] !== before) {
-        if (uploaded || performance.now() >= deadline) return
-        this.upload(before)
-        uploaded = true
-      }
+      if (this.pending === EMPTY) return
+      this.builtColumns = 0
+      this.generator.data.water = false
     }
+    // 途中の区間は作業用の配列に置き、完成してからまとめて送る。
+    for (; this.builtColumns < COLUMNS; this.builtColumns++) {
+      if (performance.now() + BUILD_MARGIN_MS >= deadline) return
+      this.generator.terrain(
+        this.pending * SECTION,
+        this.builtColumns,
+        this.builtColumns + 1,
+      )
+    }
+    if (this.builtColumns === COLUMNS) {
+      if (performance.now() + BUILD_MARGIN_MS >= deadline) return
+      this.generator.populate(this.pending, portrait)
+      this.builtColumns++
+    }
+    if (performance.now() + BUILD_MARGIN_MS >= deadline) return
+    this.upload(this.pending)
+    this.pending = EMPTY
   }
 
   private uniforms(program: Program, view: View, pass: number) {
@@ -399,11 +448,70 @@ export class Renderer {
     gl.uniform1i(u.uHeights, 1)
     gl.uniform1i(u.uPass, pass)
     gl.uniform3fv(u.uEye, view.eye)
+    gl.uniform1f(u.uMiddle, view.middle)
+    gl.uniform1f(u.uFarShadows, Number(!this.farShadows))
+    gl.uniform1f(u.uReflections, Number(this.reflections))
+    gl.uniform1f(u.uGroundShadows, Number(this.groundShadows))
     gl.uniform3fv(u['uTrainLights[0]'], this.trainLights)
+  }
+
+  private drawTrain(pass: number) {
+    const gl = this.gl
+    const program = this.objectProgram
+    gl.uniform2fv(program.u.uBore, this.bore)
+    const body =
+      pass === 1 && this.groundShadows ? this.trainShadowBatch : this.trainBatch
+    body.draw(program, pass === 3 ? 6 : undefined)
+    if (pass === 0 || pass === 5) {
+      this.trainDetailBatch.draw(program)
+      this.wheelBatch.draw(program)
+    }
+    gl.uniform2f(program.u.uBore, 0, 0)
+  }
+
+  private drawWater(view: View) {
+    const gl = this.gl
+    if (this.reflection) {
+      gl.enable(gl.STENCIL_TEST)
+      gl.stencilMask(0xff)
+      gl.clear(gl.STENCIL_BUFFER_BIT)
+      gl.stencilFunc(gl.ALWAYS, 1, 0xff)
+      gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE)
+    }
+    this.uniforms(this.terrainProgram, view, 4)
+    const count = this.terrainIndexCount / RING
+    for (let slot = 0; slot < RING; slot++) {
+      if (this.water[slot] && this.origins[slot] !== -4000)
+        gl.drawElements(
+          gl.TRIANGLES,
+          count,
+          gl.UNSIGNED_SHORT,
+          slot * count * 2,
+        )
+    }
+    if (!this.reflection) return
+    gl.stencilFunc(gl.EQUAL, 1, 0xff)
+    // 像の裏面や車輪で色を何度も重ねない。水面の深さはそのまま残す。
+    gl.stencilOp(gl.KEEP, gl.KEEP, gl.ZERO)
+    gl.disable(gl.DEPTH_TEST)
+    gl.depthMask(false)
+    gl.enable(gl.BLEND)
+    gl.blendEquation(gl.FUNC_ADD)
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA)
+    gl.enable(gl.CULL_FACE)
+    gl.cullFace(gl.FRONT)
+    this.uniforms(this.objectProgram, view, 5)
+    this.drawTrain(5)
+    gl.disable(gl.CULL_FACE)
+    gl.disable(gl.BLEND)
+    gl.disable(gl.STENCIL_TEST)
+    gl.enable(gl.DEPTH_TEST)
+    gl.depthMask(true)
   }
 
   draw(view: View) {
     const gl = this.gl
+    this.groundShadows = this.generator.route.opening(view.x) < 1
     const width = gl.drawingBufferWidth
     const height = gl.drawingBufferHeight
     this.screen[0] = 1 / width
@@ -436,21 +544,16 @@ export class Renderer {
       this.uniforms(this.objectProgram, view, 1)
       for (let i = 0; i < shape.field; i++)
         this.chunks[i].draw(this.objectProgram)
-      this.trainBatch.draw(this.objectProgram)
+      this.chunks[shape.canopy].draw(this.objectProgram)
+      this.drawTrain(1)
       this.uniforms(this.lineProgram, view, 1)
       this.lines.draw(this.lineProgram)
     }
-    // 影と同じマスクに、接地の暗がり、地面の灯り、画面から見える足もとの灯りを置く。
+    // 接地の暗がりと灯りは、土地の座標で影と同じマスクへ描く。
     this.uniforms(this.objectProgram, view, 3)
-    const patchVertices =
-      this.townEvening > 0 && view.frame[0] < 1
-        ? 18
-        : this.sun[3] > 0.3
-          ? 12
-          : 6
-    this.chunks[shape.box].draw(this.objectProgram, patchVertices)
+    this.chunks[shape.box].draw(this.objectProgram, this.sun[3] > 0.3 ? 12 : 6)
     this.chunks[shape.round].draw(this.objectProgram, 6)
-    this.trainBatch.draw(this.objectProgram, 6)
+    this.drawTrain(3)
     this.uniforms(this.lineProgram, view, 3)
     this.lines.draw(this.lineProgram)
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
@@ -463,12 +566,12 @@ export class Renderer {
     this.uniforms(this.terrainProgram, view, 0)
     gl.bindVertexArray(this.terrainVao)
     gl.drawElements(gl.TRIANGLES, this.terrainIndexCount, gl.UNSIGNED_SHORT, 0)
+    if (this.water.includes(1)) this.drawWater(view)
 
     this.uniforms(this.objectProgram, view, 0)
     for (let i = 0; i < shape.glow; i++) this.chunks[i].draw(this.objectProgram)
-    this.trainBatch.draw(this.objectProgram)
-    this.trainDetailBatch.draw(this.objectProgram)
-    this.wheelBatch.draw(this.objectProgram)
+    this.chunks[shape.canopy].draw(this.objectProgram)
+    this.drawTrain(0)
     if (this.birds[3] > 0) {
       this.birdBatch.update(0, this.birds)
       this.birdBatch.draw(this.objectProgram)

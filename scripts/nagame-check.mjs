@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { Stance } from '../src/demos/nagame-train/stance.ts'
 import { View } from '../src/demos/nagame-train/view.ts'
 import {
   BIRD_SPACING,
@@ -17,7 +18,6 @@ import {
 
 const seeds = [0, 1, 42, 117, 65537, 0xffffffff]
 const starts = [undefined, ...scenes]
-const scene = new Float64Array(6)
 const land = new Float64Array(5)
 let sections = 0
 let transitions = 0
@@ -27,6 +27,9 @@ function snapshot(data) {
     data.terrain.slice(),
     data.heights.slice(),
     data.lines.slice(),
+    data.counts.slice(),
+    data.lineCount,
+    data.water,
     ...data.objects.map((objects) => objects.slice()),
   ]
 }
@@ -57,20 +60,19 @@ for (const seed of seeds) {
     }
 
     let s = -20_000
-    route.locate(s, scene)
-    let last = scene[0]
-    s = scene[2] + scene[3] + 0.01
+    let reach = route.at(s)
+    let last = reach.scene
+    s = reach.end + 0.01
     for (let i = 0; i < 200; i++) {
-      route.locate(s, scene)
-      assert.notEqual(scene[0], last)
-      assert.ok(scene[3] >= 700 && scene[3] <= 2200)
-      assert.ok(scene[4] >= 250 && scene[4] <= 450)
-      s = scene[2] + scene[3] + 0.01
-      last = scene[0]
+      reach = route.at(s)
+      assert.notEqual(reach.scene, last)
+      assert.ok(reach.length >= 700 - 1e-8 && reach.length <= 2200 + 1e-8)
+      assert.ok(reach.blend >= 250 && reach.blend <= 450)
+      s = reach.end + 0.01
+      last = reach.scene
       transitions++
     }
-    route.sample(0, land, scene)
-    if (start) assert.equal(scenes[scene[0]], start)
+    if (start) assert.equal(scenes[route.at(0).scene], start)
   }
   for (let cell = -50; cell < 50; cell++) {
     const gap = birdAt(seed, cell + 1) - birdAt(seed, cell)
@@ -85,9 +87,9 @@ console.log(
 const opening = new Route(42, undefined)
 const sheet = new Float64Array(5)
 for (const distance of [0, 80, 160, 239, 300]) {
-  opening.sample(distance, sheet, scene)
+  opening.sample(distance, sheet)
   for (const seed of seeds) {
-    new Route(seed, undefined).sample(distance, land, scene)
+    new Route(seed, undefined).sample(distance, land)
     assert.deepEqual(land, sheet)
   }
 }
@@ -147,7 +149,7 @@ for (const [width, height] of [
 console.log(`出だしの土地 ${5 * seeds.length} 件、先頭の投影 ${projections} 件`)
 
 const shores = [-260, -110, 0, 90, 190].map((distance) => {
-  opening.sample(distance, land, scene)
+  opening.sample(distance, land)
   return opening.shore(distance, land[1])
 })
 assert.ok(shores.every((shore, i) => i === 0 || shore < shores[i - 1]))
@@ -171,4 +173,163 @@ for (const seed of seeds) {
 }
 console.log(
   `海岸線の幅 ${shores.map((n) => n.toFixed(1)).join(' → ')} m、田園の集落 ${seeds.length} 件`,
+)
+
+const length = 1_000_000
+const distribution = new Float64Array(scenes.length)
+const recentRepeats = new Uint32Array(3)
+const RAD_TO_DEG = 180 / Math.PI
+const allTunnels = []
+const allBridges = []
+let longestBore = 0
+let longestHidden = 0
+let steepest = 0
+let largestTurn = 0
+let features = 0
+let visits = 0
+let maxUpload = 0
+
+function intervals(entries) {
+  const gaps = entries.slice(1).map((s, i) => s - entries[i])
+  const mean = gaps.reduce((sum, gap) => sum + gap, 0) / gaps.length
+  const deviation = Math.sqrt(
+    gaps.reduce((sum, gap) => sum + (gap - mean) ** 2, 0) / gaps.length,
+  )
+  assert.ok(gaps.length > 50)
+  assert.ok(deviation / mean > 0.35, '間隔は十分ばらつく')
+  assert.ok(
+    new Set(gaps.map((gap) => Math.round(gap))).size > gaps.length * 0.9,
+  )
+  return gaps
+}
+
+for (const seed of seeds) {
+  const route = new Route(seed, undefined)
+  const forward = new SectionGenerator(route)
+  const backward = new SectionGenerator(new Route(seed, undefined))
+  const meters = new Float64Array(scenes.length)
+  const recent = []
+  const tunnels = []
+  const bridges = []
+  let high = -Infinity
+  let low = Infinity
+
+  for (let s = 0; s < length; s += 1) {
+    const heading = route.heading(s) * RAD_TO_DEG
+    high = Math.max(high, heading)
+    low = Math.min(low, heading)
+    steepest = Math.max(steepest, Math.abs(Math.tan(route.pitch(s))) * 100)
+  }
+  largestTurn = Math.max(largestTurn, high - low)
+
+  for (let s = 0; s < length; ) {
+    const reach = route.at(s)
+    const { scene, before, number, start, end, tunnel, bridge } = reach
+    const covered = Math.min(end, length) - s
+    meters[scene] += covered
+    visits++
+    const repeat = recent.indexOf(scene)
+    if (repeat !== -1) recentRepeats[repeat]++
+    recent.unshift(scene)
+    if (recent.length > 3) recent.pop()
+    const incompatible =
+      (scenes[scene] === 'valley' && scenes[before] === 'seaside') ||
+      (scenes[before] === 'valley' && scenes[scene] === 'seaside')
+    if (incompatible) assert.notEqual(tunnel.start, tunnel.end)
+    if (tunnel.start !== tunnel.end) {
+      tunnels.push(tunnel.start)
+      assert.equal(tunnel.end, start)
+      assert.equal(route.tunnelAt(tunnel.start + 0.01), tunnel)
+      assert.ok(!route.tunnelAt(tunnel.end + 0.01))
+      longestBore = Math.max(longestBore, (tunnel.end - tunnel.start) / 11)
+      longestHidden = Math.max(
+        longestHidden,
+        (tunnel.end - tunnel.start - 59) / 11,
+      )
+    }
+    if (bridge.start !== bridge.end) {
+      bridges.push(bridge.start)
+      for (const point of [bridge.start, bridge.middle, bridge.end]) {
+        route.sample(point, land)
+        assert.equal(route.targetSpeed(point, land[2]), 11)
+      }
+    }
+    const bend = reach.curve.start + reach.curve.length * 0.5
+    if (bend > 1230) assert.equal(route.targetSpeed(bend, 0), 11)
+    if (tunnel.start !== tunnel.end || bridge.start !== bridge.end) {
+      const center = bridge.start !== bridge.end ? bridge.middle : tunnel.middle
+      const index = Math.floor(center / SECTION)
+      forward.fill(index, true)
+      const expected = snapshot(forward.data)
+      backward.fill(index + 31, true)
+      backward.data.water = false
+      for (let col = 0; col < COLUMNS; col++)
+        backward.terrain(index * SECTION, col, col + 1)
+      backward.populate(index, true)
+      assert.deepEqual(snapshot(backward.data), expected, `区間 ${number}`)
+      if (bridge.start !== bridge.end) assert.ok(forward.data.water)
+      const upload =
+        forward.data.terrain.byteLength +
+        forward.data.heights.byteLength +
+        forward.data.lines.byteLength +
+        forward.data.objects.reduce((sum, buffer) => sum + buffer.byteLength, 0)
+      maxUpload = Math.max(maxUpload, upload)
+      features++
+    }
+    s = end + 0.00001
+  }
+  for (let i = 0; i < meters.length; i++) {
+    const share = meters[i] / length
+    assert.ok(share >= 0.17 && share <= 0.23)
+    distribution[i] += share / seeds.length
+  }
+  allTunnels.push(...intervals(tunnels))
+  allBridges.push(...intervals(bridges))
+
+  const valley = new Route(seed, 'valley')
+  assert.equal(new Stance(valley).at(valley.initialS), -1)
+  assert.equal(new Stance(valley).at(valley.at(0).start + 1) < 0, true)
+}
+
+assert.ok(largestTurn <= 20)
+assert.ok(steepest <= 3)
+assert.ok(longestBore <= 15)
+assert.equal(recentRepeats[0], 0)
+assert.ok(recentRepeats[1] / visits < 0.15)
+assert.ok(recentRepeats[2] / visits < 0.15)
+assert.ok(maxUpload <= 50_000)
+const gapRange = (gaps) =>
+  `${(Math.min(...gaps) / 1000).toFixed(2)}〜${(Math.max(...gaps) / 1000).toFixed(2)} km`
+console.log(
+  `1000 km × ${seeds.length} 種、最大の向きの変化 ${largestTurn.toFixed(2)}°、最大勾配 ${steepest.toFixed(2)}%`,
+)
+console.log(
+  `トンネルの口から口 ${longestBore.toFixed(2)} 秒、全3両が隠れる上限 ${longestHidden.toFixed(2)} 秒（11 m/s）`,
+)
+console.log(
+  `間隔 トンネル ${gapRange(allTunnels)}、鉄橋 ${gapRange(allBridges)}`,
+)
+console.log(
+  `場面の距離割合 ${scenes.map((name, i) => `${name} ${(distribution[i] * 100).toFixed(2)}%`).join('、')}`,
+)
+console.log(
+  `直前1〜3場面との重複 ${Array.from(recentRepeats, (n) => `${((100 * n) / visits).toFixed(2)}%`).join(' / ')}（${visits} 場面）`,
+)
+console.log(
+  `橋・トンネルの区間の再生成 ${features} 件、GPUへの書き込み ${maxUpload} バイト/区間`,
+)
+
+view.width = 1280
+view.height = 800
+const plane = 10
+view.update(0, plane, 0, 0, 0, 0, 0, 0, 1)
+const matrix = view.matrix
+const pitch = Math.asin(-matrix[7]) * RAD_TO_DEG
+const far =
+  (matrix[15] - matrix[13] + (matrix[7] - matrix[5]) * plane) /
+  (matrix[9] - matrix[11])
+assert.ok(Math.abs(pitch - 15) < 0.01)
+assert.ok(far >= 580 && far <= 620)
+console.log(
+  `中ほどの構え ${pitch.toFixed(1)}°、平らな地面で画面上端まで ${far.toFixed(0)} m`,
 )

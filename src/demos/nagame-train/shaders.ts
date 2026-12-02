@@ -1,13 +1,18 @@
 import { color, glColor } from './palette.ts'
 import {
+  BASE_HEIGHT_ROWS,
   COLUMNS,
-  HEIGHT_ROWS,
+  NEAR_END,
+  NEAR_START,
   HEIGHT_START,
   HEIGHT_STEP,
   material,
   RING,
+  rows,
   SEA_LEVEL,
   SECTION,
+  STEP,
+  SURFACE_ROW_OFFSET,
   TERRAIN_FAR,
   TERRAIN_VERTICES,
 } from './world.ts'
@@ -39,6 +44,15 @@ uniform vec4 uGusts[3];
 uniform vec4 uWave;
 uniform vec3 uEye;
 uniform vec3 uTrainLights[3];
+uniform float uMiddle;
+uniform float uFarShadows;
+uniform float uReflections;
+uniform float uGroundShadows;
+uniform vec2 uBore;
+
+bool insideBore(float x) {
+  return x > uBore.x && x < uBore.y;
+}
 
 vec2 turn(vec2 p, float angle) {
   float c = cos(angle), s = sin(angle);
@@ -101,7 +115,7 @@ vec3 horizonMist() {
 
 float haze(vec3 p) {
   float beyond = max(0., p.z - 23.);
-  float start = mix(36., 160., uFrame.x);
+  float start = mix(36., 160., uFrame.x) + 38.*uMiddle;
   float d = max(0., length(vec2(p.x*.45, beyond)) - start);
   float height = .8 + .2*exp(-max(0., p.y)*.042);
   return min(.99, 1.-exp(-d * height * (.0042 + uSun.w*.0048)));
@@ -160,12 +174,13 @@ vec3 ridges(vec3 base, vec2 uv, float foot, float crest, float coastal) {
 }
 
 vec3 highRidges(vec3 painted, vec2 uv) {
-  if (uFrame.x > 0. && uv.y > .84) {
+  float high = max(uFrame.x,uMiddle);
+  if (high > 0. && uv.y > .84) {
     // 高い構えでは地形が画面いっぱいに映るので、上端だけに遠い山を重ねる。
     vec3 backdrop = mix(painted, inlandMist(), smoothstep(.84, .89, uv.y));
     backdrop = mix(backdrop, uColor[2], smoothstep(.89, 1., uv.y));
     vec3 top = ridges(backdrop, uv, .89, .864, 0.);
-    painted = mix(painted, top, uFrame.x);
+    painted = mix(painted, top, high);
   }
   return painted;
 }
@@ -285,18 +300,67 @@ uniform float uSections[${RING}];
 float sectionX(int slot) { return uSections[slot]; }
 `
 
-const heightGrid = /* glsl */ `
+const surfaceRows = rows.map((u) => u.toFixed(2)).join(',')
+const surfaceGrid = /* glsl */ `
 uniform sampler2D uHeights;
+const float surfaceRows[${rows.length}] = float[](${surfaceRows});
+float surfaceTexel(int x, int row) {
+  return texelFetch(uHeights,ivec2(x,${SURFACE_ROW_OFFSET}+row/2),0)[row%2];
+}
+`
+const heightGrid = /* glsl */ `${surfaceGrid}
 uniform vec2 uGrid;
+vec2 heightTexel(int col, int row, float along) {
+  ivec2 at = ivec2(col,row);
+  return mix(texelFetch(uHeights,at,0).rg,texelFetch(uHeights,at+ivec2(1,0),0).rg,along);
+}
+
+float gridHeight(int x, float along, float u, int a, int b, int iterations) {
+  for (int i=0; i<iterations; i++) {
+    int mid = (a+b)/2;
+    if (u < surfaceRows[mid]) b = mid;
+    else a = mid;
+  }
+  float side = (u-surfaceRows[a])/(surfaceRows[b]-surfaceRows[a]);
+  // 座標も対角線も、描画する地面の三角形とそろえる。
+  bool first = along+side < 1.;
+  int step = first ? 1 : -1;
+  int cx = x+(first ? 0 : 1), cy = first ? a : b;
+  float corner = surfaceTexel(cx,cy);
+  float next = surfaceTexel(cx+step,cy);
+  float other = surfaceTexel(cx,cy+step);
+  return corner + (next-corner)*(first ? along : 1.-along)
+    + (other-corner)*(first ? side : 1.-side);
+}
+
 vec2 landAt(vec2 p) {
   float segment = (p.x-uGrid.x)/${SECTION}.;
-  float row = clamp((p.y-float(${HEIGHT_START}))/${HEIGHT_STEP}., 0., float(${HEIGHT_ROWS - 1})-.001);
+  float row = clamp((p.y-float(${HEIGHT_START}))/${HEIGHT_STEP}., 0., float(${BASE_HEIGHT_ROWS - 1})-.001);
   float col = fract(segment)*float(${COLUMNS - 1});
   int slot = int(mod(uGrid.y+floor(segment), float(${RING})));
-  ivec2 at = ivec2(slot*${COLUMNS} + int(col), int(row));
-  vec2 a = mix(texelFetch(uHeights, at, 0).rg, texelFetch(uHeights, at+ivec2(1,0), 0).rg, fract(col));
-  vec2 b = mix(texelFetch(uHeights, at+ivec2(0,1), 0).rg, texelFetch(uHeights, at+ivec2(1,1), 0).rg, fract(col));
-  return mix(a, b, fract(row));
+  int x = slot*${COLUMNS}+int(col);
+  float along = fract(col);
+  vec2 low = heightTexel(x,int(row),along);
+  vec2 high = heightTexel(x,int(row)+1,along);
+  vec2 distant = mix(low,high,fract(row));
+  vec2 datum = heightTexel(x,${BASE_HEIGHT_ROWS},along);
+  float u = p.y-datum.x;
+  if (datum.y >= .999 || u <= surfaceRows[${NEAR_START}] || u >= surfaceRows[${NEAR_END}]) return distant;
+  float edge = smoothstep(surfaceRows[${NEAR_START}],-7.,u)
+    *(1.-smoothstep(16.,surfaceRows[${NEAR_END}],u));
+  float near = gridHeight(x,along,u,${NEAR_START},${NEAR_END},4);
+  return vec2(mix(distant.x,near,edge*(1.-datum.y)),distant.y);
+}
+
+float surfaceHeight(vec2 p) {
+  float segment = (p.x-uGrid.x)/${SECTION}.;
+  float col = fract(segment)*float(${COLUMNS - 1});
+  int slot = int(mod(uGrid.y+floor(segment),float(${RING})));
+  int x = slot*${COLUMNS} + int(col);
+  float along = fract(col);
+  float u = p.y-heightTexel(x,${BASE_HEIGHT_ROWS},along).x;
+  if (u < surfaceRows[0] || u > surfaceRows[${rows.length - 1}]) return landAt(p).x;
+  return gridHeight(x,along,u,0,${rows.length - 1},7);
 }
 `
 
@@ -308,14 +372,20 @@ vec2 shadowUv(vec2 p) {
   vec2 size = vec2(edge.x*2.,edge.y+239.);
   return (p+edge)/size;
 }
-vec3 townPool(float power) {
-  return ${glColor(color.window)}*vec3(1.,.72,.40)*power*uTownEvening;
+vec3 townPool(vec3 paint, float power) {
+  return paint*(1.+vec3(.54,.28,.08)*power*uTownEvening);
 }
 
 vec3 groundLight(vec3 paint, vec3 p, float dry, out float pool) {
   vec2 uv = shadowUv(p.xz);
   float edge = smoothstep(0.,.055,min(uv.x,uv.y)) * smoothstep(0.,.065,1.-max(uv.x,uv.y));
   vec3 mask = texture(uShadow,uv).rgb * edge;
+  if (uGroundShadows>0. && uDaylight>.002) {
+    vec2 d = vec2(1.1)/vec2(textureSize(uShadow,0));
+    float neighbors = texture(uShadow,uv+vec2(d.x,0.)).r+texture(uShadow,uv-vec2(d.x,0.)).r
+      +texture(uShadow,uv+vec2(0.,d.y)).r+texture(uShadow,uv-vec2(0.,d.y)).r;
+    mask.r = .42*mask.r+.145*neighbors*edge;
+  }
   float shade = mask.r*smoothstep(.002,.76,uDaylight)*mix(.50,.69,duskLight());
   paint *= mix(vec3(1.),uColor[4],shade) * (1.-.39*mask.g);
   pool = mask.b*dry;
@@ -332,6 +402,17 @@ float castStrength(float stretch) {
 }
 `
 
+const riverLight = /* glsl */ `
+vec3 riverColor() {
+  return mix(${glColor(color.sea[1])},${glColor(color.nightSea[1])},uSun.w);
+}
+
+vec4 riverReflection(vec3 paint, vec3 p) {
+  float ripple = sin(p.x*.22+p.y*.83+uWave.x*3.);
+  return vec4(paint*mix(vec3(1.),riverColor(),.38),.64+.035*ripple);
+}
+`
+
 const shadowProjection = /* glsl */ `
 vec2 patchCorner() {
   int id = gl_VertexID % 6;
@@ -340,6 +421,25 @@ vec2 patchCorner() {
 
 vec2 ontoGround(vec3 p, out float stretch) {
   vec2 direction = uSun.xz / max(.19, uSun.y);
+  if (uGroundShadows>0.) {
+    float height = p.y-surfaceHeight(p.xz);
+    stretch = 0.;
+    if (height<=0.) return p.xz;
+    // 太陽と逆へ進み、斜面に最初に当たる区間を絞る。
+    float low = 0., high = min(height,2.);
+    for (int i=0; i<6; i++) {
+      if (p.y-high <= surfaceHeight(p.xz-direction*high)) break;
+      low = high;
+      high = min(high*2.+.8,46.);
+    }
+    for (int i=0; i<5; i++) {
+      float halfWay = (low+high)*.5;
+      if (p.y-halfWay > surfaceHeight(p.xz-direction*halfWay)) low = halfWay;
+      else high = halfWay;
+    }
+    stretch = length(direction)*high;
+    return p.xz-direction*high;
+  }
   float ground = landAt(p.xz).x;
   vec2 q = p.xz;
   for (int i = 0; i < 2; i++) {
@@ -352,23 +452,59 @@ vec2 ontoGround(vec3 p, out float stretch) {
 
 `
 
-export const terrainVertex = /* glsl */ `${header}${frame}${sectionOffsets}
+export const terrainVertex = /* glsl */ `${header}${frame}${sectionOffsets}${surfaceGrid}
 layout(location=0) in vec3 aPosition;
 layout(location=1) in vec4 aLand;
+layout(location=2) in float aRelief;
+uniform int uPass;
 out vec3 vPosition;
 out vec4 vLand;
+out vec2 vRelief;
+out vec3 vSlopeNormal;
+
+vec3 slopeNormal(int slot) {
+  int vertex = gl_VertexID % ${TERRAIN_VERTICES};
+  int row = vertex % ${rows.length};
+  int col = vertex / ${rows.length};
+  int x = slot*${COLUMNS}+col;
+  int before = x-1, after = x+1;
+  int previous = (slot+${RING - 1}) % ${RING};
+  int next = (slot+1) % ${RING};
+  // 区間の端でも同じ二点を読み、まだ読み込んでいない側は片側で測る。
+  if (col==0) before = abs(sectionX(slot)-sectionX(previous)-${SECTION}.)<.01
+    ? previous*${COLUMNS}+${COLUMNS - 2} : x;
+  if (col==${COLUMNS - 1}) after = abs(sectionX(next)-sectionX(slot)-${SECTION}.)<.01
+    ? next*${COLUMNS}+1 : x;
+  int low = max(0,row-1), high = min(${rows.length - 1},row+1);
+  float dx = ${STEP}.*float((before==x || after==x) ? 1 : 2);
+  float across = (surfaceTexel(x,high)-surfaceTexel(x,low))/(surfaceRows[high]-surfaceRows[low]);
+  float dz = texelFetch(uHeights,ivec2(after,${BASE_HEIGHT_ROWS}),0).r
+    - texelFetch(uHeights,ivec2(before,${BASE_HEIGHT_ROWS}),0).r;
+  float dy = surfaceTexel(after,row)-surfaceTexel(before,row);
+  return normalize(vec3((across*dz-dy)/dx,1.,-across));
+}
+
 void main() {
-  float origin = sectionX(gl_VertexID / ${TERRAIN_VERTICES});
+  int slot = gl_VertexID / ${TERRAIN_VERTICES};
+  float origin = sectionX(slot);
   vPosition = aPosition + vec3(origin,0,0);
+  if (uPass==4) vPosition.y = float(${SEA_LEVEL});
   vLand = aLand;
+  float woodland = floor(aRelief*.5);
+  vRelief = vec2(aRelief-2.*woodland,woodland/255.);
+  vSlopeNormal = uGroundShadows>0. && uPass==0 && abs(origin)<3800.
+    ? slopeNormal(slot) : vec3(0.,1.,0.);
   gl_Position = abs(origin)>3800. ? vec4(2,2,2,1) : uView*vec4(vPosition,1);
 }
 `
 
 // 低い構えで線路の陰に隠れる光は、見えている路肩にも落とす。
-export const terrainFragment = /* glsl */ `${header}${frame}${shadows}
+export const terrainFragment = /* glsl */ `${header}${frame}${shadows}${riverLight}
 in vec3 vPosition;
 in vec4 vLand;
+in vec2 vRelief;
+in vec3 vSlopeNormal;
+uniform int uPass;
 out vec4 outColor;
 vec3 trainLight(vec3 p) {
   float light = 0.;
@@ -386,34 +522,57 @@ void main() {
   vec3 p = vPosition;
   vec2 uv = gl_FragCoord.xy*uScreen.xy;
   float u = vLand.y;
+  float relief = vRelief.x;
+  if (uPass==4) {
+    if (vLand.w < .18) discard;
+    float wave = sin(p.z*.13+p.x*.025+uWave.x*1.6);
+    vec3 water = mix(riverColor(),skyColor(clamp(.35+wave*.065,0.,1.)),.47);
+    outColor = vec4(applyHaze(water,p,uv),1.);
+    return;
+  }
+  bool tunnel = vLand.w < -.2;
   float coast = vLand.x;
+  // 岬の奥で海面すれすれの斜面を、地形の高さに沿って水の色へつなぐ。
+  float lowHeadland = uGroundShadows*smoothstep(.33,.88,uFrame.w)*smoothstep(72.,145.,u)
+    *(1.-smoothstep(5.8,13.,p.y-float(${SEA_LEVEL})));
+  coast = mix(coast,max(coast,12.),lowHeadland);
   vec3 groundNormal = cross(dFdx(p),dFdy(p));
   float coastal = uFrame.w*(1.-uFrame.x);
-  float edge = terrainEdge(uv.x, p.y);
+  float edge = terrainEdge(uv.x, mix(p.y,float(${SEA_LEVEL}),relief));
   float seam = (1.-smoothstep(0., .02, edge-uv.y))*coastal;
   vec3 air = inlandMist();
   vec3 landHorizon = mix(air,mix(uHills[0],uColor[2],.32),coastal);
   float feather = clamp(fwidth(p.x/1.6)*.45,.016,.19);
   vec3 painted = vec3(0.);
   if (coast < 6. || u <= 7.) {
-    vec3 n = normalize(groundNormal);
+    vec3 n = normalize(uGroundShadows>0. ? vSlopeNormal : groundNormal);
     float variation = sin(p.x*.0132 + uWave.z + u*.035) + .36*sin(p.x*.0292 + uWave.w - u*.019);
     float bands = .075*(1.-smoothstep(.12,.70,uSun.w));
     vec3 grass = mix(uPaint[2], uPaint[3], mix(.5, smoothstep(-.72,.89,variation), bands));
     float incidence = dot(n,uSun.xyz);
     float feather = max(.001,fwidth(incidence)*uScreen.y*uScreen.w*.75);
-    float sunlit = smoothstep(.02-feather,.02+feather,incidence);
-    grass *= mix(vec3(1.),lightMultiplier(sunlit),.29*uDaylight);
+    float shoulder = relief*(1.-smoothstep(3.,12.,abs(u)));
+    float slope = relief*smoothstep(8.,25.,abs(u));
+    feather = mix(feather, max(feather,.095),slope);
+    float facing = mix(.02,max(.02,uSun.y*.9),slope);
+    float sunlit = smoothstep(facing-feather,facing+feather,incidence);
+    float strength = mix(.29,.89,slope);
+    grass *= mix(vec3(1.),lightMultiplier(sunlit),strength*(1.-shoulder*.74)*uDaylight);
+    grass *= 1.-slope*(1.-sunlit)*mix(.13,.10,uSun.w);
+    grass *= 1.-vRelief.y*mix(.16,.26,uSun.w);
 
     float bedWidth = mix(2.58,1.67,uFrame.x);
-    float bed = 1.-smoothstep(bedWidth-.11,bedWidth+.11,abs(u));
+    float bed = tunnel ? 0. : 1.-smoothstep(bedWidth-.11,bedWidth+.11,abs(u));
     vec3 ballast = uPaint[4];
     float sleeper = abs(fract(p.x/1.6 + uWave.y)-.5);
     float sleepers = (1.-smoothstep(.17-feather,.17+feather,sleeper))
       *(1.-smoothstep(1.6,1.74,abs(u)));
     vec3 timber = mix(${glColor(color.timber)}, uPaint[4]*.72, uSun.w);
     ballast = mix(ballast, timber, sleepers*.53);
+    float gravel = relief*(1.-smoothstep(3.,15.5,abs(u)));
+    grass = mix(grass,uPaint[4],gravel*mix(.38,.51,smoothstep(-.72,.89,variation)));
     float sand = smoothstep(-18.,-3.,coast) * smoothstep(6.5,11.,u);
+    sand *= 1.-relief*smoothstep(1.,6.,p.y-float(${SEA_LEVEL}));
     vec3 beach = mix(${glColor(color.sand)}, uPaint[2], uSun.w*.84);
     grass = mix(grass, beach, sand);
     float pool;
@@ -424,10 +583,7 @@ void main() {
       smoothstep(130., 540., p.z)*(1.-uFrame.x));
     float fog = haze(p);
     soil = mix(soil, landMist, fog);
-    if (uTownEvening>0.) {
-      float shoulder = abs(u)<24. ? texture(uShadow,uv).a : 0.;
-      soil += townPool(max(pool,shoulder))*(1.-.30*fog);
-    }
+    if (uTownEvening>0.) soil = townPool(soil,pool*(1.-fog));
     painted = mix(soil, uColor[2], .22*seam);
   }
   if (coast > -3. && u > 7.) {
@@ -473,9 +629,11 @@ void main() {
   if (coastal < 1. && (coast > -240. || uv.y > edge-mistWidth)) {
     float inlandFade = smoothstep(500.,720.,u-coast)*(1.-uFrame.w)*smoothstep(-240.,-24.,coast);
     float farMist = (1.-coastal)*smoothstep(edge-mistWidth,edge,uv.y);
+    farMist *= mix(1.,smoothstep(145.,510.,p.z),max(relief,max(uMiddle,float(tunnel))));
     painted = mix(painted,air,max(farMist,inlandFade));
   }
-  outColor = vec4(highRidges(painted,uv),1.);
+  float frontRidge = relief*(1.-smoothstep(210.,520.,p.z));
+  outColor = vec4(mix(highRidges(painted,uv),painted,frontRidge),1.);
 }
 `
 
@@ -512,7 +670,6 @@ vec2 limitPool(vec3 center, vec2 size, float yaw) {
 void groundPatch(int kind, vec3 mid, float lampVisibility) {
   vec2 corner = patchCorner();
   bool pool = gl_VertexID >= 6;
-  bool shoulder = gl_VertexID >= 12;
   bool house = kind==M_house || kind==M_building;
   bool train = kind==M_train || kind==M_head;
   vec2 size = aScale.xz*1.23;
@@ -521,12 +678,12 @@ void groundPatch(int kind, vec3 mid, float lampVisibility) {
     float evening = uTownEvening;
     if (kind==M_lampPost) {
       bool townLamp = aDetail.w>0.;
-      power = (townLamp ? .36 : .24)*lampVisibility*smoothstep(.32,townLamp ? .81 : .86,uSun.w);
-      size = townLamp ? vec2(4.6,28.) : vec2(6.4,5.2);
-      if (townLamp && !shoulder) mid.z += 2.;
+      power = (townLamp ? .68 : .24)*lampVisibility*smoothstep(.32,townLamp ? .81 : .86,uSun.w);
+      size = mix(vec2(6.4,5.2),vec2(17.,8.),evening);
+      if (townLamp) mid.z -= 1.6;
     }
     if (house && uSun.w>.3) {
-      power = mix(.112,.36,evening)*houseLight(aDetail.z,aDetail.w);
+      power = mix(.112,.54,evening)*houseLight(aDetail.z,aDetail.w);
       if (power>0.) {
         float floors = houseFloors(kind==M_building,aDetail.w);
         vec2 windows = vec2(0.);
@@ -537,13 +694,13 @@ void groundPatch(int kind, vec3 mid, float lampVisibility) {
         power *= max(windows.x,windows.y);
         mid.xz += turn(vec2((windows.y-windows.x)*aScale.x*.225*evening,0.),aDetail.x);
       }
-      size = mix(aScale.xz*vec2(.82,.7),vec2(5.8,22.),evening);
-      mid.xz += turn(vec2(0.,-aScale.z*.64-(shoulder ? 0. : 3.5)*evening),aDetail.x);
+      size = aScale.xz*mix(vec2(.82,.7),vec2(1.43,.86),evening);
+      mid.xz += turn(vec2(0.,-aScale.z*.64),aDetail.x);
     }
   } else if (house || train || kind==M_trunk || kind==M_lampPost || kind==M_shrub) {
-    if (train) size = aScale.xz*vec2(1.09,1.57);
+    if (train) size = aScale.xz*(uGroundShadows>0. ? vec2(.97,1.26) : vec2(1.09,1.57));
     if (kind==M_trunk || kind==M_lampPost) size += vec2(2.9,2.3);
-    power = train ? .92 : kind==M_shrub ? .64 : .79;
+    power = train ? (uGroundShadows>0. ? .71 : .92) : kind==M_shrub ? .64 : .79;
     if (kind==M_lampPost) power *= lampVisibility;
   }
   if (power==0.) {
@@ -551,17 +708,10 @@ void groundPatch(int kind, vec3 mid, float lampVisibility) {
     return;
   }
   vLocal = vec3(corner.x,0.,corner.y);
-  if (shoulder) {
-    float close = house ? 1.-smoothstep(40.,62.,abs(aDetail.w)) : step(0.,aDetail.w);
-    vDetail = vec3(2.,power*close*(1.-uFrame.x)*.72,0.);
-    vec4 foot = uView*vec4(mid.x,mid.y-aScale.y*.5,mid.z,1.);
-    vec2 clipPoint = foot.xy/max(4.,foot.w)+(corner*vec2(21.,8.)-vec2(0.,1.5))*2./uScreen.zw;
-    gl_Position = vDetail.y>0. && foot.w>4. ? vec4(clipPoint,0.,1.) : vec4(2,2,2,1);
-    return;
-  }
-  if (pool) size = limitPool(vec3(mid.x,mid.y-aScale.y*.5,mid.z),size,aDetail.x);
+  if (pool && uTownEvening==0.) size = limitPool(vec3(mid.x,mid.y-aScale.y*.5,mid.z),size,aDetail.x);
   vDetail = vec3(float(pool),power,0.);
   vec2 p = mid.xz+turn(corner*size,aDetail.x);
+  vPosition = vec3(p.x,mid.y,p.y);
   gl_Position = vec4(shadowUv(p)*2.-1.,0,1);
 }
 
@@ -575,22 +725,27 @@ void main() {
   float visibility = !fixture || aDetail.w==0. ? 1. :
     aDetail.w>0. ? uTownEvening : 1.-uTownEvening;
   float limit = portrait() ? 391. : mix(133.,295.,uFrame.x);
+  float shadowLimit = mix(limit,min(limit,133.),uFarShadows*smoothstep(0.,.25,uFrame.x));
   bool outsideShadow = uPass==1 &&
-    (abs(mid.z)>limit || abs(mid.x)>399. || kind==M_bird || kind==M_lamp);
+    (abs(mid.z-uEye.x)>shadowLimit || abs(mid.x)>399. || kind==M_bird || kind==M_lamp);
   if (aScale.x==0. || abs(origin)>3800. || (uPass==0 && glow) ||
-      (uPass==2 && !glow) || outsideShadow || visibility==0.) {
+      (uPass==2 && (!glow || (reflection && uReflections==0.))) || outsideShadow || visibility==0.) {
     gl_Position = vec4(2,2,2,1);
     return;
   }
   if (uPass==3) {
-    if (abs(mid.x)>340. || abs(mid.z)>limit) gl_Position = vec4(2,2,2,1);
+    if (abs(mid.x)>340. || abs(mid.z-uEye.x)>limit) gl_Position = vec4(2,2,2,1);
     else groundPatch(kind,mid,visibility);
     return;
   }
   if (fixture) mid.y -= (1.-visibility)*8.5;
   vec3 local = aPosition;
   if (kind==M_head) local.x -= max(0.,local.x)*smoothstep(-.15,.49,local.y)*.21;
+  if (kind==M_canopy && aDetail.w>0.)
+    local.xz *= 1.05-.95*local.y;
   vec3 p = local*aScale;
+  bool railSolid = kind==M_train || kind==M_head || kind==M_railSolid;
+  if (railSolid) p.xy=turn(p.xy,aDetail.w);
   if (kind==M_lampGlow) p = vec3(0.);
   vReflectionTop = 0.;
   if (reflection) {
@@ -605,7 +760,7 @@ void main() {
   }
   p.xz = turn(p.xz,aDetail.x);
   p += mid;
-  if (kind==M_foliage || kind==M_shrub) {
+  if (kind==M_foliage || kind==M_shrub || kind==M_canopy) {
     float bend = pow(clamp(local.y+.5,0.,1.), 2.) * (kind==M_shrub ? .27 : .82);
     float wind = breeze(mid.xz);
     p.xz += wind*bend*vec2(.9,.53);
@@ -615,6 +770,7 @@ void main() {
   }
   if (kind==M_wetField || kind==M_rice || kind==M_road) p.y = landAt(p.xz).x + (kind==M_road ? .23 : .30);
   vec3 n = normalize(aNormal / aScale);
+  if (railSolid) n.xy=turn(n.xy,aDetail.w);
   n.xz = turn(n.xz,aDetail.x);
   vPosition = p;
   vLocal = aPosition;
@@ -627,6 +783,11 @@ void main() {
     gl_Position = vec4(shadowUv(q)*2.-1.,0,1);
     return;
   }
+  if (uPass==5) {
+    p.y=2.*float(${SEA_LEVEL})-p.y;
+    p.x += .34*sin(uWave.x*3.+p.y*.72+p.x*.088);
+    p.z += .19*sin(uWave.x*2.-p.y*.67);
+  }
   gl_Position = uView*vec4(p,1.);
   if (kind==M_lampGlow)
     gl_Position.xy += aPosition.xz*(2.*aScale.x/uScreen.zw)*gl_Position.w;
@@ -634,7 +795,7 @@ void main() {
 `
 
 // 宵の壁は通常の霞へ溶かし、窓明かりには霞を弱くかける。
-export const objectFragment = /* glsl */ `${header}${frame}${heightGrid}${shadows}${materials}
+export const objectFragment = /* glsl */ `${header}${frame}${heightGrid}${shadows}${materials}${riverLight}
 in vec3 vPosition;
 in vec3 vLocal;
 in vec3 vNormal;
@@ -686,13 +847,17 @@ float rounded(vec2 p, vec2 halfSize, float r) {
   return 1.-smoothstep(-.004,.009,edge);
 }
 void main() {
+  if (insideBore(vPosition.x)) discard;
   if (uPass==1) {
-    outColor = vec4(castStrength(vStretch),0,0,0);
+    float power = castStrength(vStretch);
+    if (uGroundShadows>0. && (int(vDetail.x+.5)==M_train || int(vDetail.x+.5)==M_head))
+      power = .77*exp(-vStretch/mix(12.,41.,duskLight()));
+    outColor = vec4(power,0,0,0);
     return;
   }
   if (uPass==3) {
     float power = patchFalloff(vLocal.xz)*vDetail.y;
-    outColor = vec4(0.,vDetail.x==0. ? power : 0.,vDetail.x==1. ? power : 0.,vDetail.x==2. ? power : 0.);
+    outColor = vec4(0.,vDetail.x==0. ? power : 0.,vDetail.x==1. ? power : 0.,0.);
     return;
   }
   vec3 p = vPosition;
@@ -773,17 +938,24 @@ void main() {
     if (uClock>.43 && uClock<.72 && local.y>.29)
       base = rimLight(base,p,local,n,false,false);
     vec3 painted = mix(base,${glColor(color.train[4])},windowMask*lamp);
-    outColor = vec4(painted,1.);
+    outColor = uPass==5 ? riverReflection(painted,p) : vec4(painted,1.);
     return;
   }
   vec3 painted;
-  bool leaves = kind==M_foliage || kind==M_shrub;
+  bool canopy = kind==M_canopy;
+  bool leaves = kind==M_foliage || kind==M_shrub || canopy;
   float up = step(.28,n.y);
   float sunlit = lightStep(dot(n,uSun.xyz)+(leaves ? n.y*.28 : 0.));
   vec3 day = base*lightMultiplier(sunlit);
   vec3 night = base*mix(vec3(.25,.31,.39),vec3(.40,.49,.55),up*float(leaves))
     + moonTint(n)*.026;
   painted = mix(day,night,uSun.w*(leaves ? 1. : .86));
+  if (canopy) {
+    // 近い冠が重なる林では、葉の上と根元で空から受ける光の量が違う。
+    painted *= mix(.68,1.,smoothstep(-.42,.22,local.y));
+    painted = mix(painted,uPaint[2]*.72+uHills[0]*.22,.57*uSun.w);
+  }
+  if (kind==M_bore) painted = base*.58;
   if (uClock>.43 && uClock<.72 && (leaves || kind==M_roof))
     painted = rimLight(painted,p,local,n,leaves,kind==M_roof);
   if (kind==M_trunk && uSun.w>.20 && abs(p.z-uTrainLights[1].y)<26.)
@@ -817,7 +989,7 @@ void main() {
     }
     painted = highRidges(mix(painted,air,fog),uv);
     vec3 warm = lit*vec3(1.,.64,.35)*.21*wallPool*uTownEvening;
-    painted += (warm+townPool(pool))*(1.-.30*fog);
+    painted = townPool(painted,pool*(1.-fog)) + warm*(1.-.30*fog);
     painted = mix(painted,mix(lit,air,.25*fog),windowMask*lamp*uTownEvening);
     outColor = vec4(painted,1.);
     return;
@@ -829,7 +1001,12 @@ void main() {
     outColor = vec4(painted,1.);
     return;
   }
-  outColor = vec4(applyHaze(painted,p,gl_FragCoord.xy*uScreen.xy),1.);
+  vec2 uv = gl_FragCoord.xy*uScreen.xy;
+  if (canopy) {
+    painted = mix(painted,mist(uv),haze(p));
+    painted = mix(painted,highRidges(painted,uv),smoothstep(210.,520.,p.z));
+  } else painted = applyHaze(painted,p,uv);
+  outColor = uPass==5 ? riverReflection(painted,p) : vec4(painted,1.);
 }
 `
 

@@ -56,10 +56,10 @@ function rings(
   return new Float32Array(out)
 }
 
-function round(pointed = false) {
+function round(pointed = false, canopy = false) {
   const out: number[] = []
-  const slices = pointed ? 8 : 10
-  const levels = pointed ? 3 : 5
+  const slices = canopy ? 7 : pointed ? 8 : 10
+  const levels = canopy ? 4 : pointed ? 3 : 5
   const point = (j: number, i: number): Point => {
     const angle = (i / slices) * Math.PI * 2
     const latitude = (j / levels) * Math.PI
@@ -98,7 +98,7 @@ function wheel() {
   return new Float32Array(out)
 }
 
-function train() {
+function train(slices = 1) {
   const out: number[] = []
   const rings = [
     [-0.5, 0.472, 0.39],
@@ -123,8 +123,30 @@ function train() {
     const [by, bx, bz] = rings[i]
     const a = cross(ay, ax, az)
     const b = cross(by, bx, bz)
-    for (let j = 0; j < 8; j++)
-      quad(out, a[j], b[j], b[(j + 1) % 8], a[(j + 1) % 8])
+    for (let j = 0; j < 8; j++) {
+      const k = (j + 1) % 8
+      const count = Math.abs(a[j][0] - a[k][0]) > 0.5 ? slices : 1
+      for (let part = 0; part < count; part++) {
+        if (count === 1) quad(out, a[j], b[j], b[k], a[k])
+        else {
+          // 長い車体の影は、盛り土の肩をまたぐ前に頂点を増やす。
+          const from = part / count
+          const to = (part + 1) / count
+          const along = (p: Point, q: Point, t: number): Point => [
+            p[0] + (q[0] - p[0]) * t,
+            p[1],
+            p[2],
+          ]
+          quad(
+            out,
+            along(a[j], a[k], from),
+            along(b[j], b[k], from),
+            along(b[j], b[k], to),
+            along(a[j], a[k], to),
+          )
+        }
+      }
+    }
   }
   const bottom = cross(-0.5, 0.472, 0.39)
   const top = cross(0.49, 0.47, 0.38)
@@ -178,7 +200,9 @@ export const geometry = {
   ]),
   field: plane(6, 4),
   glow: plane(1, 1),
+  canopy: round(false, true),
   train: train(),
+  trainShadow: train(7),
   wheel: wheel(),
   bird: bird(),
 }
