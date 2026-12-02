@@ -265,6 +265,10 @@ export const shape = {
 }
 export const capacities = [48, 29, 12, 12, 8, 8, 2]
 export const portraitCapacities = [1, 7, 1, 0, 0, 0, 0]
+const eveningLampCapacities = [2, 0, 0, 0, 0, 0, 1]
+export const instanceCapacities = capacities.map(
+  (size, mesh) => size + portraitCapacities[mesh] + eveningLampCapacities[mesh],
+)
 export const LINE_CAPACITY = 37
 
 export const material = {
@@ -290,9 +294,8 @@ export const material = {
 export class SectionData {
   readonly terrain = new Float32Array(TERRAIN_VERTICES * TERRAIN_STRIDE)
   readonly heights = new Float32Array(COLUMNS * HEIGHT_ROWS * 2)
-  readonly objects = capacities.map(
-    (size, mesh) =>
-      new Float32Array((size + portraitCapacities[mesh]) * INSTANCE_STRIDE),
+  readonly objects = instanceCapacities.map(
+    (size) => new Float32Array(size * INSTANCE_STRIDE),
   )
   readonly counts = new Uint16Array(capacities.length)
   readonly lines = new Float32Array(LINE_CAPACITY * LINE_STRIDE)
@@ -314,9 +317,16 @@ export class SectionData {
     detail = 0,
   ) {
     const count = this.counts[mesh]
+    const eveningLamp =
+      detail === 1 &&
+      (kind === material.lampPost ||
+        kind === material.lamp ||
+        kind === material.lampGlow)
     if (
       count >=
-      capacities[mesh] + (this.portrait ? portraitCapacities[mesh] : 0)
+      capacities[mesh] +
+        (this.portrait ? portraitCapacities[mesh] : 0) +
+        (eveningLamp ? eveningLampCapacities[mesh] : 0)
     )
       return
     this.counts[mesh]++
@@ -517,7 +527,7 @@ export class SectionGenerator {
           endOfTown || (!suppress && roll < land[2] * (row < 3 ? 0.65 : 0.73))
         if (house) {
           const building = land[2] > 0.88 && houses === 9 && row >= 3
-          this.house(index, s, y, z, cell, lane, building)
+          this.house(index, s, y, z, u, cell, lane, building)
           houses++
         }
         if (house || roll > 1 - land[3] * 0.88) {
@@ -534,36 +544,74 @@ export class SectionGenerator {
       data.portrait = true
       this.portraitForeground(index, origin)
     }
+    this.eveningStreetlight(origin)
   }
 
   streetlight(index: number, origin: number) {
-    const { route, land, scene, data } = this
+    const { route, land, scene } = this
     const key = hash(route.seed, index, 321)
-    const x = 7 + 25 * key
-    const s = origin + x
+    const s = origin + 7 + 25 * key
     route.sample(s, land, scene)
     const shore = route.shore(s, land[1])
     const coastal = shore < 46
-    if (coastal ? wrap(index, 3) !== 1 : key > (land[2] - 0.29) * 0.64) return
-    const u = coastal ? 6.2 : 12.5
+    const inTown = land[2] > 0.5 && !coastal
+    if (coastal ? wrap(index, 3) === 1 : key <= (land[2] - 0.29) * 0.64)
+      this.lamp(
+        origin,
+        s,
+        coastal ? 6.2 : 12.5,
+        shore,
+        coastal,
+        inTown ? -1 : 0,
+      )
+  }
+
+  private eveningStreetlight(origin: number) {
+    const { route, land, scene } = this
+    // 道の奥の草地に置く。区間をまたいでも間隔は 66〜78m に収まる。
+    const spacing = 72
+    const offset = 71
+    const jitter = 6
+    const slot = Math.floor((origin - offset - jitter) / spacing) + 1
+    const at = slot * spacing + offset + jitter * hash(route.seed, slot, 322)
+    if (at < origin || at >= origin + SECTION) return
+    route.sample(at, land, scene)
+    const inland = route.shore(at, land[1])
+    if (land[2] > 0.5 && inland >= 46)
+      this.lamp(origin, at, 45, inland, false, 1)
+  }
+
+  private lamp(
+    origin: number,
+    s: number,
+    u: number,
+    shore: number,
+    coastal: boolean,
+    evening: -1 | 0 | 1,
+  ) {
+    const { route, land, data } = this
+    const x = s - origin
     const z = route.curve(s) + u
     const y = route.ground(s, u, land[0], shore, route.grade(s))
+    const height = evening > 0 ? 8.1 : 5.5
     data.add(
       shape.box,
       x,
-      y + 2.75,
+      y + height * 0.5,
       z,
-      0.24,
-      5.5,
-      0.24,
+      evening > 0 ? 0.32 : 0.24,
+      height,
+      evening > 0 ? 0.32 : 0.24,
       color.timber,
       0,
       material.lampPost,
+      0,
+      evening,
     )
     data.add(
       shape.box,
       x,
-      y + 5.55,
+      y + height + 0.05,
       z,
       1.16,
       0.61,
@@ -571,18 +619,22 @@ export class SectionGenerator {
       color.streetlight,
       0,
       material.lamp,
+      0,
+      evening,
     )
     data.add(
       shape.glow,
       x,
-      y + 5.55,
-      z - 0.5,
+      y + height + 0.05,
+      z + (evening > 0 ? 0.16 : -0.5),
       24,
       1,
       24,
       color.streetlight,
       0,
       material.lampGlow,
+      0,
+      evening,
     )
     if (coastal)
       data.add(
@@ -741,6 +793,7 @@ export class SectionGenerator {
     s: number,
     y: number,
     z: number,
+    u: number,
     cell: number,
     lane: number,
     building = false,
@@ -774,7 +827,8 @@ export class SectionGenerator {
       yaw,
       type < 4 ? material.house : material.building,
       key,
-      type,
+      // GLSL で壁の階数と、窓から線路までの距離を読む。
+      type < 2 ? -u : u,
     )
     data.add(
       type >= 4 ? shape.box : type < 2 ? shape.roof : shape.hip,
@@ -827,7 +881,7 @@ export class SectionGenerator {
       const row = u + (i < 2 ? -9 : i < 4 ? 7 : 16)
       const z = route.curve(x) + row
       const y = route.ground(x, row, land[0], shore, route.grade(x))
-      this.house(index, x, y, z, group, lane)
+      this.house(index, x, y, z, row, group, lane)
       this.tree(index, x + (slot === 0 ? -10 : 10), row + 3, group, lane)
     }
   }

@@ -3,13 +3,12 @@ import { wrap } from './palette'
 import * as shaders from './shaders'
 import type { View } from './view'
 import {
-  capacities,
   COLUMNS,
   HEIGHT_ROWS,
+  instanceCapacities,
   INSTANCE_STRIDE,
   LINE_CAPACITY,
   LINE_STRIDE,
-  portraitCapacities,
   RING,
   rows,
   SECTION,
@@ -40,6 +39,7 @@ const uniformNames = [
   'uSun',
   'uDaylight',
   'uClock',
+  'uTownEvening',
   'uHills[0]',
   'uPaint[0]',
   'uRidge',
@@ -159,6 +159,7 @@ export class Renderer {
   readonly wave = new Float32Array(4)
   readonly gusts = new Float32Array(12)
   phase = 0
+  townEvening = 0
 
   readonly train = new Float32Array(3 * INSTANCE_STRIDE)
   readonly trainDetails = new Float32Array(6 * INSTANCE_STRIDE)
@@ -217,8 +218,7 @@ export class Renderer {
       geometry.glow,
     ]
     this.chunks = meshes.map(
-      (mesh, i) =>
-        new Instances(gl, mesh, capacities[i] + portraitCapacities[i], RING),
+      (mesh, i) => new Instances(gl, mesh, instanceCapacities[i], RING),
     )
     this.lines = new Instances(gl, undefined, LINE_CAPACITY, RING, LINE_STRIDE)
     this.trainBatch = new Instances(gl, geometry.train, 3, 1)
@@ -385,6 +385,7 @@ export class Renderer {
     gl.uniform4f(u.uSun, this.sun[0], this.sun[1], this.sun[2], this.sun[3])
     gl.uniform1f(u.uDaylight, this.sun[4])
     gl.uniform1f(u.uClock, this.phase)
+    gl.uniform1f(u.uTownEvening, this.townEvening)
     gl.uniform3fv(u['uHills[0]'], this.hills)
     gl.uniform3fv(u['uPaint[0]'], this.paint)
     gl.uniform4fv(u.uRidge, this.ridges)
@@ -439,9 +440,15 @@ export class Renderer {
       this.uniforms(this.lineProgram, view, 1)
       this.lines.draw(this.lineProgram)
     }
-    // 同じマスクの別の成分に、接地の暗がりと灯りを置く。
+    // 影と同じマスクに、接地の暗がり、地面の灯り、画面から見える足もとの灯りを置く。
     this.uniforms(this.objectProgram, view, 3)
-    this.chunks[shape.box].draw(this.objectProgram, this.sun[3] > 0.3 ? 12 : 6)
+    const patchVertices =
+      this.townEvening > 0 && view.frame[0] < 1
+        ? 18
+        : this.sun[3] > 0.3
+          ? 12
+          : 6
+    this.chunks[shape.box].draw(this.objectProgram, patchVertices)
     this.chunks[shape.round].draw(this.objectProgram, 6)
     this.trainBatch.draw(this.objectProgram, 6)
     this.uniforms(this.lineProgram, view, 3)

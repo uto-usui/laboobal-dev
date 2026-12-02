@@ -384,6 +384,10 @@ class Scenery {
     const { view, route, s } = this
     renderer.phase =
       this.config.phase ?? wrap(timeOfDay.dusk + s / DAY_DISTANCE, 1)
+    renderer.townEvening =
+      smooth((this.land[2] - 0.5) / 0.35) *
+      smooth((renderer.phase - 0.634) / (timeOfDay.evening - 0.634)) *
+      (1 - smooth((renderer.phase - 0.74) / (timeOfDay.night - 0.74)))
     lightAt(
       renderer.phase,
       renderer.sky,
