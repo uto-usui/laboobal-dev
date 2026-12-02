@@ -14,6 +14,7 @@ import {
 import {
   color,
   DAY_DISTANCE,
+  smooth,
   timeOfDay,
 } from '../src/demos/nagame-train/palette.ts'
 import {
@@ -25,8 +26,12 @@ import { REGION_DISTANCE } from '../src/demos/nagame-train/route.ts'
 import { TrainChange } from '../src/demos/nagame-train/train-change.ts'
 import {
   accentSafeTint,
+  BODY_CENTER,
+  BODY_HEIGHT,
+  BODY_WIDTH,
   bodyFloor,
   carCount,
+  carOffset,
   halfLength,
   trainEdge,
   trainHome,
@@ -48,10 +53,12 @@ import {
   material,
   railHeight,
   Route,
+  rows,
   scenes,
   SECTION,
   SectionGenerator,
   shape,
+  STEP,
   TERRAIN_STRIDE,
 } from '../src/demos/nagame-train/world.ts'
 
@@ -351,6 +358,220 @@ console.log(
 )
 
 const length = 1_000_000
+
+function terrainHeight(a, b, c, d, x, z) {
+  return x + z <= 1
+    ? a + (c - a) * x + (b - a) * z
+    : d + (b - d) * (1 - x) + (c - d) * (1 - z)
+}
+
+function sightLines(section, eye, x, y, z, halfHeight, gaps) {
+  const dx = eye.x - x
+  const dy = eye.eye[1] - y
+  const dz = eye.eye[2] - z
+  const columnStride = rows.length * TERRAIN_STRIDE
+  const step = dx < 0 ? -1 : 1
+  let column = dx < 0 ? Math.ceil(x / STEP) - 1 : Math.floor(x / STEP)
+  let start = 0
+  gaps.fill(Infinity)
+  // 高さを補間する三角形の辺で視線を分ける。各三角形の中では高さの差も直線になる。
+  while (start < 1) {
+    const index = Math.floor((column * STEP) / SECTION)
+    const terrain = section(index).terrain
+    const a = (column - (index * SECTION) / STEP) * columnStride
+    const b = a + columnStride
+    const left = terrain[a + 2] - rows[0]
+    const across = terrain[b + 2] - terrain[a + 2]
+    const offset = (x - column * STEP) / STEP
+    const rate = dx / STEP
+    const u = z - left - across * offset
+    const fall = dz - across * rate
+    const end = Math.min(1, dx ? ((step > 0 ? 1 : 0) - offset) / rate : 1)
+    const first = u + fall * start
+    let row = rows.findLastIndex((value) => value < first)
+    if (row < 0) break
+    while (start < end && row >= 0) {
+      const size = rows[row + 1] - rows[row]
+      const next = Math.min(end, (rows[row] - u) / fall)
+      const at = row * TERRAIN_STRIDE + 1
+      const h0 = terrain[a + at]
+      const h1 = terrain[a + at + TERRAIN_STRIDE]
+      const h2 = terrain[b + at]
+      const h3 = terrain[b + at + TERRAIN_STRIDE]
+      const diagonal =
+        (1 - offset - (u - rows[row]) / size) / (rate + fall / size)
+      for (let t = start; ; ) {
+        const localX = offset + rate * t
+        const localZ = (u + fall * t - rows[row]) / size
+        const height = terrainHeight(h0, h1, h2, h3, localX, localZ)
+        const gap = y + dy * t - height
+        gaps[0] = Math.min(gaps[0], gap)
+        gaps[1] = Math.min(gaps[1], gap - halfHeight * (1 - t))
+        if (t === next) break
+        t = t < diagonal && diagonal < next ? diagonal : next
+      }
+      start = next
+      row--
+    }
+    if (start < end) break
+    column += step
+  }
+}
+
+function objectsOnSightLine(section, eye, x, y, z) {
+  const dx = eye.x - x
+  const dy = eye.eye[1] - y
+  const dz = eye.eye[2] - z
+  const first = Math.floor((Math.min(x, eye.x) - SECTION / 2) / SECTION)
+  const last = Math.floor((Math.max(x, eye.x) + SECTION / 2) / SECTION)
+  for (let index = first; index <= last; index++) {
+    for (const [ox, base, oz, width, height, depth] of section(index).objects) {
+      // 冠の揺れも含め、各形を外から囲う箱と視線が交差するかを見る。
+      let near = Math.max(0, (oz + depth - z) / dz)
+      let far = Math.min(1, (oz - depth - z) / dz)
+      if (dx) {
+        const a = (ox - width - x) / dx
+        const b = (ox + width - x) / dx
+        near = Math.max(near, Math.min(a, b))
+        far = Math.min(far, Math.max(a, b))
+      } else if (Math.abs(x - ox) > width) continue
+      if (near > far) continue
+      const ay = y + dy * near
+      const by = y + dy * far
+      if (
+        Math.min(ay, by) <= base + height &&
+        Math.max(ay, by) >= base - height
+      )
+        return true
+    }
+  }
+  return false
+}
+
+function checkVisibility() {
+  const route = new Route(42, undefined)
+  const events = new Events(route)
+  const generator = new SectionGenerator(route)
+  const camera = new View()
+  camera.width = 960
+  camera.height = 600
+  const stance = new Stance(route)
+  const model = trains[0]
+  const count = carCount(model, camera.width)
+  const cache = new Map()
+  const relevant = new Set([
+    material.canopy,
+    material.foliage,
+    material.shrub,
+    material.trunk,
+    material.house,
+    material.building,
+    material.roof,
+  ])
+  const gaps = new Float64Array(2)
+  function section(index) {
+    let data = cache.get(index)
+    if (data) return data
+    generator.fill(index)
+    const source = generator.data
+    const objects = []
+    for (let mesh = 0; mesh < source.counts.length; mesh++) {
+      const batch = source.objects[mesh]
+      for (
+        let i = 0;
+        i < source.counts[mesh] * INSTANCE_STRIDE;
+        i += INSTANCE_STRIDE
+      ) {
+        if (!relevant.has(batch[i + 10])) continue
+        const angle = batch[i + 9]
+        const c = Math.abs(Math.cos(angle))
+        const s = Math.abs(Math.sin(angle))
+        const tree =
+          batch[i + 10] === material.canopy ||
+          batch[i + 10] === material.foliage ||
+          batch[i + 10] === material.shrub
+        const w = batch[i + 3] * (tree ? 0.57 : 0.5)
+        const d = batch[i + 5] * (tree ? 0.57 : 0.5)
+        const wind = tree ? 0.9 : 0
+        objects.push([
+          index * SECTION + batch[i],
+          batch[i + 1],
+          batch[i + 2],
+          w * c + d * s + wind,
+          batch[i + 4] * 0.5,
+          w * s + d * c + wind,
+        ])
+      }
+    }
+    data = { terrain: source.terrain.slice(), objects }
+    cache.set(index, data)
+    if (cache.size > 32) cache.delete(cache.keys().next().value)
+    return data
+  }
+
+  let intervals = 0
+  let current = 0
+  let longest = 0
+  let carRays = 0
+  let objectRays = 0
+  let lowerEdgeRays = 0
+  let firstBlocked
+  for (let distance = 0; distance < length; distance += STEP) {
+    const reach = route.at(distance)
+    const bay = route.bayView(distance, reach)
+    const angle = stance.at(distance, bay)
+    camera.update(
+      distance,
+      railHeight(route, distance),
+      route.curve(distance, reach),
+      Math.max(0, angle),
+      0.25 * bay,
+      0.54,
+      0,
+      0,
+      Math.max(0, -angle),
+    )
+    const intro = 1 - smooth((distance - 60) / 240)
+    const center = trainHome(camera, route, distance, 0, model, count, intro)
+    let blocked = false
+    for (let i = 0; i < count; i++) {
+      const car = center + carOffset(model, count, i)
+      if (route.tunnelAt(car)) continue
+      const yaw = route.heading(car)
+      const x = car + (BODY_WIDTH / 2) * Math.sin(yaw)
+      const y = railHeight(route, car) + BODY_CENTER
+      const z = route.curve(car) - (BODY_WIDTH / 2) * Math.cos(yaw)
+      sightLines(section, camera, x, y, z, BODY_HEIGHT * 0.5, gaps)
+      carRays++
+      if (gaps[1] < 0) lowerEdgeRays++
+      if (gaps[0] < 0) {
+        blocked = true
+        firstBlocked ??= { distance, car, gap: gaps[0] }
+      }
+      if (objectsOnSightLine(section, camera, x, y, z)) objectRays++
+    }
+    if (blocked) {
+      if (current === 0) intervals++
+      route.sampleSurface(distance, land, reach)
+      const speed = stationSpeed(
+        events.visible(distance, false),
+        route.targetSpeed(distance, land[2], reach),
+      )
+      current += STEP / speed
+      longest = Math.max(longest, current)
+    } else current = 0
+  }
+  console.log(
+    `見通し 1000 km・5 m 間隔・種 42、トンネル外の車両 ${carRays} 本、` +
+      `地面が車体の半分以上を隠す区間 ${intervals} 件（最長 ${longest.toFixed(2)} 秒）、` +
+      `下端を隠す視線 ${lowerEdgeRays} 本、木・家の外接箱が車体中央への視線を横切るもの ${objectRays} 本`,
+  )
+  assert.equal(intervals, 0, JSON.stringify(firstBlocked))
+  assert.equal(lowerEdgeRays, 0, 'トンネル外では車体の下端まで地面から見える')
+}
+
+checkVisibility()
+
 const distribution = new Float64Array(scenes.length)
 const recentRepeats = new Uint32Array(3)
 const RAD_TO_DEG = 180 / Math.PI

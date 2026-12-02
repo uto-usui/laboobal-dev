@@ -19,8 +19,9 @@ export class Stance {
     this.forced = forced
   }
 
-  at(s: number) {
+  at(s: number, bayView = 0) {
     if (this.forced !== undefined) return this.forced
+    if (bayView > 0) return 0.51 * bayView
     if (!this.route.start && s < 300) return 0
     const reach = this.route.at(s)
     if (reach.number !== this.number) {

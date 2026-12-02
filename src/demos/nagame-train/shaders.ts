@@ -9,6 +9,7 @@ import {
   HEIGHT_START,
   HEIGHT_STEP,
   material,
+  NO_CHANNEL,
   RING,
   rows,
   SEA_LEVEL,
@@ -639,7 +640,7 @@ void main() {
     ? slopeNormal(slot) : vec3(0.,1.,0.);
   gl_Position = abs(origin)>3800. ? vec4(2,2,2,1) : uView*vec4(vPosition,1);
   vSeaSky = vec4(0.);
-  if (uPass==0 && uFrame.w>.55 && max(uFrame.x,uMiddle)>.07) {
+  if ((uPass==0 || uPass==4) && uFrame.w>.55 && max(uFrame.x,uMiddle)>.07) {
     // 霞はゆっくり変わるので頂点で求める。海の端には空の裾と同じ色を渡す。
     float depth = aLand.x-3.;
     if (depth>18.)
@@ -756,17 +757,20 @@ void main() {
     outColor = vec4(0.);
     return;
   }
-  if (uPass==4) {
-    if (vLand.w < .18) discard;
-    float wave = sin(p.z*.13+p.x*.025+uWave.x*1.6);
-    vec3 water = mix(riverColor(),skyColor(clamp(.35+wave*.065,0.,1.)),.47);
-    outColor = vec4(applyHaze(water,p,uv),1.);
-    return;
+  bool inlet = uPass==4;
+  float channel = vLand.w;
+  float bankWidth = 0.;
+  if (channel>-18.) {
+    float bend = p.z*.14 + uWeather.z*6.28;
+    // 頂点の間も曲げて、水ぎわに五角形や三角形の辺を残さない。
+    channel += 1.35*sin(bend) + .55*sin(2.3*bend + 1.8);
+    bankWidth = 2.75 + 1.25*sin(.37*bend + 2.4);
   }
-  bool tunnel = vLand.w < -.2;
+  if (inlet && channel<0.) discard;
+  bool tunnel = vLand.w < float(${NO_CHANNEL})-.2;
   float coast = vLand.x;
   // 岬の奥で海面すれすれの斜面を、地形の高さに沿って水の色へつなぐ。
-  float lowHeadland = uGroundShadows*smoothstep(.33,.88,uFrame.w)*smoothstep(72.,145.,u)
+  float lowHeadland = (inlet ? 0. : uGroundShadows)*smoothstep(.33,.88,uFrame.w)*smoothstep(72.,145.,u)
     *(1.-smoothstep(5.8,13.,p.y-float(${SEA_LEVEL})));
   coast = mix(coast,max(coast,12.),lowHeadland);
   vec3 groundNormal = cross(dFdx(p),dFdy(p));
@@ -778,7 +782,15 @@ void main() {
   float feather = clamp(fwidth(p.x/1.6)*.45,.016,.19);
   vec3 painted = vec3(0.);
   float skyMix = 0.;
-  if (coast < 6. || u <= 7.) {
+  if (inlet && (coast < 6. || u <= 7.)) {
+    float wave = sin(p.z*.13+(p.x+uSea.x)*.024543693+uWave.x*1.6);
+    vec3 water = mix(riverColor(),skyColor(.35+wave*.065),.47);
+    float shallow = 1.-smoothstep(0.,bankWidth+9.,channel);
+    vec3 tint = max(vec3(0.),uColor[1]-water)*vec3(.24,.42,.18)
+      + water*vec3(.040,.093,-.018);
+    painted = applyHaze(water+tint*shallow*mix(1.,.42,uSun.w),p,uv);
+  }
+  if (!inlet && (coast < 6. || u <= 7.)) {
     vec3 n = normalize(uGroundShadows>0. ? vSlopeNormal : groundNormal);
     float variation = sin(p.x*.0132 + uWave.z + u*.035) + .36*sin(p.x*.0292 + uWave.w - u*.019);
     float bands = .075*(1.-smoothstep(.12,.70,uSun.w));
@@ -808,6 +820,7 @@ void main() {
     grass = mix(grass,uPaint[4],gravel*mix(.38,.51,smoothstep(-.72,.89,variation)));
     float sand = smoothstep(-18.,-3.,coast) * smoothstep(6.5,11.,u);
     sand *= 1.-relief*smoothstep(1.,6.,p.y-float(${SEA_LEVEL}));
+    if (bankWidth>0.) sand = max(sand,smoothstep(-bankWidth,-.35,channel));
     vec3 beach = mix(${glColor(color.sand)}, uPaint[2], uSun.w*.84);
     grass = mix(grass, beach, sand);
     float pool;

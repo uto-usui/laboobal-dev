@@ -31,6 +31,9 @@ import { hash, type RouteStart } from './route'
 import { Stance } from './stance'
 import { TrainChange } from './train-change'
 import {
+  BODY_CENTER,
+  BODY_HEIGHT,
+  BODY_WIDTH,
   bodyFloor,
   carCount,
   carOffset,
@@ -212,11 +215,11 @@ function fillTrain(renderer: Renderer, view: View, route: Route, s: number) {
       renderer.train,
       car,
       x,
-      track + 4.1,
+      track + BODY_CENTER,
       z,
       model.bodyLength,
-      6.15,
-      3.65,
+      BODY_HEIGHT,
+      BODY_WIDTH,
       model.body,
       yaw,
       head ? material.head : material.train,
@@ -459,14 +462,8 @@ class Scenery {
       ? 0
       : clamp(this.chase + this.velocity / FOLLOW - s, -travel, travel)
     const anchor = s + lag
-    const turn = (s - reach.curve.start) / reach.curve.length
-    const bayView = reach.bay
-      ? smooth((turn + 0.32) / 0.45) * (1 - smooth((turn - 0.48) / 0.67))
-      : 0
-    const stance =
-      this.config.stance === undefined
-        ? Math.max(0.51 * bayView, this.stance.at(s))
-        : this.stance.at(s)
+    const bayView = route.bayView(s, reach)
+    const stance = this.stance.at(s, bayView)
     const curve = route.curve(s)
     view.update(
       anchor,

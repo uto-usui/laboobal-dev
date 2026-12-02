@@ -5,7 +5,9 @@ import { railHeight, type Route } from './route.ts'
 export const MAX_CARS = 4
 const BODY_GAP = 0.55
 const ROOF_HEIGHT = 7.32
-const BODY_WIDTH = 3.65
+export const BODY_CENTER = 4.1
+export const BODY_HEIGHT = 6.15
+export const BODY_WIDTH = 3.65
 
 export const face = {
   slanted: 0,
@@ -201,7 +203,11 @@ export function trainHome(
   count: number,
   opening = 0,
 ) {
-  const middle = view.screenX(s, railHeight(route, s) + 4.1, route.curve(s))
+  const middle = view.screenX(
+    s,
+    railHeight(route, s) + BODY_CENTER,
+    route.curve(s),
+  )
   let center = s + ((0.46 - middle) * view.span - lag) * (1 - opening)
   for (let i = 0; i < 2; i++)
     center -=

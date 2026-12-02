@@ -96,10 +96,16 @@ export class Crossing {
   channel(s: number, u: number) {
     const z = Math.max(-460, Math.min(460, u))
     const bend = Math.sin(z / (96 + this.key * 76)) * (5 + this.key * 7)
-    return (
-      (this.end - this.start) * 0.5 -
-      Math.abs(s - this.middle - this.skew * z - bend)
-    )
+    const across = s - this.middle - this.skew * z - bend
+    const bank = Math.sin(z * 0.032 + this.key * 6.28 + (across > 0 ? 2 : 0))
+    return (this.end - this.start) * 0.5 - Math.abs(across) + 2.8 * bank
+  }
+
+  bankWeight(s: number) {
+    // 川底を作る範囲では岸を保ち、その外で周りの地形へつなぐ。
+    return this.start === this.end
+      ? 0
+      : smooth((s - this.start + 150) / 60) * smooth((this.end + 150 - s) / 60)
   }
 
   covers(s: number, extra = 0) {
@@ -495,6 +501,12 @@ export class Route {
     return Math.max(smooth((590 - shore) / 486), opening * 0.86)
   }
 
+  bayView(s: number, reach = this.at(s)) {
+    if (!reach.bay) return 0
+    const turn = (s - reach.curve.start) / reach.curve.length
+    return smooth((turn + 0.32) / 0.45) * (1 - smooth((turn - 0.48) / 0.67))
+  }
+
   valley(altitude: number) {
     return smooth((altitude - 6) / 18)
   }
@@ -528,7 +540,18 @@ export class Route {
       const creek = 61 + 31 * saddle
       const front = -u
       const hollow = -(8 + 6 * spur) * smooth((front - 4) / (creek - 4))
-      const nearBank = (12 + 25 * saddle) * smooth((front - creek) / 139)
+      let nearBank = 0
+      if (front > creek) {
+        // 低い構えでも手前の斜面が沢を隠さないよう、広く低く起こす。
+        const rise = front - creek
+        nearBank =
+          (12 + 25 * saddle) *
+          mix(
+            0.5 * smooth(rise / 260),
+            smooth(rise / 139),
+            this.at(s).bridge.bankWeight(s),
+          )
+      }
       foreSlope = grade + hollow + nearBank + swell * 0.25
       const first = smooth((u - 18) / (55 + 43 * saddle))
       const lee = 1 - 0.88 * smooth((u - 77 - 36 * saddle) / 104)

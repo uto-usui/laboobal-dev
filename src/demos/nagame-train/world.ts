@@ -18,6 +18,22 @@ export const COLUMNS = SECTION / STEP + 1
 export const TERRAIN_FAR = 1420
 
 const mix = (a: number, b: number, t: number) => a + (b - a) * t
+export const NO_CHANNEL = -128
+
+// 低い構えで車体の下端に届く線より下に、手前の斜面と木を収める。
+const foregroundCeiling = (grade: number, u: number) => {
+  const front = -u - 4.7
+  return grade + 1.5 + 0.041 * front * smooth(front / 5)
+}
+
+// 出だしの夕で画面に入る手前の土地と、そこに落ちる影を残す。
+const foregroundStrength = (route: Route, s: number) =>
+  route.start ? 1 : smooth((Math.abs(s) - 760) / 180)
+
+function riverbed(ground: number, channel: number) {
+  const bed = SEA_LEVEL - 0.22 - 2.78 * smooth((channel - 2) / 13)
+  return mix(ground, Math.min(ground, bed), smooth((channel + 15) / 8))
+}
 
 function groveNoise(
   seed: number,
@@ -296,9 +312,57 @@ export class SectionGenerator {
     this.route = route
   }
 
+  private foregroundHeight(
+    height: number,
+    s: number,
+    u: number,
+    grade: number,
+    bore: Crossing | undefined,
+    strength: number,
+  ) {
+    if (u >= -2.55 || strength === 0) return height
+    const ceiling = foregroundCeiling(grade, u)
+    const setback = -u * 0.29
+    const mouth = mix(3, setback, smooth((setback - 3) / 3))
+    const inside = bore
+      ? smooth((s - bore.start - mouth) / 12) *
+        smooth((bore.end - s - mouth) / 12)
+      : 0
+    // 上限に触れる少し前から斜面を丸め、口の手前まで山が張り出すのを防ぐ。
+    const round = Math.max(0, 1 - Math.abs(height - ceiling) / 5)
+    const trimmed = Math.min(height, ceiling) - 1.25 * round * round
+    return mix(
+      height,
+      trimmed,
+      strength * (1 - inside) * smooth((-u - 2.55) / 2.15),
+    )
+  }
+
+  private treeScale(
+    s: number,
+    u: number,
+    y: number,
+    radius: number,
+    height: number,
+  ) {
+    const { route } = this
+    if (u >= 0) return 1
+    // 最初の絵と 595 m の夕に入る木を残し、その間の木には通常の上限を使う。
+    const strength = route.start
+      ? 1
+      : smooth((Math.min(Math.abs(s), Math.abs(s - 595)) - 165) / 75)
+    if (strength === 0) return 1
+    const bore = route.tunnelAt(s)
+    if (bore?.covers(s, -Math.max(8, -u * 0.29 + radius))) return 1
+    // 冠の幅と風で揺れる分を含め、線路にいちばん近い側で高さを取る。
+    const ceiling = foregroundCeiling(route.grade(s), u + radius + 1)
+    return mix(1, Math.min(1, (ceiling - y - 0.5) / height), strength)
+  }
+
   private ground(s: number, u: number, shore: number, grade: number) {
     const route = this.route
     const bore = route.tunnelAt(s, 45)
+    const intro = route.opening(s)
     const ground = route.ground(
       s,
       u,
@@ -306,9 +370,17 @@ export class SectionGenerator {
       shore,
       grade,
       route.bank(s, shore),
-      route.opening(s),
+      intro,
     )
-    return bore ? ground + this.tunnelRise(bore, s, u, shore) : ground
+    const height = bore ? ground + this.tunnelRise(bore, s, u, shore) : ground
+    return this.foregroundHeight(
+      height,
+      s,
+      u,
+      grade,
+      bore,
+      foregroundStrength(route, s),
+    )
   }
 
   private tunnelRise(bore: Crossing, s: number, u: number, shore: number) {
@@ -319,7 +391,8 @@ export class SectionGenerator {
     const crest = route.ridge(s + u * 0.54, 36, 940)
     const spur = route.ridge(s - u * 0.61, 61, 941)
     // 口の前は開けて、尾根は口の真上から両側へ形を変えながら続く。
-    const face = smooth((end + 4 - front * 16 + back * 27) / (24 + front * 9))
+    // 三角形の頂点が口の内側にあっても、手前の車体に山がかからないようにする。
+    const face = smooth((end - 6 - front * 16 + back * 37) / (24 + front * 9))
     const rise = (20 + crest * 17 + spur * 20) * face
     const slope =
       1 - smooth((Math.abs(u - 9 - spur * 9) - 8) / (u < 0 ? 77 : 151))
@@ -349,22 +422,27 @@ export class SectionGenerator {
       const shore = route.shore(s, land[1])
       const bank = route.bank(s, shore)
       const intro = route.opening(s)
+      const strength = foregroundStrength(route, s)
       const valley = route.valley(land[0]) * (1 - intro)
+      const foreFloor = strength * (1 - reach.bridge.bankWeight(s))
       const bridge = reach.bridge.covers(s, 90) ? reach.bridge : undefined
       const bore = route.tunnelAt(s, 45, reach)
       for (let row = 0; row < rows.length; row++) {
         const u = rows[row]
         const at = (col * rows.length + row) * TERRAIN_STRIDE
         const dry = route.ground(s, u, land[0], shore, grade, bank, intro)
-        const channel = bridge ? bridge.channel(s, u) : -100
-        const riverbed = mix(
-          trackSurface(dry, grade, u, bank),
-          SEA_LEVEL - 3,
-          smooth((channel + 7) / 13),
-        )
+        const channel = bridge ? bridge.channel(s, u) : NO_CHANNEL
+        const track = trackSurface(dry, grade, u, bank)
         const rise = bore ? this.tunnelRise(bore, s, u, shore) : 0
-        const height = riverbed + rise
-        const wet = bridge !== undefined && channel > -13
+        const height = this.foregroundHeight(
+          (bridge ? riverbed(track, channel) : track) + rise,
+          s,
+          u,
+          grade,
+          bore,
+          strength,
+        )
+        const wet = bridge !== undefined && channel > -20
         if (wet) data.water = true
         const tunnel = bore?.covers(s, 2)
         data.terrain[at] = x
@@ -373,15 +451,20 @@ export class SectionGenerator {
         data.terrain[at + 3] = u - shore
         data.terrain[at + 4] = u
         data.terrain[at + 5] = tunnel ? 0 : land[4]
-        data.terrain[at + 6] = wet
-          ? smooth((channel + 20) / 25)
-          : tunnel
-            ? -1
-            : 0
+        data.terrain[at + 6] = tunnel
+          ? NO_CHANNEL - 1
+          : Math.max(NO_CHANNEL, channel)
         const relief = Math.max(valley, smooth(rise / 17))
+        // 手前の林床は草地へ薄くつなぎ、高さの境を濃い帯にしない。
+        const floor = mix(
+          Number(height > -4),
+          0.55 * smooth((height + 10) / 12),
+          u < 0 ? foreFloor : 0,
+        )
         const cover =
-          relief > 0 && u < shore - 9 && height > -4
+          relief > 0 && u < shore - 9 && floor > 0
             ? woodlandDensity(route.seed, s, u, relief) *
+              floor *
               smooth((Math.abs(u) - 8) / 17) *
               (1 - smooth((u - 220) / 160))
             : 0
@@ -399,10 +482,15 @@ export class SectionGenerator {
         const u = z - center
         const at = (row * COLUMNS + col) * 2
         const dry = route.ground(s, u, land[0], shore, grade, bank, intro)
-        const channel = bridge ? bridge.channel(s, u) : -100
-        const height =
-          mix(dry, SEA_LEVEL, smooth((channel + 7) / 13)) +
-          (bore ? this.tunnelRise(bore, s, u, shore) : 0)
+        const height = this.foregroundHeight(
+          (bridge ? riverbed(dry, bridge.channel(s, u)) : dry) +
+            (bore ? this.tunnelRise(bore, s, u, shore) : 0),
+          s,
+          u,
+          grade,
+          bore,
+          strength,
+        )
         data.heights[at] = height
         data.heights[at + 1] = u - shore
       }
@@ -858,9 +946,13 @@ export class SectionGenerator {
           origin +
           ((col + 0.06 + 0.88 * hash(route.seed, index, lane)) / columns) *
             SECTION
-        const u =
+        const candidate =
           distance +
           (hash(route.seed, index, lane + 1) - 0.5) * (row < 9 ? 13 : 23)
+        const key = hash(route.seed, index, lane + 4)
+        const size = mix(6.9, 13.9, key) * (1 + Math.max(0, row - 6) * 0.043)
+        // 線路のすぐ奥に生える木は、冠が線路の手前へ越えない位置にずらす。
+        const u = row < 0 ? candidate : Math.max(candidate, 0.82 * size + 2)
         const reach = route.at(s)
         route.sampleSurface(s, land, reach)
         const shore = route.shore(s, land[1])
@@ -896,7 +988,14 @@ export class SectionGenerator {
         const grade = route.grade(s, reach)
         const bank = route.bank(s, shore)
         const ground = route.ground(s, u, land[0], shore, grade, bank, intro)
-        const y = ground + rise
+        const y = this.foregroundHeight(
+          ground + rise,
+          s,
+          u,
+          grade,
+          bore,
+          foregroundStrength(route, s),
+        )
         if (y < -4 && u < 0) continue
         const slope =
           (route.ground(s, u + 6, land[0], shore, grade, bank, intro) -
@@ -908,9 +1007,11 @@ export class SectionGenerator {
           0.18 +
             0.62 * smooth((y - 15) / 42) +
             0.17 * smooth((slope - 0.1) / 0.49)
-        const key = hash(route.seed, index, lane + 4)
-        const width = mix(6.9, 13.9, key) * (1 + Math.max(0, row - 6) * 0.043)
-        const height = width * (pointed ? 1.36 : 0.86)
+        const tall = size * (pointed ? 1.36 : 0.86)
+        const scale = this.treeScale(s, u, y, size, tall * 1.05)
+        if (scale < 0.28) continue
+        const width = size * scale
+        const height = tall * scale
         const tint =
           color.trees[pointed ? 3 : key < 0.34 ? 0 : key < 0.82 ? 1 : 2]
         const z = u + route.curve(s, reach)
@@ -963,7 +1064,10 @@ export class SectionGenerator {
     const type = Math.floor(hash(route.seed, cell, lane + 4) * 5)
     const key = hash(route.seed, cell, lane + 5)
     if (shrub) {
-      const size = 3.4 + 3.15 * key
+      const full = 3.4 + 3.15 * key
+      const scale = this.treeScale(s, u, y, full, full * 0.68)
+      if (scale < 0.28) return
+      const size = full * scale
       data.add(
         shape.round,
         x,
@@ -992,7 +1096,10 @@ export class SectionGenerator {
       )
       return
     }
-    const size = 4.8 + (type % 3) * 2 + key * 1.1
+    const full = 4.8 + (type % 3) * 2 + key * 1.1
+    const scale = this.treeScale(s, u, y, full, full * 1.48)
+    if (scale < 0.28) return
+    const size = full * scale
     // 区間の上限まで葉が入った場合は、幹だけが残らないようにする。
     const crown = data.add(
       type < 3 ? shape.round : shape.pointed,
