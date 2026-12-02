@@ -5,6 +5,17 @@
 >
   <canvas aria-hidden="true"></canvas>
 </button>
+<div class="train-settings" data-capture-hide>
+  <button
+    class="train-settings-toggle"
+    type="button"
+    aria-controls="train-settings-panel"
+    aria-expanded="false"
+  >
+    設定
+  </button>
+  <div id="train-settings-panel" hidden></div>
+</div>
 
 <script>
   import './main'
@@ -25,6 +36,50 @@
     padding: 0;
     border: 0;
     background: linear-gradient(#6f86b4, #f2b78f 42%, #a9c48a 68%);
+  }
+
+  .train-settings {
+    position: fixed;
+    top: 0;
+    right: 15px;
+    z-index: 1001;
+    display: grid;
+    justify-items: end;
+    max-width: calc(100% - 30px);
+    max-height: calc(100% - 50px);
+    overflow: auto;
+  }
+
+  :global(body:has(.info-panel:not([hidden]))) .train-settings {
+    visibility: hidden;
+  }
+
+  .train-settings-toggle {
+    height: 25px;
+    padding: 0 8px 0 4px;
+    border: 0;
+    background: #111;
+    color: #ebebeb;
+    font:
+      600 11px / 1 system-ui,
+      sans-serif;
+    cursor: pointer;
+  }
+
+  .train-settings-toggle::before {
+    content: "▸ ";
+  }
+
+  .train-settings-toggle[aria-expanded="true"]::before {
+    content: "▾ ";
+  }
+
+  #train-settings-panel {
+    max-width: 100%;
+  }
+
+  #train-settings-panel :global(.lil-root > .lil-title) {
+    display: none;
   }
 
   .view:focus-visible {

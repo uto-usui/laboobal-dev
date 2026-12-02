@@ -1,4 +1,15 @@
 import assert from 'node:assert/strict'
+import { timeOfDay } from '../src/demos/nagame-train/palette.ts'
+import { TrainChange } from '../src/demos/nagame-train/train-change.ts'
+import {
+  bodyFloor,
+  carCount,
+  halfLength,
+  trainEdge,
+  trainHome,
+  trainIndex,
+  trains,
+} from '../src/demos/nagame-train/trains.ts'
 import { Stance } from '../src/demos/nagame-train/stance.ts'
 import { View } from '../src/demos/nagame-train/view.ts'
 import {
@@ -147,6 +158,146 @@ for (const [width, height] of [
   }
 }
 console.log(`出だしの土地 ${5 * seeds.length} 件、先頭の投影 ${projections} 件`)
+
+const formations = [
+  [3, 60],
+  [2, 36],
+  [1, 22],
+  [4, 80],
+  [3, 60],
+]
+const compact = [
+  [2, 40],
+  [2, 36],
+  [1, 22],
+  [2, 40],
+  [2, 40],
+]
+assert.equal(carCount(trains[0], 480, true), 3)
+assert.equal(trainIndex(null), 0)
+for (const invalid of ['', '0', '02', '6', '2.5', 'train'])
+  assert.equal(trainIndex(invalid), 0)
+for (let i = 0; i < trains.length; i++)
+  assert.equal(trainIndex(String(i + 1)), i)
+
+let trainProjections = 0
+let foremost = 0
+for (const [width, height] of [
+  [1280, 800],
+  [340, 450],
+  [390, 844],
+]) {
+  view.width = width
+  view.height = height
+  const expected = width < 520 ? compact : formations
+  for (const [i, train] of trains.entries()) {
+    const count = carCount(train, width)
+    assert.deepEqual([count, count * train.carLength], expected[i])
+    assert.ok(Math.abs(2 * halfLength(train, count) - expected[i][1]) < 0.6)
+    for (const seed of seeds) {
+      const bend = new Route(seed, 'valley')
+      const midpoint = bend.at(0).curve.start + bend.at(0).curve.length / 2
+      for (const [route, s, middle] of [
+        [opening, 0, 0],
+        [bend, midpoint, 1],
+      ]) {
+        for (const yaw of [0, -Math.PI / 60, Math.PI / 60]) {
+          for (const lag of [0, -2.2, 2.2]) {
+            const y = railHeight(route, s)
+            const z = route.curve(s)
+            view.update(s + lag, y, z, 0, yaw, 0.54, 0, 1, middle)
+            const center = trainHome(view, route, s, lag, train, count)
+            const head = trainEdge(view, route, center, train, count, 1)
+            const tail = trainEdge(view, route, center, train, count, -1)
+            assert.ok(
+              head <= 0.62,
+              `${train.name} ${width}×${height} head=${head}`,
+            )
+            assert.ok(tail > 0)
+            foremost = Math.max(foremost, head)
+            if (width === 1280 && s === 0 && yaw === 0 && lag === 0) {
+              assert.ok(Math.abs(head - tail - expected[i][1] / 215) < 0.02)
+              assert.ok(
+                Math.abs((head + tail) * 0.5 - (i === 3 ? 0.435 : 0.46)) <
+                  0.012,
+              )
+            }
+            trainProjections++
+          }
+        }
+      }
+    }
+  }
+}
+console.log(
+  `編成 ${formations.map(([cars, meters]) => `${cars}両 ${meters}m`).join(' / ')}、縦長 ${compact.map(([cars, meters]) => `${cars}両 ${meters}m`).join(' / ')}、先頭最大 ${(foremost * 100).toFixed(2)}%（${trainProjections} 件）`,
+)
+
+const floor = new Float32Array(3)
+let paintFloors = 0
+for (const train of trains) {
+  for (const [phase, expected] of [
+    [timeOfDay.dusk, [233, 220, 200]],
+    [timeOfDay.evening, [207, 200, 200]],
+    [timeOfDay.night, [185, 180, 184]],
+  ]) {
+    bodyFloor(phase, floor)
+    assert.deepEqual(
+      Array.from(floor, (value) => Math.round(value * 255)),
+      expected,
+      train.name,
+    )
+    paintFloors++
+  }
+}
+console.log(
+  `車体色の下限 夕 #E9DCC8、宵 #CFC8C8、夜 #B9B4B8（${paintFloors} 件）`,
+)
+
+const change = new TrainChange(0)
+change.choose(1, false, opening, 0, 30, 18, 300)
+assert.equal(change.mode, 'depart')
+assert.equal(change.displacement(150), 0)
+change.advance(1, 0, 30, 18)
+assert.equal(change.displacement(150), 3)
+change.choose(4, false, opening, 0, 30, 30, 300)
+change.advance(11, 0, 30, 30)
+assert.equal(change.mode, 'empty')
+assert.equal(change.visibility, 0)
+change.choose(3, false, opening, 0, 30, 40, 300)
+change.advance(2.5, 0, 30, 40)
+assert.equal(change.mode, 'arrive')
+assert.equal(change.active, 3)
+assert.ok(Math.abs(change.displacement(150) + 150) < 1e-10)
+change.choose(4, false, opening, 0, 40, 30, 300)
+change.advance(0.1, 0, 40, 30)
+assert.equal(change.active, 4)
+change.advance(10.4, 0, 30, 30)
+assert.equal(change.mode, 'home')
+
+const tunnelRoute = new Route(42, 'tunnel')
+const { start: entrance, end: exit, middle } = tunnelRoute.at(0).tunnel
+change.choose(3, false, tunnelRoute, entrance - 310, 30, 40, 300)
+assert.equal(change.mode, 'tunnel')
+change.advance(1, entrance + 35, 30, 40)
+assert.equal(change.active, 4)
+change.advance(1, middle, 30, 40)
+assert.equal(change.active, 3)
+change.advance(1, exit, 40, 40)
+assert.equal(change.mode, 'home')
+change.choose(2, true, opening, 0, 40, 11, 0)
+change.advance(0.1, 0, 40, 11)
+assert.equal(change.active, 3)
+assert.equal(change.visibility, 0.5)
+change.advance(0.1, 0, 40, 11)
+assert.equal(change.active, 2)
+assert.equal(change.visibility, 0)
+change.advance(0.2, 0, 11, 11)
+assert.equal(change.mode, 'home')
+assert.equal(change.visibility, 1)
+console.log(
+  '切り替え 見送り 12 秒、線路のみ 2.5 秒、入線 10.5 秒、トンネル内、動きを減らす設定 0.4 秒',
+)
 
 const shores = [-260, -110, 0, 90, 190].map((distance) => {
   opening.sample(distance, land)

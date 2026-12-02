@@ -29,8 +29,9 @@ const BUDGET = {
   },
   // 上の分け方に収まらないデモ。ライブラリがデモのチャンクに入っているもの
   demoOverride: {
-    // 5 場面の区間生成と植生、トンネルと鉄橋、水面への映り込み、斜面の陰影と影の投影。33.3 KB（2026-12-03）
-    'nagame-train': 34,
+    // 5 場面の生成、陰影と映り込み、5 種の車両と切り替え。38.6 KB（2026-12-03）
+    // 設定を開いたときに lil-gui を読む。最初から読む試作は 44.7 KB。
+    'nagame-train': 42,
     // ScrollTrigger。45.3
     'tweenmax-visual-range-animation-class': 52,
     // lil-gui、WGSL の格子の流体と冠毛。22.9（2026-11-19）

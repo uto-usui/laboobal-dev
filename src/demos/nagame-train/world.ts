@@ -116,6 +116,7 @@ export const material = {
   railSolid: 18,
   canopy: 19,
   bore: 20,
+  trainPart: 21,
 }
 
 export class SectionData {

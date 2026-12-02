@@ -19,6 +19,17 @@ import {
 } from './palette'
 import type { RouteStart } from './route'
 import { Stance } from './stance'
+import { TrainChange } from './train-change'
+import {
+  bodyFloor,
+  carCount,
+  carOffset,
+  halfLength,
+  trainEdge,
+  trainHome,
+  trainIndex,
+  trains,
+} from './trains'
 import { View } from './view'
 import {
   birdAt,
@@ -35,7 +46,6 @@ const TWO_PI = 2 * Math.PI
 const MAX_YAW = toRadian(3)
 const FOLLOW = 0.35
 const QUALITY = [2, 1.5, 1, 1, 1, 0.75]
-const CAR_SPACING = 20.1
 const REFRESH_RATES = [144, 120, 100, 90, 75, 60, 50, 48, 40, 30]
 
 function numeric(value: string | null) {
@@ -62,6 +72,7 @@ function options(query: URLSearchParams) {
       numeric(query.get('seed')) ??
       crypto.getRandomValues(new Uint32Array(1))[0],
     scene,
+    train: trainIndex(query.get('train')),
     distance: distance === undefined ? undefined : clamp(distance, -1e9, 1e9),
     phase: phase === undefined ? undefined : clamp(phase, 0, 1),
     stance:
@@ -153,65 +164,125 @@ class Pacing {
 }
 
 function fillTrain(renderer: Renderer, view: View, route: Route, s: number) {
-  for (let car = 0; car < 3; car++) {
-    const center = s + (car - 1) * CAR_SPACING
+  const model = trains[renderer.trainStyle]
+  const count = renderer.trainCount
+  renderer.trainLights.fill(0)
+  for (let car = 0; car < count; car++) {
+    const center = s + carOffset(model, count, car)
     const track = railHeight(route, center)
     const x = center - view.x
     const z = route.curve(center)
     const yaw = route.heading(center)
     const pitch = route.pitch(center) * (1 - route.opening(center))
     const lift = Math.sin(pitch)
-    const hidden = route.tunnelAt(center)?.covers(center, -10)
+    const hidden =
+      center > renderer.bore[0] + view.x + model.bodyLength * 0.5 &&
+      center < renderer.bore[1] + view.x - model.bodyLength * 0.5
     const c = Math.cos(yaw)
     const t = Math.sin(yaw)
-    const head = car === 2
+    const head = car === count - 1
+    const face = count === 1 ? 2 : head ? 1 : car === 0 ? -1 : 0
     writeObject(
       renderer.train,
       car,
       x,
       track + 4.1,
       z,
-      19.45,
+      model.bodyLength,
       6.15,
       3.65,
-      color.train[0],
+      model.body,
       yaw,
       head ? material.head : material.train,
-      0,
+      face,
       pitch,
     )
     writeObject(
       renderer.trainDetails,
-      car * 2,
+      car * 3,
       x - 0.55 * c,
       track + 7.3 - 0.55 * lift,
       z - 0.55 * t,
-      4.6,
+      renderer.trainStyle === 0 ? 4.6 : 0,
       0.57,
       2.26,
-      color.train[2],
+      model.roof,
       yaw,
-      material.railSolid,
+      material.trainPart,
       0,
       pitch,
     )
+    const coupling = model.spacing * 0.5 - 0.05
     writeObject(
       renderer.trainDetails,
-      car * 2 + 1,
-      x + 10 * c,
-      track + 0.94 + 10 * lift,
-      z + 10 * t,
+      car * 3 + 1,
+      x + coupling * c,
+      track + 0.94 + coupling * lift,
+      z + coupling * t,
       head ? 0 : 1.55,
       0.65,
       0.91,
       color.wheels,
       yaw,
-      material.railSolid,
+      material.trainPart,
       0,
       pitch,
     )
+    writeObject(
+      renderer.trainDetails,
+      car * 3 + 2,
+      x,
+      track + 0.91,
+      z,
+      renderer.trainStyle === 0 ? 0 : model.bodyLength * 0.59,
+      0.72,
+      2.65,
+      color.wheels,
+      yaw,
+      material.trainPart,
+      0,
+      pitch,
+    )
+
+    const pantographs =
+      count < model.cars
+        ? (model.compactPantographs ?? model.pantographs)
+        : model.pantographs
+    const hasPantograph = Boolean(pantographs & (1 << car))
+    writeObject(
+      renderer.pantographs,
+      car,
+      x,
+      track + (renderer.trainStyle === 0 ? 7.58 : 7.08),
+      z,
+      hasPantograph ? 1 : 0,
+      Math.max(0.001, 1 - renderer.legacyTrain),
+      1,
+      color.wheels,
+      yaw,
+      material.trainPart,
+      0,
+      pitch,
+    )
+    writeObject(
+      renderer.roofGear,
+      car,
+      x,
+      track + 7.08,
+      z,
+      model.carLength / 20,
+      1,
+      1,
+      model.roof,
+      yaw,
+      material.trainPart,
+      0,
+      pitch,
+    )
+
     for (let wheel = 0; wheel < 4; wheel++) {
-      const offset = wheel < 2 ? -6.7 + wheel * 1.82 : 4.88 + (wheel - 2) * 1.82
+      const axle = wheel < 2 ? -6.7 + wheel * 1.82 : 4.88 + (wheel - 2) * 1.82
+      const offset = axle * Math.min(1, model.carLength / 20)
       writeObject(
         renderer.wheels,
         car * 4 + wheel,
@@ -223,14 +294,15 @@ function fillTrain(renderer: Renderer, view: View, route: Route, s: number) {
         3.21,
         color.wheels,
         yaw,
-        material.railSolid,
+        material.trainPart,
         0,
         pitch,
       )
     }
-    renderer.trainLights[car * 3] = hidden ? 9999 : x
-    renderer.trainLights[car * 3 + 1] = z
-    renderer.trainLights[car * 3 + 2] = yaw
+    renderer.trainLights[car * 4] = x
+    renderer.trainLights[car * 4 + 1] = z
+    renderer.trainLights[car * 4 + 2] = yaw
+    renderer.trainLights[car * 4 + 3] = hidden ? 0 : model.bodyLength
   }
 }
 
@@ -284,10 +356,13 @@ class Scenery {
   private readonly route: Route
   private readonly stance: Stance
   private readonly pacing = new Pacing()
+  private readonly change: TrainChange
+  private trainCenter = 0
   private readonly initialS: number
   private readonly gusts = new Float64Array(9)
   private readonly point = new Float64Array(2)
   private readonly land = new Float64Array(5)
+  private readonly lookAheadLand = new Float64Array(5)
   private renderer?: Renderer
   private stopInteractive?: () => void
   private gustCount = 0
@@ -313,6 +388,7 @@ class Scenery {
     readonly config: ReturnType<typeof options>,
   ) {
     this.route = new Route(config.seed, config.scene)
+    this.change = new TrainChange(config.train)
     this.initialS = config.distance ?? this.route.initialS
     this.s = this.initialS
     if (this.s !== 0) this.velocity = this.speedAtStart()
@@ -358,7 +434,7 @@ class Scenery {
     }
   }
 
-  private draw(immediate = false) {
+  private draw(immediate = false, dt = 0) {
     const renderer = this.renderer
     if (!renderer || this.gl.isContextLost()) return
     const { view, route, s } = this
@@ -383,9 +459,11 @@ class Scenery {
           1 - smooth((s - 280) / 230),
           smooth((this.land[1] - 0.19) / 0.64),
         )
-    const lag = this.reduced ? 0 : this.chase + this.velocity / FOLLOW - s
     const travel = Math.min(5.2, view.span * 0.023)
-    const anchor = s + clamp(lag, -travel, travel)
+    const lag = this.reduced
+      ? 0
+      : clamp(this.chase + this.velocity / FOLLOW - s, -travel, travel)
+    const anchor = s + lag
     const stance = this.stance.at(s)
     const curve = route.curve(s)
     view.update(
@@ -400,12 +478,96 @@ class Scenery {
       Math.max(0, -stance),
     )
     view.eye[0] = curve * (1 - route.opening(s))
-    const head = s + CAR_SPACING
-    view.keepHeadInView(
-      s + 30.15,
-      railHeight(route, head) + 7.32,
-      route.curve(head) - 5.1,
+    const opening =
+      this.config.scene === undefined && s >= -61
+        ? 1 - smooth((s - 60) / 240)
+        : 0
+    // 既存の 480×300 プレビューは、出だしの朱帯を 3 両で撮っている。
+    const preview =
+      this.config.scene === undefined &&
+      view.width === 480 &&
+      view.height === 300
+    const classicCount = carCount(trains[0], view.width, preview)
+    if (opening === 1 && classicCount === 3) {
+      const head = s + trains[0].spacing
+      view.keepHeadInView(
+        s + 30.15,
+        railHeight(route, head) + 7.32,
+        route.curve(head) - 5.1,
+      )
+    }
+
+    const change = this.change
+    const previous = change.active
+    const current = trains[previous]
+    const wanted = trains[change.pending]
+    const fromCount = carCount(
+      current,
+      view.width,
+      preview && change.active === 0,
     )
+    const toCount = carCount(
+      wanted,
+      view.width,
+      preview && change.pending === 0,
+    )
+    const fromCenter = trainHome(
+      view,
+      route,
+      s,
+      lag,
+      current,
+      fromCount,
+      change.active === 0 ? opening : 0,
+    )
+    if (dt > 0 && change.mode !== 'home')
+      change.advance(
+        dt,
+        fromCenter,
+        halfLength(current, fromCount),
+        halfLength(wanted, toCount),
+      )
+
+    const model = trains[change.active]
+    const count = carCount(model, view.width, preview && change.active === 0)
+    const home =
+      change.active === previous
+        ? fromCenter
+        : trainHome(
+            view,
+            route,
+            s,
+            lag,
+            model,
+            count,
+            change.active === 0 ? opening : 0,
+          )
+    let center = home
+    if (change.mode === 'depart' || change.mode === 'arrive') {
+      const departing = change.mode === 'depart'
+      const edge = departing ? -1 : 1
+      const boundary = departing ? 1.001 : -0.001
+      let outside = home
+      for (let i = 0; i < 3; i++)
+        outside +=
+          (boundary - trainEdge(view, route, outside, model, count, edge)) *
+          view.span
+      center += change.displacement(Math.abs(outside - home))
+      if (!departing && trainEdge(view, route, center, model, count, 1) > 0)
+        change.arrivalVisible = true
+    }
+    this.trainCenter = center
+    renderer.trainStyle = change.active
+    renderer.trainCount = change.visibility > 0 ? count : 0
+    renderer.trainVisibility = change.visibility
+    renderer.legacyTrain =
+      change.active === 0 && this.config.phase === undefined
+        ? opening *
+          (1 -
+            smooth((Math.abs(renderer.phase - timeOfDay.dusk) - 0.006) / 0.019))
+        : 0
+    bodyFloor(renderer.phase, renderer.trainFloor)
+    renderer.polePhase = wrap(view.x, 40)
 
     renderer.prepare(view.x, immediate, view.width < view.height * 0.72)
     const at = view.x
@@ -431,20 +593,27 @@ class Scenery {
       renderer.gusts[output + 2] = active ? age : 0
       renderer.gusts[output + 3] = active ? 2.8 : 0
     }
-    const bore = route.tunnelAt(s, 36, reach)
+    const extent = halfLength(model, count)
+    const bore = route.tunnelAt(center, extent + 8)
     renderer.bore[0] = bore ? bore.start - at : 0
     renderer.bore[1] = bore ? bore.end - at : 0
     renderer.reflections = this.pacing.reflections
-    renderer.reflection = renderer.reflections && reach.bridge.covers(s, 31)
+    renderer.reflection =
+      renderer.reflections &&
+      renderer.trainCount > 0 &&
+      route.at(center).bridge.covers(center, extent + 1.2)
     renderer.farShadows = this.pacing.farShadows
-    fillTrain(renderer, view, route, s)
+    fillTrain(renderer, view, route, center)
     fillBirds(renderer, view, route.seed, s, this.config.scene === undefined)
     renderer.draw(view)
   }
 
   private readonly auto = (raw: number) => {
     if (!this.renderer || !this.pacing.step(raw)) return
-    const dt = this.pacing.quantum
+    this.tick(this.pacing.quantum)
+  }
+
+  private tick(dt: number) {
     const simulation = dt * this.config.speed
     const target = this.route.targetSpeed(this.s, this.land[2])
     this.velocity += clamp(
@@ -460,7 +629,7 @@ class Scenery {
     this.windTime += dt
     this.yaw = damp(this.yaw, this.yawTarget, 3.6, dt)
     if (this.pacing.quality()) this.setSize()
-    this.draw()
+    this.draw(false, dt)
   }
 
   private readonly stopInput = () => {
@@ -473,15 +642,13 @@ class Scenery {
       queueMicrotask(this.stopInput)
       return
     }
-    this.windTime += dt
+    const latest = ((this.gustCount - 1) % 3) * 3 + 2
+    const wind = this.gustCount > 0 && this.windTime - this.gusts[latest] < 3
+    if (wind) this.windTime += dt
     this.yaw = damp(this.yaw, this.yawTarget, 3.6, dt)
     if (Math.abs(this.yaw - this.yawTarget) < 0.00015) this.yaw = this.yawTarget
-    this.draw()
-    const latest = ((this.gustCount - 1) % 3) * 3 + 2
-    if (
-      this.yaw === this.yawTarget &&
-      (!this.gustCount || this.windTime - this.gusts[latest] >= 3)
-    )
+    this.draw(false, dt)
+    if (this.yaw === this.yawTarget && !wind && this.change.mode !== 'still')
       queueMicrotask(this.stopInput)
   }
 
@@ -497,6 +664,45 @@ class Scenery {
     this.gusts[at + 1] = this.point[1]
     this.gusts[at + 2] = this.windTime
     this.animateInput()
+  }
+
+  private tunnelLookAhead() {
+    let distance = this.s
+    let velocity = this.velocity
+    const step = this.config.speed / 10
+    for (let i = 0; i < 200; i++) {
+      this.route.sampleSurface(distance, this.lookAheadLand)
+      const target = this.route.targetSpeed(distance, this.lookAheadLand[2])
+      velocity += clamp(target - velocity, -0.5 * step, 0.5 * step)
+      distance += velocity * step
+    }
+    return distance - this.s
+  }
+
+  chooseTrain(next: number) {
+    const model = trains[this.change.active]
+    const count = this.renderer?.trainCount || carCount(model, this.view.width)
+    const nextModel = trains[next]
+    const nextHalf = halfLength(nextModel, carCount(nextModel, this.view.width))
+    this.change.choose(
+      next,
+      this.reduced,
+      this.route,
+      this.trainCenter,
+      halfLength(model, count),
+      nextHalf,
+      !this.reduced &&
+        this.change.mode === 'home' &&
+        next !== this.change.active
+        ? this.tunnelLookAhead()
+        : 0,
+    )
+    this.animateInput()
+  }
+
+  setPhase(phase: number | undefined) {
+    this.config.phase = phase
+    if (this.reduced && isRunning()) this.draw()
   }
 
   start() {
@@ -581,10 +787,18 @@ class Scenery {
     onReducedMotion((reduced) => {
       this.reduced = reduced
       this.pacing.reset()
-      if (!reduced) this.stopInput()
+      if (!reduced) {
+        this.stopInput()
+        if (this.change.mode === 'still') {
+          this.change.active = this.change.pending
+          this.change.mode = 'home'
+        }
+      }
     })
     autoplayLoop(this.auto, () => {
       this.s = this.initialS
+      this.change.active = this.change.pending
+      this.change.mode = 'home'
       this.velocity = this.speedAtStart()
       this.chase = this.s - this.velocity / FOLLOW
       this.windTime = 0
@@ -594,6 +808,80 @@ class Scenery {
       this.draw(true)
     })
   }
+}
+
+function mountSettings(scenery: Scenery) {
+  const toggle = document.querySelector<HTMLButtonElement>(
+    '.train-settings-toggle',
+  )
+  const panel = document.querySelector<HTMLElement>('#train-settings-panel')
+  if (!toggle || !panel) return
+  const times = {
+    自動: -1,
+    朝: timeOfDay.morning,
+    昼: timeOfDay.day,
+    夕: timeOfDay.dusk,
+    宵: timeOfDay.evening,
+    夜: timeOfDay.night,
+  }
+  let gui: import('lil-gui').GUI | undefined
+  let loading = false
+  const show = (open: boolean) => {
+    panel.hidden = !open
+    toggle.setAttribute('aria-expanded', String(open))
+    gui?.open(open)
+  }
+
+  toggle.addEventListener('click', async () => {
+    if (loading) return
+    if (gui) {
+      show(panel.hasAttribute('hidden'))
+      return
+    }
+    loading = true
+    toggle.setAttribute('aria-busy', 'true')
+    try {
+      const { GUI } = await import('lil-gui')
+      const config = scenery.config
+      const settings = {
+        train: config.train,
+        phase: config.phase ?? -1,
+        speed: config.speed,
+      }
+      gui = new GUI({ container: panel, title: '設定' })
+      gui
+        .add(
+          settings,
+          'train',
+          Object.fromEntries(trains.map((train, i) => [train.name, i])),
+        )
+        .name('電車')
+        .onChange((value: number) => scenery.chooseTrain(value))
+      gui
+        .add(settings, 'phase', times)
+        .name('時刻')
+        .onChange((value: number) =>
+          scenery.setPhase(value === -1 ? undefined : value),
+        )
+      gui
+        .add(settings, 'speed', 0.1, 24, 0.1)
+        .name('速さ')
+        .onChange((value: number) => {
+          config.speed = value
+        })
+      show(true)
+    } catch (error) {
+      console.error(error)
+    } finally {
+      loading = false
+      toggle.removeAttribute('aria-busy')
+    }
+  })
+  panel.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return
+    show(false)
+    toggle.focus()
+  })
 }
 
 const button = document.querySelector<HTMLButtonElement>('main.demo .view')
@@ -606,12 +894,14 @@ if (button && canvas) {
     stencil: true,
     powerPreference: 'default',
   })
-  if (gl)
-    new Scenery(
+  if (gl) {
+    const scenery = new Scenery(
       button,
       canvas,
       gl,
       options(new URLSearchParams(location.search)),
-    ).start()
-  else showFallback('このブラウザでは WebGL 2 を使えません')
+    )
+    scenery.start()
+    mountSettings(scenery)
+  } else showFallback('このブラウザでは WebGL 2 を使えません')
 }

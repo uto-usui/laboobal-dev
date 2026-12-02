@@ -1,4 +1,5 @@
 import { color, glColor } from './palette.ts'
+import { face, MAX_CARS } from './trains.ts'
 import {
   BASE_HEIGHT_ROWS,
   COLUMNS,
@@ -43,7 +44,14 @@ uniform vec4 uWind;
 uniform vec4 uGusts[3];
 uniform vec4 uWave;
 uniform vec3 uEye;
-uniform vec3 uTrainLights[3];
+uniform vec4 uTrainLights[${MAX_CARS}];
+uniform int uTrainFace;
+uniform vec4 uTrainDesign;
+uniform vec3 uTrainPaint[3];
+uniform vec3 uTrainFloor;
+uniform float uTrainVisibility;
+uniform float uLegacyTrain;
+uniform float uPolePhase;
 uniform float uMiddle;
 uniform float uFarShadows;
 uniform float uReflections;
@@ -211,17 +219,19 @@ vec2 trainOffset(vec2 p, vec3 lamp) {
 
 float windowSpill(vec3 p, vec3 n, float reach) {
   float power = 0.;
-  for (int i=0; i<3; i++) {
-    vec3 lamp = uTrainLights[i];
-    vec2 q = trainOffset(p.xz,lamp);
-    vec2 toWindow = vec2(clamp(q.x,-8.5,8.5)-q.x,-q.y);
+  for (int i=0; i<${MAX_CARS}; i++) {
+    vec4 lamp = uTrainLights[i];
+    if (lamp.w==0.) continue;
+    vec2 q = trainOffset(p.xz,lamp.xyz);
+    float reachX = lamp.w*(8.5/19.45);
+    vec2 toWindow = vec2(clamp(q.x,-reachX,reachX)-q.x,-q.y);
     vec2 ray = turn(toWindow,lamp.z);
     float side = max(0.,dot(n.xz,ray)/max(.01,length(ray)));
     vec2 distance = toWindow/vec2(5.1,reach);
     float falloff = max(0.,1.-dot(distance,distance));
     power = max(power,side*falloff*falloff);
   }
-  return min(1.,power)*trainWindow()*.25;
+  return min(1.,power)*trainWindow()*.25*uTrainVisibility;
 }
 
 float farmlandShade(vec3 p) {
@@ -508,14 +518,15 @@ uniform int uPass;
 out vec4 outColor;
 vec3 trainLight(vec3 p) {
   float light = 0.;
-  for (int i = 0; i < 3; i++) {
-    vec3 lamp = uTrainLights[i];
-    vec2 q = trainOffset(p.xz,lamp) + vec2(0., 1.5);
-    q /= vec2(10.2, 6.2);
+  for (int i = 0; i < ${MAX_CARS}; i++) {
+    vec4 lamp = uTrainLights[i];
+    if (lamp.w==0.) continue;
+    vec2 q = trainOffset(p.xz,lamp.xyz) + vec2(0., 1.5);
+    q /= vec2(lamp.w*(10.2/19.45), 6.2);
     float shape = max(0., 1.-dot(q,q));
     light = max(light, shape*shape);
   }
-  return ${glColor(color.train[4])} * light * smoothstep(.32,.84,uSun.w) * .31;
+  return ${glColor(color.train[4])} * light * smoothstep(.32,.84,uSun.w) * .31*uTrainVisibility;
 }
 
 void main() {
@@ -740,11 +751,29 @@ void main() {
   }
   if (fixture) mid.y -= (1.-visibility)*8.5;
   vec3 local = aPosition;
-  if (kind==M_head) local.x -= max(0.,local.x)*smoothstep(-.15,.49,local.y)*.21;
+  bool train = kind==M_train || kind==M_head;
+  if (train) {
+    float end = sign(local.x);
+    bool terminal = aDetail.z==2. || aDetail.z==end;
+    if (uTrainFace==${face.slanted} && kind==M_head)
+      local.x -= max(0.,local.x)*smoothstep(-.15,.49,local.y)*.21;
+    if (terminal && uTrainFace==${face.round} && abs(local.x)>.42) {
+      float across = clamp(abs(local.z)*2.,0.,1.);
+      local.x -= end*(1.-sqrt(1.-across*across))*1.83/aScale.x;
+    }
+    if (terminal && uTrainFace==${face.wedge} && abs(local.x)>.42) {
+      float across = clamp(abs(local.z)*2.,0.,1.);
+      local.x -= end*across*5./aScale.x;
+      local.y -= max(0.,local.y+.27)*(1.-across)*.75;
+    }
+    if (terminal && uTrainFace==${face.leaning})
+      local.x -= end*max(0.,local.y+.29)*aScale.y*.08749/aScale.x
+        *float(abs(local.x)>.42);
+  }
   if (kind==M_canopy && aDetail.w>0.)
     local.xz *= 1.05-.95*local.y;
   vec3 p = local*aScale;
-  bool railSolid = kind==M_train || kind==M_head || kind==M_railSolid;
+  bool railSolid = train || kind==M_railSolid || kind==M_trainPart;
   if (railSolid) p.xy=turn(p.xy,aDetail.w);
   if (kind==M_lampGlow) p = vec3(0.);
   vReflectionTop = 0.;
@@ -848,21 +877,32 @@ float rounded(vec2 p, vec2 halfSize, float r) {
 }
 void main() {
   if (insideBore(vPosition.x)) discard;
+  int kind = int(vDetail.x+.5);
+  bool train = kind==M_train || kind==M_head || kind==M_trainPart;
   if (uPass==1) {
     float power = castStrength(vStretch);
-    if (uGroundShadows>0. && (int(vDetail.x+.5)==M_train || int(vDetail.x+.5)==M_head))
+    if (uGroundShadows>0. && (kind==M_train || kind==M_head))
       power = .77*exp(-vStretch/mix(12.,41.,duskLight()));
-    outColor = vec4(power,0,0,0);
+    outColor = vec4(power*(train ? uTrainVisibility : 1.),0,0,0);
     return;
   }
   if (uPass==3) {
     float power = patchFalloff(vLocal.xz)*vDetail.y;
+    if (uBore.x!=uBore.y || uTrainVisibility<1.) {
+      // このパスの vDetail は材質ではなく、地面に落とす暗がりと灯り。
+      power *= uTrainVisibility;
+    }
     outColor = vec4(0.,vDetail.x==0. ? power : 0.,vDetail.x==1. ? power : 0.,0.);
     return;
   }
   vec3 p = vPosition;
   vec3 local = vLocal;
-  int kind = int(vDetail.x+.5);
+  if (train && uTrainVisibility<1.) {
+    // 小さな面積だけを間引き、背景やカメラを動かさずに車体を入れ替える。
+    vec2 pixel = mod(floor(gl_FragCoord.xy),4.);
+    float threshold = mod(pixel.x*7. + pixel.y*11.,16.)/16.;
+    if (threshold>=uTrainVisibility) discard;
+  }
   float key = vDetail.y;
   if (kind==M_lampGlow) {
     float falloff = max(0., 1.-dot(local.xz,local.xz)*4.);
@@ -916,31 +956,68 @@ void main() {
     base = mix(base, ${glColor(color.train[3])}, windowMask*.64);
   }
   if (kind==M_train || kind==M_head) {
+    bool legacy = uTrainFace==${face.slanted};
+    bool front = kind==M_head;
+    bool endFace = abs(local.x)>.471 && (front && local.x>0. || key!=0. && !legacy);
     float wall = step(.414,abs(local.z));
     float roof = smoothstep(.271,.298,local.y);
     float trim = square(local.xy,vec2(0.,-.195),vec2(.503,.061));
-    vec3 body = uPaint[0] * (1.+.065*smoothstep(.25,.77,n.y));
-    vec3 top = mix(${glColor(color.train[2])}, vec3(.39,.43,.51), uSun.w);
-    base = mix(mix(body,uPaint[1],trim),top,roof);
-    float column = clamp(floor((local.x+.45)/.18),0.,4.);
-    float center = -.36+.18*column;
-    float windscreen = step(.5,column-3.0)*float(kind==M_head);
+    if (uTrainDesign.w==1.) trim = 1.-smoothstep(-.246,-.224,local.y);
+    if (uTrainDesign.w==2.) trim = square(local.xy,vec2(0.,-.108),vec2(.503,.022));
+    float windows = uTrainDesign.x;
+    float spacing = .9/windows;
+    float column = clamp(floor((local.x+.45)/spacing),0.,windows-1.);
+    float center = (column+.5)*spacing-.45;
+    float windscreen = legacy && front ? step(.5,column-3.0) : 0.;
     vec2 q = vec2(local.x-center+(local.y-.05)*.13*windscreen,local.y-.068);
-    windowMask = rounded(q,vec2(.069,.119),.021)*wall;
-    if (kind==M_head && local.x>.471) {
-      windowMask = max(windowMask,rounded(vec2(local.z,local.y-.065),vec2(.335,.118),.035));
+    windowMask = rounded(q,vec2(uTrainDesign.y,.119),uTrainDesign.z)*wall;
+    if (endFace) {
+      float windshield = rounded(vec2(local.z,local.y-.065),vec2(.335,.118),.035);
+      if (legacy) windowMask = max(windowMask,windshield);
+      else if (uTrainFace!=${face.wedge}) windowMask = mix(windowMask,windshield,1.-wall);
     }
-    lamp = trainWindow();
-    lamp *= 1.-.81*windscreen;
-    base = mix(base,${glColor(color.train[3])},windowMask);
-    base *= mix(vec3(1.),lightMultiplier(lightStep(dot(n,uSun.xyz))),.29*uDaylight);
-    base += moonTint(n)*.067;
+    lamp = trainWindow()*(1.-.81*windscreen);
+    if (!legacy && endFace) {
+      vec3 faceNormal = normalize(cross(dFdx(p),dFdy(p)));
+      n = faceNormal * sign(dot(faceNormal,n));
+    }
+    float direct = lightStep(dot(n,uSun.xyz));
+    // 電柱と同じ 40 m 間隔。太陽へ延ばした先が柱に重なる時だけ影になる。
+    float toPole = max(0.,3.6-local.z*3.65)/max(.12,uSun.z);
+    float pole = p.x+uPolePhase+uSun.x*toPole;
+    float casts = smoothstep(.12,.24,uSun.z)*
+      (1.-smoothstep(10.3,10.9,6.35+local.y*6.15+uSun.y*toPole));
+    float stripe = 1.-smoothstep(.24,.66,abs(mod(pole+20.,40.)-20.));
+    direct *= 1.-stripe*casts*(1.-uLegacyTrain);
+    vec3 shading = mix(vec3(1.),lightMultiplier(direct),.29*uDaylight);
+    vec3 body = (uPaint[0]+vBase-${glColor(color.train[0])}) * (1.+.065*smoothstep(.25,.77,n.y));
+    vec3 bodyShade = max(body*shading+moonTint(n)*.067,uTrainFloor);
+    vec3 accent = legacy ? uPaint[1] : mix(uTrainPaint[0],uTrainPaint[1],smoothstep(.25,1.,uSun.w));
+    vec3 accentShade = max(accent*shading+moonTint(n)*.067,uTrainPaint[1]);
+    vec3 top = mix(uTrainPaint[2],uTrainPaint[2]*vec3(.69,.72,.82),uSun.w);
+    if (legacy) top = mix(uTrainPaint[2],vec3(.39,.43,.51),uSun.w);
+    base = mix(mix(bodyShade,accentShade,trim),top*shading+moonTint(n)*.067,roof);
+    base = mix(base,${glColor(color.train[3])}*shading+moonTint(n)*.067,windowMask);
+    if (uLegacyTrain>0.) {
+      vec3 oldPaint = mix(mix(body,uPaint[1],trim),top,roof);
+      oldPaint = mix(oldPaint,${glColor(color.train[3])},windowMask);
+      base = mix(base,oldPaint*shading+moonTint(n)*.067,uLegacyTrain);
+    }
     if (uClock>.43 && uClock<.72 && local.y>.29)
       base = rimLight(base,p,local,n,false,false);
     vec3 painted = mix(base,${glColor(color.train[4])},windowMask*lamp);
+    if (front && endFace && uLegacyTrain<1.) {
+      vec2 bulb = vec2(abs(local.z)-.245,local.y+.155);
+      if (uTrainFace==${face.flat}) bulb = vec2(local.z,local.y-.216);
+      if (uTrainFace==${face.wedge}) bulb = vec2(abs(local.z)-.18,local.y+.09);
+      float beam = rounded(bulb,vec2(.065,.045),.046)*smoothstep(.09,.75,uSun.w);
+      painted = mix(painted,${glColor(color.streetlight)},beam*(1.-uLegacyTrain));
+    }
     outColor = uPass==5 ? riverReflection(painted,p) : vec4(painted,1.);
     return;
   }
+  if (kind==M_roof && uTrainFace==${face.round} && distance(base,${glColor(color.roofs[3])})<.005)
+    base = ${glColor(color.walls[2])};
   vec3 painted;
   bool canopy = kind==M_canopy;
   bool leaves = kind==M_foliage || kind==M_shrub || canopy;
@@ -958,7 +1035,7 @@ void main() {
   if (kind==M_bore) painted = base*.58;
   if (uClock>.43 && uClock<.72 && (leaves || kind==M_roof))
     painted = rimLight(painted,p,local,n,leaves,kind==M_roof);
-  if (kind==M_trunk && uSun.w>.20 && abs(p.z-uTrainLights[1].y)<26.)
+  if (kind==M_trunk && uSun.w>.20)
     painted *= 1.+${glColor(color.train[4])}*windowSpill(p,n,24.);
   if (kind==M_wetField) {
     vec2 ripple = p.xz*vec2(.031,.15);

@@ -1,6 +1,7 @@
 import { geometry } from './geometry'
 import { wrap } from './palette'
 import * as shaders from './shaders'
+import { face, MAX_CARS, trains } from './trains'
 import type { View } from './view'
 import {
   COLUMNS,
@@ -59,6 +60,13 @@ const uniformNames = [
   'uGroundShadows',
   'uBore',
   'uTrainLights[0]',
+  'uTrainFace',
+  'uTrainDesign',
+  'uTrainPaint[0]',
+  'uTrainFloor',
+  'uTrainVisibility',
+  'uLegacyTrain',
+  'uPolePhase',
 ] as const
 
 class Program {
@@ -141,11 +149,11 @@ class Instances {
     )
   }
 
-  draw(program: Program, vertices = this.vertices) {
+  draw(program: Program, vertices = this.vertices, count = this.length) {
     const gl = this.gl
     gl.uniform1i(program.u.uCapacity, this.slots === 1 ? 0 : this.count)
     gl.bindVertexArray(this.vao)
-    gl.drawArraysInstanced(gl.TRIANGLES, 0, vertices, this.length)
+    gl.drawArraysInstanced(gl.TRIANGLES, 0, vertices, count)
   }
 }
 
@@ -174,10 +182,18 @@ export class Renderer {
   readonly bore = new Float32Array(2)
   private groundShadows = false
 
-  readonly train = new Float32Array(3 * INSTANCE_STRIDE)
-  readonly trainDetails = new Float32Array(6 * INSTANCE_STRIDE)
-  readonly wheels = new Float32Array(12 * INSTANCE_STRIDE)
-  readonly trainLights = new Float32Array(9)
+  trainStyle = 0
+  trainCount = 0
+  trainVisibility = 1
+  legacyTrain = 0
+  readonly trainFloor = new Float32Array(3)
+  polePhase = 0
+  readonly train = new Float32Array(MAX_CARS * INSTANCE_STRIDE)
+  readonly trainDetails = new Float32Array(MAX_CARS * 3 * INSTANCE_STRIDE)
+  readonly roofGear = new Float32Array(MAX_CARS * INSTANCE_STRIDE)
+  readonly pantographs = new Float32Array(MAX_CARS * INSTANCE_STRIDE)
+  readonly wheels = new Float32Array(MAX_CARS * 4 * INSTANCE_STRIDE)
+  readonly trainLights = new Float32Array(MAX_CARS * 4)
   readonly birds = new Float32Array(9 * INSTANCE_STRIDE)
 
   private readonly skyProgram: Program
@@ -188,6 +204,11 @@ export class Renderer {
   private readonly lines: Instances
   private readonly trainBatch: Instances
   private readonly trainShadowBatch: Instances
+  private readonly trainEndsBatch: Instances
+  private readonly trainEndsShadowBatch: Instances
+  private readonly ventBatch: Instances
+  private readonly coolerBatch: Instances
+  private readonly pantographBatch: Instances
   private readonly trainDetailBatch: Instances
   private readonly wheelBatch: Instances
   private readonly birdBatch: Instances
@@ -239,17 +260,31 @@ export class Renderer {
       (mesh, i) => new Instances(gl, mesh, instanceCapacities[i], RING),
     )
     this.lines = new Instances(gl, undefined, LINE_CAPACITY, RING, LINE_STRIDE)
-    this.trainBatch = new Instances(gl, geometry.train, 3, 1)
-    this.trainShadowBatch = new Instances(
+    this.trainBatch = new Instances(gl, geometry.train, MAX_CARS, 1)
+    const trainMesh = (mesh: Float32Array) =>
+      new Instances(
+        gl,
+        mesh,
+        MAX_CARS,
+        1,
+        INSTANCE_STRIDE,
+        this.trainBatch.buffer,
+      )
+    this.trainShadowBatch = trainMesh(geometry.trainShadow)
+    this.trainEndsBatch = trainMesh(geometry.trainEnds)
+    this.trainEndsShadowBatch = trainMesh(geometry.trainEndsShadow)
+    this.trainDetailBatch = new Instances(gl, geometry.box, MAX_CARS * 3, 1)
+    this.ventBatch = new Instances(gl, geometry.vents, MAX_CARS, 1)
+    this.coolerBatch = new Instances(
       gl,
-      geometry.trainShadow,
-      3,
+      geometry.coolers,
+      MAX_CARS,
       1,
       INSTANCE_STRIDE,
-      this.trainBatch.buffer,
+      this.ventBatch.buffer,
     )
-    this.trainDetailBatch = new Instances(gl, geometry.box, 6, 1)
-    this.wheelBatch = new Instances(gl, geometry.wheel, 12, 1)
+    this.pantographBatch = new Instances(gl, geometry.pantograph, MAX_CARS, 1)
+    this.wheelBatch = new Instances(gl, geometry.wheel, MAX_CARS * 4, 1)
     this.birdBatch = new Instances(gl, geometry.bird, 9, 1)
     this.skyVao = gl.createVertexArray()!
 
@@ -452,21 +487,56 @@ export class Renderer {
     gl.uniform1f(u.uFarShadows, Number(!this.farShadows))
     gl.uniform1f(u.uReflections, Number(this.reflections))
     gl.uniform1f(u.uGroundShadows, Number(this.groundShadows))
-    gl.uniform3fv(u['uTrainLights[0]'], this.trainLights)
+    gl.uniform4fv(u['uTrainLights[0]'], this.trainLights)
+    gl.uniform1f(
+      u.uTrainVisibility,
+      program === this.objectProgram && pass === 3 ? 1 : this.trainVisibility,
+    )
+    const train = trains[this.trainStyle]
+    gl.uniform1i(u.uTrainFace, train.face)
+    gl.uniform4fv(u.uTrainDesign, train.design)
+    gl.uniform3fv(u['uTrainPaint[0]'], train.paint)
+    gl.uniform3fv(u.uTrainFloor, this.trainFloor)
+    gl.uniform1f(u.uLegacyTrain, this.legacyTrain)
+    gl.uniform1f(u.uPolePhase, this.polePhase)
   }
 
   private drawTrain(pass: number) {
+    const count = this.trainCount
+    if (count === 0) return
     const gl = this.gl
     const program = this.objectProgram
     gl.uniform2fv(program.u.uBore, this.bore)
-    const body =
-      pass === 1 && this.groundShadows ? this.trainShadowBatch : this.trainBatch
-    body.draw(program, pass === 3 ? 6 : undefined)
+    gl.uniform1f(program.u.uTrainVisibility, this.trainVisibility)
+    const train = trains[this.trainStyle]
+    const ends = train.face === face.round || train.face === face.wedge
+    const ground = pass === 1 && this.groundShadows
+    const body = ends
+      ? ground
+        ? this.trainEndsShadowBatch
+        : this.trainEndsBatch
+      : ground
+        ? this.trainShadowBatch
+        : this.trainBatch
+    body.draw(program, pass === 3 ? 6 : body.vertices, count)
     if (pass === 0 || pass === 5) {
-      this.trainDetailBatch.draw(program)
-      this.wheelBatch.draw(program)
+      this.trainDetailBatch.draw(
+        program,
+        this.trainDetailBatch.vertices,
+        count * 3,
+      )
+      this.wheelBatch.draw(program, this.wheelBatch.vertices, count * 4)
+    }
+    if (pass !== 3) {
+      if (train.roofGear === 'vents')
+        this.ventBatch.draw(program, this.ventBatch.vertices, count)
+      if (train.roofGear === 'coolers')
+        this.coolerBatch.draw(program, this.coolerBatch.vertices, count)
+      if (train.pantographs !== 0 && this.legacyTrain < 1)
+        this.pantographBatch.draw(program, this.pantographBatch.vertices, count)
     }
     gl.uniform2f(program.u.uBore, 0, 0)
+    gl.uniform1f(program.u.uTrainVisibility, 1)
   }
 
   private drawWater(view: View) {
@@ -526,9 +596,15 @@ export class Renderer {
           ? -4000
           : offset
     }
-    this.trainBatch.update(0, this.train)
-    this.trainDetailBatch.update(0, this.trainDetails)
-    this.wheelBatch.update(0, this.wheels)
+    if (this.trainCount > 0) {
+      this.trainBatch.update(0, this.train)
+      this.trainDetailBatch.update(0, this.trainDetails)
+      this.wheelBatch.update(0, this.wheels)
+      const train = trains[this.trainStyle]
+      if (train.roofGear) this.ventBatch.update(0, this.roofGear)
+      if (train.pantographs !== 0 && this.legacyTrain < 1)
+        this.pantographBatch.update(0, this.pantographs)
+    }
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadowTarget)
     gl.activeTexture(gl.TEXTURE0)

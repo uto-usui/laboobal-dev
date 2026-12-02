@@ -90,6 +90,13 @@ export class View {
     m[15] = forwardTranslation
   }
 
+  screenX(x: number, y: number, z: number) {
+    const m = this.matrix
+    const local = x - this.x
+    const depth = m[3] * local + m[7] * y + m[11] * z + m[15]
+    return 0.5 + (m[0] * local + m[8] * z + m[12]) / (2 * depth)
+  }
+
   keepHeadInView(x: number, y: number, z: number) {
     const m = this.matrix
     const local = x - this.x
