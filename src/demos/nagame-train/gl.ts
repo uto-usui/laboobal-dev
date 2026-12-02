@@ -51,6 +51,7 @@ const uniformNames = [
   'uCloud[0]',
   'uGusts[0]',
   'uWave',
+  'uSea',
   'uSections[0]',
   'uHeights',
   'uGrid',
@@ -184,6 +185,9 @@ export class Renderer {
   readonly climate = new Float32Array(3)
   readonly cloud = new Float32Array(12)
   readonly wave = new Float32Array(4)
+  seaTime = 0
+  seaCloudPhase = 0
+  seaCloudShade = 0
   readonly gusts = new Float32Array(12)
   phase = 0
   townEvening = 0
@@ -712,6 +716,13 @@ export class Renderer {
     gl.clear(gl.DEPTH_BUFFER_BIT)
     gl.enable(gl.DEPTH_TEST)
     this.uniforms(this.terrainProgram, view, 0)
+    gl.uniform4f(
+      this.terrainProgram.u.uSea,
+      wrap(view.x, 4096),
+      this.seaTime,
+      this.seaCloudPhase,
+      this.seaCloudShade,
+    )
     gl.bindVertexArray(this.terrainVao)
     gl.drawElements(gl.TRIANGLES, this.terrainIndexCount, gl.UNSIGNED_SHORT, 0)
     if (this.climate[1] > 0) this.drawSeaReflection(view)

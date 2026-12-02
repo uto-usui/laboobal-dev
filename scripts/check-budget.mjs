@@ -30,8 +30,8 @@ const BUDGET = {
   // 上の分け方に収まらないデモ。ライブラリがデモのチャンクに入っているもの
   demoOverride: {
     // 5 場面と 5 種の編成に、天気、雲の影と入り江のカーブ、夕方の山の映り込み、地方ごとの配分が加わる。
-    // 51.4 KB（2026-12-03）。lil-gui は設定を開いたときに読む。
-    'nagame-train': 52,
+    // 広く見える海の浅瀬、沖の霞、うねり、きらめき。53.5 KB（2026-12-03）。lil-gui は設定を開いたときに読む。
+    'nagame-train': 54,
     // ScrollTrigger。45.3
     'tweenmax-visual-range-animation-class': 52,
     // lil-gui、WGSL の格子の流体と冠毛。22.9（2026-11-19）

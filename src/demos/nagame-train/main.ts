@@ -586,6 +586,8 @@ class Scenery {
     renderer.wave[1] = wrap(at / 1.6, 1)
     renderer.wave[2] = wrap(at * 0.0132, TWO_PI)
     renderer.wave[3] = wrap(at * 0.0292, TWO_PI)
+    // 14 秒のうねりと 4 秒のきらめきの区切りは、どちらも距離から引く。
+    renderer.seaTime = wrap(s / EVENT_SPEED, 1400)
     for (let i = 0; i < 3; i++) {
       const input = i * 3
       const output = i * 4
@@ -619,13 +621,21 @@ class Scenery {
           this.weatherFrom[i] + (weather[i] - this.weatherFrom[i]) * blend
     }
     weather[2] = ((route.seed >>> 0) % 997) / 997
-    weather[3] = wrap(-s / 38_000 - this.windTime * 0.0048, 2.3)
+    const cloudPhase = -s / 38_000
+    weather[3] = wrap(cloudPhase - this.windTime * 0.0048, 2.3)
+    renderer.seaCloudPhase = wrap(cloudPhase, 2.3)
+    const cloudShade =
+      weather[0] *
+      (0.1 + 0.08 * smooth((renderer.sun[1] - 0.23) / 0.5)) *
+      (1 - smooth(renderer.sun[3] / 0.4))
+    renderer.seaCloudShade = this.pacing.cloudShadows ? cloudShade : 0
     // 0.1 は色相の 6° に当たる。三つの重みは別々に引く。
     climate[0] = regionalBias(route.seed, s, 223) * 0.1
     climate[1] =
       Number(renderer.reflections) *
       (this.config.scene ? 1 : smooth((s - 300) / 210)) *
       smooth((coastal - 0.55) / 0.4) *
+      (1 - smooth((Math.max(view.frame[0], view.middle) - 0.07) / 0.43)) *
       smooth((renderer.phase - 0.46) / 0.08) *
       (1 - smooth((renderer.phase - 0.635) / 0.078))
     climate[2] = 0
@@ -655,9 +665,7 @@ class Scenery {
       cloud[10] = shape > 0.55 ? 118 : 0
       cloud[11] = 112
       climate[2] =
-        weather[0] *
-        (0.1 + 0.08 * smooth((renderer.sun[1] - 0.23) / 0.5)) *
-        (1 - smooth(renderer.sun[3] / 0.4)) *
+        cloudShade *
         smooth((s - event.start) / 105) *
         smooth((event.end - s) / 105)
     }

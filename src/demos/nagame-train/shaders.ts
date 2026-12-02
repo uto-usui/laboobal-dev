@@ -73,18 +73,18 @@ vec2 turn(vec2 p, float angle) {
   return vec2(c*p.x - s*p.y, s*p.x + c*p.y);
 }
 
+float gustForce(vec2 p, vec4 g) {
+  if (g.w==0.) return 0.;
+  float delta = length(p-g.xy)-g.z*27.;
+  return exp(-delta*delta/112.)*max(0.,1.-g.z/3.)*g.w;
+}
+
 float breeze(vec2 p) {
   float band = sin(p.x*.031 - p.y*.073 + uWind.x);
   float second = sin(p.x*-.024 + p.y*.041 + uWind.y);
   float third = sin(p.x*.063 - p.y*.043 + uWind.z);
   float wind = .48*band + .32*second + .20*third;
-  for (int i = 0; i < 3; i++) {
-    vec4 g = uGusts[i];
-    if (g.w==0.) continue;
-    float delta = length(p - g.xy) - g.z*27.;
-    wind += exp(-delta*delta/112.) * max(0., 1.-g.z/3.) * g.w;
-  }
-  return wind;
+  return wind+gustForce(p,uGusts[0])+gustForce(p,uGusts[1])+gustForce(p,uGusts[2]);
 }
 
 vec3 regionalGreen(vec3 base) {
@@ -94,22 +94,33 @@ vec3 regionalGreen(vec3 base) {
   return vec3(low+max(-side,0.),base.g,low+max(side,0.));
 }
 
-vec3 cloudShade(vec3 base, vec2 p) {
+float cloudOval(vec2 p, vec4 oval, vec2 drift) {
+  if (oval.z==0.) return 0.;
+  float edge = clamp(2.*(1.-length((p-oval.xy-drift)/oval.zw)),0.,1.);
+  // 半径の外側半分で薄め、中央はゆるい傾きを保つ。
+  float bend = max(0.,.14-min(edge,1.-edge));
+  return (edge+sign(.5-edge)*bend*bend/.28-.07)/.86;
+}
+
+vec3 cloudTransmission(float shade) {
+  return 1.-shade*vec3(1.05,1.,.92);
+}
+
+vec3 cloudShade(vec3 base, vec2 p, float sway) {
   if (uClimate.z==0.) return base;
-  float shade = 0.;
+  vec2 drift = sway*vec2(-.39,.92);
+  float shade = max(cloudOval(p,uCloud[0],drift),
+    max(cloudOval(p,uCloud[1],drift),cloudOval(p,uCloud[2],drift)));
+  return base*cloudTransmission(uClimate.z*shade);
+}
+
+vec3 cloudShade(vec3 base, vec2 p) {
   // 木や穂波と同じ風を読み、影の縁をわずかに動かす。
-  float sway = .48*breeze(uCloud[0].xy);
-  for (int i=0; i<3; i++) {
-    vec4 oval = uCloud[i];
-    if (oval.z==0.) continue;
-    vec2 q = (p-oval.xy-sway*vec2(-.39,.92))/oval.zw;
-    float edge = clamp(2.*(1.-length(q)),0.,1.);
-    // 半径の外側半分で薄め、中央はゆるい傾きを保つ。
-    float bend = max(0.,.14-min(edge,1.-edge));
-    float rounded = (edge+sign(.5-edge)*bend*bend/.28-.07)/.86;
-    shade = max(shade,rounded);
-  }
-  return base*(1.-uClimate.z*shade*vec3(1.05,1.,.92));
+  return uClimate.z==0. ? base : cloudShade(base,p,.48*breeze(uCloud[0].xy));
+}
+
+float thinCloudCenter(float id, float phase) {
+  return mod(.50+id*.54+uWeather.z*.34+phase,2.3)-.65;
 }
 
 vec3 horizon() {
@@ -150,6 +161,16 @@ vec3 skyColor(float y) {
 vec3 horizonMist() {
   float evening = smoothstep(.23,.78,uSun.w) * (1.-smoothstep(.85,1.,uSun.w));
   return mix(uColor[1], uColor[2], evening*.72);
+}
+
+vec3 skyAir(vec2 uv, float rise, float facing) {
+  float line = uFrame.y;
+  vec3 sky = mix(horizonMist(), skyColor(rise), smoothstep(line-.02,line+.025,uv.y));
+  return scattered(sky,facing,exp(-rise*4.5)*(1.-uFrame.x));
+}
+
+float skyRise(float y) {
+  return max(0.,(y-uFrame.y)/max(.2,1.-uFrame.y));
 }
 
 float haze(vec3 p) {
@@ -233,6 +254,13 @@ vec3 highRidges(vec3 painted, vec2 uv) {
     painted = mix(painted, top, high);
   }
   return painted;
+}
+
+vec3 skyBackdrop(vec3 sky, vec2 uv, float edge, float coastal) {
+  sky = mix(sky,inlandMist(),(1.-coastal)*(1.-smoothstep(edge,edge+mistWidth,uv.y)));
+  float crest = mix(uFrame.y,.864,uFrame.x);
+  float foot = mix(edge,min(crest,edge-.018),coastal);
+  return ridges(sky,uv,foot,crest,coastal,0.);
 }
 
 vec3 applyHaze(vec3 base, vec3 p, vec2 uv) {
@@ -326,7 +354,7 @@ vec3 thinClouds(vec3 sky, vec2 uv, float rise) {
     float id = float(i);
     float order = fract(uWeather.z+id*.37);
     // 折り返す両端では、縦長の画面でも雲が縁の外にある。
-    float center = mod(.50+id*.54+uWeather.z*.34+uWeather.w,2.3)-.65;
+    float center = thinCloudCenter(id,uWeather.w);
     float y = .17+id*.21+order*.13;
     vec2 q = vec2((uv.x-center)*max(.69,uScreen.z/uScreen.w/1.6),rise-y);
     q /= vec2(.19+.085*order,.039+.034*order);
@@ -366,10 +394,8 @@ void main() {
     return;
   }
   float line = uFrame.y;
-  float rise = max(0., (vUv.y-line)/max(.2, 1.-line));
-  vec3 sky = skyColor(rise);
-  sky = mix(horizonMist(), sky, smoothstep(line-.02, line+.025, vUv.y));
-  sky = scattered(sky,facingDisk(vUv.x),exp(-rise*4.5)*(1.-uFrame.x));
+  float rise = skyRise(vUv.y);
+  vec3 sky = skyAir(vUv,rise,facingDisk(vUv.x));
 
   float moon = moonLight();
   float diskY = line + mix(.073, .29, moon) + .28*smoothstep(.27, .76, uSun.y);
@@ -383,11 +409,7 @@ void main() {
     sky = thinClouds(sky,vUv,rise);
   float edge = terrainEdge(vUv.x, ${SEA_LEVEL});
   float coastal = uFrame.w*(1.-uFrame.x);
-  if (coastal < 1. && vUv.y < edge+mistWidth)
-    sky = mix(sky,inlandMist(),(1.-coastal)*(1.-smoothstep(edge,edge+mistWidth,vUv.y)));
-  float crest = mix(line, .864, uFrame.x);
-  float foot = mix(edge,min(crest,edge-.018),coastal);
-  sky = highRidges(ridges(sky, vUv, foot, crest, coastal, 0.),vUv);
+  sky = highRidges(skyBackdrop(sky,vUv,edge,coastal),vUv);
   ivec2 p = ivec2(gl_FragCoord.xy) & ivec2(3);
   sky += (bayer[p.y*4+p.x]/16.-.46875)/255.;
   outColor = vec4(sky, 1.);
@@ -397,6 +419,10 @@ void main() {
 const sectionOffsets = /* glsl */ `
 uniform float uSections[${RING}];
 float sectionX(int slot) { return uSections[slot]; }
+`
+
+const seaUniform = /* glsl */ `
+uniform vec4 uSea;
 `
 
 const surfaceRows = rows.map((u) => u.toFixed(2)).join(',')
@@ -551,7 +577,7 @@ vec2 ontoGround(vec3 p, out float stretch) {
 
 `
 
-export const terrainVertex = /* glsl */ `${header}${frame}${sectionOffsets}${surfaceGrid}
+export const terrainVertex = /* glsl */ `${header}${frame}${sectionOffsets}${surfaceGrid}${seaUniform}
 layout(location=0) in vec3 aPosition;
 layout(location=1) in vec4 aLand;
 layout(location=2) in float aRelief;
@@ -560,6 +586,9 @@ out vec3 vPosition;
 out vec4 vLand;
 out vec2 vRelief;
 out vec3 vSlopeNormal;
+flat out float vCloudSway;
+flat out vec4 vSeaCloud;
+out vec4 vSeaSky;
 
 vec3 slopeNormal(int slot) {
   int vertex = gl_VertexID % ${TERRAIN_VERTICES};
@@ -583,6 +612,19 @@ vec3 slopeNormal(int slot) {
   return normalize(vec3((across*dz-dy)/dx,1.,-across));
 }
 
+vec4 seaCloud() {
+  if (uPass!=0 || uSea.w==0. || uClimate.z>0. || uFrame.w<=.55)
+    return vec4(0.);
+  // 空の薄雲を海の上の高さに置き、太陽から海面へ投影する。
+  float height = 84.;
+  float z = 115.;
+  vec4 cloud = uView*vec4(0.,height,z,1.);
+  float ndcX = 2.*thinCloudCenter(1.,uSea.z)-1.;
+  float x = (ndcX*cloud.w-cloud.x)/(uView[0].x-ndcX*uView[0].w);
+  vec2 center = vec2(x,z)-uSun.xz*(height-float(${SEA_LEVEL}))/max(.23,uSun.y);
+  return vec4(center,138.,124.);
+}
+
 void main() {
   int slot = gl_VertexID / ${TERRAIN_VERTICES};
   float origin = sectionX(slot);
@@ -591,18 +633,35 @@ void main() {
   vLand = aLand;
   float woodland = floor(aRelief*.5);
   vRelief = vec2(aRelief-2.*woodland,woodland/255.);
+  vCloudSway = uPass==0 && uClimate.z>0. ? .48*breeze(uCloud[0].xy) : 0.;
+  vSeaCloud = seaCloud();
   vSlopeNormal = uGroundShadows>0. && uPass==0 && abs(origin)<3800.
     ? slopeNormal(slot) : vec3(0.,1.,0.);
   gl_Position = abs(origin)>3800. ? vec4(2,2,2,1) : uView*vec4(vPosition,1);
+  vSeaSky = vec4(0.);
+  if (uPass==0 && uFrame.w>.55 && max(uFrame.x,uMiddle)>.07) {
+    // 霞はゆっくり変わるので頂点で求める。海の端には空の裾と同じ色を渡す。
+    float depth = aLand.x-3.;
+    if (depth>18.)
+      vSeaSky.a = max(smoothstep(24.,750.,depth),.86*haze(vPosition)*smoothstep(18.,210.,depth));
+    if (vPosition.z>535.) {
+      vec2 uv = .5+.5*gl_Position.xy/gl_Position.w;
+      vSeaSky.rgb = skyBackdrop(skyAir(uv,skyRise(uv.y),facingDisk(uv.x)),uv,
+        terrainEdge(uv.x,${SEA_LEVEL}),uFrame.w*(1.-uFrame.x));
+    }
+  }
 }
 `
 
 // 低い構えで線路の陰に隠れる光は、見えている路肩にも落とす。
-export const terrainFragment = /* glsl */ `${header}${frame}${shadows}${riverLight}
+export const terrainFragment = /* glsl */ `${header}${frame}${shadows}${riverLight}${seaUniform}
 in vec3 vPosition;
 in vec4 vLand;
 in vec2 vRelief;
 in vec3 vSlopeNormal;
+flat in float vCloudSway;
+flat in vec4 vSeaCloud;
+in vec4 vSeaSky;
 uniform int uPass;
 out vec4 outColor;
 vec3 trainLight(vec3 p) {
@@ -653,6 +712,40 @@ float headlightPool(vec2 p) {
   return .20*power;
 }
 
+float reflectionOval(vec2 uv, float wind, float scale, float reach, float k) {
+  float center = uFrame.y-.032-.129*k*k*reach;
+  float side = uFrame.z+(.012*sin(k*12.6+uWave.x)+.009*wind)*scale;
+  vec2 ellipse = (uv-vec2(side,center))/vec2((.013+.081*k)*scale,(.0016+.0067*k*k)*reach);
+  return 1.-smoothstep(.69,1.06,dot(ellipse,ellipse));
+}
+
+float reflectionBand(vec2 uv, float below, float wind, float scale) {
+  float reach = mix(1.19,.60,smoothstep(.21,.83,uSun.y));
+  // 高さの前後にある二つの楕円だけが、この画素まで届く。
+  float index = min(5.,floor(6.*sqrt(max(0.,(below-.032)/(.129*reach)))));
+  return max(reflectionOval(uv,wind,scale,reach,index/6.),
+    reflectionOval(uv,wind,scale,reach,(index+1.)/6.));
+}
+
+float seaGlint(vec2 position, float footprint) {
+  vec2 grid = position/vec2(8.,5.);
+  vec2 cell = floor(grid);
+  cell.x = mod(cell.x,512.);
+  // 区画ごとに点灯の時刻をずらし、次の点は別の場所に出す。
+  float time = uSea.y+4.*fract(dot(cell,vec2(.618,.414)));
+  float cycle = mod(floor(time*.25),350.);
+  vec3 key = fract(vec3(cell,cycle)*vec3(.1031,.1030,.0973)+uWeather.z);
+  key += dot(key,key.yxz+33.33);
+  key = fract((key.xxy+key.yzz)*key.zyx);
+  float age = mod(time,4.);
+  float life = mix(.5,1.45,key.z);
+  float light = smoothstep(0.,.16,age)*(1.-smoothstep(.24,life,age))*step(.61,fract(key.z*15.71));
+  if (light==0.) return 0.;
+  vec2 offset = (fract(grid)-mix(vec2(.18,.23),vec2(.82,.77),key.xy))/vec2(.091,.069);
+  float size = dot(offset,offset);
+  return light*(1.-smoothstep(.25,1.+footprint,size))/(1.+footprint);
+}
+
 void main() {
   vec3 p = vPosition;
   vec2 uv = gl_FragCoord.xy*uScreen.xy;
@@ -684,6 +777,7 @@ void main() {
   vec3 landHorizon = mix(air,mix(uHills[0],uColor[2],.32),coastal);
   float feather = clamp(fwidth(p.x/1.6)*.45,.016,.19);
   vec3 painted = vec3(0.);
+  float skyMix = 0.;
   if (coast < 6. || u <= 7.) {
     vec3 n = normalize(uGroundShadows>0. ? vSlopeNormal : groundNormal);
     float variation = sin(p.x*.0132 + uWave.z + u*.035) + .36*sin(p.x*.0292 + uWave.w - u*.019);
@@ -729,49 +823,106 @@ void main() {
     vec3 landMist = mix(mist(uv), landHorizon,
       smoothstep(130., 540., p.z)*(1.-uFrame.x));
     float fog = haze(p);
-    soil = mix(cloudShade(soil,p.xz), landMist, fog);
+    soil = mix(cloudShade(soil,p.xz,vCloudSway), landMist, fog);
     if (uTownEvening>0.) soil = townPool(soil,pool*(1.-fog));
     painted = mix(soil, uColor[2], .22*seam);
   }
   if (coast > -3. && u > 7.) {
-    float depth = max(0., coast);
+    float depth = max(0.,coast-3.);
     float below = uFrame.y - uv.y;
-    float wind = breeze(p.xz);
-    float swell = .007*sin(4.*uv.x + uWave.x) + wind*.003;
-    float first = 1.-smoothstep(.012,.041,abs(below-.073+swell));
-    float second = 1.-smoothstep(.016,.051,abs(below-.137-swell*.76));
+    float seaView = smoothstep(.55,.95,uFrame.w);
+    float openWater = seaView*smoothstep(.07,.50,max(uFrame.x,uMiddle));
+    float seaCover = smoothstep(-3.,6.,coast);
+    skyMix = openWater*seaCover*smoothstep(590.,885.,p.z);
+    if (skyMix==1.) {
+      outColor = vec4(highRidges(vSeaSky.rgb,uv),1.);
+      return;
+    }
+    float viewScale = uScreen.w/uScreen.z;
     float along = smoothstep(.035,.192,below);
     vec3 sea = mix(${glColor(color.sea[0])}, ${glColor(color.sea[1])}, along);
     vec3 nightSea = mix(${glColor(color.nightSea[0])}, ${glColor(color.nightSea[1])}, along);
     sea = mix(sea,nightSea,uSun.w);
     float facing = facingDisk(uv.x);
     sea = scattered(sea,facing,(1.-smoothstep(.015,.22,below))*.46);
-    float band = max(first,second) * (.026+.062*facing) * mix(1.,.48,uSun.w);
-    sea = mix(sea,uColor[3],band*smoothstep(.04,.59,uSun.z));
+    float towardDisk = smoothstep(.04,.59,uSun.z);
+    float glints = 0.;
+    if (towardDisk > 0. && openWater < 1.) {
+      float wind = breeze(p.xz);
+      float swell = .007*sin(4.*uv.x+uWave.x)+wind*.003;
+      float first = 1.-smoothstep(.012,.041,abs(below-.073+swell));
+      float second = 1.-smoothstep(.016,.051,abs(below-.137-swell*.76));
+      float band = max(first,second)*(.026+.062*facing)*mix(1.,.48,uSun.w);
+      sea = mix(sea,uColor[3],band*towardDisk*(1.-openWater));
+      if (below>.030 && below<.196 && abs(uv.x-uFrame.z)<.15*viewScale)
+        glints = reflectionBand(uv,below,wind,viewScale)*(1.-openWater);
+    }
     // 内陸から見た地形の奥は、手前の陸と同じ霞へつなぐ。
     float distantLand = smoothstep(500.,720.,u-coast)*(1.-uFrame.x);
     vec3 water = mix(sea, landHorizon, distantLand);
     water = mix(water,scattered(uColor[2],facing,1.-distantLand),mix(.24,.22,distantLand)*seam);
 
-    float glints = 0.;
-    float viewScale = uScreen.w/uScreen.z;
-    float reach = mix(1.19,.60,smoothstep(.21,.83,uSun.y));
-    if (abs(uv.x-uFrame.z) < .15*viewScale) {
-      for (int i = 0; i < 7; i++) {
-        float k = float(i)/6.;
-        float center = uFrame.y-.032-.129*k*k*reach;
-        float side = uFrame.z + (.012*sin(float(i)*2.1+uWave.x) + .009*wind)*viewScale;
-        vec2 ellipse = (uv-vec2(side,center)) / vec2((.013+.081*k)*viewScale, (.0016+.0067*k*k)*reach);
-        glints = max(glints, 1.-smoothstep(.69, 1.06, dot(ellipse,ellipse)));
-      }
-    }
     float path = smoothstep(.08,.59,uSun.z)*mix(uDaylight*.93,.43,uSun.w)*(1.-uFrame.x);
     vec3 shine = mix(mix(uColor[3],${glColor(color.sea[2])},.31),uColor[3]*vec3(.68,.82,1.),uSun.w);
     // 水平線に近い光ほど薄くなる、光の道の形を保つ。
     float distanceFade = 1.-max(1.-smoothstep(.025,.098,below),smoothstep(575.,1130.,p.z))*(1.-uFrame.x);
-    water += (shine-sea)*glints*path*smoothstep(0., 12.,depth)*distanceFade*(1.-distantLand);
+    water += (shine-sea)*glints*path*smoothstep(0.,12.,coast)*distanceFade*(1.-distantLand);
+    bool seaDetail = uReflections>0. && depth<460.;
+    if (seaView>0. && (depth<20. || seaDetail)) {
+      float x = p.x+uSea.x;
+      float bend = sin(x*.024543693+uWeather.z*6.2831853);
+      float shallowEnd = 14.+6.*bend;
+      float detail = seaView*mix(.12,1.,openWater)*(1.-distantLand);
+      if (depth<20.) {
+        // 岬を水面色で覆う区間では、一定にした coast に浅瀬の色がたまらないようにする。
+        float shallowDepth = mix(depth,20.,lowHeadland*smoothstep(6.,12.,coast));
+        float shallows = 1.-smoothstep(0.,shallowEnd,shallowDepth);
+        vec3 shallowTint = max(vec3(0.),uColor[1]-sea)*vec3(.14,.28,.06);
+        shallowTint += sea*vec3(.021,.063,-.016);
+        water += shallowTint*shallows*detail*mix(1.,.42,uSun.w);
+      }
+      if (seaDetail) {
+        float time = uSea.y*(6.2831853/14.);
+        float shorePhase = depth*.146+.55*bend+time;
+        // x の係数は 4096 m で一周の整数倍にして、座標の折り返しを隠す。
+        float seaPhase = p.z*.146-x*.012271846+time
+          +.55*sin(x*.006135923+p.z*.005+uWeather.z*17.);
+        float shoreWave = sin(shorePhase)*(1.-smoothstep(.30,1.4,fwidth(shorePhase)));
+        float seaWave = sin(seaPhase)*(1.-smoothstep(.30,1.4,fwidth(seaPhase)));
+        // 波の間隔を保ったまま、浅瀬から 48 m かけて沖の向きへ移す。
+        float wave = mix(shoreWave,seaWave,smoothstep(shallowEnd,shallowEnd+48.,depth));
+        float lengthwise = .5+.5*sin(x*.05522331+p.z*.027+uWeather.z*13.);
+        float breaks = smoothstep(.11,.82,lengthwise);
+        float fade = smoothstep(5.,16.,depth)*(1.-smoothstep(105.,430.,depth));
+        water *= 1.+.0145*wave*breaks*fade*detail;
+        float dusk = duskLight();
+        float moon = moonLight();
+        float reach = mix(mix(.46,.24,dusk),.20,moon);
+        float side = 1.-smoothstep(0.,reach,abs(uv.x-uFrame.z)/viewScale);
+        if (side>0.) {
+          float power = side*mix(mix(.24,.75,dusk)*uDaylight,.30,moon);
+          float footprint = fwidth(p.z)*1.3;
+          float grain = seaGlint(vec2(x,p.z),footprint);
+          water += max(vec3(0.),shine-sea)*grain*power*detail
+            *smoothstep(2.,18.,depth)*(1.-smoothstep(105.,460.,depth));
+        }
+      }
+    }
+    if (uClimate.z>0. || vSeaCloud.z>0.) {
+      // 低い構えでは水面近くを長く見通すため、沖へ向かうほど影が霞に溶ける。
+      float visibility = (1.-haze(p))*exp(-depth*mix(.017,.004,openWater));
+      vec3 shadow = vSeaCloud.z>0.
+        ? water*cloudTransmission(uSea.w*cloudOval(p.xz,vSeaCloud,vec2(0.)))
+        : cloudShade(water,p.xz,vCloudSway);
+      water = mix(water,shadow,visibility);
+    }
+    if (openWater>0.) {
+      // 霞に空の色を含め、日中の海は遠くほど明るくする。
+      vec3 sky = mix(skyAir(uv,0.,facing),inlandMist(),(1.-coastal)*(1.-.82*uSun.w));
+      water = mix(water,sky,vSeaSky.a*openWater);
+    }
     if (uWeather.y>0.) water = mix(water,mist(uv),haze(p)*uWeather.y*.7);
-    painted = mix(painted, water, smoothstep(-3.,6.,coast));
+    painted = mix(painted,water,seaCover);
   }
   // 内陸で遠くの海面が見える角度でも、その手前から同じ霞につなぐ。
   if (coastal < 1. && (coast > -240. || uv.y > edge-mistWidth)) {
@@ -780,6 +931,7 @@ void main() {
     farMist *= mix(1.,smoothstep(145.,510.,p.z),max(relief,max(uMiddle,float(tunnel))));
     painted = mix(painted,air,max(farMist,inlandFade));
   }
+  painted = mix(painted,vSeaSky.rgb,skyMix);
   float frontRidge = relief*(1.-smoothstep(210.,520.,p.z));
   outColor = vec4(mix(highRidges(painted,uv),painted,frontRidge),1.);
 }
