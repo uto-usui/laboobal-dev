@@ -1,3 +1,4 @@
+import { houseType, regionalBias, roofIndex } from './region.ts'
 import { color, smooth, wrap } from './palette.ts'
 import {
   type Crossing,
@@ -1034,7 +1035,9 @@ export class SectionGenerator {
     const { route, data } = this
     const x = s - index * SECTION
     const seed = route.seed
-    const type = building ? 4 : Math.floor(hash(seed, cell, lane + 6) * 4)
+    const type = building
+      ? 4
+      : houseType(hash(seed, cell, lane + 6), regionalBias(seed, s, 222))
     const key = hash(seed, cell, lane + 7)
     const yaw = (hash(seed, cell, lane + 8) - 0.5) * 0.58
     const roofKey = hash(seed, cell, lane + 9)
@@ -1044,10 +1047,7 @@ export class SectionGenerator {
     // 位相の異なる二組にして、同じ列で隣り合う壁色が重ならないようにする。
     const wall =
       color.walls[wrap(cell + rowParity(lane), 2) === 0 ? 1 : key < 0.5 ? 0 : 2]
-    const roof =
-      color.roofs[
-        roofKey < 1 / 12 ? 3 : roofKey < 0.19 ? 0 : roofKey < 0.65 ? 1 : 2
-      ]
+    const roof = color.roofs[roofIndex(roofKey, regionalBias(seed, s, 221))]
     data.add(
       shape.box,
       x,

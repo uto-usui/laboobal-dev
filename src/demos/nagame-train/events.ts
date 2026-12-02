@@ -1,5 +1,6 @@
 import { DAY_DISTANCE, timeOfDay, wrap } from './palette.ts'
 import { hash, type Route, type RouteStart } from './route.ts'
+import { cloudAt } from './weather.ts'
 
 // 最速のふだんの走行を基準に、離す距離と動きの秒数を決める。
 export const EVENT_SPEED = 15
@@ -19,7 +20,8 @@ export const eventKinds = [
   'meteor',
 ] as const
 export type EventKind = (typeof eventKinds)[number]
-export type PreviewEvent = Exclude<EventKind, 'cloud'>
+export type PreviewEvent = EventKind
+export const CLOUD = 4
 const STATION = 5
 const PASSING = 6
 const LIGHTHOUSE = 7
@@ -36,7 +38,8 @@ export const stationSpeed = (event: RideEvent | undefined, target: number) =>
 
 export function previewPhase(first?: PreviewEvent) {
   if (first === 'birds' || first === 'balloon') return timeOfDay.dusk
-  if (first === 'crossing' || first === 'station') return timeOfDay.day
+  if (first === 'crossing' || first === 'station' || first === 'cloud')
+    return timeOfDay.day
   if (first) return timeOfDay.night
   return undefined
 }
@@ -75,7 +78,7 @@ function strongStart(reach: ReturnType<Route['at']>, i: number) {
     return reach.bridge.start === reach.bridge.end
       ? Infinity
       : reach.bridge.middle - 23
-  return Math.abs(reach.curve.height / reach.curve.length) > 0.05
+  return reach.bay || Math.abs(reach.curve.height / reach.curve.length) > 0.05
     ? reach.curve.start + reach.curve.length * 0.45
     : Infinity
 }
@@ -106,7 +109,9 @@ export function strongClear(route: Route, start: number, end: number) {
           ? reach.tunnel.start - 65
           : i === 1
             ? reach.bridge.start - 45
-            : from
+            : reach.bay
+              ? reach.curve.start - 110
+              : from
       if (end > approach && start < strongEnd(reach, i, from) + QUIET)
         return false
     }
@@ -120,6 +125,7 @@ export function previewScene(
   start: RouteStart | undefined,
 ): RouteStart {
   if (kind === 'boat' || kind === 'lighthouse') return 'seaside'
+  if (kind === 'cloud') return start === 'meadow' ? start : 'farmland'
   if (kind === 'meteor') return start === 'meadow' ? start : 'farmland'
   if (kind === 'balloon')
     return start === 'meadow' || start === 'valley' ? start : 'farmland'
@@ -161,6 +167,8 @@ export class Events {
       this.preview.end =
         this.preview.start +
         (kind === 1 ? 735 : kind === 2 ? 775 : kind === 0 ? 650 : 490)
+      if (kind === CLOUD)
+        this.preview.end = Math.min(this.preview.end, reach.end)
       this.preview.focus = focus
       this.preview.kind = kind
       if (kind >= STATION) {
@@ -322,6 +330,15 @@ export class Events {
           weights[1] = 1 + 3 * town
         if (wet > 0.61) weights[2] = phase > 0.68 || phase < 0.013 ? 4.6 : 0.64
         if (openLand) weights[3] = 1.4
+        if (
+          openLand &&
+          (reach.scene === 2 || reach.scene === 3) &&
+          start > reach.start + reach.blend * 0.32 &&
+          end < reach.end &&
+          phase < 0.64 &&
+          cloudAt(seed, focus) > 0.6
+        )
+          weights[CLOUD] = 3.2
         if (weights.some(positive)) {
           save(start, end, focus, key)
           start = end + GAP - 22 * Math.log(1 - hash(key, 0, 173))

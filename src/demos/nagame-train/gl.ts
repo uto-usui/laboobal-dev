@@ -46,6 +46,9 @@ const uniformNames = [
   'uPaint[0]',
   'uRidge',
   'uWind',
+  'uWeather',
+  'uClimate',
+  'uCloud[0]',
   'uGusts[0]',
   'uWave',
   'uSections[0]',
@@ -175,6 +178,11 @@ export class Renderer {
   readonly paint = new Float32Array(15)
   readonly ridges = new Float32Array(4)
   readonly wind = new Float32Array(4)
+  // 雲と霧の濃さ、雲の形の種と位相。
+  readonly weather = new Float32Array(4)
+  // 緑の色相、山の映り込み、雲の影。
+  readonly climate = new Float32Array(3)
+  readonly cloud = new Float32Array(12)
   readonly wave = new Float32Array(4)
   readonly gusts = new Float32Array(12)
   phase = 0
@@ -492,6 +500,9 @@ export class Renderer {
     gl.uniform4fv(u['uEventRoads[0]'], this.eventRoads)
     gl.uniform4fv(u['uEventPools[0]'], this.events.pools)
     gl.uniform4fv(u.uWind, this.wind)
+    gl.uniform4fv(u.uWeather, this.weather)
+    gl.uniform3fv(u.uClimate, this.climate)
+    gl.uniform4fv(u['uCloud[0]'], this.cloud)
     gl.uniform4fv(u['uGusts[0]'], this.gusts)
     gl.uniform4fv(u.uWave, this.wave)
     gl.uniform1fv(u['uSections[0]'], this.origins)
@@ -557,15 +568,44 @@ export class Renderer {
     gl.uniform1f(program.u.uTrainVisibility, 1)
   }
 
+  private markWater() {
+    const gl = this.gl
+    gl.enable(gl.STENCIL_TEST)
+    gl.stencilMask(0xff)
+    gl.clear(gl.STENCIL_BUFFER_BIT)
+    gl.stencilFunc(gl.ALWAYS, 1, 0xff)
+    gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE)
+  }
+
+  private drawSeaReflection(view: View) {
+    const gl = this.gl
+    this.markWater()
+    // 地形に含まれる海のうち、実際に見えている水面だけを印す。
+    gl.depthMask(false)
+    gl.colorMask(false, false, false, false)
+    gl.uniform1i(this.terrainProgram.u.uPass, 6)
+    gl.drawElements(gl.TRIANGLES, this.terrainIndexCount, gl.UNSIGNED_SHORT, 0)
+    gl.colorMask(true, true, true, true)
+
+    gl.stencilFunc(gl.EQUAL, 1, 0xff)
+    gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP)
+    gl.disable(gl.DEPTH_TEST)
+    gl.enable(gl.BLEND)
+    gl.blendEquation(gl.FUNC_ADD)
+    gl.blendFunc(gl.DST_COLOR, gl.ONE_MINUS_SRC_ALPHA)
+    this.uniforms(this.skyProgram, view, 6)
+    gl.bindVertexArray(this.skyVao)
+    gl.drawArrays(gl.TRIANGLES, 0, 3)
+    gl.disable(gl.BLEND)
+    gl.disable(gl.STENCIL_TEST)
+    gl.enable(gl.DEPTH_TEST)
+    gl.depthMask(true)
+    gl.bindVertexArray(this.terrainVao)
+  }
+
   private drawWater(view: View) {
     const gl = this.gl
-    if (this.reflection) {
-      gl.enable(gl.STENCIL_TEST)
-      gl.stencilMask(0xff)
-      gl.clear(gl.STENCIL_BUFFER_BIT)
-      gl.stencilFunc(gl.ALWAYS, 1, 0xff)
-      gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE)
-    }
+    if (this.reflection) this.markWater()
     this.uniforms(this.terrainProgram, view, 4)
     const count = this.terrainIndexCount / RING
     for (let slot = 0; slot < RING; slot++) {
@@ -674,6 +714,7 @@ export class Renderer {
     this.uniforms(this.terrainProgram, view, 0)
     gl.bindVertexArray(this.terrainVao)
     gl.drawElements(gl.TRIANGLES, this.terrainIndexCount, gl.UNSIGNED_SHORT, 0)
+    if (this.climate[1] > 0) this.drawSeaReflection(view)
     if (this.water.includes(1)) this.drawWater(view)
 
     this.uniforms(this.objectProgram, view, 0)

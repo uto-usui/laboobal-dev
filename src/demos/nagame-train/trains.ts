@@ -1,4 +1,4 @@
-import { rgb, smooth, timeOfDay } from './palette.ts'
+import { color, rgb, smooth, timeOfDay } from './palette.ts'
 import type { View } from './view.ts'
 import { railHeight, type Route } from './route.ts'
 
@@ -118,6 +118,11 @@ export const trains = designs.map((model) => ({
 }))
 
 export type Train = (typeof trains)[number]
+
+// 列車と同じ黄が屋根や置き物にあるときは、昼の壁に使う明灰色へ逃がす。
+export function accentSafeTint(tint: number, train: number) {
+  return train === 2 && tint === trains[2].accent ? color.walls[2] : tint
+}
 
 export function trainIndex(value: string | null) {
   return value && /^[1-5]$/.test(value) ? Number(value) - 1 : 0

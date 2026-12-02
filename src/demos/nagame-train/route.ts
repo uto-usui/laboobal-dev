@@ -1,5 +1,6 @@
 import { smooth, wrap } from './palette.ts'
 
+export const REGION_DISTANCE = 30_000
 export const SEA_LEVEL = -1.4
 export const scenes = [
   'town',
@@ -9,7 +10,7 @@ export const scenes = [
   'valley',
 ] as const
 export type SceneName = (typeof scenes)[number]
-export type RouteStart = SceneName | 'tunnel' | 'bridge'
+export type RouteStart = SceneName | 'tunnel' | 'bridge' | 'curve'
 
 // 標高、水の近さ、人の密度、木の密度。
 const land = [
@@ -120,6 +121,7 @@ class Reach {
   readonly tunnel = new Crossing()
   readonly bridge = new Crossing()
   readonly curve = new Profile()
+  bay = false
   readonly grade = new Profile()
 
   get end() {
@@ -150,7 +152,7 @@ export class Route {
     this.seed = seed
     this.start = start
     this.first =
-      start === 'tunnel'
+      start === 'tunnel' || start === 'curve'
         ? SEA
         : start === 'bridge'
           ? FARM
@@ -170,6 +172,9 @@ export class Route {
     } else if (start === 'bridge') {
       const bridge = this.at(0).bridge
       this.initialS = bridge.start - 45
+    } else if (start === 'curve') {
+      const turn = this.at(0).curve
+      this.initialS = turn.start + turn.length * 0.18
     } else {
       this.initialS = 0
     }
@@ -177,11 +182,12 @@ export class Route {
 
   private boundary(book: number) {
     // 組の境でも場面の境を一定間隔にしない。
-    return (
+    const start =
       book * BOOK -
       this.offset +
       (book === 0 ? 0 : 360 * (hash(this.seed, book, 5) - 0.5))
-    )
+    const border = wrap(start, REGION_DISTANCE)
+    return border < 158 ? start - border - 0.05 : start
   }
 
   private shuffle(book: number, out: Uint8Array) {
@@ -241,9 +247,21 @@ export class Route {
       const low = Math.max(700, available - remaining * 2200)
       const high = Math.min(2200, available - remaining * 700)
       let length = low + (high - low) * key
+      if (number === 0 && this.start === 'curve')
+        length = Math.max(1130, length)
       if (number === 0 && this.start === 'valley') length = 2070 + 130 * key
       if (number === 0 && !this.start)
         length = mix(1175, Math.max(1175, high), key)
+      // 章の境をまたがないよう、トンネルが来うる場面の継ぎ目を少しずらす。
+      if (remaining > 0 && (order[i] === VALLEY || order[i + 1] === VALLEY)) {
+        const border = wrap(start + length, REGION_DISTANCE)
+        if (border < 158) {
+          const earlier = length - border - 0.05
+          const later = length - border + 158
+          if (earlier >= low) length = earlier
+          else if (later <= high) length = later
+        }
+      }
       reach.number = number
       reach.start = start
       reach.length = length
@@ -269,6 +287,7 @@ export class Route {
       grade,
     } = reach
     const seed = this.seed
+    reach.bay = false
     const from = land[before]
     const to = land[scene]
     const relief = smooth(to[0] / 21)
@@ -310,10 +329,12 @@ export class Route {
     if (!this.start && start < 920 && reach.end > -900) return
     const inlet = Math.max(water, from[1])
     const bridgeRoll = hash(seed, number, 58)
+    const preview = number === 0 && this.start === 'curve'
     if (
-      (number === 0 && this.start === 'bridge') ||
-      (tunnel.start === tunnel.end &&
-        bridgeRoll < 0.24 + 0.19 * inlet - 0.12 * relief)
+      !preview &&
+      ((number === 0 && this.start === 'bridge') ||
+        (tunnel.start === tunnel.end &&
+          bridgeRoll < 0.24 + 0.19 * inlet - 0.12 * relief))
     ) {
       bridge.key = hash(seed, number, 59)
       const half = mix(29, 61, bridge.key) * (0.86 + 0.14 * inlet)
@@ -321,6 +342,21 @@ export class Route {
       bridge.start = mid - half
       bridge.end = mid + half
       bridge.skew = (hash(seed, number, 61) - 0.5) * 0.26
+    }
+    if (
+      preview ||
+      (scene === SEA &&
+        length >= 1350 &&
+        Math.abs(start) > 1200 &&
+        !bridge.covers(bridge.middle) &&
+        !tunnel.covers(tunnel.middle) &&
+        hash(seed, number, 64) < 0.78)
+    ) {
+      reach.bay = true
+      curve.length = mix(295, 350, hash(seed, number, 65))
+      // 海辺の後半へ寄せ、手前には灯台の出来事を置ける距離を残す。
+      curve.start = start + (length - curve.length) * (preview ? 0.58 : 0.78)
+      curve.height = curve.length * 0.055
     }
   }
 
@@ -431,7 +467,7 @@ export class Route {
     )
   }
 
-  shore(s: number, water: number) {
+  shore(s: number, water: number, reach = this.at(s)) {
     const coast =
       13 +
       180 * (1 - smooth((water - 0.33) / 0.63)) +
@@ -440,8 +476,15 @@ export class Route {
       ? 0
       : smooth((s + 640) / 360) * (1 - smooth((s - 225) / 190))
     const headland = 13 + 158 * (1 - smooth((s + 260) / 450))
+    const t = (s - reach.curve.start) / reach.curve.length
+    // 入り江の奥は線路に寄り、両端の陸が海へ張り出す。
+    const bay = reach.bay
+      ? 67 * bump((t + 0.62) / 0.78) + 153 * bump((t - 0.18) / 0.84)
+      : 0
     return (
-      mix(coast, headland, opening) + (this.landNoise(s, 71, 19) - 0.5) * 10
+      mix(coast, headland, opening) +
+      (this.landNoise(s, 71, 19) - 0.5) * 10 +
+      bay
     )
   }
 

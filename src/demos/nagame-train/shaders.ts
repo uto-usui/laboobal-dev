@@ -1,6 +1,6 @@
 import { CAR_LANE } from './events.ts'
 import { color, glColor } from './palette.ts'
-import { face, MAX_CARS } from './trains.ts'
+import { accentSafeTint, face, MAX_CARS } from './trains.ts'
 import {
   BASE_HEIGHT_ROWS,
   COLUMNS,
@@ -44,6 +44,9 @@ uniform vec3 uHills[3];
 uniform vec3 uPaint[5];
 uniform vec4 uRidge;
 uniform vec4 uWind;
+uniform vec4 uWeather;
+uniform vec3 uClimate;
+uniform vec4 uCloud[3];
 uniform vec4 uGusts[3];
 uniform vec4 uWave;
 uniform vec3 uEye;
@@ -82,6 +85,31 @@ float breeze(vec2 p) {
     wind += exp(-delta*delta/112.) * max(0., 1.-g.z/3.) * g.w;
   }
   return wind;
+}
+
+vec3 regionalGreen(vec3 base) {
+  float low = min(base.r,base.b);
+  float chroma = max(base.g,max(base.r,base.b))-low;
+  float side = base.b-base.r+chroma*uClimate.x;
+  return vec3(low+max(-side,0.),base.g,low+max(side,0.));
+}
+
+vec3 cloudShade(vec3 base, vec2 p) {
+  if (uClimate.z==0.) return base;
+  float shade = 0.;
+  // 木や穂波と同じ風を読み、影の縁をわずかに動かす。
+  float sway = .48*breeze(uCloud[0].xy);
+  for (int i=0; i<3; i++) {
+    vec4 oval = uCloud[i];
+    if (oval.z==0.) continue;
+    vec2 q = (p-oval.xy-sway*vec2(-.39,.92))/oval.zw;
+    float edge = clamp(2.*(1.-length(q)),0.,1.);
+    // 半径の外側半分で薄め、中央はゆるい傾きを保つ。
+    float bend = max(0.,.14-min(edge,1.-edge));
+    float rounded = (edge+sign(.5-edge)*bend*bend/.28-.07)/.86;
+    shade = max(shade,rounded);
+  }
+  return base*(1.-uClimate.z*shade*vec3(1.05,1.,.92));
 }
 
 vec3 horizon() {
@@ -129,7 +157,13 @@ float haze(vec3 p) {
   float start = mix(36., 160., uFrame.x) + 38.*uMiddle;
   float d = max(0., length(vec2(p.x*.45, beyond)) - start);
   float height = .8 + .2*exp(-max(0., p.y)*.042);
-  return min(.99, 1.-exp(-d * height * (.0042 + uSun.w*.0048)));
+  float density = d * height * (.0042 + uSun.w*.0048);
+  if (uWeather.y>0.) {
+    float mistHeight = mix(12.,41.,uWeather.y);
+    float low = exp(-max(0.,p.y-1.5)/mistHeight);
+    density += max(0.,length(vec2(p.x*.5,beyond))-8.)*.011*uWeather.y*low;
+  }
+  return min(.99, 1.-exp(-density));
 }
 
 vec3 mist(vec2 uv) {
@@ -152,13 +186,13 @@ vec3 inlandMist() {
   return mix(uColor[2],uHills[0],.28);
 }
 
-vec3 ridges(vec3 base, vec2 uv, float foot, float crest, float coastal) {
+vec3 ridges(vec3 base, vec2 uv, float foot, float crest, float coastal, float blur) {
   float x = uv.x;
   // 朝と昼の内陸では、縦長でも画面の高さに対して稜線を低く保つ。
   float inland = 1.-coastal;
   float bright = smoothstep(0.,.025,uClock)*(1.-smoothstep(.43,.54,uClock))*inland;
   float scale = (uScreen.z/uScreen.w)/1.6;
-  float edge = max(uScreen.y*.86, .0007);
+  float edge = max(uScreen.y*.86, .0007)+blur;
   if (uv.y >= mix(crest+.10*scale,foot+.10,bright)+edge) return base;
   float rise = smoothstep(foot,foot+mistWidth,uv.y);
   for (int i = 2; i >= 0; i--) {
@@ -179,6 +213,11 @@ vec3 ridges(vec3 base, vec2 uv, float foot, float crest, float coastal) {
     vec3 tint = max(uHills[i], uColor[2]);
     vec3 hill = mix(uHills[i], tint, .32*mistAtFoot*coastal);
     hill = mix(hill,uColor[2],.61*bright);
+    hill = cloudShade(hill,vec2((x-.5)*460.,154.));
+    if (uWeather.y>0.) {
+      float height = max(0.,(uv.y-foot)*1000.);
+      hill = mix(hill,mist(uv),uWeather.y*.68*exp(-height/55.));
+    }
     base = mix(base, hill, mask*mix(rise,1.,coastal));
   }
   return base;
@@ -190,7 +229,7 @@ vec3 highRidges(vec3 painted, vec2 uv) {
     // 高い構えでは地形が画面いっぱいに映るので、上端だけに遠い山を重ねる。
     vec3 backdrop = mix(painted, inlandMist(), smoothstep(.84, .89, uv.y));
     backdrop = mix(backdrop, uColor[2], smoothstep(.89, 1., uv.y));
-    vec3 top = ridges(backdrop, uv, .89, .864, 0.);
+    vec3 top = ridges(backdrop, uv, .89, .864, 0., 0.);
     painted = mix(painted, top, high);
   }
   return painted;
@@ -279,8 +318,53 @@ void main() {
 export const skyFragment = /* glsl */ `${header}${frame}
 in vec2 vUv;
 out vec4 outColor;
+uniform int uPass;
+
+vec3 thinClouds(vec3 sky, vec2 uv, float rise) {
+  float dusk = duskLight();
+  for (int i=0; i<4; i++) {
+    float id = float(i);
+    float order = fract(uWeather.z+id*.37);
+    // 折り返す両端では、縦長の画面でも雲が縁の外にある。
+    float center = mod(.50+id*.54+uWeather.z*.34+uWeather.w,2.3)-.65;
+    float y = .17+id*.21+order*.13;
+    vec2 q = vec2((uv.x-center)*max(.69,uScreen.z/uScreen.w/1.6),rise-y);
+    q /= vec2(.19+.085*order,.039+.034*order);
+    float shape = max(
+      1.-smoothstep(.11,1.,length(q)),
+      .74*(1.-smoothstep(.06,1.,length((q-vec2(.58,-.21))*vec2(1.12,1.88))))
+    );
+    float fibers = .88+.12*sin(q.x*7.+q.y*11.+id);
+    vec3 top = mix(uColor[5],uColor[3],.62);
+    vec3 bottom = mix(uColor[2],uColor[3],.52+.30*dusk);
+    vec3 cloud = mix(bottom,top,smoothstep(-.4,.58,q.y));
+    cloud = mix(cloud,mist(uv),haze(vec3((uv.x-.5)*230.,64.+y*117.,90.+y*128.))*.77);
+    sky = mix(sky,cloud,shape*fibers*uWeather.x*mix(.64,.27,uSun.w));
+  }
+  return sky;
+}
+
+vec4 hillReflection(vec2 uv) {
+  float crest = uFrame.y;
+  float foot = min(crest, terrainEdge(uv.x, ${SEA_LEVEL})-.018);
+  float below = foot-uv.y;
+  if (below<=0. || below>.14) discard;
+  float lower = smoothstep(0.,.044,below);
+  vec2 mirror = vec2(uv.x+.005*lower*sin(uv.y*85.+uWave.x*1.8+uv.x*5.),
+    foot+below*.93+.0045*lower*sin(uv.x*22.+uWave.x));
+  float coastal = uFrame.w*(1.-uFrame.x);
+  vec3 tint = ridges(vec3(1.),mirror,foot,crest,coastal,.0055);
+  float alpha = .65*uClimate.y*(1.-uFrame.x)*smoothstep(0.,.021,below)
+    *(1.-smoothstep(.065,.13,below))*(.90+.10*sin(uv.y*245.+uWave.x));
+  return vec4(mix(vec3(1.),tint,.82)*alpha,alpha);
+}
+
 const float bayer[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11., 1., 9., 15., 7., 13., 5.);
 void main() {
+  if (uPass==6) {
+    outColor = hillReflection(vUv);
+    return;
+  }
   float line = uFrame.y;
   float rise = max(0., (vUv.y-line)/max(.2, 1.-line));
   vec3 sky = skyColor(rise);
@@ -295,13 +379,15 @@ void main() {
   float across = smoothstep(.04, .48, uSun.z);
   vec3 sunColor = mix(vec3(1., .954, .66), uColor[3], moon*.88);
   sky = mix(sky, sunColor, circle*across*max(uDaylight, moon)*(1.-uFrame.x));
+  if (uWeather.x>0. && rise>0.)
+    sky = thinClouds(sky,vUv,rise);
   float edge = terrainEdge(vUv.x, ${SEA_LEVEL});
   float coastal = uFrame.w*(1.-uFrame.x);
   if (coastal < 1. && vUv.y < edge+mistWidth)
     sky = mix(sky,inlandMist(),(1.-coastal)*(1.-smoothstep(edge,edge+mistWidth,vUv.y)));
   float crest = mix(line, .864, uFrame.x);
   float foot = mix(edge,min(crest,edge-.018),coastal);
-  sky = highRidges(ridges(sky, vUv, foot, crest, coastal),vUv);
+  sky = highRidges(ridges(sky, vUv, foot, crest, coastal, 0.),vUv);
   ivec2 p = ivec2(gl_FragCoord.xy) & ivec2(3);
   sky += (bayer[p.y*4+p.x]/16.-.46875)/255.;
   outColor = vec4(sky, 1.);
@@ -572,6 +658,11 @@ void main() {
   vec2 uv = gl_FragCoord.xy*uScreen.xy;
   float u = vLand.y;
   float relief = vRelief.x;
+  if (uPass==6) {
+    if (u<=7. || vLand.x<6. || p.y>float(${SEA_LEVEL})+.085) discard;
+    outColor = vec4(0.);
+    return;
+  }
   if (uPass==4) {
     if (vLand.w < .18) discard;
     float wave = sin(p.z*.13+p.x*.025+uWave.x*1.6);
@@ -598,6 +689,7 @@ void main() {
     float variation = sin(p.x*.0132 + uWave.z + u*.035) + .36*sin(p.x*.0292 + uWave.w - u*.019);
     float bands = .075*(1.-smoothstep(.12,.70,uSun.w));
     vec3 grass = mix(uPaint[2], uPaint[3], mix(.5, smoothstep(-.72,.89,variation), bands));
+    if (uClimate.x!=0.) grass = regionalGreen(grass);
     float incidence = dot(n,uSun.xyz);
     float feather = max(.001,fwidth(incidence)*uScreen.y*uScreen.w*.75);
     float shoulder = relief*(1.-smoothstep(3.,12.,abs(u)));
@@ -637,7 +729,7 @@ void main() {
     vec3 landMist = mix(mist(uv), landHorizon,
       smoothstep(130., 540., p.z)*(1.-uFrame.x));
     float fog = haze(p);
-    soil = mix(soil, landMist, fog);
+    soil = mix(cloudShade(soil,p.xz), landMist, fog);
     if (uTownEvening>0.) soil = townPool(soil,pool*(1.-fog));
     painted = mix(soil, uColor[2], .22*seam);
   }
@@ -678,6 +770,7 @@ void main() {
     // 水平線に近い光ほど薄くなる、光の道の形を保つ。
     float distanceFade = 1.-max(1.-smoothstep(.025,.098,below),smoothstep(575.,1130.,p.z))*(1.-uFrame.x);
     water += (shine-sea)*glints*path*smoothstep(0., 12.,depth)*distanceFade*(1.-distantLand);
+    if (uWeather.y>0.) water = mix(water,mist(uv),haze(p)*uWeather.y*.7);
     painted = mix(painted, water, smoothstep(-3.,6.,coast));
   }
   // 内陸で遠くの海面が見える角度でも、その手前から同じ霞につなぐ。
@@ -894,6 +987,7 @@ void main() {
   if (billboard) {
     float size = kind==M_eventGlow
       ? aScale.x * (uScreen.z/1280.) * mix(.77,1.,1.-smoothstep(.015,.065,uClock)) : aScale.x;
+    size *= 1.+.30*uWeather.y;
     gl_Position.xy += aPosition.xz*(2.*size/uScreen.zw)*gl_Position.w;
   }
 }
@@ -987,14 +1081,14 @@ void main() {
     vec3 glow = vDetail.z>0.
       ? vBase*vec3(1.,.76,.47)*power*.43*uTownEvening*(1.-.25*fog)
       : vBase*power*(1.-.86*fog);
-    outColor = vec4(glow,1.);
+    outColor = vec4(glow/(1.+.69*uWeather.y),1.);
     return;
   }
   if (kind==M_eventGlow) {
     float shape = max(0.,1.-4.*dot(local.xz,local.xz));
     float fog = haze(p);
     float morning = 1.-smoothstep(.015,.065,uClock);
-    outColor = vec4(vBase*shape*shape*key*.48*(1.-.86*fog)*(1.-.23*morning),1.);
+    outColor = vec4(vBase*shape*shape*key*.48*(1.-.86*fog)*(1.-.23*morning)/(1.+.69*uWeather.y),1.);
     return;
   }
   if (kind==M_eventPool || kind==M_eventBeam || kind==M_eventMeteor) {
@@ -1004,7 +1098,7 @@ void main() {
     } else if (kind==M_eventBeam) {
       float morning = 1.-smoothstep(.015,.065,uClock);
       power = (1.-(local.x+.5))*(1.-smoothstep(.17,.50,abs(local.z)))*
-        mix(.18,.25,morning)*(1.-.55*haze(p));
+        mix(.18,.25,max(morning,uWeather.y))*(1.-mix(.55,.10,uWeather.y)*haze(p));
     } else {
       power = pow(local.x+.5,2.8)*(1.-smoothstep(.11,.50,abs(local.z)));
     }
@@ -1119,14 +1213,19 @@ void main() {
       float beam = rounded(bulb,vec2(.065,.045),.046)*smoothstep(.09,.75,uSun.w);
       painted = mix(painted,${glColor(color.streetlight)},beam*(1.-uLegacyTrain));
     }
+    if (uWeather.y>0.)
+      painted = mix(painted,mist(gl_FragCoord.xy*uScreen.xy),haze(p)*uWeather.y*.48);
+    painted = cloudShade(painted,p.xz);
     outColor = uPass==5 ? riverReflection(painted,p) : vec4(painted,1.);
     return;
   }
-  if (kind==M_roof && uTrainFace==${face.round} && distance(base,${glColor(color.roofs[3])})<.005)
-    base = ${glColor(color.walls[2])};
+  if (uTrainFace==${face.round} && distance(base,${glColor(color.roofs[3])})<.0001)
+    base = ${glColor(accentSafeTint(color.roofs[3], 2))};
   vec3 painted;
   bool canopy = kind==M_canopy;
   bool leaves = kind==M_foliage || kind==M_shrub || canopy;
+  if (uClimate.x!=0. && (leaves || kind==M_rice || kind==M_wetField))
+    base = regionalGreen(base);
   float up = step(.28,n.y);
   float sunlit = lightStep(dot(n,uSun.xyz)+(leaves ? n.y*.28 : 0.));
   vec3 day = base*lightMultiplier(sunlit);
@@ -1170,7 +1269,7 @@ void main() {
       windowMask = 1.;
       lamp = smoothstep(.48,.8,uSun.w);
     }
-    painted = highRidges(mix(painted,air,fog),uv);
+    painted = highRidges(mix(cloudShade(painted,p.xz),air,fog),uv);
     vec3 warm = lit*vec3(1.,.64,.35)*.21*wallPool*uTownEvening;
     painted = townPool(painted,pool*(1.-fog)) + warm*(1.-.30*fog);
     painted = mix(painted,mix(lit,air,.25*fog),windowMask*lamp*uTownEvening);
@@ -1230,6 +1329,7 @@ void main() {
   if (kind==M_eventSolid || kind==M_eventCab || kind==M_eventTrain)
     painted *= 1.+${glColor(color.train[4])}*windowSpill(p,n,24.);
   vec2 uv = gl_FragCoord.xy*uScreen.xy;
+  painted = cloudShade(painted,p.xz);
   if (canopy) {
     painted = mix(painted,mist(uv),haze(p));
     painted = mix(painted,highRidges(painted,uv),smoothstep(210.,520.,p.z));
@@ -1330,6 +1430,6 @@ void main() {
     float windowHeight = 1.-smoothstep(.20,.59,abs(vPatch.y-.54));
     light *= 1.+${glColor(color.train[4])}*windowSpill(vPosition,n,9.2)*windowHeight;
   }
-  outColor = vec4(applyHaze(light,vPosition,gl_FragCoord.xy*uScreen.xy), edge*vAlpha);
+  outColor = vec4(applyHaze(cloudShade(light,vPosition.xz),vPosition,gl_FragCoord.xy*uScreen.xy), edge*vAlpha);
 }
 `

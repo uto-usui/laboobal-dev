@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import {
+  CLOUD,
   eventKinds,
   eventLayer,
   eventPhase,
@@ -10,9 +11,20 @@ import {
   strongClear,
   strongMoments,
 } from '../src/demos/nagame-train/events.ts'
-import { timeOfDay } from '../src/demos/nagame-train/palette.ts'
+import {
+  color,
+  DAY_DISTANCE,
+  timeOfDay,
+} from '../src/demos/nagame-train/palette.ts'
+import {
+  houseType,
+  regionalBias,
+  roofIndex,
+} from '../src/demos/nagame-train/region.ts'
+import { REGION_DISTANCE } from '../src/demos/nagame-train/route.ts'
 import { TrainChange } from '../src/demos/nagame-train/train-change.ts'
 import {
+  accentSafeTint,
   bodyFloor,
   carCount,
   halfLength,
@@ -23,6 +35,13 @@ import {
 } from '../src/demos/nagame-train/trains.ts'
 import { Stance } from '../src/demos/nagame-train/stance.ts'
 import { View } from '../src/demos/nagame-train/view.ts'
+import {
+  cloudAt,
+  weatherAt,
+  WEATHER_DISTANCE,
+  weatherEdge,
+  weatherTransition,
+} from '../src/demos/nagame-train/weather.ts'
 import {
   COLUMNS,
   INSTANCE_STRIDE,
@@ -340,6 +359,7 @@ const allBridges = []
 let longestBore = 0
 let longestHidden = 0
 let steepest = 0
+let bays = 0
 let largestTurn = 0
 let features = 0
 let visits = 0
@@ -411,6 +431,18 @@ for (const seed of seeds) {
       }
     }
     const bend = reach.curve.start + reach.curve.length * 0.5
+    if (reach.bay) {
+      bays++
+      assert.equal(scenes[scene], 'seaside')
+      assert.equal(tunnel.start, tunnel.end)
+      assert.equal(bridge.start, bridge.end)
+      const pocket = reach.curve.start + reach.curve.length * 0.18
+      route.sampleSurface(pocket, land)
+      const shore = route.shore(pocket, land[1])
+      route.sampleSurface(bend, land)
+      assert.ok(route.shore(bend, land[1]) > shore + 90)
+      assert.ok(!strongClear(route, pocket - 110, pocket + 32))
+    }
     if (bend > 1230) assert.equal(route.targetSpeed(bend, 0), 11)
     if (tunnel.start !== tunnel.end || bridge.start !== bridge.end) {
       const center = bridge.start !== bridge.end ? bridge.middle : tunnel.middle
@@ -523,10 +555,14 @@ for (const seed of seeds) {
       `種 ${seed} / ${start}m`,
     )
     assert.ok(end > start)
-    assert.ok(kind >= 0 && kind < eventKinds.length && kind !== 4)
+    assert.ok(kind >= 0 && kind < eventKinds.length)
     if (start !== 0) assert.ok(strongClear(route, start, end))
     const scene = scenes[route.at(focus).scene]
     const phase = eventPhase(focus)
+    if (kind === CLOUD) {
+      assert.ok(scene === 'farmland' || scene === 'meadow')
+      assert.ok(cloudAt(seed, focus) > 0.6 && phase < 0.64)
+    }
     if (isStation(kind)) assert.ok(scene === 'farmland' || scene === 'town')
     if (kind === 7) {
       route.sampleSurface(focus, land)
@@ -589,7 +625,14 @@ for (const seed of seeds) {
       eventIndex++
     }
     const current = range[eventIndex - 1]
-    route.sampleSurface(at, land)
+    const reach = route.at(at)
+    const bay = reach.curve.start + reach.curve.length * 0.45
+    if (reach.bay && at - step < bay && bay <= at) {
+      first[1] = Math.min(first[1], duration)
+      last[1] = duration
+      counts[1]++
+    }
+    route.sampleSurface(at, land, reach)
     const target = stationSpeed(
       current && current.end > at ? current : undefined,
       route.targetSpeed(at, land[2]),
@@ -626,6 +669,7 @@ for (const seed of seeds) {
 
 for (const kind of [
   'crossing',
+  'cloud',
   'station',
   'passing',
   'lighthouse',
@@ -666,4 +710,159 @@ console.log(
 )
 console.log(
   `出来事の終わりから次まで最短 ${shortest.toFixed(2)} 秒、流れ星 最短 ${meteorGap.toFixed(2)} 秒、連続 ${repeated} 回（直前2つ以内 ${repeatedWithinTwo} 回）、重なり ${overlap}、強い瞬間 最大 ${(strongestShare * 100).toFixed(2)}%`,
+)
+
+const weights = new Float32Array(2)
+const repeatWeights = new Float32Array(2)
+const weatherShares = new Uint32Array(3)
+const regionalGreens = [
+  color.grass,
+  color.grassShade,
+  color.rice,
+  color.field,
+  ...color.trees,
+]
+for (const green of regionalGreens) {
+  // 緑の色相は R と B を動かす。G が違えば車両の塗りとは一致しない。
+  for (const { accent, accentFloor } of trains) {
+    assert.notEqual(green & 0xff00, accent & 0xff00)
+    assert.notEqual(green & 0xff00, accentFloor & 0xff00)
+  }
+}
+let weatherSamples = 0
+let transitionCount = 0
+let shortestTransition = Infinity
+let longestTransition = 0
+let shortestWeatherMean = Infinity
+let longestWeatherMean = 0
+let pairChecks = 0
+let regionalRoofs = 0
+let substitutions = 0
+let widestHue = 0
+
+for (const seed of seeds) {
+  const route = new Route(seed, undefined)
+  const generator = new SectionGenerator(route)
+  for (const s of [-300, 0, 150, 300]) {
+    weatherAt(seed, s, undefined, 0, weights)
+    assert.deepEqual(Array.from(weights), [0, 0])
+  }
+  for (let s = 0; s < length; s += 15) {
+    weatherAt(seed, s, undefined, 0, weights)
+    const [cloud, fog] = weights
+    const clear = 1 - cloud - fog
+    assert.ok(clear >= -1e-7)
+    weatherShares[fog > Math.max(clear, cloud) ? 2 : cloud > clear ? 1 : 0]++
+    if (fog > 0) {
+      const phase = eventPhase(s)
+      assert.ok(phase > 0.92 || phase < 0.17, `朝霧が出る時刻 ${phase}`)
+    }
+    weatherSamples++
+  }
+
+  for (let block = 1; block * WEATHER_DISTANCE < length; block++) {
+    const first = weatherEdge(seed, block, false)
+    const after = weatherEdge(seed, block + 1, false)
+    const average = (after - first) / (2 * EVENT_SPEED)
+    shortestWeatherMean = Math.min(shortestWeatherMean, average)
+    longestWeatherMean = Math.max(longestWeatherMean, average)
+    for (const cloud of [false, true]) {
+      const meters = weatherTransition(seed, block, cloud)
+      shortestTransition = Math.min(shortestTransition, meters / 15)
+      longestTransition = Math.max(longestTransition, meters / 11)
+      transitionCount++
+    }
+  }
+
+  // 一日の位相が揃うのは 10.8 km の倍数。1 時間内の候補を実際の天気で照合する。
+  for (let s = 0; s + 54_000 < length; s += 12_193) {
+    for (let days = 1; days <= (3600 * EVENT_SPEED) / DAY_DISTANCE; days++) {
+      const offset = days * DAY_DISTANCE
+      let distinct = false
+      for (let t = s; t < s + WEATHER_DISTANCE; t += 120) {
+        weatherAt(seed, t, undefined, 0, weights)
+        weatherAt(seed, t + offset, undefined, 0, repeatWeights)
+        if (
+          Math.abs(weights[0] - repeatWeights[0]) > 0.05 ||
+          Math.abs(weights[1] - repeatWeights[1]) > 0.05
+        ) {
+          distinct = true
+          break
+        }
+      }
+      assert.ok(
+        distinct,
+        `一日と天気が繰り返す: 種 ${seed}, ${s} m + ${offset} m`,
+      )
+      pairChecks++
+    }
+  }
+  for (
+    let border = REGION_DISTANCE;
+    border < length;
+    border += REGION_DISTANCE
+  ) {
+    for (const lane of [221, 222, 223]) {
+      const before = regionalBias(seed, border - 1050, lane)
+      const after = regionalBias(seed, border + 1050, lane)
+      const center = regionalBias(seed, border, lane)
+      assert.ok(Math.abs(center - (before + after) / 2) < 1e-10)
+      const jump =
+        regionalBias(seed, border + 1, lane) -
+        regionalBias(seed, border - 1, lane)
+      assert.ok(Math.abs(jump) < 0.004)
+    }
+    assert.equal(route.tunnelAt(border), undefined, `種 ${seed} / ${border} m`)
+  }
+  // 町で生成した屋根の色を読み、5 種の編成を選んだ場合の塗りを照合する。
+  for (let s = 0; s < length; ) {
+    const reach = route.at(s)
+    const end = reach.end
+    if (reach.scene === 0) {
+      const distance = (s + end) / 2
+      widestHue = Math.max(
+        widestHue,
+        Math.abs(regionalBias(seed, distance, 223)) * 6,
+      )
+      for (let offset = -240; offset <= 240; offset += SECTION) {
+        const index = Math.floor((distance + offset) / SECTION)
+        generator.populate(index, false)
+        for (const [mesh, parts] of generator.data.objects.entries()) {
+          for (let i = 0; i < generator.data.counts[mesh]; i++) {
+            const at = i * INSTANCE_STRIDE
+            if (parts[at + 10] !== material.roof) continue
+            const tint =
+              (Math.round(parts[at + 6] * 255) << 16) |
+              (Math.round(parts[at + 7] * 255) << 8) |
+              Math.round(parts[at + 8] * 255)
+            assert.ok(color.roofs.includes(tint))
+            for (const [train, model] of trains.entries()) {
+              const painted = accentSafeTint(tint, train)
+              assert.notEqual(painted, model.accent)
+              assert.notEqual(painted, model.accentFloor)
+              if (painted !== tint) {
+                assert.equal(painted, color.walls[2])
+                substitutions++
+              }
+            }
+            regionalRoofs++
+          }
+        }
+      }
+    }
+    s = end + 0.001
+  }
+}
+assert.notEqual(roofIndex(0.65, -1), roofIndex(0.65, 1))
+assert.notEqual(houseType(0.5, -1), houseType(0.5, 1))
+for (const [i, target] of [0.6, 0.3, 0.1].entries())
+  assert.ok(Math.abs(weatherShares[i] / weatherSamples - target) < 0.015)
+assert.ok(shortestTransition >= 60 && longestTransition <= 90)
+assert.ok(shortestWeatherMean >= 5 * 60 && longestWeatherMean <= 9 * 60)
+assert.ok(bays > 100 && totals[CLOUD] > 0 && substitutions > 0)
+console.log(
+  `天気 1000 km × ${seeds.length} 種、晴れ・薄い雲・朝霧 ${Array.from(weatherShares, (n) => ((100 * n) / weatherSamples).toFixed(2)).join(' / ')}%、平均間隔 ${(shortestWeatherMean / 60).toFixed(2)}〜${(longestWeatherMean / 60).toFixed(2)}分、移り変わり ${shortestTransition.toFixed(2)}〜${longestTransition.toFixed(2)}秒（${transitionCount} 件）`,
+)
+console.log(
+  `一日と天気、1時間以内の照合 ${pairChecks} 件で繰り返し0。地方の章境 ${(Math.ceil(length / REGION_DISTANCE) - 1) * seeds.length} 件、緑 最大 ${widestHue.toFixed(2)}°、屋根 ${regionalRoofs} 軒 × 5 編成でアクセントの重複0（黄から明灰 ${substitutions} 軒）。入り江のカーブ ${bays} 件`,
 )

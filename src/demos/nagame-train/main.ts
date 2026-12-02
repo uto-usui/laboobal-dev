@@ -9,9 +9,10 @@ import { clamp, damp, toRadian } from '../../shared/math'
 import { autoplayLoop, onReducedMotion } from '../../shared/motion'
 import { isRunning, onRunningChange, setPaused } from '../../shared/visibility'
 import {
+  CLOUD,
   eventKinds,
+  EVENT_SPEED,
   Events,
-  type PreviewEvent,
   previewPhase,
   previewScene,
   stationSpeed,
@@ -25,7 +26,8 @@ import {
   timeOfDay,
   wrap,
 } from './palette'
-import type { RouteStart } from './route'
+import { regionalBias } from './region'
+import { hash, type RouteStart } from './route'
 import { Stance } from './stance'
 import { TrainChange } from './train-change'
 import {
@@ -39,12 +41,13 @@ import {
   trains,
 } from './trains'
 import { View } from './view'
+import { type WeatherChoice, weatherAt, weatherOptions } from './weather'
 import { material, railHeight, Route, scenes, writeObject } from './world'
 
 const TWO_PI = 2 * Math.PI
 const MAX_YAW = toRadian(3)
 const FOLLOW = 0.35
-const QUALITY = [2, 1.5, 1, 1, 1, 0.75]
+const QUALITY = [2, 1.5, 1, 1, 1, 1, 0.75]
 const REFRESH_RATES = [144, 120, 100, 90, 75, 60, 50, 48, 40, 30]
 
 function numeric(value: string | null) {
@@ -56,13 +59,14 @@ function numeric(value: string | null) {
 function options(query: URLSearchParams) {
   const requested = query.get('scene')
   const event = query.get('event')
-  const first = eventKinds.find(
-    (kind): kind is PreviewEvent => kind !== 'cloud' && kind === event,
-  )
+  const first = eventKinds.find((kind) => kind === event)
+  const weather = query.get('weather')
   const scene: RouteStart | undefined =
-    requested === 'bridge' || requested === 'tunnel'
-      ? requested
-      : scenes.find((name) => name === requested)
+    event === 'curve' || requested === 'curve'
+      ? 'curve'
+      : requested === 'bridge' || requested === 'tunnel'
+        ? requested
+        : scenes.find((name) => name === requested)
   const time = query.get('t')
   const phase =
     time && Object.hasOwn(timeOfDay, time)
@@ -76,9 +80,23 @@ function options(query: URLSearchParams) {
       crypto.getRandomValues(new Uint32Array(1))[0],
     scene: first ? previewScene(first, scene) : scene,
     first,
+    weather: (weather === 'clear'
+      ? 1
+      : weather === 'cloud'
+        ? 2
+        : weather === 'fog'
+          ? 3
+          : first === 'cloud'
+            ? 2
+            : 0) as WeatherChoice,
     train: trainIndex(query.get('train')),
     distance: distance === undefined ? undefined : clamp(distance, -1e9, 1e9),
-    phase: phase === undefined ? previewPhase(first) : clamp(phase, 0, 1),
+    phase:
+      phase === undefined
+        ? scene === 'curve'
+          ? timeOfDay.day
+          : previewPhase(first)
+        : clamp(phase, 0, 1),
     stance:
       stance === 'high'
         ? 1
@@ -108,6 +126,10 @@ class Pacing {
 
   get reflections() {
     return this.level < 3
+  }
+
+  get cloudShadows() {
+    return this.level < 5
   }
 
   get farShadows() {
@@ -321,6 +343,8 @@ class Scenery {
   private readonly initialS: number
   private readonly gusts = new Float64Array(9)
   private readonly point = new Float64Array(2)
+  private readonly weatherFrom = new Float32Array(2)
+  private weatherChange = 1
   private readonly land = new Float64Array(5)
   private readonly lookAheadLand = new Float64Array(5)
   private renderer?: Renderer
@@ -435,14 +459,21 @@ class Scenery {
       ? 0
       : clamp(this.chase + this.velocity / FOLLOW - s, -travel, travel)
     const anchor = s + lag
-    const stance = this.stance.at(s)
+    const turn = (s - reach.curve.start) / reach.curve.length
+    const bayView = reach.bay
+      ? smooth((turn + 0.32) / 0.45) * (1 - smooth((turn - 0.48) / 0.67))
+      : 0
+    const stance =
+      this.config.stance === undefined
+        ? Math.max(0.51 * bayView, this.stance.at(s))
+        : this.stance.at(s)
     const curve = route.curve(s)
     view.update(
       anchor,
       railHeight(route, s),
       curve,
       Math.max(0, stance),
-      this.yaw,
+      this.yaw + 0.25 * bayView,
       renderer.sun[2] < 0 ? -renderer.sun[0] : renderer.sun[0],
       renderer.sun[3],
       coastal,
@@ -578,6 +609,58 @@ class Scenery {
     fillTrain(renderer, view, route, center)
     this.events.roads(s, renderer.eventRoads, view.x)
     const event = this.events.visible(s, switching)
+    const { weather, climate, cloud } = renderer
+    weatherAt(route.seed, s, this.config.phase, this.config.weather, weather)
+    if (this.weatherChange < 1) {
+      this.weatherChange = Math.min(1, this.weatherChange + dt / 12)
+      const blend = smooth(this.weatherChange)
+      for (let i = 0; i < 2; i++)
+        weather[i] =
+          this.weatherFrom[i] + (weather[i] - this.weatherFrom[i]) * blend
+    }
+    weather[2] = ((route.seed >>> 0) % 997) / 997
+    weather[3] = wrap(-s / 38_000 - this.windTime * 0.0048, 2.3)
+    // 0.1 は色相の 6° に当たる。三つの重みは別々に引く。
+    climate[0] = regionalBias(route.seed, s, 223) * 0.1
+    climate[1] =
+      Number(renderer.reflections) *
+      (this.config.scene ? 1 : smooth((s - 300) / 210)) *
+      smooth((coastal - 0.55) / 0.4) *
+      smooth((renderer.phase - 0.46) / 0.08) *
+      (1 - smooth((renderer.phase - 0.635) / 0.078))
+    climate[2] = 0
+    if (
+      event?.kind === CLOUD &&
+      this.pacing.cloudShadows &&
+      weather[0] > 0 &&
+      renderer.sun[3] < 0.4
+    ) {
+      const seconds = (s - event.focus) / EVENT_SPEED
+      // 主な風の帯 .031x-.073z の法線に沿って進む。
+      const shape = hash(event.key, 0, 219)
+      const stretch = 5 * Math.sin(TWO_PI * (seconds / 20 + shape))
+      const drift = seconds * (8.25 + 1.45 * shape)
+      const x = event.focus - at + 14 - 0.391 * drift
+      const z = route.curve(event.focus) + 41 + 0.92 * drift
+      cloud[0] = x
+      cloud[1] = z
+      cloud[2] = 138
+      cloud[3] = 124
+      cloud[4] = x + 18 + stretch
+      cloud[5] = z + 66
+      cloud[6] = 124
+      cloud[7] = 118
+      cloud[8] = x - 17
+      cloud[9] = z - 43 - stretch
+      cloud[10] = shape > 0.55 ? 118 : 0
+      cloud[11] = 112
+      climate[2] =
+        weather[0] *
+        (0.1 + 0.08 * smooth((renderer.sun[1] - 0.23) / 0.5)) *
+        (1 - smooth(renderer.sun[3] / 0.4)) *
+        smooth((s - event.start) / 105) *
+        smooth((event.end - s) / 105)
+    }
     renderer.events.fill(
       event,
       s,
@@ -691,6 +774,19 @@ class Scenery {
     this.animateInput()
   }
 
+  setWeather(weather: WeatherChoice) {
+    if (weather === this.config.weather) return
+    this.config.weather = weather
+    if (this.renderer && !this.reduced) {
+      this.weatherFrom[0] = this.renderer.weather[0]
+      this.weatherFrom[1] = this.renderer.weather[1]
+      this.weatherChange = 0
+    } else {
+      this.weatherChange = 1
+      if (isRunning()) this.draw()
+    }
+  }
+
   setPhase(phase: number | undefined) {
     this.config.phase = phase
     if (this.reduced && isRunning()) this.draw()
@@ -777,6 +873,7 @@ class Scenery {
     })
     onReducedMotion((reduced) => {
       this.reduced = reduced
+      if (reduced) this.weatherChange = 1
       this.pacing.reset()
       if (!reduced) {
         this.stopInput()
@@ -838,6 +935,7 @@ function mountSettings(scenery: Scenery) {
       const settings = {
         train: config.train,
         phase: config.phase ?? -1,
+        weather: config.weather,
         speed: config.speed,
       }
       gui = new GUI({ container: panel, title: '設定' })
@@ -855,6 +953,10 @@ function mountSettings(scenery: Scenery) {
         .onChange((value: number) =>
           scenery.setPhase(value === -1 ? undefined : value),
         )
+      gui
+        .add(settings, 'weather', weatherOptions)
+        .name('天気')
+        .onChange((value: WeatherChoice) => scenery.setWeather(value))
       gui
         .add(settings, 'speed', 0.1, 24, 0.1)
         .name('速さ')
