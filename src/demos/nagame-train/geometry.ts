@@ -253,10 +253,8 @@ function bird() {
   return new Float32Array(out)
 }
 
-function capsule() {
+function profile(heights: number[], radii: number[]) {
   const out: number[] = []
-  const heights = [-0.5, -0.46, -0.35, -0.25, 0.25, 0.35, 0.46, 0.5]
-  const radii = [0, 0.31, 0.46, 0.5, 0.5, 0.46, 0.31, 0]
   const point = (row: number, side: number): Point => [
     Math.cos((side * Math.PI) / 4) * radii[row],
     heights[row],
@@ -318,7 +316,14 @@ export const geometry = {
   coolers: roofGear('coolers'),
   wheel: wheel(),
   bird: bird(),
-  capsule: capsule(),
+  capsule: profile(
+    [-0.5, -0.46, -0.35, -0.25, 0.25, 0.35, 0.46, 0.5],
+    [0, 0.31, 0.46, 0.5, 0.5, 0.46, 0.31, 0],
+  ),
+  balloon: profile(
+    [-0.5, -0.46, -0.24, 0.03, 0.23, 0.39, 0.48, 0.5],
+    [0, 0.105, 0.29, 0.465, 0.5, 0.39, 0.22, 0],
+  ),
   hull: rings([
     [-0.48, 0.36, 0.27, 0.32],
     [0.08, 0.5, 0.5, 0.5],

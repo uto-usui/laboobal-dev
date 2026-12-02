@@ -19,6 +19,8 @@
 - 鳥、車、漁船、踏切を距離の上に並べる。土地と時刻で出やすさを変え、直前の二つと同じものは出にくくする。見せ場のあとの間も取る。
 - 鳥は一羽ずつ羽ばたきから滑空に移る。船尾の人は網を引いて休み、踏切では遮断機が上がってから渡り始める。同じ場所でも、種を変えると隊形や待つものが変わる。
 - 前照灯は道の先にだけ落ち、漁船の灯りは水面に一筋映る。近くを通る人と車には、電車の窓明かりも届く。
+- 駅では秒速 11 m まで落とす。3 駅に 1 回は奥の線路に対向列車が待ち、こちらの最後尾が通ったあとで動く。駅、踏切、対向列車は電車の切り替え中には始まらない。
+- 海辺では昼の白い灯台が宵から光を回す。朝夕の気球は火をたいたあとに上がり、夜の流れ星は一瞬だけ空を横切る。
 
 ## 作り方
 
@@ -34,7 +36,11 @@ WebGL 2 と GLSL で、基本形と土地の帯を描く。40 m ごとの区間�
 | `speed`      | 距離の進み方の倍率。0.1〜24。既定値は 1                                                                                   |
 | `stance`     | `low`、`middle`、`high` で構えを固定                                                                                      |
 | `scene`      | `town`、`seaside`、`farmland`、`meadow`、`valley` で最初の場面を指定。`tunnel`、`bridge` ではそれぞれ入口の手前から始める |
-| `event`      | `birds`、`car`、`boat`、`crossing`。それぞれに合う土地で、出来事の手前から始める。時刻は `t` で上書きできる               |
+| `event`      | 出来事の手前から、それに合う土地と時刻で始める。時刻は `t` で上書きできる                                                 |
 | `s`          | 種と場面を保ったまま、出発する距離をメートルで指定                                                                        |
 
 山あいの中ほどの構えは `/nagame-train/?scene=valley&seed=42&t=day`、カーブの車両は `/nagame-train/?scene=valley&seed=312&t=day&s=137`。トンネルは `/nagame-train/?scene=tunnel&seed=42&t=day`、鉄橋は `/nagame-train/?scene=bridge&seed=42&t=day` で見られる。
+
+`event` には `birds`、`car`、`boat`、`crossing`、`station`、`passing`、`lighthouse`、`balloon`、`meteor` を指定できる。
+
+出来事の例は `?event=station&t=day&seed=22`、`?event=passing&seed=42`、`?event=lighthouse&seed=42`、`?event=balloon&seed=42`、`?event=meteor&seed=42`。昼の灯台は `?event=lighthouse&t=day&seed=42` で見られる。

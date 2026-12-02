@@ -2,10 +2,17 @@ import {
   CAR_LANE,
   CAR_TURN_BACK,
   EVENT_SPEED,
+  isStation,
   type RideEvent,
 } from './events.ts'
 import { color, DAY_DISTANCE, smooth, wrap } from './palette.ts'
-import { hash, type Route, SEA_LEVEL, trackSurface } from './route.ts'
+import {
+  hash,
+  railHeight,
+  type Route,
+  SEA_LEVEL,
+  trackSurface,
+} from './route.ts'
 import type { View } from './view.ts'
 import { INSTANCE_STRIDE, material, writeObject } from './world.ts'
 
@@ -19,7 +26,9 @@ const HULL = 4
 const WING = 5
 const LIGHT = 6
 const TAIL = 7
-export const partCapacity = [24, 8, 8, 6, 4, 9, 24, 1]
+const PROFILE = 8
+const TRAIN = 9
+export const partCapacity = [40, 12, 12, 6, 4, 9, 24, 1, 6, 3]
 const clothing = [0xd9dedd, 0xe4d6c3, 0x5f7c8a, 0x8a8f7a, 0xc9cf8e]
 const red = 0xb5473a
 const crossingRed = 0xc54836
@@ -89,13 +98,16 @@ export class EventActors {
       part.subarray(0, n * INSTANCE_STRIDE),
     ),
   )
-  readonly pools = new Float32Array(8)
+  readonly pools = new Float32Array(24)
   private readonly traits = new Float64Array(12 * 16)
   private readonly land = new Float64Array(5)
+  private lastStart = NaN
   private lastKey = NaN
   private lastKind = -1
   private phase = 0
   private birthPhase = 0
+  private clockStart = 0
+  private seconds = 0
   private reduced = false
   private age = 0
   private length = 0
@@ -205,19 +217,28 @@ export class EventActors {
     wind: Float32Array,
     gusts: Float32Array,
     wave: number,
+    clock = NaN,
   ) {
     this.count.fill(0)
     this.pools.fill(0)
     this.lightCount = 0
-    if (!event) return
-    if (event.key !== this.lastKey || event.kind !== this.lastKind) {
+    if (!event) {
+      this.lastKind = -1
+      return
+    }
+    if (event.start !== this.lastStart || event.kind !== this.lastKind) {
       for (let i = 0; i < this.traits.length; i++)
         this.traits[i] = hash(event.key, i >> 4, 600 + (i % 16))
+      this.clockStart =
+        clock - (s - event.start) / (isStation(event.kind) ? 11 : EVENT_SPEED)
+      this.lastStart = event.start
       this.lastKey = event.key
       this.lastKind = event.kind
     }
     this.age = (s - event.start) / EVENT_SPEED
     this.length = (event.end - event.start) / EVENT_SPEED
+    if (reduced) this.clockStart = clock - this.age
+    this.seconds = Number.isFinite(clock) ? clock - this.clockStart : this.age
     this.focus = event.focus
     this.z0 = this.route.curve(event.focus)
     this.position = s
@@ -230,6 +251,10 @@ export class EventActors {
     if (event.kind === 1) this.cars(event.end)
     if (event.kind === 2) this.boats(wave)
     if (event.kind === 3) this.crossing(head, tail)
+    if (isStation(event.kind)) this.station(head, tail, event.kind === 6)
+    if (event.kind === 7) this.lighthouse()
+    if (event.kind === 8) this.balloons()
+    if (event.kind === 9) this.meteor()
   }
 
   private wing(
@@ -494,9 +519,13 @@ export class EventActors {
         power,
       )
     }
+    this.headlight(x + end * c, z + end * d, yaw, power)
+  }
+
+  private headlight(x: number, z: number, yaw: number, power: number) {
     const at = this.lightCount++ * 4
-    this.pools[at] = x + end * c - this.view.x
-    this.pools[at + 1] = z + end * d
+    this.pools[at] = x - this.view.x
+    this.pools[at + 1] = z
     this.pools[at + 2] = yaw
     this.pools[at + 3] = power
   }
@@ -549,6 +578,537 @@ export class EventActors {
     }
   }
 
+  private reflection(
+    x: number,
+    y: number,
+    z: number,
+    width: number,
+    depth: number,
+    tint: number,
+    power: number,
+  ) {
+    this.part(
+      LIGHT,
+      x,
+      SEA_LEVEL + 0.055,
+      z - depth / 2 - 0.35,
+      width,
+      1,
+      depth,
+      tint,
+      0,
+      material.eventReflection,
+      z,
+      y,
+    )
+    const at = (this.count[LIGHT] - 1) * INSTANCE_STRIDE + 6
+    for (let channel = 0; channel < 3; channel++)
+      this.parts[LIGHT][at + channel] *= power
+  }
+
+  private station(head: number, tail: number, passing: boolean) {
+    const x = this.focus
+    const side = this.trait(0, 4) < 0.7 ? 1 : -1
+    const u = side * 7.8
+    const yaw = this.route.heading(x)
+    const deck = railHeight(this.route, x) + 1.02
+    const length = mix(60, 80, this.trait(0, 7))
+    const clad = 0xd9dedd
+    const trim = 0x5f7c8a
+    const atZ = (s: number, offset = u) => this.route.curve(s) + offset
+    const atY = (s: number) => deck + this.route.grade(s) - this.route.grade(x)
+    const shelter = x + (this.trait(0, 1) < 0.5 ? -1 : 1) * length * 0.23
+    const shelterZ = atZ(shelter, u + side * 1.05)
+    this.part(
+      BOX,
+      x,
+      deck - 0.55,
+      atZ(x),
+      length,
+      1.1,
+      7.6,
+      clad,
+      yaw,
+      material.eventSolid,
+      0,
+      this.route.pitch(x),
+    )
+    this.part(
+      BOX,
+      x,
+      deck - 0.09,
+      atZ(x, u - side * 3.59),
+      length,
+      0.18,
+      0.44,
+      0xe4d6c3,
+      yaw,
+      material.eventSolid,
+      0,
+      this.route.pitch(x),
+    )
+    const lit = lampPower(this.phase, this.trait(5, 2))
+    this.part(
+      BOX,
+      shelter,
+      atY(shelter) + 1.65,
+      shelterZ,
+      8.5,
+      3.3,
+      3.3,
+      0xe4d6c3,
+      yaw,
+      material.eventWindows,
+      lit,
+    )
+    this.part(
+      BOX,
+      shelter,
+      atY(shelter) + 3.45,
+      shelterZ,
+      9.5,
+      0.28,
+      4.08,
+      trim,
+      yaw,
+    )
+    const bench = shelter + (shelter > x ? -8.2 : 8.2)
+    this.part(
+      BOX,
+      bench,
+      atY(bench) + 0.69,
+      atZ(bench, u + 0.6),
+      3.8,
+      0.25,
+      1,
+      trim,
+      yaw,
+    )
+    this.part(
+      BOX,
+      bench,
+      atY(bench) + 0.33,
+      atZ(bench, u + 0.6),
+      2.8,
+      0.65,
+      0.46,
+      trim,
+      yaw,
+    )
+    const sign = x + (shelter > x ? -1 : 1) * (length * 0.32)
+    const signZ = atZ(sign, u + side * 2.75)
+    this.part(BOX, sign, atY(sign) + 1.64, signZ, 0.18, 3.28, 0.18, trim, yaw)
+    this.part(BOX, sign, atY(sign) + 2.78, signZ, 3.45, 1.02, 0.19, clad, yaw)
+
+    const lights = 2 + Math.floor(3 * this.trait(0, 5))
+    let litCount = 0
+    for (let i = 0; i < lights; i++) {
+      const p = x + length * ((i + 0.5) / lights - 0.5)
+      const z = atZ(p, u + side * 2.72)
+      const y = atY(p)
+      this.part(BOX, p, y + 2.4, z, 0.19, 4.8, 0.19, trim, yaw)
+      this.part(BOX, p, y + 4.8, z - side * 0.38, 0.65, 0.22, 1.05, trim, yaw)
+      const power = lampPower(this.phase, this.trait(i, 2))
+      this.lamp(p, y + 4.64, z - side * 0.7, 0.44, 24, color.streetlight, power)
+      if (power > 0) {
+        this.pools.set(
+          [p - this.view.x, atZ(p), y, power],
+          (litCount++ + 2) * 4,
+        )
+        this.part(
+          LIGHT,
+          p,
+          y + 0.035,
+          atZ(p),
+          8.2,
+          1,
+          6.4,
+          color.streetlight,
+          yaw,
+          material.eventPool,
+          power,
+          this.route.pitch(p),
+        )
+      }
+    }
+
+    const roll = this.trait(0, 6)
+    const waiting = roll < 0.3 ? 0 : roll < 0.7 ? 1 : roll < 0.92 ? 2 : 3
+    const child = waiting >= 2 && this.trait(0, 15) < 1 / 3
+    const count = Math.min(passing ? 2 : 3, waiting)
+    let adultX = x
+    for (let i = 0; i < count; i++) {
+      const kid = child && i === 1
+      const seated = !kid && this.trait(i, 8) < 0.3
+      const p = kid
+        ? adultX + 1.35
+        : seated
+          ? bench - 1.2 + i * 1.18
+          : x + (this.trait(i, 9) - 0.5) * length * 0.7
+      if (!i) adultX = p
+      const z = seated
+        ? atZ(p, u + 0.17)
+        : atZ(p, u - side * (1.7 + this.trait(i, 4) * 0.6))
+      const passed = (head - p) / 11
+      const look = this.stationLook(i, p, head, tail)
+      const jump = kid
+        ? jumpHeight(passed - 0.65, 2 + Number(this.trait(i, 8) > 0.5))
+        : 0
+      const sway = this.reduced
+        ? 0
+        : gesture(this.lastKey, 832 + i * 3, this.seconds, 5, 4, 0.8)
+      const slip = this.reduced ? 0 : 2 * bell(passed - 0.3)
+      this.person(
+        i,
+        p,
+        atY(p) + jump + (seated ? 0.27 : 0),
+        z,
+        yaw - side * Math.PI * 0.5,
+        (sway * 1.2 - slip) * RAD,
+        look,
+        kid ? 0.65 : seated ? 0.71 : 1,
+        true,
+      )
+    }
+    if (passing) this.opposing(head, tail, side, length)
+  }
+
+  private stationLook(i: number, x: number, head: number, tail: number) {
+    const difference = head - x - 6.6
+    const tracking =
+      smooth((difference + 52) / 14) * (1 - smooth((tail - x - 6.6) / 10))
+    let glance = 0
+    if (this.trait(i, 5) < 0.25) {
+      let t = this.seconds - 15 * this.trait(i, 6)
+      for (let j = 0; t > 0; j++) {
+        const pause = mix(15, 30, hash(this.lastKey, j, 853 + i))
+        if (t < pause) {
+          glance = bell((t - pause + 2) / 2)
+          break
+        }
+        t -= pause
+      }
+    }
+    return (
+      clamp(difference / 9, -1, 1) * tracking + 0.8 * glance * (1 - tracking)
+    )
+  }
+
+  private opposing(head: number, tail: number, side: number, length: number) {
+    const x = this.focus
+    const u = side > 0 ? 14 : 7.3
+    const count = 2 + Number(this.trait(4, 1) > 0.5)
+    const spacing = 16.8
+    const yard = length + 48
+    const yaw = this.route.heading(x)
+    const pitch = this.route.pitch(x)
+    if (side < 0)
+      this.part(
+        BOX,
+        x,
+        railHeight(this.route, x) + 0.45,
+        this.route.curve(x) + 4.28,
+        52,
+        1.1,
+        1.45,
+        0xd9dedd,
+        yaw,
+        material.eventSolid,
+        0,
+        pitch,
+      )
+    for (let j = 0; j < 3; j++) {
+      const p = x + ((j - 1) * yard) / 3
+      const z = this.route.curve(p) + u
+      const y = railHeight(this.route, p)
+      this.part(
+        BOX,
+        p,
+        y - 0.24,
+        z,
+        yard / 3 + 0.2,
+        0.28,
+        2.5,
+        color.ballast,
+        this.route.heading(p),
+        material.railSolid,
+        0,
+        this.route.pitch(p),
+      )
+      for (const rail of [-0.74, 0.74])
+        this.part(
+          BOX,
+          p,
+          y - 0.08,
+          z + rail,
+          yard / 3 + 0.2,
+          0.13,
+          0.1,
+          0x6e6a66,
+          this.route.heading(p),
+          material.railSolid,
+          0,
+          this.route.pitch(p),
+        )
+    }
+    const nose = x - 15
+    const door = nose + 4.2 + (count - 2) * spacing
+    const clearance = (tail - door) / 11
+    const boarding = smooth((clearance - 0.8) / 1.2)
+    const running = Math.max(0, clearance - 3.5)
+    const offset = 0.25 * running * running
+    const night = lampPower(this.phase, this.trait(4, 2))
+    for (let i = 0; i < count; i++) {
+      const front = nose + spacing * i - offset
+      const p = front + 8.2
+      const y = railHeight(this.route, p)
+      const z = this.route.curve(p) + u
+      const heading = this.route.heading(p)
+      const slope = this.route.pitch(p)
+      this.part(
+        TRAIN,
+        p,
+        y + 2.33,
+        z,
+        16.4,
+        3.38,
+        3.08,
+        0xf3eee2,
+        heading,
+        material.eventTrain,
+        night,
+        slope,
+      )
+      for (const wheel of [-5.5, 5.5])
+        this.part(
+          BOX,
+          p + wheel,
+          y + 0.48 + wheel * slope,
+          z,
+          2.45,
+          0.88,
+          2.59,
+          color.wheels,
+          heading,
+          material.railSolid,
+          0,
+          slope,
+        )
+      if (!i && night > 0) {
+        const lampY = railHeight(this.route, front) + 1.55
+        const lampZ = this.route.curve(front) + u
+        for (const dz of [-0.87, 0.87])
+          this.lamp(
+            front - 0.06,
+            lampY,
+            lampZ + dz,
+            0.37,
+            20,
+            color.streetlight,
+            night,
+          )
+        this.headlight(front, lampZ, heading + Math.PI, -night)
+      }
+    }
+    if (boarding < 0.93) {
+      const p = door - 1.02 + boarding * 1.01
+      const z = this.route.curve(p) + u - 1.57 - 1.32 * (1 - boarding)
+      const y = railHeight(this.route, p) + 1.0 + 0.09 * bell(boarding)
+      this.person(
+        4,
+        p,
+        y,
+        z,
+        yaw + Math.PI * 0.5,
+        (boarding > 0 ? 3 : 0) * RAD,
+        this.stationLook(4, door, head, tail),
+        1,
+        true,
+      )
+    }
+    if (boarding > 0) {
+      const closing = smooth((clearance - 2.0) / 0.7)
+      if (closing < 1)
+        this.part(
+          BOX,
+          door + boarding * 0.1,
+          railHeight(this.route, door) + 2.15,
+          this.route.curve(door) + u - 1.549,
+          1.3 * (1 - closing),
+          2.33,
+          0.065,
+          0x38454b,
+          yaw,
+          material.eventSolid,
+          0,
+          pitch,
+        )
+    }
+  }
+
+  private lighthouse() {
+    const x = this.focus
+    const z = this.z0 + mix(610, 685, this.trait(0, 0))
+    const base = SEA_LEVEL + 5.8
+    const height = 17
+    const y = base + height + 2.45
+    const ivory = 0xf1ebdd
+    const light = 0xf4f1dc
+    this.part(HEAD, x - 10, SEA_LEVEL - 0.1, z + 10, 70, 12, 62, 0x777a72)
+    this.part(HEAD, x + 17, SEA_LEVEL - 0.6, z + 17, 53, 10, 63, 0x777a72)
+    this.part(
+      PROFILE,
+      x,
+      base + height * 0.5,
+      z,
+      5.2,
+      height,
+      5.2,
+      ivory,
+      0,
+      material.eventTower,
+    )
+    this.part(BOX, x, y - 2.23, z, 5.1, 0.58, 5.1, ivory)
+    this.part(BOX, x, y - 0.63, z, 3.95, 2.85, 3.95, 0x5f6569)
+    this.part(TAIL, x, y + 1.65, z, 5.1, 2.8, 5.1, ivory)
+    const span = (5 * EVENT_SPEED) / DAY_DISTANCE
+    const on =
+      this.phase < 0.025
+        ? 1 - smooth((this.phase - 0.025 + span) / span)
+        : smooth((this.phase - 0.665) / span)
+    if (on <= 0) return
+    const cycle = [10, 12, 15][Math.floor(3 * this.trait(0, 9))]
+    const seconds = this.seconds + cycle * this.trait(0, 5)
+    const turn = (TAU * seconds) / cycle
+    const bearing = Math.atan2(this.view.x - x, z - this.view.eye[2])
+    const toward =
+      wrap(seconds - (bearing * cycle) / TAU + cycle / 2, cycle) - cycle / 2
+    const bloom = 1 + 0.6 * (1 - smooth(Math.abs(toward) / 0.3))
+    this.lamp(x, y, z - 2.08, 1.55 * bloom, 16 * bloom, light, on * 0.84)
+    this.part(
+      LIGHT,
+      x,
+      y,
+      z - 2.2,
+      1,
+      1,
+      1,
+      light,
+      turn,
+      material.eventBeam,
+      on,
+      bearing,
+    )
+    this.reflection(
+      x,
+      y,
+      z - 23,
+      2.75 * bloom,
+      260,
+      light,
+      on * (0.78 + 0.3 * (bloom - 1)),
+    )
+  }
+
+  private balloons() {
+    const count = this.trait(0, 3) < 0.15 ? 2 : 1
+    for (let i = 0; i < count; i++) {
+      const depth = 400 + 220 * this.trait(i, 8) + i * 145
+      const seconds = this.seconds
+      const speed = 2 + 2 * this.trait(i, 2)
+      const direction = this.trait(0, 7) < 0.5 ? 1 : -1
+      const x =
+        this.focus +
+        (seconds - this.length * 0.5) * speed * direction +
+        (i ? 42 : 0)
+      const z = this.z0 + depth
+      const base =
+        railHeight(this.route, this.focus) +
+        mix(43, 71, this.trait(i, 1)) +
+        i * 17
+      let burn = seconds - (20 + 4 * this.trait(i, 9) + i * 6)
+      let firing = 0
+      let lift = 0
+      for (let burst = 0; burn > 0; burst++) {
+        const hold = mix(12, 25, hash(this.lastKey, burst + i * 13, 840))
+        const flame = mix(2, 4, hash(this.lastKey, burst + i * 13, 841))
+        if (burn <= hold) {
+          firing = smooth(burn / 0.6) * (1 - smooth(burn - flame + 1))
+          const rise = Math.max(0, burn - 1.5)
+          const fade = smooth((rise - flame) / 5)
+          lift = 0.4 * Math.min(rise, flame + 1) * (1 - fade)
+          break
+        }
+        burn -= hold
+      }
+      const y = base + lift
+      const tint = [0xe0b95b, 0xd9dedd, 0xc9705a][
+        Math.floor(3 * this.trait(i, 15))
+      ]
+      const angle =
+        Math.sin((TAU * seconds) / (4.8 + this.trait(i, 4) * 0.7) + i * 1.8) *
+        RAD
+      this.part(
+        PROFILE,
+        x,
+        y + 8.5,
+        z,
+        14.3,
+        15.6,
+        14.3,
+        tint,
+        0,
+        material.eventBalloon,
+        firing,
+      )
+      this.part(
+        BOX,
+        x + 1.6 * angle,
+        y - 0.62,
+        z,
+        2.1,
+        1.45,
+        1.82,
+        0x8a7762,
+        0,
+        material.eventSolid,
+        0,
+        angle,
+      )
+    }
+  }
+
+  private meteor() {
+    if (this.phase < 0.75 && this.phase > 0.007) return
+    const start = 90 / EVENT_SPEED
+    const age = this.seconds - start
+    const duration = mix(0.5, 0.9, this.trait(0, 0))
+    if (age <= 0 || age >= duration || this.reduced) return
+    const p = age / duration
+    const direction = this.trait(0, 1) < 0.5 ? -1 : 1
+    const angle = mix(20, 40, this.trait(0, 2)) * RAD
+    const travel = 0.085 * (1 - (1 - p) ** 2)
+    const x =
+      mix(0.23, 0.6, this.trait(0, 3)) + direction * Math.cos(angle) * travel
+    const y =
+      mix(0.8, 0.93, this.trait(0, 4)) -
+      (Math.sin(angle) * travel * this.view.width) / this.view.height
+    const power = 0.68 * smooth(age / 0.08) * (1 - smooth((p - 0.23) / 0.77))
+    this.part(
+      LIGHT,
+      this.view.x + x,
+      y,
+      0,
+      mix(0.04, 0.07, this.trait(0, 5)),
+      mix(1.2, 1.5, this.trait(0, 6)),
+      direction,
+      0xdce6ff,
+      angle,
+      material.eventMeteor,
+      power,
+    )
+  }
+
   private person(
     i: number,
     x: number,
@@ -558,14 +1118,16 @@ export class EventActors {
     tilt: number,
     look: number,
     size = 1,
+    leanToTrain = false,
   ) {
     const h = 2.2 * size * mix(0.94, 1.06, this.trait(i, 0))
     const c = Math.cos(yaw)
     const d = Math.sin(yaw)
     const lean = Math.sin(tilt) * h
+    const sideLean = leanToTrain ? look * h * 0.052 : 0
     this.part(
       BODY,
-      x + lean * 0.35 * c,
+      x + lean * 0.35 * c + sideLean * 0.35,
       y + h * 0.38,
       z + lean * 0.35 * d,
       h * 0.36,
@@ -579,7 +1141,7 @@ export class EventActors {
     )
     this.part(
       HEAD,
-      x + lean * 0.83 * c + look * h * 0.02,
+      x + lean * 0.83 * c + look * h * 0.02 + sideLean * 0.83,
       y + h * 0.86,
       z + lean * 0.83 * d,
       h * 0.29,
@@ -708,24 +1270,15 @@ export class EventActors {
           color.streetlight,
           power,
         )
-        this.part(
-          LIGHT,
+        this.reflection(
           x + 1.42,
-          SEA_LEVEL + 0.055,
-          z - 35,
+          y + 2.88,
+          z - 0.65,
           2.55,
-          1,
           68,
           color.streetlight,
-          0,
-          material.eventReflection,
-          z - 0.65,
-          y + 2.88,
+          power,
         )
-        // 舟と同じ点灯の強さを、映りの板にも渡す。
-        const at = (this.count[LIGHT] - 1) * INSTANCE_STRIDE + 6
-        for (let channel = 0; channel < 3; channel++)
-          this.parts[LIGHT][at + channel] *= power
       }
       if (i !== 0 || night || this.phase >= 0.66 || this.trait(0, 10) >= 0.3)
         continue
@@ -1016,4 +1569,12 @@ export class EventActors {
       )
     }
   }
+}
+
+function jumpHeight(age: number, jumps: number) {
+  if (age < 0 || age >= jumps * 0.74) return 0
+  const step = wrap(age, 0.74)
+  return step < 0.3
+    ? -0.035 * bell(step / 0.3)
+    : 0.15 * bell((step - 0.3) / 0.44)
 }

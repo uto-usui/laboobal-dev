@@ -299,6 +299,8 @@ export class Renderer {
       geometry.bird,
       geometry.glow,
       geometry.pointed,
+      geometry.balloon,
+      geometry.train,
     ].map((mesh, i) => new Instances(gl, mesh, partCapacity[i], 1))
     this.skyVao = gl.createVertexArray()!
 

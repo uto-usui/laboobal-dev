@@ -8,7 +8,14 @@ import {
 import { clamp, damp, toRadian } from '../../shared/math'
 import { autoplayLoop, onReducedMotion } from '../../shared/motion'
 import { isRunning, onRunningChange, setPaused } from '../../shared/visibility'
-import { Events, type FirstEvent, previewScene } from './events'
+import {
+  eventKinds,
+  Events,
+  type PreviewEvent,
+  previewPhase,
+  previewScene,
+  stationSpeed,
+} from './events'
 import { Renderer } from './gl'
 import {
   color,
@@ -49,13 +56,9 @@ function numeric(value: string | null) {
 function options(query: URLSearchParams) {
   const requested = query.get('scene')
   const event = query.get('event')
-  const first: FirstEvent | undefined =
-    event === 'birds' ||
-    event === 'car' ||
-    event === 'boat' ||
-    event === 'crossing'
-      ? event
-      : undefined
+  const first = eventKinds.find(
+    (kind): kind is PreviewEvent => kind !== 'cloud' && kind === event,
+  )
   const scene: RouteStart | undefined =
     requested === 'bridge' || requested === 'tunnel'
       ? requested
@@ -86,13 +89,6 @@ function options(query: URLSearchParams) {
             : undefined,
     speed: clamp(numeric(query.get('speed')) ?? 1, 0.1, 24),
   }
-}
-
-function previewPhase(first: FirstEvent | undefined) {
-  if (first === 'birds') return timeOfDay.dusk
-  if (first === 'boat' || first === 'car') return timeOfDay.night
-  if (first === 'crossing') return timeOfDay.day
-  return undefined
 }
 
 class Pacing {
@@ -334,6 +330,7 @@ class Scenery {
   private velocity = 15
   private chase = -15 / FOLLOW
   private windTime = 0
+  private eventTime = 0
   private yaw = 0
   private yawTarget = 0
   private reduced = prefersReducedMotion()
@@ -373,7 +370,10 @@ class Scenery {
   private speedAtStart() {
     if (this.initialS === 0) return 15
     this.route.sample(this.initialS, this.land)
-    return this.route.targetSpeed(this.initialS, this.land[2])
+    return stationSpeed(
+      this.events.at(this.initialS),
+      this.route.targetSpeed(this.initialS, this.land[2]),
+    )
   }
 
   private setSize() {
@@ -469,6 +469,7 @@ class Scenery {
     }
 
     const change = this.change
+    const switching = change.mode !== 'home'
     const previous = change.active
     const current = trains[previous]
     const wanted = trains[change.pending]
@@ -576,7 +577,7 @@ class Scenery {
     renderer.farShadows = this.pacing.farShadows
     fillTrain(renderer, view, route, center)
     this.events.roads(s, renderer.eventRoads, view.x)
-    const event = this.events.at(s)
+    const event = this.events.visible(s, switching)
     renderer.events.fill(
       event,
       s,
@@ -589,6 +590,7 @@ class Scenery {
       renderer.wind,
       renderer.gusts,
       renderer.wave[0],
+      this.eventTime,
     )
     renderer.draw(view)
   }
@@ -600,7 +602,10 @@ class Scenery {
 
   private tick(dt: number) {
     const simulation = dt * this.config.speed
-    const target = this.route.targetSpeed(this.s, this.land[2])
+    const target = stationSpeed(
+      this.events.visible(this.s, this.change.mode !== 'home'),
+      this.route.targetSpeed(this.s, this.land[2]),
+    )
     this.velocity += clamp(
       target - this.velocity,
       -0.5 * simulation,
@@ -612,6 +617,7 @@ class Scenery {
     this.chase -=
       this.velocity * simulation * 0.5 * (1 - Math.exp(-FOLLOW * simulation))
     this.windTime += dt
+    this.eventTime += simulation
     this.yaw = damp(this.yaw, this.yawTarget, 3.6, dt)
     if (this.pacing.quality()) this.setSize()
     this.draw(false, dt)
@@ -787,6 +793,7 @@ class Scenery {
       this.velocity = this.speedAtStart()
       this.chase = this.s - this.velocity / FOLLOW
       this.windTime = 0
+      this.eventTime = 0
       this.gustCount = 0
       this.yaw = 0
       this.yawTarget = 0

@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict'
 import {
   eventKinds,
+  eventLayer,
+  eventPhase,
   Events,
   EVENT_SPEED,
+  isStation,
+  stationSpeed,
   strongClear,
   strongMoments,
 } from '../src/demos/nagame-train/events.ts'
@@ -487,9 +491,11 @@ console.log(
 )
 
 const totals = new Uint32Array(eventKinds.length)
+const layers = ['よくある', 'たまに', 'めったにない']
+const slowest = layers.map(() => 0)
+const fastest = layers.map(() => Infinity)
 let shortest = Infinity
-let longestAverage = 0
-let shortestAverage = Infinity
+let meteorGap = Infinity
 let strongestShare = 0
 let repeated = 0
 let repeatedWithinTwo = 0
@@ -499,71 +505,165 @@ let eventChecks = 0
 for (const seed of seeds) {
   const route = new Route(seed, undefined)
   const schedule = new Events(route)
-  const snapshot = ({ kind, start, end, focus, key }) => [
+  const snapshot = ({ kind, start, end, focus, key }) => ({
     kind,
     start,
     end,
     focus,
     key,
-  ]
+  })
   const range = Array.from(schedule.between(0, length), snapshot)
   const reverse = new Events(new Route(seed, undefined))
   // 一覧を順に作る場合と、遠い距離から逆に引く場合を比べる。
   for (let i = range.length - 1; i >= 0; i--) {
-    const [kind, start, end] = range[i]
+    const { kind, start, end, focus } = range[i]
     assert.deepEqual(
       snapshot(reverse.at(start)),
       range[i],
       `種 ${seed} / ${start}m`,
     )
     assert.ok(end > start)
-    assert.ok(kind >= 0 && kind < 4)
+    assert.ok(kind >= 0 && kind < eventKinds.length && kind !== 4)
     if (start !== 0) assert.ok(strongClear(route, start, end))
+    const scene = scenes[route.at(focus).scene]
+    const phase = eventPhase(focus)
+    if (isStation(kind)) assert.ok(scene === 'farmland' || scene === 'town')
+    if (kind === 7) {
+      route.sampleSurface(focus, land)
+      assert.ok(land[1] > 0.72)
+    }
+    if (kind === 8) {
+      assert.ok(
+        scene === 'farmland' || scene === 'meadow' || scene === 'valley',
+      )
+      assert.ok(
+        (phase >= 0.03 && phase < 0.11) || (phase >= 0.5 && phase < 0.6),
+      )
+    }
+    if (kind === 9) assert.ok(phase >= 0.77)
     totals[kind]++
     eventChecks++
     if (i === 0) continue
     const previous = range[i - 1]
-    const distance = start - previous[1]
-    assert.ok(distance >= 20 * EVENT_SPEED)
-    shortest = Math.min(shortest, distance / EVENT_SPEED)
-    overlap += Number(start < previous[2])
-    repeated += Number(kind === previous[0])
+    const gap = start - previous.end
+    assert.ok(gap >= 20 * EVENT_SPEED, `種 ${seed} / ${start}m: ${gap}m`)
+    shortest = Math.min(shortest, gap / EVENT_SPEED)
+    overlap += Number(start < previous.end)
+    repeated += Number(kind === previous.kind)
     repeatedWithinTwo += Number(
-      kind === previous[0] || kind === range[i - 2]?.[0],
+      kind === previous.kind || kind === range[i - 2]?.kind,
     )
   }
+
+  const stations = range.filter((event) => isStation(event.kind))
+  assert.ok(stations.length > 60)
+  for (const [i, station] of stations.entries())
+    assert.equal(eventKinds[station.kind], i % 3 === 2 ? 'passing' : 'station')
 
   const loud = Array.from(strongMoments(route, 0, length)).sort(
     (a, b) => a[0] - b[0],
   )
   const step = 5
   let loudIndex = 0
+  let eventIndex = 0
   let duration = 0
-  let eventDuration = 0
   let loudDuration = 0
+  let lastMeteor = -Infinity
+  let velocity = EVENT_SPEED
+  const first = layers.map(() => Infinity)
+  const last = layers.map(() => 0)
+  const counts = new Uint32Array(layers.length)
   for (let at = 0; at < length; at += step) {
+    const next = range[eventIndex]
+    if (next && at >= next.start) {
+      const layer = eventLayer(next.kind)
+      first[layer] = Math.min(first[layer], duration)
+      last[layer] = duration
+      counts[layer]++
+      if (next.kind === 9) {
+        const gap = duration - lastMeteor
+        assert.ok(gap >= 900, `種 ${seed}の流れ星の間隔 ${gap}秒`)
+        meteorGap = Math.min(meteorGap, gap)
+        lastMeteor = duration
+      }
+      eventIndex++
+    }
+    const current = range[eventIndex - 1]
     route.sampleSurface(at, land)
-    const seconds = step / route.targetSpeed(at, land[2])
-    duration += seconds
-    if (at >= range[0][1] && at < range.at(-1)[1]) eventDuration += seconds
+    const target = stationSpeed(
+      current && current.end > at ? current : undefined,
+      route.targetSpeed(at, land[2]),
+    )
+    const acceleration = (0.5 * step) / velocity
+    const previous = velocity
+    velocity += Math.max(
+      -acceleration,
+      Math.min(acceleration, target - velocity),
+    )
+    const seconds = (2 * step) / (velocity + previous)
     while (loudIndex < loud.length && loud[loudIndex][1] <= at) loudIndex++
     if (loudIndex < loud.length && loud[loudIndex][0] <= at)
       loudDuration += seconds
+    duration += seconds
   }
-  const average = eventDuration / (range.length - 1)
-  assert.ok(average >= 40 && average <= 70, `種 ${seed}の平均間隔 ${average}秒`)
-  longestAverage = Math.max(longestAverage, average)
-  shortestAverage = Math.min(shortestAverage, average)
+  for (let i = 0; i < layers.length; i++) {
+    const average = (last[i] - first[i]) / (counts[i] - 1)
+    if (i === 1)
+      assert.ok(
+        average >= 240 && average <= 360,
+        `種 ${seed}のたまに ${average}秒`,
+      )
+    if (i === 2)
+      assert.ok(
+        average >= 900 && average <= 1500,
+        `種 ${seed}のめったにない ${average}秒`,
+      )
+    fastest[i] = Math.min(fastest[i], average)
+    slowest[i] = Math.max(slowest[i], average)
+  }
   strongestShare = Math.max(strongestShare, loudDuration / duration)
 }
+
+for (const kind of [
+  'crossing',
+  'station',
+  'passing',
+  'lighthouse',
+  'balloon',
+  'meteor',
+]) {
+  const schedule = new Events(
+    new Route(42, kind === 'lighthouse' ? 'seaside' : 'farmland', true),
+    kind,
+  )
+  const event = schedule.preview
+  assert.equal(eventKinds[event.kind], kind)
+  assert.equal(schedule.at(event.start - 1), undefined)
+  assert.equal(schedule.at(event.start), event)
+  const blocked = kind === 'crossing' || isStation(event.kind)
+  assert.equal(schedule.visible(event.start, true), blocked ? undefined : event)
+  assert.equal(
+    schedule.visible(event.focus, false),
+    blocked ? undefined : event,
+  )
+  assert.equal(schedule.visible(event.end, false), undefined)
+  assert.equal(schedule.visible(event.start, false), event)
+  assert.equal(
+    stationSpeed(event, EVENT_SPEED),
+    isStation(event.kind) ? 11 : EVENT_SPEED,
+  )
+}
+
 assert.equal(overlap, 0)
 assert.ok(strongestShare <= 0.05)
 console.log(
   `出来事 1000 km × ${seeds.length} 種、再現 ${eventChecks} 件。種類別 ${eventKinds
-    .slice(0, 4)
-    .map((kind, i) => `${kind} ${totals[i]}`)
+    .flatMap((kind, i) => (totals[i] > 0 ? [`${kind} ${totals[i]}`] : []))
     .join('、')}`,
 )
 console.log(
-  `平均 ${shortestAverage.toFixed(2)}〜${longestAverage.toFixed(2)} 秒、最短 ${shortest.toFixed(2)} 秒、連続 ${repeated} 回（直前2つ以内 ${repeatedWithinTwo} 回）、重なり ${overlap}、強い瞬間 最大 ${(strongestShare * 100).toFixed(2)}%`,
+  `層ごとの平均間隔 ${layers.map((layer, i) => `${layer} ${fastest[i].toFixed(2)}〜${slowest[i].toFixed(2)}秒`).join('、')}`,
+)
+console.log(
+  `出来事の終わりから次まで最短 ${shortest.toFixed(2)} 秒、流れ星 最短 ${meteorGap.toFixed(2)} 秒、連続 ${repeated} 回（直前2つ以内 ${repeatedWithinTwo} 回）、重なり ${overlap}、強い瞬間 最大 ${(strongestShare * 100).toFixed(2)}%`,
 )

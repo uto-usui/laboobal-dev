@@ -125,6 +125,13 @@ export const material = {
   eventGlow: 26,
   wake: 27,
   eventReflection: 28,
+  eventWindows: 29,
+  eventTrain: 30,
+  eventTower: 31,
+  eventBalloon: 32,
+  eventPool: 33,
+  eventBeam: 34,
+  eventMeteor: 35,
 }
 
 export class SectionData {
