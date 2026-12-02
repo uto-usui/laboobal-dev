@@ -1,3 +1,4 @@
+import { EventActors, partCapacity } from './event-actors'
 import { geometry } from './geometry'
 import { wrap } from './palette'
 import * as shaders from './shaders'
@@ -67,6 +68,8 @@ const uniformNames = [
   'uTrainVisibility',
   'uLegacyTrain',
   'uPolePhase',
+  'uEventRoads[0]',
+  'uEventPools[0]',
 ] as const
 
 class Program {
@@ -194,7 +197,8 @@ export class Renderer {
   readonly pantographs = new Float32Array(MAX_CARS * INSTANCE_STRIDE)
   readonly wheels = new Float32Array(MAX_CARS * 4 * INSTANCE_STRIDE)
   readonly trainLights = new Float32Array(MAX_CARS * 4)
-  readonly birds = new Float32Array(9 * INSTANCE_STRIDE)
+  readonly events: EventActors
+  readonly eventRoads = new Float32Array(16)
 
   private readonly skyProgram: Program
   private readonly terrainProgram: Program
@@ -211,7 +215,7 @@ export class Renderer {
   private readonly pantographBatch: Instances
   private readonly trainDetailBatch: Instances
   private readonly wheelBatch: Instances
-  private readonly birdBatch: Instances
+  private readonly eventBatches: Instances[]
 
   private readonly terrainVao: WebGLVertexArrayObject
   private readonly terrainBuffer: WebGLBuffer
@@ -285,7 +289,17 @@ export class Renderer {
     )
     this.pantographBatch = new Instances(gl, geometry.pantograph, MAX_CARS, 1)
     this.wheelBatch = new Instances(gl, geometry.wheel, MAX_CARS * 4, 1)
-    this.birdBatch = new Instances(gl, geometry.bird, 9, 1)
+    this.events = new EventActors(route)
+    this.eventBatches = [
+      geometry.box,
+      geometry.wheel,
+      geometry.round,
+      geometry.capsule,
+      geometry.hull,
+      geometry.bird,
+      geometry.glow,
+      geometry.pointed,
+    ].map((mesh, i) => new Instances(gl, mesh, partCapacity[i], 1))
     this.skyVao = gl.createVertexArray()!
 
     this.terrainVao = gl.createVertexArray()!
@@ -473,6 +487,8 @@ export class Renderer {
     gl.uniform3fv(u['uHills[0]'], this.hills)
     gl.uniform3fv(u['uPaint[0]'], this.paint)
     gl.uniform4fv(u.uRidge, this.ridges)
+    gl.uniform4fv(u['uEventRoads[0]'], this.eventRoads)
+    gl.uniform4fv(u['uEventPools[0]'], this.events.pools)
     gl.uniform4fv(u.uWind, this.wind)
     gl.uniform4fv(u['uGusts[0]'], this.gusts)
     gl.uniform4fv(u.uWave, this.wave)
@@ -579,6 +595,14 @@ export class Renderer {
     gl.depthMask(true)
   }
 
+  private drawEvents(pass: number) {
+    for (let i = 0; i < this.eventBatches.length; i++) {
+      const count = this.events.count[i]
+      if (!count || (i === 6) !== (pass === 2)) continue
+      this.eventBatches[i].draw(this.objectProgram, undefined, count)
+    }
+  }
+
   draw(view: View) {
     const gl = this.gl
     this.groundShadows = this.generator.route.opening(view.x) < 1
@@ -606,6 +630,11 @@ export class Renderer {
         this.pantographBatch.update(0, this.pantographs)
     }
 
+    for (let i = 0; i < this.eventBatches.length; i++) {
+      const count = this.events.count[i]
+      if (count) this.eventBatches[i].update(0, this.events.uploads[i][count])
+    }
+
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadowTarget)
     gl.activeTexture(gl.TEXTURE0)
     gl.bindTexture(gl.TEXTURE_2D, this.heightMap)
@@ -622,6 +651,7 @@ export class Renderer {
         this.chunks[i].draw(this.objectProgram)
       this.chunks[shape.canopy].draw(this.objectProgram)
       this.drawTrain(1)
+      this.drawEvents(1)
       this.uniforms(this.lineProgram, view, 1)
       this.lines.draw(this.lineProgram)
     }
@@ -648,10 +678,7 @@ export class Renderer {
     for (let i = 0; i < shape.glow; i++) this.chunks[i].draw(this.objectProgram)
     this.chunks[shape.canopy].draw(this.objectProgram)
     this.drawTrain(0)
-    if (this.birds[3] > 0) {
-      this.birdBatch.update(0, this.birds)
-      this.birdBatch.draw(this.objectProgram)
-    }
+    this.drawEvents(0)
     // 奥の深度に空を描き、地形や建物に隠れる画素の計算を省く。
     this.uniforms(this.skyProgram, view, 0)
     gl.bindVertexArray(this.skyVao)
@@ -668,6 +695,11 @@ export class Renderer {
       gl.blendFunc(gl.ONE, gl.ONE)
       this.uniforms(this.objectProgram, view, 2)
       this.chunks[shape.glow].draw(this.objectProgram)
+    }
+    if (this.events.count[6]) {
+      gl.blendFunc(gl.ONE, gl.ONE)
+      this.uniforms(this.objectProgram, view, 2)
+      this.drawEvents(2)
     }
     gl.depthMask(true)
     gl.disable(gl.BLEND)

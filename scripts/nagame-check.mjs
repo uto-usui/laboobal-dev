@@ -1,4 +1,11 @@
 import assert from 'node:assert/strict'
+import {
+  eventKinds,
+  Events,
+  EVENT_SPEED,
+  strongClear,
+  strongMoments,
+} from '../src/demos/nagame-train/events.ts'
 import { timeOfDay } from '../src/demos/nagame-train/palette.ts'
 import { TrainChange } from '../src/demos/nagame-train/train-change.ts'
 import {
@@ -13,8 +20,6 @@ import {
 import { Stance } from '../src/demos/nagame-train/stance.ts'
 import { View } from '../src/demos/nagame-train/view.ts'
 import {
-  BIRD_SPACING,
-  birdAt,
   COLUMNS,
   INSTANCE_STRIDE,
   material,
@@ -85,14 +90,10 @@ for (const seed of seeds) {
     }
     if (start) assert.equal(scenes[route.at(0).scene], start)
   }
-  for (let cell = -50; cell < 50; cell++) {
-    const gap = birdAt(seed, cell + 1) - birdAt(seed, cell)
-    assert.ok(gap >= BIRD_SPACING - 280 && gap / 15 >= 20)
-  }
 }
 
 console.log(
-  `区間の再生成と継ぎ目 ${sections} 件、場面の切り替え ${transitions} 件、鳥の間隔 ${seeds.length * 100} 件`,
+  `区間の再生成と継ぎ目 ${sections} 件、場面の切り替え ${transitions} 件`,
 )
 
 const opening = new Route(42, undefined)
@@ -483,4 +484,86 @@ assert.ok(Math.abs(pitch - 15) < 0.01)
 assert.ok(far >= 580 && far <= 620)
 console.log(
   `中ほどの構え ${pitch.toFixed(1)}°、平らな地面で画面上端まで ${far.toFixed(0)} m`,
+)
+
+const totals = new Uint32Array(eventKinds.length)
+let shortest = Infinity
+let longestAverage = 0
+let shortestAverage = Infinity
+let strongestShare = 0
+let repeated = 0
+let repeatedWithinTwo = 0
+let overlap = 0
+let eventChecks = 0
+
+for (const seed of seeds) {
+  const route = new Route(seed, undefined)
+  const schedule = new Events(route)
+  const snapshot = ({ kind, start, end, focus, key }) => [
+    kind,
+    start,
+    end,
+    focus,
+    key,
+  ]
+  const range = Array.from(schedule.between(0, length), snapshot)
+  const reverse = new Events(new Route(seed, undefined))
+  // 一覧を順に作る場合と、遠い距離から逆に引く場合を比べる。
+  for (let i = range.length - 1; i >= 0; i--) {
+    const [kind, start, end] = range[i]
+    assert.deepEqual(
+      snapshot(reverse.at(start)),
+      range[i],
+      `種 ${seed} / ${start}m`,
+    )
+    assert.ok(end > start)
+    assert.ok(kind >= 0 && kind < 4)
+    if (start !== 0) assert.ok(strongClear(route, start, end))
+    totals[kind]++
+    eventChecks++
+    if (i === 0) continue
+    const previous = range[i - 1]
+    const distance = start - previous[1]
+    assert.ok(distance >= 20 * EVENT_SPEED)
+    shortest = Math.min(shortest, distance / EVENT_SPEED)
+    overlap += Number(start < previous[2])
+    repeated += Number(kind === previous[0])
+    repeatedWithinTwo += Number(
+      kind === previous[0] || kind === range[i - 2]?.[0],
+    )
+  }
+
+  const loud = Array.from(strongMoments(route, 0, length)).sort(
+    (a, b) => a[0] - b[0],
+  )
+  const step = 5
+  let loudIndex = 0
+  let duration = 0
+  let eventDuration = 0
+  let loudDuration = 0
+  for (let at = 0; at < length; at += step) {
+    route.sampleSurface(at, land)
+    const seconds = step / route.targetSpeed(at, land[2])
+    duration += seconds
+    if (at >= range[0][1] && at < range.at(-1)[1]) eventDuration += seconds
+    while (loudIndex < loud.length && loud[loudIndex][1] <= at) loudIndex++
+    if (loudIndex < loud.length && loud[loudIndex][0] <= at)
+      loudDuration += seconds
+  }
+  const average = eventDuration / (range.length - 1)
+  assert.ok(average >= 40 && average <= 70, `種 ${seed}の平均間隔 ${average}秒`)
+  longestAverage = Math.max(longestAverage, average)
+  shortestAverage = Math.min(shortestAverage, average)
+  strongestShare = Math.max(strongestShare, loudDuration / duration)
+}
+assert.equal(overlap, 0)
+assert.ok(strongestShare <= 0.05)
+console.log(
+  `出来事 1000 km × ${seeds.length} 種、再現 ${eventChecks} 件。種類別 ${eventKinds
+    .slice(0, 4)
+    .map((kind, i) => `${kind} ${totals[i]}`)
+    .join('、')}`,
+)
+console.log(
+  `平均 ${shortestAverage.toFixed(2)}〜${longestAverage.toFixed(2)} 秒、最短 ${shortest.toFixed(2)} 秒、連続 ${repeated} 回（直前2つ以内 ${repeatedWithinTwo} 回）、重なり ${overlap}、強い瞬間 最大 ${(strongestShare * 100).toFixed(2)}%`,
 )

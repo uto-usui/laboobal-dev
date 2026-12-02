@@ -8,6 +8,7 @@ import {
 import { clamp, damp, toRadian } from '../../shared/math'
 import { autoplayLoop, onReducedMotion } from '../../shared/motion'
 import { isRunning, onRunningChange, setPaused } from '../../shared/visibility'
+import { Events, type FirstEvent, previewScene } from './events'
 import { Renderer } from './gl'
 import {
   color,
@@ -31,16 +32,7 @@ import {
   trains,
 } from './trains'
 import { View } from './view'
-import {
-  birdAt,
-  BIRD_SPACING,
-  hash,
-  material,
-  railHeight,
-  Route,
-  scenes,
-  writeObject,
-} from './world'
+import { material, railHeight, Route, scenes, writeObject } from './world'
 
 const TWO_PI = 2 * Math.PI
 const MAX_YAW = toRadian(3)
@@ -56,6 +48,14 @@ function numeric(value: string | null) {
 
 function options(query: URLSearchParams) {
   const requested = query.get('scene')
+  const event = query.get('event')
+  const first: FirstEvent | undefined =
+    event === 'birds' ||
+    event === 'car' ||
+    event === 'boat' ||
+    event === 'crossing'
+      ? event
+      : undefined
   const scene: RouteStart | undefined =
     requested === 'bridge' || requested === 'tunnel'
       ? requested
@@ -71,10 +71,11 @@ function options(query: URLSearchParams) {
     seed:
       numeric(query.get('seed')) ??
       crypto.getRandomValues(new Uint32Array(1))[0],
-    scene,
+    scene: first ? previewScene(first, scene) : scene,
+    first,
     train: trainIndex(query.get('train')),
     distance: distance === undefined ? undefined : clamp(distance, -1e9, 1e9),
-    phase: phase === undefined ? undefined : clamp(phase, 0, 1),
+    phase: phase === undefined ? previewPhase(first) : clamp(phase, 0, 1),
     stance:
       stance === 'high'
         ? 1
@@ -85,6 +86,13 @@ function options(query: URLSearchParams) {
             : undefined,
     speed: clamp(numeric(query.get('speed')) ?? 1, 0.1, 24),
   }
+}
+
+function previewPhase(first: FirstEvent | undefined) {
+  if (first === 'birds') return timeOfDay.dusk
+  if (first === 'boat' || first === 'car') return timeOfDay.night
+  if (first === 'crossing') return timeOfDay.day
+  return undefined
 }
 
 class Pacing {
@@ -306,54 +314,10 @@ function fillTrain(renderer: Renderer, view: View, route: Route, s: number) {
   }
 }
 
-function fillBirds(
-  renderer: Renderer,
-  view: View,
-  seed: number,
-  s: number,
-  opening: boolean,
-) {
-  renderer.birds.fill(0)
-  const visibility =
-    smooth((renderer.phase - 0.007) / 0.013) *
-    (1 - smooth((renderer.phase - 0.643) / 0.025))
-  if (visibility === 0) return
-  const cell = Math.floor((s + 160) / BIRD_SPACING)
-  const intro = opening && s >= 0 && s < 260
-  if (opening && cell === 0 && !intro) return
-  const start = intro ? 0 : birdAt(seed, cell)
-  const progress = s - start
-  if (!intro && (progress < 0 || progress > 345)) return
-  const key = intro ? 0.05 : hash(seed, cell, 392)
-  const count = 5 + Math.floor(key * 5)
-  const x =
-    start - view.x + (intro ? 128 - progress * 0.34 : 295 - progress * 0.54)
-  const z = 150 + key * 105
-  for (let i = 0; i < count; i++) {
-    const branch = (i + 1) >> 1
-    const side = i % 2 === 0 ? -1 : 1
-    const height =
-      (intro ? 54 : 43 + key * 27) + branch * side * 4 + Math.sin(i * 2.3) * 2
-    writeObject(
-      renderer.birds,
-      i,
-      x - branch * 13.3,
-      height + Math.sin(progress * 0.018) * 2,
-      z + branch * 11,
-      (5.3 + key) * visibility,
-      2.5 * visibility,
-      0.75,
-      0x6d636a,
-      0.11 * side,
-      material.bird,
-      wrap(progress * 0.39 + i * 1.4, TWO_PI),
-    )
-  }
-}
-
 class Scenery {
   private readonly view = new View()
   private readonly route: Route
+  private readonly events: Events
   private readonly stance: Stance
   private readonly pacing = new Pacing()
   private readonly change: TrainChange
@@ -387,9 +351,16 @@ class Scenery {
     readonly gl: WebGL2RenderingContext,
     readonly config: ReturnType<typeof options>,
   ) {
-    this.route = new Route(config.seed, config.scene)
+    this.route = new Route(
+      config.seed,
+      config.scene,
+      config.first !== undefined,
+    )
     this.change = new TrainChange(config.train)
-    this.initialS = config.distance ?? this.route.initialS
+    this.events = new Events(this.route, config.first)
+    this.initialS =
+      config.distance ??
+      (config.first ? this.events.preview.start - 12 : this.route.initialS)
     this.s = this.initialS
     if (this.s !== 0) this.velocity = this.speedAtStart()
     this.chase = this.s - this.velocity / FOLLOW
@@ -604,7 +575,21 @@ class Scenery {
       route.at(center).bridge.covers(center, extent + 1.2)
     renderer.farShadows = this.pacing.farShadows
     fillTrain(renderer, view, route, center)
-    fillBirds(renderer, view, route.seed, s, this.config.scene === undefined)
+    this.events.roads(s, renderer.eventRoads, view.x)
+    const event = this.events.at(s)
+    renderer.events.fill(
+      event,
+      s,
+      view,
+      renderer.phase,
+      this.reduced,
+      event === this.events.opening,
+      center + extent,
+      center - extent,
+      renderer.wind,
+      renderer.gusts,
+      renderer.wave[0],
+    )
     renderer.draw(view)
   }
 

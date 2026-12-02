@@ -142,7 +142,11 @@ export class Route {
   readonly seed: number
   readonly start: RouteStart | undefined
 
-  constructor(seed: number, start: RouteStart | undefined) {
+  constructor(
+    seed: number,
+    start: RouteStart | undefined,
+    eventPreview = false,
+  ) {
     this.seed = seed
     this.start = start
     this.first =
@@ -153,7 +157,13 @@ export class Route {
           : start
             ? scenes.indexOf(start)
             : SEA
-    this.offset = start === 'valley' ? 925 : start ? 500 : 225
+    this.offset = eventPreview
+      ? 185
+      : start === 'valley'
+        ? 925
+        : start
+          ? 500
+          : 225
     if (start === 'tunnel') {
       const bore = this.at(0).tunnel
       this.initialS = bore.start - 36
@@ -526,3 +536,19 @@ export class Route {
 }
 
 export const railHeight = (route: Route, s: number) => route.grade(s) + 2.25
+
+export function trackSurface(
+  ground: number,
+  grade: number,
+  u: number,
+  bank: number,
+) {
+  const ballast =
+    1 -
+    mix(
+      smooth((Math.abs(u) - 2.55) / 2.15),
+      smooth((Math.abs(u) - 2.68) / 0.66),
+      bank,
+    )
+  return mix(ground, grade + 2.04, ballast)
+}

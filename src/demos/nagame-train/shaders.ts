@@ -1,3 +1,4 @@
+import { CAR_LANE } from './events.ts'
 import { color, glColor } from './palette.ts'
 import { face, MAX_CARS } from './trains.ts'
 import {
@@ -36,6 +37,8 @@ uniform vec3 uColor[7];
 uniform vec4 uSun;
 uniform float uDaylight;
 uniform float uClock;
+uniform vec4 uEventRoads[4];
+uniform vec4 uEventPools[2];
 uniform float uTownEvening;
 uniform vec3 uHills[3];
 uniform vec3 uPaint[5];
@@ -529,6 +532,41 @@ vec3 trainLight(vec3 p) {
   return ${glColor(color.train[4])} * light * smoothstep(.32,.84,uSun.w) * .31*uTrainVisibility;
 }
 
+float eventRoad(vec3 p, float u) {
+  float coverage = 0.;
+  for (int i=0; i<4; i++) {
+    vec4 road = uEventRoads[i];
+    if (road.w==0.) continue;
+    if (road.w==1.) {
+      float side = abs(u-float(${CAR_LANE}));
+      float d = max(0.,p.x-road.z+9.);
+      float branch = abs(u-float(${CAR_LANE})+.032*d*d);
+      side = min(side,branch);
+      float end = min(p.x-road.x,road.y-p.x);
+      coverage=max(coverage,(1.-smoothstep(1.95,2.45,side))*smoothstep(0.,26.,end));
+    } else {
+      float side = abs(p.x-road.x-u*road.y);
+      float roadEnd = 1.-smoothstep(24.,38.,abs(u));
+      coverage=max(coverage,(1.-smoothstep(1.93,2.30,side))*roadEnd);
+    }
+  }
+  return coverage;
+}
+
+float headlightPool(vec2 p) {
+  float power = 0.;
+  for (int i=0; i<2; i++) {
+    vec4 lamp = uEventPools[i];
+    if (lamp.w==0.) continue;
+    vec2 q = turn(p-lamp.xy,-lamp.z);
+    if (q.x<0. || q.x>8.) continue;
+    q = (q-vec2(4.,0.))/vec2(4.,2.6);
+    float edge = max(0.,1.-dot(q,q));
+    power=max(power,smoothstep(0.,.78,edge)*lamp.w);
+  }
+  return .20*power;
+}
+
 void main() {
   vec3 p = vPosition;
   vec2 uv = gl_FragCoord.xy*uScreen.xy;
@@ -587,7 +625,13 @@ void main() {
     vec3 beach = mix(${glColor(color.sand)}, uPaint[2], uSun.w*.84);
     grass = mix(grass, beach, sand);
     float pool;
-    vec3 soil = groundLight(mix(grass,ballast,bed),p,1.-smoothstep(-3.,0.,coast),pool);
+    vec3 surface = mix(grass,ballast,bed);
+    if (uEventRoads[0].w!=0.) {
+      vec3 roadPaint = ${glColor(color.road)}*mix(lightMultiplier(sunlit),vec3(.22,.28,.36),uSun.w);
+      surface = mix(surface,roadPaint,eventRoad(p,u)*.92);
+    }
+    vec3 soil = groundLight(surface,p,1.-smoothstep(-3.,0.,coast),pool);
+    if (uEventPools[0].w!=0.) soil *= 1.+${glColor(color.streetlight)}*headlightPool(p.xz);
     if (vLand.z>.01 && abs(p.z-48.)<80.) soil *= mix(1., farmlandShade(p), vLand.z);
     if (uSun.w > .32 && abs(u) < 11.) soil += trainLight(p);
     vec3 landMist = mix(mist(uv), landHorizon,
@@ -730,15 +774,16 @@ void main() {
   int kind = int(aDetail.y+.5);
   float origin = uCapacity==0 ? 0. : sectionX(gl_InstanceID / max(1,uCapacity));
   vec3 mid = aCenter + vec3(origin,0,0);
-  bool reflection = kind==M_lampReflection;
-  bool glow = reflection || kind==M_lampGlow;
+  bool reflection = kind==M_lampReflection || kind==M_eventReflection;
+  bool billboard = kind==M_lampGlow || kind==M_eventGlow;
+  bool glow = reflection || billboard || kind==M_wake;
   bool fixture = kind==M_lampPost || kind==M_lamp || kind==M_lampGlow;
   float visibility = !fixture || aDetail.w==0. ? 1. :
     aDetail.w>0. ? uTownEvening : 1.-uTownEvening;
   float limit = portrait() ? 391. : mix(133.,295.,uFrame.x);
   float shadowLimit = mix(limit,min(limit,133.),uFarShadows*smoothstep(0.,.25,uFrame.x));
   bool outsideShadow = uPass==1 &&
-    (abs(mid.z-uEye.x)>shadowLimit || abs(mid.x)>399. || kind==M_bird || kind==M_lamp);
+    (abs(mid.z-uEye.x)>shadowLimit || abs(mid.x)>399. || (kind==M_bird && uFrame.x<.75) || kind==M_lamp || kind==M_eventLamp || glow);
   if (aScale.x==0. || abs(origin)>3800. || (uPass==0 && glow) ||
       (uPass==2 && (!glow || (reflection && uReflections==0.))) || outsideShadow || visibility==0.) {
     gl_Position = vec4(2,2,2,1);
@@ -775,7 +820,13 @@ void main() {
   vec3 p = local*aScale;
   bool railSolid = train || kind==M_railSolid || kind==M_trainPart;
   if (railSolid) p.xy=turn(p.xy,aDetail.w);
-  if (kind==M_lampGlow) p = vec3(0.);
+  bool eventTilt = kind==M_eventSolid || kind==M_eventCab || kind==M_eventBoat;
+  if (eventTilt) p.xy=turn(p.xy,aDetail.w);
+  if (billboard) p = vec3(0.);
+  if (kind==M_bird) {
+    p.xy=turn(p.xy,sign(p.x)*aDetail.z);
+    p.xy=turn(p.xy,aDetail.w);
+  }
   vReflectionTop = 0.;
   if (reflection) {
     // 灯りを通る視線に合わせ、奥行きのある板を縦の筋に見せる。
@@ -794,12 +845,9 @@ void main() {
     float wind = breeze(mid.xz);
     p.xz += wind*bend*vec2(.9,.53);
   }
-  if (kind==M_bird) {
-    p.y += abs(local.x)*.65*sin(aDetail.z);
-  }
   if (kind==M_wetField || kind==M_rice || kind==M_road) p.y = landAt(p.xz).x + (kind==M_road ? .23 : .30);
   vec3 n = normalize(aNormal / aScale);
-  if (railSolid) n.xy=turn(n.xy,aDetail.w);
+  if (railSolid || eventTilt) n.xy=turn(n.xy,aDetail.w);
   n.xz = turn(n.xz,aDetail.x);
   vPosition = p;
   vLocal = aPosition;
@@ -818,8 +866,11 @@ void main() {
     p.z += .19*sin(uWave.x*2.-p.y*.67);
   }
   gl_Position = uView*vec4(p,1.);
-  if (kind==M_lampGlow)
-    gl_Position.xy += aPosition.xz*(2.*aScale.x/uScreen.zw)*gl_Position.w;
+  if (billboard) {
+    float size = kind==M_eventGlow
+      ? aScale.x * (uScreen.z/1280.) * mix(.77,1.,1.-smoothstep(.015,.065,uClock)) : aScale.x;
+    gl_Position.xy += aPosition.xz*(2.*size/uScreen.zw)*gl_Position.w;
+  }
 }
 `
 
@@ -914,7 +965,22 @@ void main() {
     outColor = vec4(glow,1.);
     return;
   }
-  if (kind==M_lampReflection) {
+  if (kind==M_eventGlow) {
+    float shape = max(0.,1.-4.*dot(local.xz,local.xz));
+    float fog = haze(p);
+    float morning = 1.-smoothstep(.015,.065,uClock);
+    outColor = vec4(vBase*shape*shape*key*.48*(1.-.86*fog)*(1.-.23*morning),1.);
+    return;
+  }
+  if (kind==M_wake) {
+    float spread = mix(.46,.08,local.x+.5);
+    float edge = 1.-smoothstep(spread*.36,spread,abs(local.z));
+    float drift = .68+.32*sin(p.x*1.35+p.z*1.2+uWave.x*4.);
+    float fade = smoothstep(-.5,.36,local.x);
+    outColor = vec4(vBase*key*edge*fade*drift*(1.-.90*haze(p))*mix(.36,.085,uSun.w),1.);
+    return;
+  }
+  if (kind==M_lampReflection || kind==M_eventReflection) {
     float below = vReflectionTop-gl_FragCoord.y*uScreen.y;
     if (below <= 0.) discard;
     float water = landAt(p.xz).y;
@@ -924,9 +990,10 @@ void main() {
     float across = max(0.,1.-sideways*sideways);
     float down = (1.-smoothstep(.035,.50,local.z)) * smoothstep(-.50,-.41,local.z);
     float power = across*across * down * (.62+.38*ripple) * .77;
-    power *= smoothstep(.48,.92,uSun.w) * smoothstep(3.,10.,water);
+    if (kind==M_eventReflection) power *= .55*(1.-.76*haze(p));
+    else power *= smoothstep(.48,.92,uSun.w) * smoothstep(3.,10.,water);
     power *= smoothstep(0., 2.*uScreen.y, below);
-    outColor = vec4(vBase*vec3(1.,.84,.42)*power,1.);
+    outColor = vec4(vBase*(kind==M_eventReflection ? vec3(1.) : vec3(1.,.84,.42))*power,1.);
     return;
   }
   vec3 base = vBase;
@@ -1074,10 +1141,27 @@ void main() {
   painted = mix(painted,${glColor(color.window)},windowMask*lamp*.98);
   if (kind==M_lamp) painted=mix(painted,vBase,smoothstep(.48,.8,uSun.w));
   if (kind==M_bird) {
-    painted = mix(vBase,uColor[2],.33);
+    painted = mix(vBase,${glColor(0x6f7a80)},1.-smoothstep(.04,.16,uClock));
+    painted = mix(painted,${glColor(0x6b5566)},smoothstep(.42,.54,uClock));
+  }
+  if (kind==M_eventCab) {
+    bool side = abs(n.z)>.48;
+    float glass = side ? square(local.xy,vec2(key==1. ? .04 : 0.,.17),vec2(.36,.21)) :
+      square(local.zy,vec2(0.,.17),vec2(.36,.22));
+    painted = mix(painted,painted*.51,glass);
+  }
+  if (kind==M_eventLamp) {
+    vec2 uv = gl_FragCoord.xy*uScreen.xy;
+    painted = mix(vBase*key,mist(uv),.64*haze(p));
     outColor = vec4(painted,1.);
     return;
   }
+  if (kind==M_eventBoat || (kind==M_eventCab && key==2.)) {
+    float backlit = facingDisk(gl_FragCoord.x*uScreen.x)*duskLight();
+    painted = mix(painted,${glColor(0x5f5866)},backlit*.72);
+  }
+  if (kind==M_eventSolid || kind==M_eventCab)
+    painted *= 1.+${glColor(color.train[4])}*windowSpill(p,n,24.);
   vec2 uv = gl_FragCoord.xy*uScreen.xy;
   if (canopy) {
     painted = mix(painted,mist(uv),haze(p));

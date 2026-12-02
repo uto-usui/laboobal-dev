@@ -231,10 +231,46 @@ function roofGear(kind: 'vents' | 'coolers' | 'pantograph') {
 
 function bird() {
   const out: number[] = []
-  triangle(out, [-0.52, 0.23, 0], [-0.28, 0.26, 0], [0, -0.05, 0])
-  triangle(out, [-0.52, 0.23, 0], [0, -0.05, 0], [-0.25, 0.13, 0])
-  triangle(out, [0, -0.05, 0], [0.22, 0.24, 0], [0.52, 0.2, 0])
-  triangle(out, [0, -0.05, 0], [0.52, 0.2, 0], [0.23, 0.13, 0])
+  for (const side of [-1, 1]) {
+    quad(
+      out,
+      [0, 0, 0.15],
+      [side * 0.29, 0.012, 0.36],
+      [side * 0.5, 0.035, -0.03],
+      [side * 0.27, -0.07, -0.36],
+    )
+  }
+  // 翼が真横を向いた拍でも、付け根に小さな胴の影が残る。
+  const tip: Point = [0, 0, 0.38]
+  const tail: Point = [0, -0.025, -0.4]
+  const left: Point = [-0.076, -0.072, -0.08]
+  const right: Point = [0.076, -0.072, -0.08]
+  const back: Point = [0, 0.07, 0.03]
+  triangle(out, left, tip, back)
+  triangle(out, back, tip, right)
+  triangle(out, right, tail, back)
+  triangle(out, back, tail, left)
+  return new Float32Array(out)
+}
+
+function capsule() {
+  const out: number[] = []
+  const heights = [-0.5, -0.46, -0.35, -0.25, 0.25, 0.35, 0.46, 0.5]
+  const radii = [0, 0.31, 0.46, 0.5, 0.5, 0.46, 0.31, 0]
+  const point = (row: number, side: number): Point => [
+    Math.cos((side * Math.PI) / 4) * radii[row],
+    heights[row],
+    Math.sin((side * Math.PI) / 4) * radii[row],
+  ]
+  for (let row = 0; row < heights.length - 1; row++)
+    for (let side = 0; side < 8; side++)
+      quad(
+        out,
+        point(row, side),
+        point(row + 1, side),
+        point(row + 1, side + 1),
+        point(row, side + 1),
+      )
   return new Float32Array(out)
 }
 
@@ -282,4 +318,10 @@ export const geometry = {
   coolers: roofGear('coolers'),
   wheel: wheel(),
   bird: bird(),
+  capsule: capsule(),
+  hull: rings([
+    [-0.48, 0.36, 0.27, 0.32],
+    [0.08, 0.5, 0.5, 0.5],
+    [0.5, 0.47, 0.44, 0.48],
+  ]),
 }

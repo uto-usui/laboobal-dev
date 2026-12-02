@@ -5,6 +5,7 @@ import {
   railHeight,
   type Route,
   SEA_LEVEL,
+  trackSurface,
 } from './route.ts'
 
 export { hash, railHeight, Route, scenes, SEA_LEVEL } from './route.ts'
@@ -117,6 +118,13 @@ export const material = {
   canopy: 19,
   bore: 20,
   trainPart: 21,
+  eventSolid: 22,
+  eventCab: 23,
+  eventBoat: 24,
+  eventLamp: 25,
+  eventGlow: 26,
+  wake: 27,
+  eventReflection: 28,
 }
 
 export class SectionData {
@@ -280,17 +288,6 @@ export class SectionGenerator {
     this.route = route
   }
 
-  private bed(u: number, bank: number) {
-    return (
-      1 -
-      mix(
-        smooth((Math.abs(u) - 2.55) / 2.15),
-        smooth((Math.abs(u) - 2.68) / 0.66),
-        bank,
-      )
-    )
-  }
-
   private ground(s: number, u: number, shore: number, grade: number) {
     const route = this.route
     const bore = route.tunnelAt(s, 45)
@@ -353,7 +350,7 @@ export class SectionGenerator {
         const dry = route.ground(s, u, land[0], shore, grade, bank, intro)
         const channel = bridge ? bridge.channel(s, u) : -100
         const riverbed = mix(
-          mix(dry, grade + 2.04, this.bed(u, bank)),
+          trackSurface(dry, grade, u, bank),
           SEA_LEVEL - 3,
           smooth((channel + 7) / 13),
         )
@@ -1236,7 +1233,3 @@ const rollsIntoFarmland = (
   cell: number,
   lane: number,
 ) => hash(seed, cell, lane + 15) < smooth(farmland / 0.44)
-
-export const BIRD_SPACING = 720
-export const birdAt = (seed: number, cell: number) =>
-  cell * BIRD_SPACING + (hash(seed, cell, 391) - 0.5) * 280

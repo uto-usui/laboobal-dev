@@ -29,9 +29,9 @@ const BUDGET = {
   },
   // 上の分け方に収まらないデモ。ライブラリがデモのチャンクに入っているもの
   demoOverride: {
-    // 5 場面の生成、陰影と映り込み、5 種の車両と切り替え。38.6 KB（2026-12-03）
-    // 設定を開いたときに lil-gui を読む。最初から読む試作は 44.7 KB。
-    'nagame-train': 42,
+    // 5 場面、5 種の車両と切り替え、出来事の並びと鳥・車・漁船・踏切の動き。
+    // 45.1 KB（2026-12-03）。lil-gui は設定を開いたときに読む。
+    'nagame-train': 50,
     // ScrollTrigger。45.3
     'tweenmax-visual-range-animation-class': 52,
     // lil-gui、WGSL の格子の流体と冠毛。22.9（2026-11-19）
