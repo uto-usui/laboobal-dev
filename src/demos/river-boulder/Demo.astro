@@ -1,0 +1,268 @@
+---
+import { BASE_INFLOW, inflowPosition, rockSizes } from './discharge'
+import { ROCK_BUTTON_SIZE } from './layout'
+---
+
+<div class="river-boulder">
+  <canvas
+    class="river-stage"
+    aria-label="曲がりくねった川と両岸の斜面を見下ろす谷の模型"
+  ></canvas>
+  <div class="river-notes" data-capture-hide>
+    <p class="demo-hint" hidden>水量を上げると岩が流れる・押した所に岩を置く</p>
+    <div class="river-controls"></div>
+    <p class="river-history" aria-live="polite" hidden></p>
+  </div>
+  <div class="river-water" data-capture-hide hidden>
+    <label class="river-reading" for="river-discharge">
+      <span>水量</span>
+      <span class="river-value-track" aria-hidden="true">
+        <span class="river-value">毎秒 {BASE_INFLOW} m³</span>
+      </span>
+    </label>
+    <input
+      type="range"
+      id="river-discharge"
+      min="0"
+      max="1"
+      step="0.001"
+      value="0"
+      aria-valuetext={`毎秒 ${BASE_INFLOW} 立方メートル`}
+    >
+    <fieldset
+      class="river-sizes"
+      style={`--rock-button-size: ${ROCK_BUTTON_SIZE}px`}
+    >
+      <legend>置く岩の直径と動き出す水量</legend>
+      {rockSizes.map(({ discharge }) => (
+        <span
+          class="river-tick"
+          style={`left: ${100 * inflowPosition(discharge)}%`}
+          aria-hidden="true"
+        ></span>
+      ))}
+      {rockSizes.map(({ diameter, discharge }) => (
+        <button
+          type="button"
+          style={`--dot: ${diameter * 3}px`}
+          data-diameter={diameter}
+          aria-pressed={diameter === 4 ? 'true' : 'false'}
+          aria-label={`直径 ${diameter} メートル、毎秒 ${discharge} 立方メートルで動き出す目安`}
+        >
+          <span class="river-dot" aria-hidden="true"></span>
+          <span>{diameter} m</span>
+        </button>
+      ))}
+    </fieldset>
+    <div class="river-footer">
+      <p class="river-movable">いま動ける岩: なし</p>
+      <button type="button" class="river-reset-rocks">岩を並べ直す</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  import './main'
+</script>
+
+<style>
+  .river-boulder {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    background: #e8e5df;
+  }
+
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    touch-action: pan-y;
+  }
+
+  .river-notes {
+    position: absolute;
+    top: 16px;
+    left: 16px;
+    max-width: calc(100% - 56px);
+    display: grid;
+    justify-items: start;
+    gap: 8px;
+    overflow-wrap: anywhere;
+    pointer-events: none;
+  }
+
+  .demo-hint {
+    position: static;
+    line-height: 15px;
+  }
+
+  .river-history {
+    margin: 0;
+    padding: 5px 8px;
+    border-radius: 4px;
+    background: #2a231de6;
+    color: #fffaee;
+    font-size: 12px;
+    pointer-events: none;
+  }
+
+  .river-controls {
+    width: max-content;
+    pointer-events: auto;
+  }
+
+  .river-controls :global(.lil-gui.lil-root) {
+    width: 215px;
+  }
+
+  .river-controls :global(.lil-gui.lil-root.lil-closed) {
+    width: 76px;
+  }
+
+  .river-water {
+    box-sizing: content-box;
+    position: absolute;
+    bottom: max(12px, env(safe-area-inset-bottom));
+    left: max(12px, env(safe-area-inset-left));
+    width: min(420px, max(218px, 60%), calc(100% - 52px));
+    padding: 3px 10px;
+    overflow-x: auto;
+    border-radius: 10px;
+    background: #f8f5edee;
+    color: #292d29;
+    box-shadow: 0 1px 8px #30291a20;
+    font-size: 12px;
+    line-height: 13px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .river-reading {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 9px;
+  }
+
+  .river-value-track {
+    position: relative;
+  }
+
+  .river-value {
+    position: absolute;
+    left: var(--thumb, 0%);
+    transform: translateX(calc(-1 * var(--thumb, 0%)));
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  #river-discharge {
+    display: block;
+    width: 100%;
+    height: 16px;
+    margin: 0;
+    accent-color: #23574f;
+    cursor: ew-resize;
+    touch-action: pan-y;
+  }
+
+  .river-sizes {
+    position: relative;
+    min-inline-size: 168px;
+    height: 36px;
+    margin: 0 8px;
+    padding: 0;
+    border: 0;
+  }
+
+  .river-sizes legend {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+
+  .river-tick {
+    position: absolute;
+    top: 0;
+    width: 1px;
+    height: 2px;
+    background: #64655e;
+  }
+
+  .river-sizes button {
+    position: absolute;
+    top: 2px;
+    left: var(--position);
+    display: grid;
+    grid-template-rows: 24px 10px;
+    justify-items: center;
+    align-items: center;
+    width: var(--rock-button-size);
+    height: 34px;
+    padding: 0;
+    transform: translateX(-50%);
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-size: 10px;
+    line-height: 10px;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .river-dot {
+    width: var(--dot);
+    aspect-ratio: 1;
+    border-radius: 50%;
+    box-sizing: border-box;
+    outline: 1px solid #64655e;
+  }
+
+  .river-sizes button[aria-pressed="true"] {
+    color: #164a41;
+    font-weight: 700;
+  }
+
+  .river-sizes button[aria-pressed="true"] .river-dot {
+    outline: 2px solid #23574f;
+    outline-offset: 2px;
+  }
+
+  .river-tick[data-moving] {
+    width: 3px;
+    height: 3px;
+    background: #23574f;
+    transform: translateX(-1px);
+  }
+
+  .river-sizes button[data-moving] .river-dot {
+    background: #23574f;
+  }
+
+  .river-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 5px;
+    font-size: clamp(10px, 2.9vw, 12px);
+    white-space: nowrap;
+  }
+
+  .river-movable {
+    margin: 0;
+  }
+
+  .river-reset-rocks {
+    padding: 0 2px;
+    border: 0;
+    background: none;
+    color: #23574f;
+    font: inherit;
+    font-size: 10px;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    cursor: pointer;
+  }
+</style>
