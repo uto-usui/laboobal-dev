@@ -71,7 +71,7 @@ const paintColors = {
 
 export const DAY_DISTANCE = 10_800
 export const timeOfDay = {
-  morning: 0.025,
+  morning: 0.04,
   day: 0.19,
   dusk: 0.54,
   evening: 0.705,
@@ -80,16 +80,18 @@ export const timeOfDay = {
 type TimeName = keyof typeof times
 
 // 距離を一周とするため、停まった絵も同じ場所なら同じ光になる。
+// 夜明けは宵の色を借りた薄明をはさみ、夜から朝まで約 1 分かけて移る。
 const clock = [
-  [0, 'night', 18, 0.9, 0.34, 0.75, 0],
-  [0.025, 'morning', 12, -0.9, 0.1, 0, 0.84],
+  [0, 'evening', 2, -0.9, 0.1, 0.55, 0.22],
+  [0.04, 'morning', 12, -0.9, 0.1, 0, 0.84],
   [0.19, 'day', 56, -0.28, -0.35, 0, 1],
   [0.43, 'day', 42, 0.52, 0.18, 0, 0.94],
   [0.54, 'dusk', 12, 0.84, 0.54, 0, 0.8],
   [0.635, 'dusk', 12, 0.9, 0.44, 0.12, 0.68],
   [0.705, 'evening', 12, 0.9, 0.44, 0.82, 0.21],
   [0.83, 'night', 26, 0.88, 0.44, 1, 0],
-  [1, 'night', 18, 0.9, 0.34, 0.75, 0],
+  [0.94, 'night', 18, 0.9, 0.34, 0.75, 0],
+  [1, 'evening', 2, -0.9, 0.1, 0.55, 0.22],
 ] as const satisfies readonly (readonly [
   number,
   TimeName,
