@@ -34,6 +34,7 @@ const AUTOPLAY = [
   'marquee',
   'move-a-node-with-springiness',
   'move-an-object-while-drawing-a-circle',
+  'nagame-train',
   'nodeballs',
   'processing-js-draw-countless-circles-draw-function',
   'processing-js-random-walk',

@@ -1,0 +1,184 @@
+// すべて単位寸法で持ち、位置・大きさ・色はインスタンスの属性で渡す。
+type Point = readonly [number, number, number]
+
+function triangle(out: number[], a: Point, b: Point, c: Point, smooth = false) {
+  const x = (b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1])
+  const y = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2])
+  const z = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+  const length = Math.hypot(x, y, z)
+  if (length < 1e-8) return
+  for (const p of [a, b, c]) {
+    const l = Math.hypot(...p)
+    out.push(
+      ...p,
+      smooth ? p[0] / l : x / length,
+      smooth ? p[1] / l : y / length,
+      smooth ? p[2] / l : z / length,
+    )
+  }
+}
+
+function quad(
+  out: number[],
+  a: Point,
+  b: Point,
+  c: Point,
+  d: Point,
+  smooth = false,
+) {
+  triangle(out, a, b, c, smooth)
+  triangle(out, a, c, d, smooth)
+}
+
+// 底から屋根まで、各高さの断面をつなぐ。電車の角だけは断面を二つ増やす。
+function rings(
+  sections: readonly (readonly [number, number, number, number?])[],
+) {
+  const out: number[] = []
+  const points = sections.map(([y, x, z, tip]): Point[] => [
+    [-x, y, -z],
+    [-x, y, z],
+    [tip ?? x, y, z],
+    [tip ?? x, y, -z],
+  ])
+  for (let row = 1; row < points.length; row++) {
+    const a = points[row - 1]
+    const b = points[row]
+    for (let i = 0; i < 4; i++) {
+      const next = (i + 1) % 4
+      quad(out, a[i], a[next], b[next], b[i])
+    }
+  }
+  const a = points[0]
+  const b = points[points.length - 1]
+  quad(out, a[0], a[3], a[2], a[1])
+  quad(out, b[0], b[1], b[2], b[3])
+  return new Float32Array(out)
+}
+
+function round(pointed = false) {
+  const out: number[] = []
+  const slices = pointed ? 8 : 10
+  const levels = pointed ? 3 : 5
+  const point = (j: number, i: number): Point => {
+    const angle = (i / slices) * Math.PI * 2
+    const latitude = (j / levels) * Math.PI
+    const radius = Math.sin(latitude) * 0.5 * (pointed ? 0.55 + j * 0.18 : 1)
+    return [
+      Math.cos(angle) * radius,
+      Math.cos(latitude) * 0.5,
+      Math.sin(angle) * radius,
+    ]
+  }
+  for (let j = 0; j < levels; j++)
+    for (let i = 0; i < slices; i++)
+      quad(
+        out,
+        point(j, i),
+        point(j, i + 1),
+        point(j + 1, i + 1),
+        point(j + 1, i),
+        true,
+      )
+  return new Float32Array(out)
+}
+
+function wheel() {
+  const out: number[] = []
+  const rim = (i: number, z: number): Point => [
+    Math.cos((i * Math.PI) / 6) * 0.5,
+    Math.sin((i * Math.PI) / 6) * 0.5,
+    z,
+  ]
+  for (let i = 0; i < 12; i++) {
+    quad(out, rim(i, -0.5), rim(i + 1, -0.5), rim(i + 1, 0.5), rim(i, 0.5))
+    triangle(out, [0, 0, 0.5], rim(i, 0.5), rim(i + 1, 0.5))
+    triangle(out, [0, 0, -0.5], rim(i + 1, -0.5), rim(i, -0.5))
+  }
+  return new Float32Array(out)
+}
+
+function train() {
+  const out: number[] = []
+  const rings = [
+    [-0.5, 0.472, 0.39],
+    [-0.45, 0.489, 0.47],
+    [-0.37, 0.5, 0.5],
+    [0.29, 0.5, 0.5],
+    [0.41, 0.492, 0.464],
+    [0.49, 0.47, 0.38],
+  ]
+  const cross = (y: number, x: number, z: number): Point[] => [
+    [-x, y, -z + 0.075],
+    [-x + 0.027, y, -z],
+    [x - 0.027, y, -z],
+    [x, y, -z + 0.075],
+    [x, y, z - 0.075],
+    [x - 0.027, y, z],
+    [-x + 0.027, y, z],
+    [-x, y, z - 0.075],
+  ]
+  for (let i = 1; i < rings.length; i++) {
+    const [ay, ax, az] = rings[i - 1]
+    const [by, bx, bz] = rings[i]
+    const a = cross(ay, ax, az)
+    const b = cross(by, bx, bz)
+    for (let j = 0; j < 8; j++)
+      quad(out, a[j], b[j], b[(j + 1) % 8], a[(j + 1) % 8])
+  }
+  const bottom = cross(-0.5, 0.472, 0.39)
+  const top = cross(0.49, 0.47, 0.38)
+  for (let i = 0; i < 8; i++) {
+    triangle(out, [0, 0.49, 0], top[(i + 1) % 8], top[i])
+    triangle(out, [0, -0.5, 0], bottom[i], bottom[(i + 1) % 8])
+  }
+  return new Float32Array(out)
+}
+
+function bird() {
+  const out: number[] = []
+  triangle(out, [-0.52, 0.23, 0], [-0.28, 0.26, 0], [0, -0.05, 0])
+  triangle(out, [-0.52, 0.23, 0], [0, -0.05, 0], [-0.25, 0.13, 0])
+  triangle(out, [0, -0.05, 0], [0.22, 0.24, 0], [0.52, 0.2, 0])
+  triangle(out, [0, -0.05, 0], [0.52, 0.2, 0], [0.23, 0.13, 0])
+  return new Float32Array(out)
+}
+
+function plane(columns: number, rows: number) {
+  const out: number[] = []
+  for (let row = 0; row < rows; row++) {
+    for (let col = 0; col < columns; col++) {
+      const x = col / columns - 0.5
+      const z = row / rows - 0.5
+      const ex = x + 1 / columns
+      const ez = z + 1 / rows
+      quad(out, [x, 0, z], [x, 0, ez], [ex, 0, ez], [ex, 0, z])
+    }
+  }
+  return new Float32Array(out)
+}
+
+export const geometry = {
+  // 家の胴は上下の縁がほんの少しだけ狭い。
+  box: rings([
+    [-0.5, 0.48, 0.48],
+    [-0.46, 0.5, 0.5],
+    [0.45, 0.5, 0.5],
+    [0.5, 0.48, 0.48],
+  ]),
+  round: round(),
+  pointed: round(true),
+  roof: rings([
+    [-0.5, 0.5, 0.5],
+    [0.5, 0.5, 0],
+  ]),
+  hip: rings([
+    [-0.5, 0.5, 0.5],
+    [0.5, 0.31, 0.08],
+  ]),
+  field: plane(6, 4),
+  glow: plane(1, 1),
+  train: train(),
+  wheel: wheel(),
+  bird: bird(),
+}
