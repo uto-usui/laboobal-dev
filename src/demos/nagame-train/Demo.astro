@@ -9,7 +9,11 @@
   <div class="train-controls">
     <button class="train-sound" type="button" aria-pressed="false">
       <span aria-hidden="true">♪</span>
-      音
+      音楽
+    </button>
+    <button class="train-sound" type="button" aria-pressed="false">
+      <span aria-hidden="true">≋</span>
+      効果音
     </button>
     <button
       class="train-settings-toggle"
@@ -62,6 +66,8 @@
 
   .train-controls {
     display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
     gap: 2px;
   }
 
@@ -71,6 +77,7 @@
     border: 0;
     background: #111;
     color: #ebebeb;
+    white-space: nowrap;
     font:
       600 11px / 1 system-ui,
       sans-serif;

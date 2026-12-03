@@ -100,7 +100,6 @@ export function createEngine(ctx: BaseAudioContext, seed = 7) {
   const muffle = F('lowpass', 16000, 0.5, shelf)
   const bus = G(0.9, muffle)
 
-  const verb = ctx.createConvolver()
   const n = Math.floor(ctx.sampleRate * 2.6)
   const ir = ctx.createBuffer(2, n, ctx.sampleRate)
   for (let c = 0; c < 2; c++) {
@@ -112,27 +111,74 @@ export function createEngine(ctx: BaseAudioContext, seed = 7) {
       d[i] = lp * (1 - x) ** 3
     }
   }
-  verb.buffer = ir
-  const verbIn = G(1, verb)
-  const verbOut = G(0.55, bus)
-  verb.connect(verbOut)
+  const channel = (level: number) => {
+    const dry = G(0, bus)
+    // 入力を切ったあとも残る残響とこだまを、このチャンネルだけ絞る。
+    const wet = G(0, bus)
+    const verb = ctx.createConvolver()
+    verb.buffer = ir
+    const verbIn = G(0, verb)
+    const verbOut = G(0.55, wet)
+    verb.connect(verbOut)
 
-  const echo = ctx.createDelay(2)
-  echo.delayTime.value = STEP * 3
-  const echoTone = F('lowpass', 2000, 0.5)
-  const fb = G(0.32, echo)
-  echo.connect(echoTone)
-  echoTone.connect(fb)
-  const echoOut = G(0.45, bus)
-  echoTone.connect(echoOut)
-  const echoIn = G(1, echo)
+    const echo = ctx.createDelay(2)
+    echo.delayTime.value = STEP * 3
+    const echoTone = F('lowpass', 2000, 0.5)
+    const fb = G(0.32, echo)
+    echo.connect(echoTone)
+    echoTone.connect(fb)
+    const echoOut = G(0.45, wet)
+    echoTone.connect(echoOut)
+    const echoIn = G(0, echo)
 
-  const padLP = F('lowpass', 1400, 0.4, bus)
-  padLP.connect(G(0.5, verbIn))
+    let enabled: boolean | undefined
+    return {
+      dry,
+      verbIn,
+      echoIn,
+      setEnabled(on: boolean, t: number) {
+        if (enabled === on) return
+        for (const { gain } of [dry, verbIn, echoIn, wet]) {
+          const target = on ? (gain === wet.gain ? 1 : level) : 0
+          if (enabled === undefined) gain.value = target
+          else {
+            gain.cancelScheduledValues(t)
+            gain.setTargetAtTime(target, t, on ? 1 : 0.35)
+            if (!on) {
+              // 1.5 秒で無音にする前に、元のフェードの末尾をなだらかに落とす。
+              gain.setTargetAtTime(0, t + 1.35, 0.02)
+              gain.setValueAtTime(0, t + 1.5)
+            }
+          }
+        }
+        enabled = on
+      },
+      update(s: SoundState, t: number) {
+        glide(verbOut.gain, s.tunnel ? 0.85 : 0.55, t, 0.6)
+        glide(echoOut.gain, s.bridge ? 0.85 : 0.45, t, 0.6)
+        glide(fb.gain, s.bridge ? 0.48 : 0.32, t, 0.6)
+      },
+    }
+  }
+  const music = channel(0.85)
+  const effects = channel(1)
+  const panned = (pan: number, ch: ReturnType<typeof channel>) => {
+    const p = ctx.createStereoPanner()
+    p.pan.value = pan
+    p.connect(ch.dry)
+    p.connect(G(0.35, ch.verbIn))
+    p.connect(G(0.22, ch.echoIn))
+    return p
+  }
+
+  const padLP = F('lowpass', 1400, 0.4, music.dry)
+  padLP.connect(G(0.5, music.verbIn))
   const pad = G(1, padLP)
-  const low = G(1, bus)
-  const glow = G(0.7, bus)
-  glow.connect(G(1, verbIn))
+  const low = G(1, music.dry)
+  const glow = G(0.7, effects.dry)
+  glow.connect(G(1, effects.verbIn))
+  // 2 本目の鍵盤に重ねていたときと同じ位置と送り量で鳴らす。
+  const birds = panned(0.45, effects)
 
   const noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate)
   const nd = noise.getChannelData(0)
@@ -147,9 +193,9 @@ export function createEngine(ctx: BaseAudioContext, seed = 7) {
     s.connect(to)
     s.start()
   }
-  const rainG = G(0, bus)
+  const rainG = G(0, effects.dry)
   hiss(1, F('bandpass', 2400, 0.6, rainG))
-  const rumble = G(0, bus)
+  const rumble = G(0, effects.dry)
   hiss(0.71, F('lowpass', 260, 0.7, F('lowpass', 260, 0.7, rumble)))
 
   const loops = [
@@ -186,13 +232,7 @@ export function createEngine(ctx: BaseAudioContext, seed = 7) {
       ],
     },
   ].map((L) => {
-    const p = ctx.createStereoPanner()
-    p.pan.value = L.pan
-    const b = G(1, p)
-    p.connect(bus)
-    p.connect(G(0.35, verbIn))
-    p.connect(G(0.22, echoIn))
-    return { ...L, base: L.len, pos: 0, alt: false, bus: b }
+    return { ...L, base: L.len, pos: 0, alt: false, bus: panned(L.pan, music) }
   })
 
   const tone = (
@@ -312,12 +352,12 @@ export function createEngine(ctx: BaseAudioContext, seed = 7) {
     const o = ctx.createOscillator()
     const lfo = ctx.createOscillator()
     const f = F('lowpass', 1100, 0.7)
-    const g = G(0, bus)
+    const g = G(0, music.dry)
     o.type = 'sawtooth'
     lfo.frequency.value = 4.6
     lfo.connect(G(5)).connect(o.detune)
     o.connect(f).connect(g)
-    g.connect(G(0.6, verbIn))
+    g.connect(G(0.6, music.verbIn))
     o.frequency.setValueAtTime(hz(midis[0]), t)
     midis.forEach((m, i) =>
       o.frequency.setTargetAtTime(hz(m), t + i * STEP * 4, 0.05),
@@ -411,18 +451,20 @@ export function createEngine(ctx: BaseAudioContext, seed = 7) {
     get info() {
       return `${MODE_NAMES[mode]}${tr ? '（一音上）' : ''}`
     },
+    setMix(musicOn: boolean, effectsOn: boolean, t: number) {
+      music.setEnabled(musicOn, t)
+      effects.setEnabled(effectsOn, t)
+    },
     start(t: number) {
       if (running) return
       running = true
       if (tNext < t) tNext = t + 0.05
       if (nextBreak === Infinity) nextBreak = t + 40 + R() * 40
-      targets.delete(master.gain)
       glide(master.gain, 1.5, t, 1)
     },
-    stop(t: number) {
+    stop(t: number, fadeMaster = true) {
       running = false
-      targets.delete(master.gain)
-      glide(master.gain, 0, t, 0.35)
+      if (fadeMaster) glide(master.gain, 0, t, 0.35)
     },
     // 遅れたぶんは鳴らさずに飛ばす。タブが裏から戻ったときに音が重ならない。
     schedule(t1: number, now = 0) {
@@ -449,11 +491,10 @@ export function createEngine(ctx: BaseAudioContext, seed = 7) {
         t,
         state.tunnel ? 0.35 : 0.8,
       )
-      glide(verbOut.gain, state.tunnel ? 0.85 : 0.55, t, 0.6)
+      music.update(state, t)
+      effects.update(state, t)
       glide(rumble.gain, state.tunnel ? 0.45 : 0, t, 0.6)
       glide(rainG.gain, state.rain ? 0.018 : 0, t, 2)
-      glide(echoOut.gain, state.bridge ? 0.85 : 0.45, t, 0.6)
-      glide(fb.gain, state.bridge ? 0.48 : 0.32, t, 0.6)
     },
     act(name: 'break' | 'meteor' | 'birds', t: number) {
       const md = modeAt(state.phase)
@@ -473,7 +514,7 @@ export function createEngine(ctx: BaseAudioContext, seed = 7) {
             hz(pitch(14 + Math.floor(R() * 5), md)),
             0.018,
             0.5,
-            loops[1].bus,
+            birds,
             2,
             0.4,
           )

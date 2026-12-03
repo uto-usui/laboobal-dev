@@ -1197,14 +1197,14 @@ if (button && canvas) {
     )
     scenery.start()
     mountSettings(scenery)
-    const sound = document.querySelector<HTMLButtonElement>('.train-sound')!
+    const sounds = document.querySelectorAll<HTMLButtonElement>('.train-sound')
     let context: AudioContext | undefined
-    sound.onclick = async () => {
+    const toggleSound = async (event: MouseEvent) => {
+      const sound = event.currentTarget as HTMLButtonElement
       const enabled = sound.ariaPressed !== 'true'
       if (context) {
         sound.ariaPressed = String(enabled)
         if (enabled) void context.resume().catch(() => {})
-        else void context.suspend().catch(() => {})
         return
       }
       try {
@@ -1218,7 +1218,7 @@ if (button && canvas) {
       }
       const ctx = context
       if (!ctx) {
-        sound.disabled = true
+        for (const button of sounds) button.disabled = true
         return
       }
       sound.ariaPressed = 'true'
@@ -1230,12 +1230,13 @@ if (button && canvas) {
         unlock.start()
         void ctx.resume().catch(() => {})
         const { mountSound } = await import('./sound-playback')
-        mountSound(ctx, sound, scenery.sampleSound)
+        mountSound(ctx, sounds, scenery.sampleSound)
       } catch {
-        sound.ariaPressed = 'false'
+        for (const button of sounds) button.ariaPressed = 'false'
         context = undefined
         void ctx.close().catch(() => {})
       }
     }
+    for (const sound of sounds) sound.onclick = toggleSound
   } else showFallback('このブラウザでは WebGL 2 を使えません')
 }

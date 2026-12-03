@@ -187,17 +187,38 @@ for (const demo of demos) {
     if (demo.slug === 'nagame-train') {
       // GPU のないブラウザでは 1 回のクリックに数秒かかり、音の検査を足すと 30 秒を超える。
       test.setTimeout(60_000)
-      const sound = page.getByRole('button', { name: '音', exact: true })
-      await expect(sound).toHaveAttribute('aria-pressed', 'false')
-      // 音の出力を開けない環境では最初の操作でボタンが無効になる。
-      await sound.click()
+      const music = page.getByRole('button', { name: '音楽', exact: true })
+      const effects = page.getByRole('button', { name: '効果音', exact: true })
+      await expect(music).toHaveAttribute('aria-pressed', 'false')
+      await expect(effects).toHaveAttribute('aria-pressed', 'false')
+      await effects.click()
+      await expect(effects).toHaveAttribute('aria-pressed', 'true')
+      await expect(music).toHaveAttribute('aria-pressed', 'false')
+      await music.press('Space')
       await page.waitForTimeout(2000)
+      await expect(music).toHaveAttribute('aria-pressed', 'true')
+      await music.click()
+      await expect(music).toHaveAttribute('aria-pressed', 'false')
+      await expect(effects).toHaveAttribute('aria-pressed', 'true')
+      await effects.press('Space')
+      await expect(effects).toHaveAttribute('aria-pressed', 'false')
       expect(errors).toEqual([])
-      if (await sound.isEnabled()) {
-        await expect(sound).toHaveAttribute('aria-pressed', 'true')
-        await sound.press('Space')
+
+      await page.setViewportSize({ width: 320, height: 500 })
+      const controls = await page
+        .locator('.train-controls button')
+        .evaluateAll((buttons) =>
+          buttons.map((button) => {
+            const { left, right, top } = button.getBoundingClientRect()
+            return { left, right, top }
+          }),
+        )
+      expect(controls).toHaveLength(3)
+      for (const [i, { left, right, top }] of controls.entries()) {
+        expect(left).toBeGreaterThanOrEqual(controls[i - 1]?.right ?? 0)
+        expect(right).toBeLessThanOrEqual(320)
+        expect(top).toBe(controls[0].top)
       }
-      await expect(sound).toHaveAttribute('aria-pressed', 'false')
     }
 
     // 開いたまま縮めても、横にはみ出さない
