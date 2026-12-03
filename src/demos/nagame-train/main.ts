@@ -1211,14 +1211,9 @@ if (button && canvas) {
     mountSettings(scenery)
     const sounds = document.querySelectorAll<HTMLButtonElement>('.train-sound')
     let context: AudioContext | undefined
-    const toggleSound = async (event: MouseEvent) => {
-      const sound = event.currentTarget as HTMLButtonElement
-      const enabled = sound.ariaPressed !== 'true'
-      if (context) {
-        sound.ariaPressed = String(enabled)
-        if (enabled) void context.resume().catch(() => {})
-        return
-      }
+    // 音は入れた状態で始まるが、ブラウザは操作の前に鳴らさせないので、最初に押したときに鳴らし始める。
+    const startSound = async () => {
+      if (context) return
       try {
         const Audio =
           window.AudioContext ??
@@ -1233,7 +1228,6 @@ if (button && canvas) {
         for (const button of sounds) button.disabled = true
         return
       }
-      sound.ariaPressed = 'true'
       try {
         // iOS では import を待つ前に、押した処理の中で無音を流す。
         const unlock = ctx.createBufferSource()
@@ -1249,6 +1243,11 @@ if (button && canvas) {
         void ctx.close().catch(() => {})
       }
     }
-    for (const sound of sounds) sound.onclick = toggleSound
+    for (const sound of sounds)
+      sound.onclick = () => {
+        sound.ariaPressed = String(sound.ariaPressed !== 'true')
+        void startSound()
+      }
+    addEventListener('click', startSound)
   } else showFallback('このブラウザでは WebGL 2 を使えません')
 }
