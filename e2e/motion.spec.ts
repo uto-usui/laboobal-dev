@@ -37,6 +37,7 @@ const AUTOPLAY = [
   'nodeballs',
   'processing-js-draw-countless-circles-draw-function',
   'processing-js-random-walk',
+  'river-boulder',
   'rotate-elements-arranged-on-the-circumference',
   'rotate3d-xyz',
   'smooth-movement-using-sin-wave',
@@ -94,8 +95,16 @@ test.describe('動きを減らす設定', () => {
   for (const slug of AUTOPLAY) {
     test(`${slug} は止まった絵になる`, async ({ page }) => {
       test.skip(skipOnCi(slug), 'CI では飛ばす（e2e/meta.ts の SKIP_ON_CI）')
+      if (slug === 'river-boulder') test.setTimeout(45_000)
       const errors = watchErrors(page)
       await page.goto(`/${slug}/`)
+      if (slug === 'river-boulder') {
+        await expect(
+          page.locator('.river-boulder[data-still], .demo-fallback'),
+        ).toHaveCount(1, {
+          timeout: 25_000,
+        })
+      }
       // 写真やフォントを読み終えて絵が落ち着くまで待ち、そのあと 3.5 秒（自動で進むスライダーの間隔より長い）止まっているかを見る
       await expect.poll(() => isStill(page), { timeout: 15_000 }).toBe(true)
       expect(await isStill(page, 3500)).toBe(true)
