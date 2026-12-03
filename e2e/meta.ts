@@ -69,8 +69,9 @@ export const loadGroups = (): GroupText[] =>
     : []
 
 /**
- * CI では飛ばすデモ。CI の機械には GPU がなく、toy-figure（キャラだけで 40 万三角形）は 1 コマに 0.4 秒以上かかって、どのテストも時間切れになる。手元の Chrome で見る
+ * CI では飛ばすデモ。CI の機械には GPU がなく、toy-figure（キャラだけで 40 万三角形）は 1 コマに 0.4 秒以上かかって、どのテストも時間切れになる。
+ * nagame-train も、ソフトウェアの描画でページが固まり、最初の page.evaluate が 30 秒以内に返らない。手元の Chrome で見る
  */
-const SKIP_ON_CI = ['toy-figure']
+const SKIP_ON_CI = ['toy-figure', 'nagame-train']
 export const skipOnCi = (slug: string) =>
   !!process.env.CI && SKIP_ON_CI.includes(slug)
