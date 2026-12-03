@@ -46,10 +46,15 @@ WebGL 2 と GLSL で、基本形と土地の帯を描く。40 m ごとの区間�
 
 山あいの中ほどの構えは `/nagame-train/?scene=valley&seed=42&t=day`、カーブの車両は `/nagame-train/?scene=valley&seed=312&t=day&s=137`。トンネルは `/nagame-train/?scene=tunnel&seed=42&t=day`、鉄橋は `/nagame-train/?scene=bridge&seed=42&t=day` で見られる。
 
-`event` には `birds`、`car`、`boat`、`crossing`、`cloud`、`curve`、`station`、`passing`、`lighthouse`、`balloon`、`meteor`、`stop`、`stop-passing` を指定できる。
+`event` には `birds`、`car`、`boat`、`crossing`、`cloud`、`curve`、`station`、`passing`、`lighthouse`、`balloon`、`meteor`、`stop`、`stop-passing`、`whale`、`deer`、`fireworks`、`perched-birds` を指定できる。
 
 出来事の例は `?event=station&t=day&seed=22`、`?event=passing&seed=42`、`?event=lighthouse&seed=42`、`?event=balloon&seed=42`、`?event=meteor&seed=42`。昼の灯台は `?event=lighthouse&t=day&seed=42` で見られる。
 
 雲の影は `?event=cloud&scene=farmland&stance=high&seed=42&s=386`、朝霧と灯台は `?event=lighthouse&weather=fog&t=0.014&seed=42&s=413`、夕方の海の映り込みは `?seed=42&t=dusk&s=595`、大きなカーブは `?event=curve&seed=42` で見られる。
 
 無人駅は `?seed=42&scene=meadow&event=stop`、対向列車が通る無人駅は `?seed=42&scene=meadow&event=stop-passing` で手前から見られる。同じ設定で `s=1540` を足すと停止位置から始まる。
+
+- 鯨は `?event=whale&seed=7&t=day` と `?event=whale&seed=7&t=dusk` で光を比べられる。
+- 鹿は `?event=deer&seed=42&scene=meadow&stance=low` と `?event=deer&seed=10&scene=valley&stance=middle` で見られる。
+- 花火は `?event=fireworks&seed=20&scene=seaside` と `?event=fireworks&seed=11&scene=farmland` で見られる。
+- 畦の鳥は `?event=perched-birds&seed=42` で見られる。画面の右から入ってきた鳥の近くをタップすると、風が届いて飛び立つ。この確認用の設定では、最初に届いた風で飛び立つ。

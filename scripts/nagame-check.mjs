@@ -1,16 +1,23 @@
 import assert from 'node:assert/strict'
+import { EventActors } from '../src/demos/nagame-train/event-actors.ts'
 import {
   CLOUD,
+  DEER,
   eventKinds,
   eventLayer,
   eventPhase,
   Events,
   EVENT_SPEED,
+  FIREWORKS,
   isStation,
+  PERCHED,
+  previewScene,
+  rideDay,
   stationSpeed,
   STOP,
   strongClear,
   strongMoments,
+  WHALE,
 } from '../src/demos/nagame-train/events.ts'
 import {
   color,
@@ -888,6 +895,9 @@ for (const seed of seeds) {
   })
   const range = Array.from(schedule.between(0, length), snapshot)
   const reverse = new Events(new Route(seed, undefined))
+  const fireworksNights = new Set()
+  const wildlife = [WHALE, DEER, FIREWORKS, PERCHED]
+  const wildlifeTimes = wildlife.map(() => [])
   // 一覧を順に作る場合と、遠い距離から逆に引く場合を比べる。
   for (let i = range.length - 1; i >= 0; i--) {
     const { kind, start, end, focus } = range[i]
@@ -919,6 +929,28 @@ for (const seed of seeds) {
       )
     }
     if (kind === 9) assert.ok(phase >= 0.77)
+    if (kind === WHALE) {
+      for (let s = start; s <= end; s += 5) {
+        route.sampleSurface(s, land)
+        assert.equal(scenes[route.at(s).scene], 'seaside')
+        assert.ok(
+          land[1] > 0.6 && eventPhase(s) >= 0.045 && eventPhase(s) < 0.67,
+        )
+      }
+    }
+    if (kind === DEER) {
+      assert.ok(scene === 'meadow' || scene === 'valley')
+      assert.equal(route.at(start).scene, route.at(end).scene)
+    }
+    if (kind === FIREWORKS) {
+      assert.ok(eventPhase(start) >= 0.75 && eventPhase(end) >= 0.75)
+      const night = rideDay(focus)
+      assert.equal(rideDay(start), night)
+      assert.equal(rideDay(end), night)
+      assert.ok(!fireworksNights.has(night))
+      fireworksNights.add(night)
+    }
+    if (kind === PERCHED) assert.equal(scene, 'farmland')
     if (kind === STOP) {
       assert.ok(scene === 'farmland' || scene === 'meadow')
       checkStop(route, range[i])
@@ -966,6 +998,8 @@ for (const seed of seeds) {
       first[layer] = Math.min(first[layer], duration)
       last[layer] = duration
       counts[layer]++
+      const times = wildlifeTimes[wildlife.indexOf(next.kind)]
+      if (times) times.push(duration)
       if (next.kind === STOP) {
         firstStop = Math.min(firstStop, duration)
         lastStop = duration
@@ -1033,6 +1067,16 @@ for (const seed of seeds) {
   console.log(
     `停車駅 種 ${seed}・1000 km で ${stopCount} 回、平均間隔 ${stopMean.toFixed(2)} 分、めったにない層 ${((last[2] - first[2]) / (counts[2] - 1) / 60).toFixed(2)} 分`,
   )
+  console.log(
+    `新しい出来事 種 ${seed}・1000 km、${wildlifeTimes
+      .map((times, i) => {
+        const n = times.length
+        assert.ok(n > 1, `${eventKinds[wildlife[i]]}: ${n}`)
+        const mean = (times[n - 1] - times[0]) / (n - 1) / 60
+        return `${eventKinds[wildlife[i]]} ${n} 回${i < 3 ? `（平均 ${mean.toFixed(2)} 分）` : ''}`
+      })
+      .join('、')}、花火 ${fireworksNights.size} / ${rideDay(length)} 晩`,
+  )
   strongestShare = Math.max(strongestShare, loudDuration / duration)
 }
 
@@ -1046,9 +1090,13 @@ for (const kind of [
   'meteor',
   'stop',
   'stop-passing',
+  'whale',
+  'deer',
+  'fireworks',
+  'perched-birds',
 ]) {
   const schedule = new Events(
-    new Route(42, kind === 'lighthouse' ? 'seaside' : 'farmland', true),
+    new Route(42, previewScene(kind, undefined), true),
     kind,
   )
   const event = schedule.preview
@@ -1070,7 +1118,68 @@ for (const kind of [
   )
 }
 
+const birdRoute = new Route(0, 'farmland', true)
+const birdEvent = new Events(birdRoute, 'perched-birds').preview
+const birdKey = birdEvent.key
+birdEvent.phase = timeOfDay.day
+const actors = new EventActors(birdRoute)
+const wind = new Float32Array(4)
+const gusts = new Float32Array(12)
+const birdZ = birdRoute.curve(birdEvent.focus) + 50
+view.x = birdEvent.focus
+function birdFrame(clock, age, x) {
+  gusts.set([x, birdZ, age, 2.8])
+  actors.fill(
+    birdEvent,
+    birdEvent.focus,
+    view,
+    birdEvent.phase,
+    false,
+    false,
+    0,
+    0,
+    wind,
+    gusts,
+    0,
+    clock,
+    1,
+  )
+  return actors.count[5]
+}
+let flights = 0
+for (let seed = 0; seed < 1000; seed++) {
+  birdEvent.key = birdKey ^ seed
+  actors.fill(
+    undefined,
+    0,
+    view,
+    timeOfDay.day,
+    false,
+    false,
+    0,
+    0,
+    wind,
+    gusts,
+    0,
+  )
+  assert.equal(birdFrame(0, 0, 100), 0)
+  assert.equal(birdFrame(1, 1, 100), 0)
+  birdFrame(1.5, 1.5, 43)
+  const first = birdFrame(1.58, 1.58, 43)
+  assert.ok(first <= 1)
+  const last = birdFrame(2.6, 2.6, 43)
+  assert.equal(last, first ? actors.count[2] / 2 : 0)
+  flights += first
+}
+assert.ok(flights >= 170 && flights <= 230)
+console.log(
+  `風 1000 件で飛び立ち ${flights} 回、遠い風と外れた同じ風への反応 0 回`,
+)
+
 assert.equal(overlap, 0)
+console.log(
+  `場面と時刻の条件違反 0 件（鯨 ${totals[WHALE]}、鹿 ${totals[DEER]}、花火 ${totals[FIREWORKS]}、畦の鳥 ${totals[PERCHED]}）`,
+)
 assert.ok(strongestShare <= 0.05)
 assert.ok(shortestStopMean >= 30 && longestStopMean <= 45)
 const opposingShare = opposingCount / totals[STOP]

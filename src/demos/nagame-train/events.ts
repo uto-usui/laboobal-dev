@@ -26,6 +26,10 @@ export const eventKinds = [
   'balloon',
   'meteor',
   'stop',
+  'whale',
+  'deer',
+  'fireworks',
+  'perched-birds',
 ] as const
 export type EventKind = (typeof eventKinds)[number]
 export type PreviewEvent = EventKind | 'stop-passing'
@@ -36,16 +40,22 @@ const LIGHTHOUSE = 7
 const BALLOON = 8
 const METEOR = 9
 export const STOP = 10
+export const WHALE = 11
+export const DEER = 12
+export const FIREWORKS = 13
+export const PERCHED = 14
 const METEOR_GAP = 15 * 60 * EVENT_SPEED + 120
 
 export const isStation = (kind: number) => kind === STATION || kind === PASSING
 export const eventLayer = (kind: number) =>
-  kind < STATION ? 0 : kind < BALLOON ? 1 : 2
+  kind < STATION || kind === PERCHED ? 0 : kind < BALLOON ? 1 : 2
 
 export const stationSpeed = (event: RideEvent | undefined, target: number) =>
   event && isStation(event.kind) ? 11 : target
 
 export function previewPhase(first?: PreviewEvent) {
+  if (first === 'whale' || first === 'deer' || first === 'perched-birds')
+    return timeOfDay.day
   if (first === 'stop' || first === 'stop-passing') return timeOfDay.day
   if (first === 'birds' || first === 'balloon') return timeOfDay.dusk
   if (first === 'crossing' || first === 'station' || first === 'cloud')
@@ -56,6 +66,8 @@ export function previewPhase(first?: PreviewEvent) {
 
 export const eventPhase = (s: number) =>
   wrap(timeOfDay.dusk + s / DAY_DISTANCE, 1)
+export const rideDay = (s: number) =>
+  Math.floor(timeOfDay.dusk + s / DAY_DISTANCE)
 
 export class RideEvent {
   start = 0
@@ -135,7 +147,11 @@ export function previewScene(
   kind: PreviewEvent,
   start: RouteStart | undefined,
 ): RouteStart {
-  if (kind === 'boat' || kind === 'lighthouse') return 'seaside'
+  if (kind === 'boat' || kind === 'lighthouse' || kind === 'whale')
+    return 'seaside'
+  if (kind === 'fireworks' && start === 'seaside') return start
+  if (kind === 'deer') return start === 'meadow' ? start : 'valley'
+  if (kind === 'perched-birds') return 'farmland'
   if (kind === 'cloud') return start === 'meadow' ? start : 'farmland'
   if (kind === 'meteor') return start === 'meadow' ? start : 'farmland'
   if (kind === 'balloon')
@@ -203,6 +219,7 @@ export class Events {
     const reserved: RideEvent[] = []
     const seed = route.seed
     const choose = (kind: number, lane?: number) => {
+      const [before, after] = eventWindow(kind)
       const target =
         first +
         (lane === undefined ? 0 : (limit - first) * hash(seed, number, lane))
@@ -217,31 +234,10 @@ export class Events {
         const reach = route.at(focus)
         route.sampleSurface(focus, this.land, reach)
         const [, wet, town] = this.land
-        const phase = eventPhase(focus)
-        const balloon =
-          reach.scene >= 2 &&
-          wet < 0.22 &&
-          ((phase >= 0.03 && phase < 0.11) || (phase >= 0.5 && phase < 0.6)) &&
-          hash(seed, Math.floor(focus / 860), 176) < 0.72
-        const fits =
-          kind === STOP
-            ? wet < 0.18 && this.stopFits(focus, reach)
-            : kind === STATION
-              ? wet < 0.26 &&
-                (reach.scene === 2 || (reach.scene === 0 && town < 0.88))
-              : kind === LIGHTHOUSE
-                ? wet > 0.72
-                : kind === BALLOON
-                  ? balloon
-                  : phase >= 0.77 &&
-                    wet < 0.6 &&
-                    reach.scene !== 4 &&
-                    focus >= base + METEOR_GAP / 2 &&
-                    focus <= base + PAGE - METEOR_GAP / 2
-        if (!fits) continue
-        const [before, after] = eventWindow(kind)
         const start = focus - before
         const end = focus + after
+        if (!this.fits(kind, focus, start, end, reach, wet, town, number))
+          continue
         const rank =
           Math.abs(focus - target) +
           (lane === undefined ? 0 : hash(key, 0, lane) * 850)
@@ -278,9 +274,17 @@ export class Events {
           wrap(ordinal, 3) === Math.floor(3 * hash(seed, trio, 194))
       }
     }
-    // 空の出来事は停車駅の頻度ぶんを間引く。流れ星は区間の両端から離してある。
-    if (hash(seed, number, 182) < 0.76 || slot === skip)
-      choose(hash(seed, number, 180) < 0.53 ? METEOR : BALLOON, 181)
+    // 夜の中央までを含む区間だけがその晩を受け持つ。
+    const beforeFireworks = reserved.length
+    choose(FIREWORKS, 196)
+    if (reserved.length === beforeFireworks && hash(seed, number, 182) < 0.64) {
+      const roll = hash(seed, number, 180)
+      const kind =
+        roll < 0.5 ? WHALE : roll < 0.76 ? DEER : roll < 0.88 ? METEOR : BALLOON
+      choose(kind, 181)
+      if (reserved.length === beforeFireworks)
+        choose(kind === WHALE ? DEER : WHALE, 181)
+    }
     choose(LIGHTHOUSE, 188)
     // 3 駅を一組にすると、遠い距離から開いても同じ駅で行き違う。
     const beforeStations = reserved.length
@@ -357,6 +361,13 @@ export class Events {
         )
           weights[0] = (wet > 0.6 ? 3 : 1) * (phase > 0.45 ? 2.3 : 1)
         if (
+          weights[0] > 0 &&
+          reach.scene === 2 &&
+          openLand &&
+          end - start >= 420
+        )
+          weights[PERCHED] = weights[0] * 2.4
+        if (
           openLand &&
           town < 0.87 &&
           reach.scene !== 3 &&
@@ -381,6 +392,75 @@ export class Events {
         }
       }
       start += 30 + 25 * hash(key, 0, 174)
+    }
+  }
+
+  private fits(
+    kind: number,
+    focus: number,
+    start: number,
+    end: number,
+    reach: ReturnType<Route['at']>,
+    wet: number,
+    town: number,
+    page: number,
+  ) {
+    const { scene } = reach
+    const phase = eventPhase(focus)
+    switch (kind) {
+      case STOP:
+        return wet < 0.18 && this.stopFits(focus, reach)
+      case STATION:
+        return wet < 0.26 && (scene === 2 || (scene === 0 && town < 0.88))
+      case LIGHTHOUSE:
+        return wet > 0.72
+      case BALLOON:
+        return (
+          scene >= 2 &&
+          wet < 0.22 &&
+          ((phase >= 0.03 && phase < 0.11) || (phase >= 0.5 && phase < 0.6)) &&
+          hash(this.route.seed, Math.floor(focus / 860), 176) < 0.72
+        )
+      case WHALE:
+        return (
+          scene === 1 &&
+          wet > 0.87 &&
+          start >= reach.start + reach.blend * 0.6 &&
+          end <= reach.end &&
+          eventPhase(start) >= 0.045 &&
+          eventPhase(start) < phase &&
+          eventPhase(end) <= 0.65 &&
+          phase < 0.65
+        )
+      case DEER:
+        return (
+          (scene === 3 || scene === 4) &&
+          wet < 0.15 &&
+          start >= reach.start + reach.blend * 0.5 &&
+          end <= reach.end &&
+          phase >= 0.07 &&
+          phase <= 0.59
+        )
+      case FIREWORKS: {
+        const night = rideDay(focus)
+        const midnight = focus + (0.878 - phase) * DAY_DISTANCE
+        // 駅や橋に譲って候補が落ちるぶんを見込んで、候補の晩を多めに取る。
+        return (
+          scene !== 4 &&
+          phase >= 0.81 &&
+          phase <= 0.945 &&
+          Math.floor(midnight / PAGE) === page &&
+          hash(this.route.seed, night, 195) < 0.52
+        )
+      }
+      default:
+        return (
+          phase >= 0.77 &&
+          wet < 0.6 &&
+          scene !== 4 &&
+          focus >= page * PAGE + METEOR_GAP / 2 &&
+          focus <= (page + 1) * PAGE - METEOR_GAP / 2
+        )
     }
   }
 
@@ -601,6 +681,10 @@ const windows = [
   [450, 515],
   [90, 105],
   [STOP_LEAD - STOP_POSITION, STOP_TAIL + STOP_POSITION],
+  [385, 390],
+  [280, 280],
+  [420, 570],
+  [270, 240],
 ] as const
 const eventWindow = (kind: number) => windows[kind - STATION]
 const conflicts = (start: number, end: number, other: RideEvent) =>

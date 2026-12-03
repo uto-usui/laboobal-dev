@@ -1153,7 +1153,8 @@ void main() {
     float size = kind==M_eventGlow
       ? aScale.x * (uScreen.z/1280.) * mix(.77,1.,1.-smoothstep(.015,.065,uClock)) : aScale.x;
     size *= 1.+.30*uWeather.y;
-    gl_Position.xy += aPosition.xz*(2.*size/uScreen.zw)*gl_Position.w;
+    vec2 stretch = vec2(1.,kind==M_eventGlow ? aScale.y : 1.);
+    gl_Position.xy += aPosition.xz*stretch*(2.*size/uScreen.zw)*gl_Position.w;
   }
 }
 `
@@ -1252,8 +1253,15 @@ void main() {
   if (kind==M_eventGlow) {
     float shape = max(0.,1.-4.*dot(local.xz,local.xz));
     float fog = haze(p);
+    if (vDetail.z>0.) {
+      // 花火は青い空に足すぶん青を抑え、遠くでも霞で光が消えないようにする。
+      vec3 spark = mix(vBase,vec3(1.,.84,.40),vDetail.z-1.);
+      outColor = vec4(spark*shape*shape*key*(1.-.25*fog)/(1.+.69*uWeather.y),1.);
+      return;
+    }
     float morning = 1.-smoothstep(.015,.065,uClock);
-    outColor = vec4(vBase*shape*shape*key*.48*(1.-.86*fog)*(1.-.23*morning)/(1.+.69*uWeather.y),1.);
+    vec3 tint = key < 0. ? vBase*mix(uColor[3],uColor[2],fog) : vBase;
+    outColor = vec4(tint*shape*shape*abs(key)*.48*(1.-.86*fog)*(1.-.23*morning)/(1.+.69*uWeather.y),1.);
     return;
   }
   if (kind==M_eventPool || kind==M_eventBeam || kind==M_eventMeteor) {
@@ -1275,7 +1283,11 @@ void main() {
     float edge = 1.-smoothstep(spread*.36,spread,abs(local.z));
     float drift = .68+.32*sin(p.x*1.35+p.z*1.2+uWave.x*4.);
     float fade = smoothstep(-.5,.36,local.x);
-    outColor = vec4(vBase*key*edge*fade*drift*(1.-.90*haze(p))*mix(.36,.085,uSun.w),1.);
+    if (key < 0.) {
+      edge = max(0.,1.-abs(length(local.xz)-.37)*17.);
+      fade = 1.;
+    }
+    outColor = vec4(vBase*abs(key)*edge*fade*drift*(1.-.90*haze(p))*mix(.36,.085,uSun.w),1.);
     return;
   }
   if (kind==M_lampReflection || kind==M_eventReflection) {
@@ -1508,6 +1520,11 @@ void main() {
   if (canopy) {
     painted = mix(painted,mist(uv),haze(p));
     painted = mix(painted,highRidges(painted,uv),smoothstep(210.,520.,p.z));
+  } else if (kind==M_eventSolid && key<0.) {
+    // 沖の背には、水面と同じ低いところの霞をかける。
+    float backlit = duskLight()*facingDisk(uv.x);
+    painted = mix(painted,vec3(.095,.096,.12),.73*backlit);
+    painted = mix(painted,mist(uv),haze(p)*.59);
   } else painted = applyHaze(painted,p,uv);
   if (kind==M_eventBalloon)
     painted += ${glColor(color.window)}*key*.17*(1.-.76*haze(p))*(1.-smoothstep(-.44,.02,local.y));

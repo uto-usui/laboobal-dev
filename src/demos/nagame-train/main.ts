@@ -13,6 +13,7 @@ import {
   eventKinds,
   EVENT_SPEED,
   Events,
+  PERCHED,
   previewPhase,
   previewScene,
   type PreviewEvent,
@@ -124,7 +125,9 @@ function options(query: URLSearchParams) {
           ? -1
           : stance === 'low'
             ? 0
-            : undefined,
+            : first === 'fireworks' || first === 'whale'
+              ? 0
+              : undefined,
     speed: clamp(numeric(query.get('speed')) ?? 1, 0.1, 24),
   }
 }
@@ -402,7 +405,11 @@ class Scenery {
     this.events = new Events(this.route, config.first)
     this.initialS =
       config.distance ??
-      (config.first ? this.events.preview.start - 12 : this.route.initialS)
+      (this.events.preview.kind === PERCHED
+        ? this.events.preview.focus - 158
+        : config.first
+          ? this.events.preview.start - 12
+          : this.route.initialS)
     this.s = this.initialS
     this.velocity = this.speedAtStart()
     this.chase = this.s - this.velocity / FOLLOW
@@ -715,6 +722,7 @@ class Scenery {
       renderer.gusts,
       renderer.wave[0],
       station ? seconds : this.eventTime,
+      this.gustCount,
     )
     renderer.draw(view)
   }
