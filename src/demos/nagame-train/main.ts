@@ -15,7 +15,9 @@ import {
   Events,
   previewPhase,
   previewScene,
+  type PreviewEvent,
   stationSpeed,
+  STOP,
 } from './events'
 import { Renderer } from './gl'
 import {
@@ -29,6 +31,20 @@ import {
 import { regionalBias } from './region'
 import { hash, type RouteStart } from './route'
 import { Stance } from './stance'
+import {
+  ACCELERATION,
+  DWELL,
+  StationStop,
+  STOP_DISTANCE,
+  STOP_FRAMING,
+  STOP_LEAD,
+  STOP_NOSE,
+  STOP_TAIL,
+  stopFraming,
+  stopPoint,
+  stopSpeed,
+  stoppedTrainCenter,
+} from './station-stop'
 import { TrainChange } from './train-change'
 import {
   BODY_CENTER,
@@ -62,7 +78,8 @@ function numeric(value: string | null) {
 function options(query: URLSearchParams) {
   const requested = query.get('scene')
   const event = query.get('event')
-  const first = eventKinds.find((kind) => kind === event)
+  const first: PreviewEvent | undefined =
+    event === 'stop-passing' ? event : eventKinds.find((kind) => kind === event)
   const weather = query.get('weather')
   const scene: RouteStart | undefined =
     event === 'curve' || requested === 'curve'
@@ -342,6 +359,7 @@ class Scenery {
   private readonly stance: Stance
   private readonly pacing = new Pacing()
   private readonly change: TrainChange
+  private readonly stationStop = new StationStop()
   private trainCenter = 0
   private readonly initialS: number
   private readonly gusts = new Float64Array(9)
@@ -386,7 +404,7 @@ class Scenery {
       config.distance ??
       (config.first ? this.events.preview.start - 12 : this.route.initialS)
     this.s = this.initialS
-    if (this.s !== 0) this.velocity = this.speedAtStart()
+    this.velocity = this.speedAtStart()
     this.chase = this.s - this.velocity / FOLLOW
     this.stance = new Stance(this.route, config.stance)
     const rect = canvas.getBoundingClientRect()
@@ -395,12 +413,12 @@ class Scenery {
   }
 
   private speedAtStart() {
-    if (this.initialS === 0) return 15
-    this.route.sample(this.initialS, this.land)
-    return stationSpeed(
-      this.events.at(this.initialS),
-      this.route.targetSpeed(this.initialS, this.land[2]),
-    )
+    const event = this.events.at(this.s)
+    if (event?.kind === STOP)
+      return stopSpeed(this.stationStop.time(this.s, stopPoint(event.focus)))
+    if (this.s === 0) return EVENT_SPEED
+    this.route.sample(this.s, this.land)
+    return stationSpeed(event, this.route.targetSpeed(this.s, this.land[2]))
   }
 
   private setSize() {
@@ -436,6 +454,17 @@ class Scenery {
     const renderer = this.renderer
     if (!renderer || this.gl.isContextLost()) return
     const { view, route, s } = this
+    const event = this.events.visible(s, this.change.mode !== 'home')
+    const station = event?.kind === STOP
+    const stop = station ? stopPoint(event.focus) : 0
+    const nearby = station
+      ? event
+      : this.events.nearestStop(s, STOP_FRAMING, STOP_FRAMING)
+    const framing = nearby ? stopFraming(s, stopPoint(nearby.focus)) : 0
+    const seconds = station ? this.stationStop.time(s, stop) : 0
+    const drift = station
+      ? clamp(seconds, 0, DWELL) * (1 - smooth((s - stop) / 285))
+      : 0
     const reach = route.at(s)
     route.sampleSurface(s, this.land, reach)
     renderer.phase =
@@ -458,9 +487,14 @@ class Scenery {
           smooth((this.land[1] - 0.19) / 0.64),
         )
     const travel = Math.min(5.2, view.span * 0.023)
+    // 巡航中の余白で追従を切り替え、制動と発進のあいだは s だけで構える。
+    const fixed = station
+      ? smooth((s - event.start) / 45) * smooth((event.end - s) / 45)
+      : 0
     const lag = this.reduced
       ? 0
-      : clamp(this.chase + this.velocity / FOLLOW - s, -travel, travel)
+      : (1 - fixed) *
+        clamp(this.chase + this.velocity / FOLLOW - s, -travel, travel)
     const anchor = s + lag
     const bayView = route.bayView(s, reach)
     const stance = this.stance.at(s, bayView)
@@ -497,7 +531,6 @@ class Scenery {
     }
 
     const change = this.change
-    const switching = change.mode !== 'home'
     const previous = change.active
     const current = trains[previous]
     const wanted = trains[change.pending]
@@ -543,6 +576,10 @@ class Scenery {
             change.active === 0 ? opening : 0,
           )
     let center = home
+    if (framing > 0)
+      center +=
+        (stoppedTrainCenter(route, s + STOP_NOSE, model, count) - home) *
+        framing
     if (change.mode === 'depart' || change.mode === 'arrive') {
       const departing = change.mode === 'depart'
       const edge = departing ? -1 : 1
@@ -583,8 +620,8 @@ class Scenery {
     renderer.wave[1] = wrap(at / 1.6, 1)
     renderer.wave[2] = wrap(at * 0.0132, TWO_PI)
     renderer.wave[3] = wrap(at * 0.0292, TWO_PI)
-    // 14 秒のうねりと 4 秒のきらめきの区切りは、どちらも距離から引く。
-    renderer.seaTime = wrap(s / EVENT_SPEED, 1400)
+    // 走行中のうねり・きらめきは距離から引き、停車中の分だけ秒を足す。
+    renderer.seaTime = wrap(s / EVENT_SPEED + drift, 1400)
     for (let i = 0; i < 3; i++) {
       const input = i * 3
       const output = i * 4
@@ -607,7 +644,6 @@ class Scenery {
     renderer.farShadows = this.pacing.farShadows
     fillTrain(renderer, view, route, center)
     this.events.roads(s, renderer.eventRoads, view.x)
-    const event = this.events.visible(s, switching)
     const { weather, climate, cloud } = renderer
     weatherAt(route.seed, s, this.config.phase, this.config.weather, weather)
     if (this.weatherChange < 1) {
@@ -620,7 +656,7 @@ class Scenery {
     weather[2] = ((route.seed >>> 0) % 997) / 997
     const cloudPhase = -s / 38_000
     weather[3] = wrap(cloudPhase - this.windTime * 0.0048, 2.3)
-    renderer.seaCloudPhase = wrap(cloudPhase, 2.3)
+    renderer.seaCloudPhase = wrap(cloudPhase - drift * 0.00045, 2.3)
     const cloudShade =
       weather[0] *
       (0.1 + 0.08 * smooth((renderer.sun[1] - 0.23) / 0.5)) *
@@ -678,7 +714,7 @@ class Scenery {
       renderer.wind,
       renderer.gusts,
       renderer.wave[0],
-      this.eventTime,
+      station ? seconds : this.eventTime,
     )
     renderer.draw(view)
   }
@@ -690,16 +726,32 @@ class Scenery {
 
   private tick(dt: number) {
     const simulation = dt * this.config.speed
-    const target = stationSpeed(
-      this.events.visible(this.s, this.change.mode !== 'home'),
-      this.route.targetSpeed(this.s, this.land[2]),
-    )
-    this.velocity += clamp(
-      target - this.velocity,
-      -0.5 * simulation,
-      0.5 * simulation,
-    )
-    this.s += this.velocity * simulation
+    const event = this.events.visible(this.s, this.change.mode !== 'home')
+    const station = event?.kind === STOP
+    const stop = station ? stopPoint(event.focus) : Infinity
+    // 停車前の余白は普段の速度制御で走り、制動をまたぐコマから曲線に乗せる。
+    if (this.s + EVENT_SPEED * simulation >= stop - STOP_DISTANCE) {
+      this.s = this.stationStop.advance(this.s, stop, simulation)
+      this.velocity = stopSpeed(this.stationStop.time(this.s, stop))
+    } else {
+      this.stationStop.reset()
+      if (
+        !station &&
+        this.change.mode === 'home' &&
+        this.change.pending !== this.change.active
+      )
+        this.chooseTrain(this.change.pending)
+      const target = stationSpeed(
+        event,
+        this.route.targetSpeed(this.s, this.land[2]),
+      )
+      this.velocity += clamp(
+        target - this.velocity,
+        -ACCELERATION * simulation,
+        ACCELERATION * simulation,
+      )
+      this.s += this.velocity * simulation
+    }
     this.chase = damp(this.chase, this.s, FOLLOW, simulation)
     // 早送りで長い刻みを使っても、補間の終点に寄りすぎないようにする。
     this.chase -=
@@ -707,6 +759,8 @@ class Scenery {
     this.windTime += dt
     this.eventTime += simulation
     this.yaw = damp(this.yaw, this.yawTarget, 3.6, dt)
+    if (station && Math.abs(this.yaw - this.yawTarget) < 0.00015)
+      this.yaw = this.yawTarget
     if (this.pacing.quality()) this.setSize()
     this.draw(false, dt)
   }
@@ -752,13 +806,29 @@ class Scenery {
     for (let i = 0; i < 200; i++) {
       this.route.sampleSurface(distance, this.lookAheadLand)
       const target = this.route.targetSpeed(distance, this.lookAheadLand[2])
-      velocity += clamp(target - velocity, -0.5 * step, 0.5 * step)
+      velocity += clamp(
+        target - velocity,
+        -ACCELERATION * step,
+        ACCELERATION * step,
+      )
       distance += velocity * step
     }
     return distance - this.s
   }
 
   chooseTrain(next: number) {
+    // 編成が出入りしている間に駅へ着かないよう、選択だけ先に受け付ける。
+    if (
+      !this.reduced &&
+      this.events.nearestStop(
+        this.s,
+        STOP_TAIL,
+        26 * this.config.speed * EVENT_SPEED + STOP_LEAD,
+      )
+    ) {
+      this.change.pending = next
+      return
+    }
     const model = trains[this.change.active]
     const count = this.renderer?.trainCount || carCount(model, this.view.width)
     const nextModel = trains[next]
@@ -846,6 +916,8 @@ class Scenery {
       if (Math.hypot(dx, dy) >= 7) this.moved = true
       if (!this.reduced || !this.moved || Math.abs(dx) <= Math.abs(dy)) return
       this.s = this.pressS - (dx * this.view.span) / this.view.width
+      this.stationStop.reset()
+      this.velocity = this.speedAtStart()
       this.chase = this.s - this.velocity / FOLLOW
       this.draw(true)
     })
@@ -892,6 +964,7 @@ class Scenery {
       this.s = this.initialS
       this.change.active = this.change.pending
       this.change.mode = 'home'
+      this.stationStop.reset()
       this.velocity = this.speedAtStart()
       this.chase = this.s - this.velocity / FOLLOW
       this.windTime = 0

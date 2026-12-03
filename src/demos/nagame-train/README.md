@@ -22,7 +22,8 @@
 - 鳥、車、漁船、踏切を距離の上に並べる。土地と時刻で出やすさを変え、直前の二つと同じものは出にくくする。見せ場のあとの間も取る。
 - 鳥は一羽ずつ羽ばたきから滑空に移る。船尾の人は網を引いて休み、踏切では遮断機が上がってから渡り始める。同じ場所でも、種を変えると隊形や待つものが変わる。
 - 前照灯は道の先にだけ落ち、漁船の灯りは水面に一筋映る。近くを通る人と車には、電車の窓明かりも届く。
-- 駅では秒速 11 m まで落とす。3 駅に 1 回は奥の線路に対向列車が待ち、こちらの最後尾が通ったあとで動く。駅、踏切、対向列車は電車の切り替え中には始まらない。
+- 通過する駅では秒速 11 m まで落とす。3 駅に 1 回は奥の線路に対向列車が待ち、こちらの最後尾が通ったあとで動く。駅、踏切、対向列車は電車の切り替え中には始まらない。
+- 無人駅では先頭をホームに合わせて 12 秒止まる。3 回に 1 回ほどは奥の線路を対向列車が通り、柵の小鳥は列車の通過や発進に合わせて飛び立つ。
 - 海辺では昼の白い灯台が宵から光を回す。朝夕の気球は火をたいたあとに上がり、夜の流れ星は一瞬だけ空を横切る。
 
 ## 作り方
@@ -45,8 +46,10 @@ WebGL 2 と GLSL で、基本形と土地の帯を描く。40 m ごとの区間�
 
 山あいの中ほどの構えは `/nagame-train/?scene=valley&seed=42&t=day`、カーブの車両は `/nagame-train/?scene=valley&seed=312&t=day&s=137`。トンネルは `/nagame-train/?scene=tunnel&seed=42&t=day`、鉄橋は `/nagame-train/?scene=bridge&seed=42&t=day` で見られる。
 
-`event` には `birds`、`car`、`boat`、`crossing`、`cloud`、`curve`、`station`、`passing`、`lighthouse`、`balloon`、`meteor` を指定できる。
+`event` には `birds`、`car`、`boat`、`crossing`、`cloud`、`curve`、`station`、`passing`、`lighthouse`、`balloon`、`meteor`、`stop`、`stop-passing` を指定できる。
 
 出来事の例は `?event=station&t=day&seed=22`、`?event=passing&seed=42`、`?event=lighthouse&seed=42`、`?event=balloon&seed=42`、`?event=meteor&seed=42`。昼の灯台は `?event=lighthouse&t=day&seed=42` で見られる。
 
 雲の影は `?event=cloud&scene=farmland&stance=high&seed=42&s=386`、朝霧と灯台は `?event=lighthouse&weather=fog&t=0.014&seed=42&s=413`、夕方の海の映り込みは `?seed=42&t=dusk&s=595`、大きなカーブは `?event=curve&seed=42` で見られる。
+
+無人駅は `?seed=42&scene=meadow&event=stop`、対向列車が通る無人駅は `?seed=42&scene=meadow&event=stop-passing` で手前から見られる。同じ設定で `s=1540` を足すと停止位置から始まる。

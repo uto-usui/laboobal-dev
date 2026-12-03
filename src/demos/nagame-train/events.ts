@@ -1,9 +1,16 @@
 import { DAY_DISTANCE, timeOfDay, wrap } from './palette.ts'
 import { hash, type Route, type RouteStart } from './route.ts'
+import {
+  CRUISE,
+  STOP_LEAD,
+  STOP_POSITION,
+  STOP_TAIL,
+  stopPoint,
+} from './station-stop.ts'
 import { cloudAt } from './weather.ts'
 
 // 最速のふだんの走行を基準に、離す距離と動きの秒数を決める。
-export const EVENT_SPEED = 15
+export const EVENT_SPEED = CRUISE
 const GAP = 20 * EVENT_SPEED
 const QUIET = 40 * EVENT_SPEED
 const PAGE = 18_000
@@ -18,15 +25,17 @@ export const eventKinds = [
   'lighthouse',
   'balloon',
   'meteor',
+  'stop',
 ] as const
 export type EventKind = (typeof eventKinds)[number]
-export type PreviewEvent = EventKind
+export type PreviewEvent = EventKind | 'stop-passing'
 export const CLOUD = 4
 const STATION = 5
 const PASSING = 6
 const LIGHTHOUSE = 7
 const BALLOON = 8
 const METEOR = 9
+export const STOP = 10
 const METEOR_GAP = 15 * 60 * EVENT_SPEED + 120
 
 export const isStation = (kind: number) => kind === STATION || kind === PASSING
@@ -37,6 +46,7 @@ export const stationSpeed = (event: RideEvent | undefined, target: number) =>
   event && isStation(event.kind) ? 11 : target
 
 export function previewPhase(first?: PreviewEvent) {
+  if (first === 'stop' || first === 'stop-passing') return timeOfDay.day
   if (first === 'birds' || first === 'balloon') return timeOfDay.dusk
   if (first === 'crossing' || first === 'station' || first === 'cloud')
     return timeOfDay.day
@@ -54,6 +64,7 @@ export class RideEvent {
   key = 0
   phase = NaN
   kind = -1
+  opposing = false
   readonly weights = new Float64Array(eventKinds.length)
 }
 
@@ -129,6 +140,8 @@ export function previewScene(
   if (kind === 'meteor') return start === 'meadow' ? start : 'farmland'
   if (kind === 'balloon')
     return start === 'meadow' || start === 'valley' ? start : 'farmland'
+  if (kind === 'stop' || kind === 'stop-passing')
+    return start === 'meadow' ? start : 'farmland'
   if (kind === 'station' || kind === 'passing')
     return start === 'town' ? start : 'farmland'
   if (kind === 'birds')
@@ -159,10 +172,11 @@ export class Events {
     this.opening.phase = timeOfDay.dusk
     if (!route.start) this.page(0)
     if (first) {
-      const kind = eventKinds.indexOf(first)
+      const kind = first === 'stop-passing' ? STOP : eventKinds.indexOf(first)
       const reach = route.at(0)
       // 明るさや種を変えて比較するときも、最初の穏やかな区間を使う。
-      const focus = Math.min(505, reach.end - 102)
+      const focus =
+        kind === STOP ? this.previewStop() : Math.min(505, reach.end - 102)
       this.preview.start = focus - (kind === 1 ? 320 : kind === 3 ? 185 : 235)
       this.preview.end =
         this.preview.start +
@@ -171,6 +185,7 @@ export class Events {
         this.preview.end = Math.min(this.preview.end, reach.end)
       this.preview.focus = focus
       this.preview.kind = kind
+      this.preview.opposing = first === 'stop-passing'
       if (kind >= STATION) {
         const [before, after] = eventWindow(kind)
         this.preview.start = focus - before
@@ -187,7 +202,7 @@ export class Events {
     const first = base + (!route.start && number === 0 ? 560 : 0)
     const reserved: RideEvent[] = []
     const seed = route.seed
-    const choose = (kind: number, lane?: number, alternative = kind) => {
+    const choose = (kind: number, lane?: number) => {
       const target =
         first +
         (lane === undefined ? 0 : (limit - first) * hash(seed, number, lane))
@@ -209,28 +224,27 @@ export class Events {
           ((phase >= 0.03 && phase < 0.11) || (phase >= 0.5 && phase < 0.6)) &&
           hash(seed, Math.floor(focus / 860), 176) < 0.72
         const fits =
-          kind === STATION
-            ? wet < 0.26 &&
-              (reach.scene === 2 || (reach.scene === 0 && town < 0.88))
-            : kind === LIGHTHOUSE
-              ? wet > 0.72
-              : kind === BALLOON
-                ? balloon
-                : phase >= 0.77 &&
-                  wet < 0.6 &&
-                  reach.scene !== 4 &&
-                  focus >= base + METEOR_GAP / 2 &&
-                  focus <= base + PAGE - METEOR_GAP / 2
-        const type = fits ? kind : alternative
-        if (!fits && (type !== BALLOON || alternative === kind || !balloon))
-          continue
-        const [before, after] = eventWindow(type)
+          kind === STOP
+            ? wet < 0.18 && this.stopFits(focus, reach)
+            : kind === STATION
+              ? wet < 0.26 &&
+                (reach.scene === 2 || (reach.scene === 0 && town < 0.88))
+              : kind === LIGHTHOUSE
+                ? wet > 0.72
+                : kind === BALLOON
+                  ? balloon
+                  : phase >= 0.77 &&
+                    wet < 0.6 &&
+                    reach.scene !== 4 &&
+                    focus >= base + METEOR_GAP / 2 &&
+                    focus <= base + PAGE - METEOR_GAP / 2
+        if (!fits) continue
+        const [before, after] = eventWindow(kind)
         const start = focus - before
         const end = focus + after
         const rank =
           Math.abs(focus - target) +
-          (lane === undefined ? 0 : hash(key, 0, lane) * 850) +
-          (type === kind ? 0 : PAGE)
+          (lane === undefined ? 0 : hash(key, 0, lane) * 850)
         if (
           rank >= score ||
           start < first ||
@@ -244,15 +258,29 @@ export class Events {
         best.end = end
         best.focus = focus
         best.key = key
-        best.kind = type
+        best.kind = kind
         score = rank
         if (lane === undefined) break
       }
       if (best) reserved.push(best)
     }
-    // 一組で流れ星は一つまで。両端の余白で隣の組とも 15 分以上離す。
-    choose(hash(seed, number, 180) < 0.53 ? METEOR : BALLOON, 181, BALLOON)
-    if (!reserved.length || hash(seed, number, 182) < 0.44) choose(BALLOON, 183)
+    // 3 区間のうち 2 区間で停車駅を探し、3 駅の枠から一つを行き違いにする。
+    const group = Math.floor(number / 3)
+    const slot = wrap(number, 3)
+    const skip = Math.floor(3 * hash(seed, group, 192))
+    if (slot !== skip) {
+      choose(STOP, 193)
+      const station = reserved[0]
+      if (station) {
+        const ordinal = group * 2 + slot - Number(slot > skip)
+        const trio = Math.floor(ordinal / 3)
+        station.opposing =
+          wrap(ordinal, 3) === Math.floor(3 * hash(seed, trio, 194))
+      }
+    }
+    // 空の出来事は停車駅の頻度ぶんを間引く。流れ星は区間の両端から離してある。
+    if (hash(seed, number, 182) < 0.76 || slot === skip)
+      choose(hash(seed, number, 180) < 0.53 ? METEOR : BALLOON, 181)
     choose(LIGHTHOUSE, 188)
     // 3 駅を一組にすると、遠い距離から開いても同じ駅で行き違う。
     const beforeStations = reserved.length
@@ -273,13 +301,20 @@ export class Events {
     reserved.sort((a, b) => a.start - b.start)
 
     page.count = 0
-    const save = (start: number, end: number, focus: number, key: number) => {
+    const save = (
+      start: number,
+      end: number,
+      focus: number,
+      key: number,
+      opposing = false,
+    ) => {
       const event = page.events[page.count++]
       event.start = start
       event.end = end
       event.focus = focus
       event.key = key
       event.phase = eventPhase(start)
+      event.opposing = opposing
     }
     let start = first + 40 + 135 * hash(seed, number, 171)
     let next = 0
@@ -296,7 +331,7 @@ export class Events {
         if (!later) break
         page.events[page.count].weights.fill(0)
         page.events[page.count].weights[later.kind] = 1
-        save(later.start, later.end, later.focus, later.key)
+        save(later.start, later.end, later.focus, later.key, later.opposing)
         next++
         start = later.end + GAP
         continue
@@ -347,6 +382,39 @@ export class Events {
       }
       start += 30 + 25 * hash(key, 0, 174)
     }
+  }
+
+  private previewStop() {
+    const [before, after] = eventWindow(STOP)
+    for (let focus = 480; ; focus += 45) {
+      if (
+        this.stopFits(focus, this.route.at(focus)) &&
+        strongClear(this.route, focus - before, focus + after)
+      )
+        return focus
+    }
+  }
+
+  private stopFits(focus: number, reach: ReturnType<Route['at']>) {
+    const point = stopPoint(focus)
+    if (
+      (!this.route.start && Math.abs(focus) < 1300) ||
+      (reach.scene !== 2 && reach.scene !== 3)
+    )
+      return false
+    // 進入までに巡航へ戻れる土地を選ぶ。分岐の端にも急なカーブを入れない。
+    for (let offset = -420; offset <= 350; offset += 35) {
+      const s = point + offset
+      const land = this.route.at(s)
+      this.route.sampleSurface(s, this.land, land)
+      if (
+        this.land[1] > 0.28 ||
+        this.route.targetSpeed(s, this.land[2], land) < CRUISE ||
+        Math.abs(this.route.pitch(s, land)) > 0.025
+      )
+        return false
+    }
+    return true
   }
 
   private roadFits(center: number) {
@@ -454,6 +522,37 @@ export class Events {
     return this.suppressed ? undefined : event
   }
 
+  nearestStop(s: number, before: number, after: number) {
+    const start = s - before
+    const end = s + after
+    const preview = this.preview
+    const point = stopPoint(preview.focus)
+    let nearest =
+      preview.kind === STOP && point >= start && point <= end
+        ? preview
+        : undefined
+    let gap = nearest ? Math.abs(s - point) : Infinity
+    for (let b = Math.floor(start / PAGE); b <= Math.floor(end / PAGE); b++) {
+      const page = this.page(b)
+      for (let i = 0; i < page.count; i++) {
+        const event = page.events[i]
+        if (
+          event.kind !== STOP ||
+          (preview.kind >= 0 && event.start < preview.end + GAP)
+        )
+          continue
+        const point = stopPoint(event.focus)
+        if (point > end) break
+        const distance = Math.abs(s - point)
+        if (point >= start && distance < gap) {
+          nearest = event
+          gap = distance
+        }
+      }
+    }
+    return nearest
+  }
+
   roads(s: number, out: Float32Array, origin: number) {
     out.fill(0)
     const preview = this.preview
@@ -501,6 +600,7 @@ const windows = [
   [435, 405],
   [450, 515],
   [90, 105],
+  [STOP_LEAD - STOP_POSITION, STOP_TAIL + STOP_POSITION],
 ] as const
 const eventWindow = (kind: number) => windows[kind - STATION]
 const conflicts = (start: number, end: number, other: RideEvent) =>

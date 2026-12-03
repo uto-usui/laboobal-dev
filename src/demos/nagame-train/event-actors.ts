@@ -4,6 +4,7 @@ import {
   EVENT_SPEED,
   isStation,
   type RideEvent,
+  STOP,
 } from './events.ts'
 import { color, DAY_DISTANCE, smooth, wrap } from './palette.ts'
 import {
@@ -13,8 +14,14 @@ import {
   SEA_LEVEL,
   trackSurface,
 } from './route.ts'
+import { DWELL, opposingNose, stopNose, STOP_RUN } from './station-stop.ts'
 import type { View } from './view.ts'
-import { INSTANCE_STRIDE, material, writeObject } from './world.ts'
+import {
+  INSTANCE_STRIDE,
+  material,
+  RAIL_HALF_GAUGE,
+  writeObject,
+} from './world.ts'
 
 const TAU = Math.PI * 2
 const RAD = Math.PI / 180
@@ -28,7 +35,22 @@ const LIGHT = 6
 const TAIL = 7
 const PROFILE = 8
 const TRAIN = 9
-export const partCapacity = [40, 12, 12, 6, 4, 9, 24, 1, 6, 3]
+const SIDING_START = -128
+const SIDING_END = 80
+const SIDING_STEP = 4
+const SIDING_TAPER = 48
+export const partCapacity = [
+  Math.max(60, 3 * ((SIDING_END - SIDING_START) / SIDING_STEP) + 24),
+  12,
+  12,
+  6,
+  4,
+  9,
+  24,
+  1,
+  6,
+  3,
+]
 const clothing = [0xd9dedd, 0xe4d6c3, 0x5f7c8a, 0x8a8f7a, 0xc9cf8e]
 const red = 0xb5473a
 const crossingRed = 0xc54836
@@ -255,6 +277,10 @@ export class EventActors {
     if (event.kind === 7) this.lighthouse()
     if (event.kind === 8) this.balloons()
     if (event.kind === 9) this.meteor()
+    if (event.kind === STOP) {
+      this.seconds = Number.isFinite(clock) ? clock : -STOP_RUN
+      this.station(head, tail, event.opposing, head - tail)
+    }
   }
 
   private wing(
@@ -265,6 +291,7 @@ export class EventActors {
     flap: number,
     bank: number,
     yaw = 0,
+    tint = 0x5b6470,
   ) {
     this.part(
       WING,
@@ -274,7 +301,7 @@ export class EventActors {
       width,
       width,
       width * 0.38,
-      0x5b6470,
+      tint,
       yaw,
       material.bird,
       flap,
@@ -606,38 +633,72 @@ export class EventActors {
       this.parts[LIGHT][at + channel] *= power
   }
 
-  private station(head: number, tail: number, passing: boolean) {
-    const x = this.focus
-    const side = this.trait(0, 4) < 0.7 ? 1 : -1
-    const u = side * 7.8
+  private stationY(x: number) {
+    return railHeight(this.route, x) + (this.lastKind === STOP ? 0.58 : 1.02)
+  }
+
+  private station(
+    head: number,
+    tail: number,
+    passing: boolean,
+    trainLength = 0,
+  ) {
+    const unattended = trainLength > 0
+    const nose = stopNose(this.focus)
+    const length = unattended ? trainLength + 13 : mix(60, 80, this.trait(0, 7))
+    const x = unattended ? nose + 8.25 - length / 2 : this.focus
+    const side = !unattended && this.trait(0, 4) < 0.7 ? 1 : -1
+    const u = side * (unattended ? 4.65 : 7.8)
+    const width = unattended ? 4.6 : 7.6
     const yaw = this.route.heading(x)
-    const deck = railHeight(this.route, x) + 1.02
-    const length = mix(60, 80, this.trait(0, 7))
+    const deck = this.stationY(x)
     const clad = 0xd9dedd
     const trim = 0x5f7c8a
-    const atZ = (s: number, offset = u) => this.route.curve(s) + offset
-    const atY = (s: number) => deck + this.route.grade(s) - this.route.grade(x)
-    const shelter = x + (this.trait(0, 1) < 0.5 ? -1 : 1) * length * 0.23
-    const shelterZ = atZ(shelter, u + side * 1.05)
+    const shelter = unattended
+      ? nose + 4.45
+      : x + length * (this.trait(0, 1) < 0.5 ? -0.23 : 0.23)
+    const shelterZ =
+      this.route.curve(shelter) + u + side * (unattended ? 0.25 : 1.05)
+    const shelterY = this.stationY(shelter)
+    const footing = unattended
+      ? Math.max(1.1, deck - this.ground(x, u) + 0.35)
+      : 1.1
+    const platformZ = this.route.curve(x) + u
+    const pitch = this.route.pitch(x)
     this.part(
       BOX,
       x,
-      deck - 0.55,
-      atZ(x),
+      deck - footing / 2 - (unattended ? 0.12 : 0),
+      platformZ,
       length,
-      1.1,
-      7.6,
-      clad,
+      footing,
+      width,
+      unattended ? 0x8f928a : clad,
       yaw,
       material.eventSolid,
       0,
-      this.route.pitch(x),
+      pitch,
     )
+    if (unattended)
+      this.part(
+        BOX,
+        x,
+        deck - 0.08,
+        platformZ,
+        length,
+        0.13,
+        width,
+        0xb9b4a6,
+        yaw,
+        material.eventSolid,
+        0,
+        pitch,
+      )
     this.part(
       BOX,
       x,
       deck - 0.09,
-      atZ(x, u - side * 3.59),
+      platformZ - side * (width / 2 - 0.21),
       length,
       0.18,
       0.44,
@@ -645,39 +706,68 @@ export class EventActors {
       yaw,
       material.eventSolid,
       0,
-      this.route.pitch(x),
+      pitch,
     )
     const lit = lampPower(this.phase, this.trait(5, 2))
+    if (unattended) {
+      this.part(
+        BOX,
+        shelter,
+        shelterY + 1.43,
+        shelterZ - side * 1.18,
+        6.2,
+        2.86,
+        0.16,
+        clad,
+        yaw,
+      )
+      for (let pole = -1; pole <= 1; pole += 2) {
+        this.part(
+          BOX,
+          shelter + pole * 2.9,
+          shelterY + 1.45,
+          shelterZ + side * 1.05,
+          0.16,
+          2.9,
+          0.16,
+          trim,
+          yaw,
+        )
+      }
+    } else
+      this.part(
+        BOX,
+        shelter,
+        shelterY + 1.65,
+        shelterZ,
+        8.5,
+        3.3,
+        3.3,
+        0xe4d6c3,
+        yaw,
+        material.eventWindows,
+        lit,
+      )
     this.part(
       BOX,
       shelter,
-      atY(shelter) + 1.65,
+      shelterY + (unattended ? 3.06 : 3.45),
       shelterZ,
-      8.5,
-      3.3,
-      3.3,
-      0xe4d6c3,
-      yaw,
-      material.eventWindows,
-      lit,
-    )
-    this.part(
-      BOX,
-      shelter,
-      atY(shelter) + 3.45,
-      shelterZ,
-      9.5,
-      0.28,
-      4.08,
+      unattended ? 7 : 9.5,
+      unattended ? 0.36 : 0.28,
+      unattended ? 2.85 : 4.08,
       trim,
       yaw,
     )
-    const bench = shelter + (shelter > x ? -8.2 : 8.2)
+    const bench = unattended ? shelter : shelter + (shelter > x ? -8.2 : 8.2)
+    const benchZ = unattended
+      ? shelterZ - side * 0.53
+      : this.route.curve(bench) + u + 0.6
     this.part(
       BOX,
       bench,
-      atY(bench) + 0.69,
-      atZ(bench, u + 0.6),
+      this.stationY(bench) + 0.69,
+      benchZ,
       3.8,
       0.25,
       1,
@@ -687,39 +777,46 @@ export class EventActors {
     this.part(
       BOX,
       bench,
-      atY(bench) + 0.33,
-      atZ(bench, u + 0.6),
+      this.stationY(bench) + 0.33,
+      benchZ,
       2.8,
       0.65,
       0.46,
       trim,
       yaw,
     )
-    const sign = x + (shelter > x ? -1 : 1) * (length * 0.32)
-    const signZ = atZ(sign, u + side * 2.75)
-    this.part(BOX, sign, atY(sign) + 1.64, signZ, 0.18, 3.28, 0.18, trim, yaw)
-    this.part(BOX, sign, atY(sign) + 2.78, signZ, 3.45, 1.02, 0.19, clad, yaw)
+    if (!unattended) {
+      const sign = x + (shelter > x ? -1 : 1) * length * 0.32
+      const signZ = this.route.curve(sign) + u + side * 2.75
+      const signY = this.stationY(sign)
+      this.part(BOX, sign, signY + 1.64, signZ, 0.18, 3.28, 0.18, trim, yaw)
+      this.part(BOX, sign, signY + 2.78, signZ, 3.45, 1.02, 0.19, clad, yaw)
+    }
 
-    const lights = 2 + Math.floor(3 * this.trait(0, 5))
+    const lights = unattended ? 1 : 2 + Math.floor(3 * this.trait(0, 5))
     let litCount = 0
     for (let i = 0; i < lights; i++) {
-      const p = x + length * ((i + 0.5) / lights - 0.5)
-      const z = atZ(p, u + side * 2.72)
-      const y = atY(p)
+      const p = unattended
+        ? nose + 7.8
+        : x + length * ((i + 0.5) / lights - 0.5)
+      const line = this.route.curve(p) + u
+      const z = line + side * (unattended ? 1.48 : 2.72)
+      const y = this.stationY(p)
       this.part(BOX, p, y + 2.4, z, 0.19, 4.8, 0.19, trim, yaw)
       this.part(BOX, p, y + 4.8, z - side * 0.38, 0.65, 0.22, 1.05, trim, yaw)
       const power = lampPower(this.phase, this.trait(i, 2))
       this.lamp(p, y + 4.64, z - side * 0.7, 0.44, 24, color.streetlight, power)
       if (power > 0) {
-        this.pools.set(
-          [p - this.view.x, atZ(p), y, power],
-          (litCount++ + 2) * 4,
-        )
+        const pool = (litCount++ + 2) * 4
+        this.pools[pool] = p - this.view.x
+        this.pools[pool + 1] = line
+        this.pools[pool + 2] = y
+        this.pools[pool + 3] = power
         this.part(
           LIGHT,
           p,
           y + 0.035,
-          atZ(p),
+          line,
           8.2,
           1,
           6.4,
@@ -732,6 +829,42 @@ export class EventActors {
       }
     }
 
+    if (unattended) {
+      const rear = x - length / 2
+      const fence = u - 1.94
+      const rail = rear + 2.25
+      this.part(
+        BOX,
+        rail,
+        this.stationY(rail) + 0.84,
+        this.route.curve(rail) + fence,
+        3.5,
+        0.11,
+        0.15,
+        trim,
+        yaw,
+        material.eventSolid,
+        0,
+        this.route.pitch(rail),
+      )
+      for (let i = -1; i <= 1; i++) {
+        const p = rail + i * 1.65
+        this.part(
+          BOX,
+          p,
+          this.stationY(p) + 0.42,
+          this.route.curve(p) + fence,
+          0.12,
+          0.84,
+          0.16,
+          trim,
+          yaw,
+        )
+      }
+      if (passing) this.stationPassing()
+      this.sparrows(rear, fence, passing)
+      return
+    }
     const roll = this.trait(0, 6)
     const waiting = roll < 0.3 ? 0 : roll < 0.7 ? 1 : roll < 0.92 ? 2 : 3
     const child = waiting >= 2 && this.trait(0, 15) < 1 / 3
@@ -747,8 +880,8 @@ export class EventActors {
           : x + (this.trait(i, 9) - 0.5) * length * 0.7
       if (!i) adultX = p
       const z = seated
-        ? atZ(p, u + 0.17)
-        : atZ(p, u - side * (1.7 + this.trait(i, 4) * 0.6))
+        ? this.route.curve(p) + u + 0.17
+        : this.route.curve(p) + u - side * (1.7 + this.trait(i, 4) * 0.6)
       const passed = (head - p) / 11
       const look = this.stationLook(i, p, head, tail)
       const jump = kid
@@ -761,7 +894,7 @@ export class EventActors {
       this.person(
         i,
         p,
-        atY(p) + jump + (seated ? 0.27 : 0),
+        this.stationY(p) + jump + (seated ? 0.27 : 0),
         z,
         yaw - side * Math.PI * 0.5,
         (sway * 1.2 - slip) * RAD,
@@ -771,6 +904,224 @@ export class EventActors {
       )
     }
     if (passing) this.opposing(head, tail, side, length)
+  }
+
+  private siding(x: number) {
+    const offset = x - this.focus
+    const approach = Math.min(offset - SIDING_START, SIDING_END - offset)
+    return this.route.curve(x) + 4.2 * smooth(approach / SIDING_TAPER)
+  }
+
+  private stationPassing() {
+    const { route } = this
+    const x = this.focus
+    const edge = this.view.span * 0.56 + 28
+    // 本線と同じ軌間・高さで、前後の分岐を本線のレールにつなぐ。
+    for (let a = x + SIDING_START; a < x + SIDING_END; a += SIDING_STEP) {
+      const b = a + SIDING_STEP
+      const p = (a + b) / 2
+      if (Math.abs(p - this.view.x) > edge) continue
+      const left = this.siding(a)
+      const right = this.siding(b)
+      const z = (left + right) / 2
+      const topLeft = railHeight(route, a)
+      const topRight = railHeight(route, b)
+      const y = (topLeft + topRight) / 2
+      const run = Math.hypot(SIDING_STEP, right - left)
+      const yaw = Math.atan2(right - left, SIDING_STEP)
+      const pitch = Math.atan2(topRight - topLeft, run)
+      const length = run / Math.cos(pitch)
+      this.part(
+        BOX,
+        p,
+        y - 1.35,
+        z,
+        length + 0.2,
+        2.4,
+        3.36,
+        color.ballast,
+        yaw,
+        material.sidingBed,
+        0,
+        pitch,
+      )
+      for (let side = -1; side <= 1; side += 2) {
+        const gauge = side * RAIL_HALF_GAUGE
+        this.part(
+          BOX,
+          p - gauge * Math.sin(yaw),
+          y - 0.045,
+          z + gauge * Math.cos(yaw),
+          length + 0.14,
+          0.17,
+          0.18,
+          color.rail,
+          yaw,
+          material.railSolid,
+          0,
+          pitch,
+        )
+      }
+    }
+    const front = opposingNose(x, this.seconds)
+    const night = lampPower(this.phase, this.trait(4, 2))
+    for (let i = 0; i < 2; i++) {
+      const p = front + 8.2 + i * 16.8
+      if (Math.abs(p - this.view.x) > edge) continue
+      // 車体は前後の台車を結び、台車はそれぞれレールの接線に向く。
+      const a = p - 5.5
+      const b = p + 5.5
+      const za = this.siding(a)
+      const zb = this.siding(b)
+      const ya = railHeight(route, a)
+      const yb = railHeight(route, b)
+      const z = (za + zb) / 2
+      const y = (ya + yb) / 2
+      const yaw = Math.atan2(zb - za, b - a)
+      const pitch = Math.atan2(yb - ya, Math.hypot(b - a, zb - za))
+      this.part(
+        TRAIN,
+        p,
+        y + 4.23,
+        z,
+        16.4,
+        6.2,
+        3.08,
+        0xf3eee2,
+        yaw,
+        material.eventPassingTrain,
+        night,
+        pitch,
+      )
+      for (let bogie = a; bogie <= b; bogie += 11) {
+        const heading = Math.atan2(
+          this.siding(bogie + 0.5) - this.siding(bogie - 0.5),
+          1,
+        )
+        const top = railHeight(route, bogie)
+        const center = this.siding(bogie)
+        this.part(
+          BOX,
+          bogie,
+          top + 0.83,
+          center,
+          2.8,
+          0.72,
+          2.47,
+          color.wheels,
+          heading,
+          material.railSolid,
+          0,
+          route.pitch(bogie),
+        )
+        for (let side = -1; side <= 1; side += 2) {
+          const gauge = side * RAIL_HALF_GAUGE
+          this.part(
+            WHEEL,
+            bogie - gauge * Math.sin(heading),
+            top + 0.48,
+            center + gauge * Math.cos(heading),
+            0.88,
+            0.88,
+            0.22,
+            color.wheels,
+            heading,
+          )
+        }
+      }
+      if (i === 0 && night > 0) {
+        const lampX = p - 8.16 * Math.cos(yaw)
+        const lampY = y + 2.65 - 8.16 * Math.sin(pitch)
+        const lampZ = z - 8.16 * Math.sin(yaw)
+        for (let side = -1; side <= 1; side += 2) {
+          const cross = side * 0.87
+          this.lamp(
+            lampX - cross * Math.sin(yaw),
+            lampY,
+            lampZ + cross * Math.cos(yaw),
+            0.37,
+            20,
+            color.streetlight,
+            night,
+          )
+        }
+        this.headlight(lampX, lampZ, yaw + Math.PI, -night)
+      }
+    }
+  }
+
+  private sparrows(rear: number, fence: number, passing: boolean) {
+    const count = 2 + Math.floor(this.trait(0, 8) * 4)
+    const first = passing ? Math.ceil(count / 2) : 0
+    for (let i = 0; i < count; i++) {
+      const place = (i + this.trait(i, 5) * 0.46) / count
+      const p = rear + 3.55 - place * 2.55
+      // 場所を移しても、対向列車に驚く時刻と飛び立つ順を保つ。
+      const oldPerch =
+        this.focus + mix(48, 58, this.trait(0, 7)) * (0.452 - place * 0.133)
+      const launch =
+        i < first
+          ? (opposingNose(this.focus, 0) - oldPerch - 12) / EVENT_SPEED +
+            i * 0.2
+          : DWELL + 0.65 + (i - first) * 0.34 + this.trait(i, 6) * 0.17
+      const fly = this.reduced ? 0 : Math.max(0, this.seconds - launch)
+      let age = this.reduced ? 0 : Math.min(this.seconds, launch) + STOP_RUN + 6
+      let yaw = this.trait(i, 7) * TAU
+      let hop = 0
+      let peck = 0
+      let perch = 0
+      // 一羽ずつ待つ秒を引き直し、止まる・跳ねる・ついばむ・向き直るをつなぐ。
+      for (let j = 0; age > 0; j++) {
+        const hold = 1 + 1.55 * hash(this.lastKey, j, 880 + i * 3)
+        if (age < hold) break
+        age -= hold
+        const action = hash(this.lastKey, j, 881 + i * 3)
+        const direction = 2 * hash(this.lastKey, j, 882 + i * 3) - 1
+        const t = Math.min(1, age / 0.42)
+        if (action < 0.37) {
+          hop = 0.18 * bell(t)
+          perch = mix(perch, direction * 0.28, smooth(t))
+        } else if (action < 0.73) peck = bell(t)
+        else yaw += direction * 2.3 * smooth(t)
+        age -= 0.42
+      }
+      const sideways = 2.8 + this.trait(i, 10) * 3
+      const pace = 9.5 + this.trait(i, 11) * 3
+      const flight = Math.max(0, fly - 0.42 * (1 - Math.exp(-fly / 0.42)))
+      const x = p + perch - pace * flight
+      const z = this.route.curve(p) + fence + sideways * flight
+      const y =
+        this.stationY(p) + 1 + hop + 9 * (1 - Math.exp(-fly / 1.8)) + fly * 0.34
+      const launchTurn = smooth(fly / 0.18)
+      const course = Math.atan2(sideways, -pace)
+      yaw += (wrap(course - yaw + Math.PI, TAU) - Math.PI) * launchTurn
+      peck *= 1 - launchTurn
+      const c = Math.cos(yaw)
+      const t = Math.sin(yaw)
+      this.part(HEAD, x, y, z, 0.44, 0.25, 0.27, 0x785b47, yaw)
+      this.part(
+        HEAD,
+        x + 0.16 * c,
+        y + 0.11 - peck * 0.15,
+        z + 0.16 * t,
+        0.24,
+        0.23,
+        0.23,
+        0x564336,
+        yaw,
+      )
+      if (fly > 0)
+        this.wing(
+          x,
+          y + 0.05,
+          z,
+          0.66 * smooth(fly / 0.18) + 0.02,
+          0.8 * Math.sin(TAU * fly * (7 + this.trait(i, 12))),
+          -0.13,
+          yaw - Math.PI / 2,
+          0x725743,
+        )
+    }
   }
 
   private stationLook(i: number, x: number, head: number, tail: number) {

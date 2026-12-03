@@ -1086,7 +1086,7 @@ void main() {
   }
   vec3 p = local*aScale;
   bool railSolid = train || kind==M_railSolid || kind==M_trainPart || kind==M_eventTrain ||
-    kind==M_eventPool;
+    kind==M_eventPool || kind==M_sidingBed || kind==M_eventPassingTrain;
   if (railSolid) p.xy=turn(p.xy,aDetail.w);
   bool eventTilt = kind==M_eventSolid || kind==M_eventCab || kind==M_eventBoat;
   if (eventTilt) p.xy=turn(p.xy,aDetail.w);
@@ -1388,10 +1388,18 @@ void main() {
     base = ${glColor(accentSafeTint(color.roofs[3], 2))};
   vec3 painted;
   bool canopy = kind==M_canopy;
+  bool passingTrain = kind==M_eventPassingTrain;
+  bool eventTrain = passingTrain || kind==M_eventTrain;
   bool leaves = kind==M_foliage || kind==M_shrub || canopy;
   if (uClimate.x!=0. && (leaves || kind==M_rice || kind==M_wetField))
     base = regionalGreen(base);
   float up = step(.28,n.y);
+  if (kind==M_sidingBed) {
+    float sleeper = abs(fract(p.x/1.6 + uWave.y)-.5);
+    float feather = cssGradient(p.x/1.6)*.5;
+    float ties = (1.-smoothstep(.16-feather,.16+feather,sleeper)) * up;
+    base = mix(uPaint[4]*mix(.67,1.,up),${glColor(color.timber)}*.77,ties*.83);
+  }
   float sunlit = lightStep(dot(n,uSun.xyz)+(leaves ? n.y*.28 : 0.));
   vec3 day = base*lightMultiplier(sunlit);
   vec3 night = base*mix(vec3(.25,.31,.39),vec3(.40,.49,.55),up*float(leaves))
@@ -1453,10 +1461,10 @@ void main() {
       square(local.zy,vec2(0.,.17),vec2(.36,.22));
     painted = mix(painted,painted*.51,glass);
   }
-  if (kind==M_eventWindows || kind==M_eventTrain) {
+  if (kind==M_eventWindows || eventTrain) {
     bool side = abs(n.z)>.45;
     float glass = square(local.xy,vec2(.13,.13),vec2(.28,.18))*float(side);
-    if (kind==M_eventTrain) {
+    if (eventTrain) {
       float door = 1.-smoothstep(.042,.050,abs(local.x+.253));
       glass = side
         ? rounded(vec2(fract((local.x+.5)*7.)-.5,local.y-.115),vec2(.32,.125),.065)
@@ -1467,6 +1475,8 @@ void main() {
       painted = mix(painted,blue*mix(1.,.83,uSun.w),stripe);
       painted *= 1.-.19*door*float(side)*float(abs(local.y)<.34);
       painted = max(painted,base*.53*uSun.w*(1.-stripe)*(1.-glass));
+      if (passingTrain)
+        painted = mix(painted,${glColor(0x8e9aa3)}*mix(.9,.57,uSun.w),smoothstep(.32,.48,local.y));
     }
     painted = mix(painted, mix(painted*.48,${glColor(color.window)}*.82,key), glass);
   }
@@ -1491,7 +1501,7 @@ void main() {
     float backlit = facingDisk(gl_FragCoord.x*uScreen.x)*duskLight();
     painted = mix(painted,${glColor(0x5f5866)},backlit*.72);
   }
-  if (kind==M_eventSolid || kind==M_eventCab || kind==M_eventTrain)
+  if (kind==M_eventSolid || kind==M_eventCab || eventTrain)
     painted *= 1.+${glColor(color.train[4])}*windowSpill(p,n,24.);
   vec2 uv = gl_FragCoord.xy*uScreen.xy;
   painted = cloudShade(painted,p.xz);

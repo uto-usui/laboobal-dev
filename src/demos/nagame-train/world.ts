@@ -14,6 +14,7 @@ export { hash, railHeight, Route, scenes, SEA_LEVEL } from './route.ts'
 export const SECTION = 40
 export const RING = 36
 export const STEP = 5
+export const RAIL_HALF_GAUGE = 1.08
 export const COLUMNS = SECTION / STEP + 1
 export const TERRAIN_FAR = 1420
 
@@ -149,6 +150,8 @@ export const material = {
   eventPool: 33,
   eventBeam: 34,
   eventMeteor: 35,
+  sidingBed: 36,
+  eventPassingTrain: 37,
 }
 
 export class SectionData {
@@ -716,10 +719,10 @@ export class SectionGenerator {
         data.line(
           x,
           ya,
-          za + side * 1.08,
+          za + side * RAIL_HALF_GAUGE,
           end,
           yb,
-          zb + side * 1.08,
+          zb + side * RAIL_HALF_GAUGE,
           0.18,
           color.rail,
           1,

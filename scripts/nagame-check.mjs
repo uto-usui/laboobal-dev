@@ -8,6 +8,7 @@ import {
   EVENT_SPEED,
   isStation,
   stationSpeed,
+  STOP,
   strongClear,
   strongMoments,
 } from '../src/demos/nagame-train/events.ts'
@@ -38,6 +39,22 @@ import {
   trainIndex,
   trains,
 } from '../src/demos/nagame-train/trains.ts'
+import {
+  ACCELERATION,
+  DWELL,
+  noseOffset,
+  opposingNose,
+  StationStop,
+  STOP_DISTANCE,
+  STOP_FRAMING,
+  STOP_NOSE,
+  STOP_RUN,
+  stopFraming,
+  stopPoint,
+  stopSpeed,
+  stoppedTrainCenter,
+  stopTime,
+} from '../src/demos/nagame-train/station-stop.ts'
 import { Stance } from '../src/demos/nagame-train/stance.ts'
 import { View } from '../src/demos/nagame-train/view.ts'
 import {
@@ -532,7 +549,20 @@ function checkVisibility() {
       Math.max(0, -angle),
     )
     const intro = 1 - smooth((distance - 60) / 240)
-    const center = trainHome(camera, route, distance, 0, model, count, intro)
+    let center = trainHome(camera, route, distance, 0, model, count, intro)
+    const event = events.visible(distance, false)
+    const nearest =
+      event?.kind === STOP
+        ? event
+        : events.nearestStop(distance, STOP_FRAMING, STOP_FRAMING)
+    if (nearest) {
+      const framing = stopFraming(distance, stopPoint(nearest.focus))
+      if (framing > 0)
+        center +=
+          (stoppedTrainCenter(route, distance + STOP_NOSE, model, count) -
+            center) *
+          framing
+    }
     let blocked = false
     for (let i = 0; i < count; i++) {
       const car = center + carOffset(model, count, i)
@@ -554,7 +584,7 @@ function checkVisibility() {
       if (current === 0) intervals++
       route.sampleSurface(distance, land, reach)
       const speed = stationSpeed(
-        events.visible(distance, false),
+        event,
         route.targetSpeed(distance, land[2], reach),
       )
       current += STEP / speed
@@ -754,16 +784,107 @@ let repeated = 0
 let repeatedWithinTwo = 0
 let overlap = 0
 let eventChecks = 0
+let shortestStopMean = Infinity
+let longestStopMean = 0
+let opposingCount = 0
+let maxBraking = 0
+let maxAcceleration = 0
+let maxJerk = 0
+let maxStopError = 0
+
+function checkStop(route, event) {
+  const point = stopPoint(event.focus)
+  const motion = new StationStop()
+  // 手前で減速していた場合も、制動に入るコマまでに巡航へ戻る。
+  for (const step of [1 / 60, 0.4, 2.4]) {
+    let at = point - 470
+    let speed = 11
+    while (at + EVENT_SPEED * step < point - STOP_DISTANCE) {
+      route.sampleSurface(at, land)
+      const delta = route.targetSpeed(at, land[2]) - speed
+      speed += Math.max(
+        -ACCELERATION * step,
+        Math.min(ACCELERATION * step, delta),
+      )
+      at += speed * step
+    }
+    assert.equal(speed, EVENT_SPEED)
+  }
+  const dt = 1 / 120
+  let position = point - STOP_DISTANCE - 15
+  let velocity = stopSpeed(motion.time(position, point))
+  let previousAcceleration = 0
+  let framesStopped = 0
+  const frames = Math.round((2 * STOP_RUN + DWELL + 2) / dt)
+  for (let i = 0; i < frames; i++) {
+    const next = motion.advance(position, point, dt)
+    const time = motion.time(next, point)
+    const speed = stopSpeed(time)
+    const acceleration = (speed - velocity) / dt
+    maxBraking = Math.max(maxBraking, -acceleration)
+    maxAcceleration = Math.max(maxAcceleration, acceleration)
+    maxJerk = Math.max(
+      maxJerk,
+      Math.abs(acceleration - previousAcceleration) / dt,
+    )
+    assert.ok(next >= position)
+    if (time >= 0 && time < DWELL) {
+      framesStopped++
+      assert.equal(speed, 0)
+      assert.equal(next, point)
+    } else assert.ok(speed > 0)
+    position = next
+    velocity = speed
+    previousAcceleration = acceleration
+  }
+  assert.equal(framesStopped * dt, DWELL)
+  assert.equal(velocity, EVENT_SPEED)
+
+  // 区間の途中を URL から開く場合と、早送りで停止の境をまたぐ場合。
+  for (const offset of [-212, -8, 0, 8, 212]) {
+    motion.reset()
+    const time = motion.time(point + offset, point)
+    assert.ok(
+      Math.abs(motion.advance(point + offset, point, 0) - point - offset) <
+        1e-8,
+    )
+    if (offset === 0) {
+      assert.equal(time, 0)
+      for (let i = 0; i < 5; i++)
+        assert.equal(motion.advance(point, point, 2.4), point)
+      assert.ok(motion.advance(point, point, 2.4) > point)
+    }
+  }
+  for (const model of trains) {
+    for (const width of [360, 960]) {
+      const count = carCount(model, width)
+      const nose = point + STOP_NOSE
+      const center = stoppedTrainCenter(route, nose, model, count)
+      maxStopError = Math.max(
+        maxStopError,
+        Math.abs(center + noseOffset(route, center, model, count) - nose),
+      )
+      if (event.opposing) {
+        assert.ok(opposingNose(event.focus, 0) > nose)
+        assert.ok(
+          opposingNose(event.focus, DWELL) + 33.2 <
+            nose - 2 * halfLength(model, count),
+        )
+      }
+    }
+  }
+}
 
 for (const seed of seeds) {
   const route = new Route(seed, undefined)
   const schedule = new Events(route)
-  const snapshot = ({ kind, start, end, focus, key }) => ({
+  const snapshot = ({ kind, start, end, focus, key, opposing }) => ({
     kind,
     start,
     end,
     focus,
     key,
+    opposing,
   })
   const range = Array.from(schedule.between(0, length), snapshot)
   const reverse = new Events(new Route(seed, undefined))
@@ -798,6 +919,11 @@ for (const seed of seeds) {
       )
     }
     if (kind === 9) assert.ok(phase >= 0.77)
+    if (kind === STOP) {
+      assert.ok(scene === 'farmland' || scene === 'meadow')
+      checkStop(route, range[i])
+      opposingCount += Number(range[i].opposing)
+    }
     totals[kind]++
     eventChecks++
     if (i === 0) continue
@@ -830,6 +956,9 @@ for (const seed of seeds) {
   const first = layers.map(() => Infinity)
   const last = layers.map(() => 0)
   const counts = new Uint32Array(layers.length)
+  let firstStop = Infinity
+  let lastStop = 0
+  let stopCount = 0
   for (let at = 0; at < length; at += step) {
     const next = range[eventIndex]
     if (next && at >= next.start) {
@@ -837,6 +966,11 @@ for (const seed of seeds) {
       first[layer] = Math.min(first[layer], duration)
       last[layer] = duration
       counts[layer]++
+      if (next.kind === STOP) {
+        firstStop = Math.min(firstStop, duration)
+        lastStop = duration
+        stopCount++
+      }
       if (next.kind === 9) {
         const gap = duration - lastMeteor
         assert.ok(gap >= 900, `種 ${seed}の流れ星の間隔 ${gap}秒`)
@@ -864,7 +998,15 @@ for (const seed of seeds) {
       -acceleration,
       Math.min(acceleration, target - velocity),
     )
-    const seconds = (2 * step) / (velocity + previous)
+    let seconds = (2 * step) / (velocity + previous)
+    if (current?.kind === STOP && at < current.end) {
+      const point = stopPoint(current.focus)
+      const after = stopTime(at + step - point)
+      seconds = after - stopTime(at - point)
+      velocity = stopSpeed(after)
+      if (current.opposing && at <= point && at + step > point)
+        loudDuration += DWELL
+    }
     while (loudIndex < loud.length && loud[loudIndex][1] <= at) loudIndex++
     if (loudIndex < loud.length && loud[loudIndex][0] <= at)
       loudDuration += seconds
@@ -885,6 +1027,12 @@ for (const seed of seeds) {
     fastest[i] = Math.min(fastest[i], average)
     slowest[i] = Math.max(slowest[i], average)
   }
+  const stopMean = (lastStop - firstStop) / (stopCount - 1) / 60
+  shortestStopMean = Math.min(shortestStopMean, stopMean)
+  longestStopMean = Math.max(longestStopMean, stopMean)
+  console.log(
+    `停車駅 種 ${seed}・1000 km で ${stopCount} 回、平均間隔 ${stopMean.toFixed(2)} 分、めったにない層 ${((last[2] - first[2]) / (counts[2] - 1) / 60).toFixed(2)} 分`,
+  )
   strongestShare = Math.max(strongestShare, loudDuration / duration)
 }
 
@@ -896,13 +1044,16 @@ for (const kind of [
   'lighthouse',
   'balloon',
   'meteor',
+  'stop',
+  'stop-passing',
 ]) {
   const schedule = new Events(
     new Route(42, kind === 'lighthouse' ? 'seaside' : 'farmland', true),
     kind,
   )
   const event = schedule.preview
-  assert.equal(eventKinds[event.kind], kind)
+  assert.equal(eventKinds[event.kind], kind === 'stop-passing' ? 'stop' : kind)
+  assert.equal(event.opposing, kind === 'stop-passing')
   assert.equal(schedule.at(event.start - 1), undefined)
   assert.equal(schedule.at(event.start), event)
   const blocked = kind === 'crossing' || isStation(event.kind)
@@ -921,6 +1072,15 @@ for (const kind of [
 
 assert.equal(overlap, 0)
 assert.ok(strongestShare <= 0.05)
+assert.ok(shortestStopMean >= 30 && longestStopMean <= 45)
+const opposingShare = opposingCount / totals[STOP]
+assert.ok(Math.abs(opposingShare - 1 / 3) < 0.04)
+assert.ok(maxBraking < 0.50000001 && maxAcceleration < 0.50000001)
+assert.ok(maxJerk < 0.25000001)
+assert.ok(maxStopError < 1e-8)
+console.log(
+  `対向列車 ${opposingCount} / ${totals[STOP]} 回（${(100 * opposingShare).toFixed(2)}%）、停車 ${DWELL} 秒、最大減速度 ${maxBraking.toFixed(3)} m/s²、最大加速度 ${maxAcceleration.toFixed(3)} m/s²、最大加加速度 ${maxJerk.toFixed(3)} m/s³、停止位置の最大ずれ ${maxStopError.toFixed(9)} m`,
+)
 console.log(
   `出来事 1000 km × ${seeds.length} 種、再現 ${eventChecks} 件。種類別 ${eventKinds
     .flatMap((kind, i) => (totals[i] > 0 ? [`${kind} ${totals[i]}`] : []))
