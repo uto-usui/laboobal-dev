@@ -19,7 +19,6 @@ export function mountSound(
     cloud: 0,
     rain: 0,
     speed: 15,
-    scene: 0,
   }
   let engine: ReturnType<typeof createEngine> | undefined
   let stopLoop: (() => void) | undefined

@@ -458,12 +458,12 @@ class Scenery {
   readonly sampleSound = (state: SoundState) => {
     const renderer = this.renderer
     if (!renderer) return
-    const { route, s, trainCenter } = this
+    const { route, trainCenter } = this
     state.phase = renderer.phase
     state.cloud = renderer.weather[0]
     state.rain = renderer.weather[2]
     state.speed = this.velocity
-    state.scene = route.at(s).scene
+    state.land = this.land
     state.tunnel = Number(!!route.tunnelAt(trainCenter))
     state.bridge = Number(route.at(trainCenter).bridge.covers(trainCenter))
     return renderer.events

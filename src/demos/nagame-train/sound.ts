@@ -1,3 +1,5 @@
+import { createAmbience } from './ambience'
+
 export type SoundState = {
   phase: number
   tunnel: number
@@ -5,7 +7,7 @@ export type SoundState = {
   cloud: number
   rain: number
   speed: number
-  scene: number
+  land?: Float64Array
 }
 
 // A「ずれるループ」。試聴と本編で、同じ音の組み立てを使う。
@@ -197,6 +199,8 @@ export function createEngine(ctx: BaseAudioContext, seed = 7) {
   hiss(1, F('bandpass', 2400, 0.6, rainG))
   const rumble = G(0, effects.dry)
   hiss(0.71, F('lowpass', 260, 0.7, F('lowpass', 260, 0.7, rumble)))
+  let ambience: ReturnType<typeof createAmbience> | undefined
+  let effectsOn = false
 
   const loops = [
     {
@@ -269,7 +273,6 @@ export function createEngine(ctx: BaseAudioContext, seed = 7) {
     cloud: 0,
     rain: 0,
     speed: 15,
-    scene: 0,
   }
   const log: { t: number; kind: (typeof BREAKS)[number][0]; label: string }[] =
     []
@@ -451,9 +454,22 @@ export function createEngine(ctx: BaseAudioContext, seed = 7) {
     get info() {
       return `${MODE_NAMES[mode]}${tr ? '（一音上）' : ''}`
     },
-    setMix(musicOn: boolean, effectsOn: boolean, t: number) {
+    setMix(musicOn: boolean, enableEffects: boolean, t: number) {
       music.setEnabled(musicOn, t)
-      effects.setEnabled(effectsOn, t)
+      effects.setEnabled(enableEffects, t)
+      effectsOn = enableEffects
+      // 音楽だけで聴き始めるときは、自然音の初期化で乱数列を進めない。
+      if (effectsOn)
+        ambience ??= createAmbience({
+          ctx,
+          R,
+          G,
+          F,
+          glide,
+          noise,
+          dry: effects.dry,
+          verb: effects.verbIn,
+        })
     },
     start(t: number) {
       if (running) return
@@ -474,6 +490,7 @@ export function createEngine(ctx: BaseAudioContext, seed = 7) {
         step(tNext)
         tNext += STEP
       }
+      if (effectsOn) ambience?.schedule(state, t1, now)
     },
     update(s: SoundState, t: number) {
       Object.assign(state, s)
@@ -495,6 +512,7 @@ export function createEngine(ctx: BaseAudioContext, seed = 7) {
       effects.update(state, t)
       glide(rumble.gain, state.tunnel ? 0.45 : 0, t, 0.6)
       glide(rainG.gain, state.rain ? 0.018 : 0, t, 2)
+      ambience?.update(state, t)
     },
     act(name: 'break' | 'meteor' | 'birds', t: number) {
       const md = modeAt(state.phase)
