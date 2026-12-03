@@ -68,6 +68,8 @@ const uniformNames = [
   'uGroundShadows',
   'uBore',
   'uTrainLights[0]',
+  'uTrainRays[0]',
+  'uLightBore',
   'uTrainFace',
   'uTrainDesign',
   'uTrainPaint[0]',
@@ -217,6 +219,7 @@ export class Renderer {
   readonly pantographs = new Float32Array(MAX_CARS * INSTANCE_STRIDE)
   readonly wheels = new Float32Array(MAX_CARS * 4 * INSTANCE_STRIDE)
   readonly trainLights = new Float32Array(MAX_CARS * 4)
+  readonly trainRays = new Float32Array(MAX_CARS * 4)
   readonly events: EventActors
   readonly eventRoads = new Float32Array(16)
 
@@ -540,6 +543,8 @@ export class Renderer {
     gl.uniform1f(u.uReflections, Number(this.reflections))
     gl.uniform1f(u.uGroundShadows, Number(this.groundShadows))
     gl.uniform4fv(u['uTrainLights[0]'], this.trainLights)
+    gl.uniform4fv(u['uTrainRays[0]'], this.trainRays)
+    gl.uniform2fv(u.uLightBore, this.bore)
     gl.uniform1f(
       u.uTrainVisibility,
       program === this.objectProgram && pass === 3 ? 1 : this.trainVisibility,

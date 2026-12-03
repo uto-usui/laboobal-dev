@@ -11,15 +11,19 @@ export default defineConfig({
   vite: {
     plugins: [
       {
-        name: 'nagame-shader-comments',
+        name: 'nagame-shader-whitespace',
         apply: 'build',
         enforce: 'pre',
         transform(source, id) {
           if (!id.endsWith('/nagame-train/shaders.ts')) return
-          // GLSL のコメントはソースに残し、配信する文字列からだけ外す。
+          // 残した行の改行は保ち、前処理の指示や文字列の連結を壊さない。
           return source.replace(
             /(\/\* glsl \*\/ `)([^`]*)/g,
-            (_, open, body) => open + body.replace(/^[ \t]*\/\/.*$/gm, ''),
+            (_, open, body) =>
+              open +
+              body
+                .replace(/^[ \t]*(?:\/\/[^\r\n]*)?\r?\n/gm, '')
+                .replace(/^[ \t]+/gm, ''),
           )
         },
       },

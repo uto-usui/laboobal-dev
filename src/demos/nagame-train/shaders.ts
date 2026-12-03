@@ -1,6 +1,6 @@
 import { CAR_LANE } from './events.ts'
 import { color, glColor } from './palette.ts'
-import { accentSafeTint, face, MAX_CARS } from './trains.ts'
+import { accentSafeTint, BODY_WIDTH, face, MAX_CARS } from './trains.ts'
 import {
   BASE_HEIGHT_ROWS,
   COLUMNS,
@@ -54,6 +54,8 @@ uniform vec4 uGusts[3];
 uniform vec4 uWave;
 uniform vec3 uEye;
 uniform vec4 uTrainLights[${MAX_CARS}];
+uniform vec4 uTrainRays[${MAX_CARS}];
+uniform vec2 uLightBore;
 uniform int uTrainFace;
 uniform vec4 uTrainDesign;
 uniform vec3 uTrainPaint[3];
@@ -286,25 +288,64 @@ float trainWindow() {
   return smoothstep(.20,.77,uSun.w);
 }
 
-vec2 trainOffset(vec2 p, vec3 lamp) {
-  return turn(p-lamp.xy,-lamp.z);
+float windowColumn(float x, float spacing) {
+  return clamp(floor((x+.45)/spacing),0.,uTrainDesign.x-1.);
 }
 
-float windowSpill(vec3 p, vec3 n, float reach) {
+float windowCenter(float column, float spacing) {
+  return (column+.5)*spacing-.45;
+}
+
+bool nearWindows(vec2 offset, float radius) {
+  return all(lessThan(abs(offset-vec2(33.,0.)),vec2(50.,48.)+radius));
+}
+
+float windowSpill(vec3 p, vec3 n, bool ground) {
+  if (p.x>uLightBore.x && p.x<uLightBore.y) return 0.;
+  vec2 nearTrain = p.xz-uTrainLights[0].xy;
+  if (!nearWindows(nearTrain,0.)) return 0.;
+  float spacing = .9/uTrainDesign.x;
   float power = 0.;
-  for (int i=0; i<${MAX_CARS}; i++) {
+  // 1 両目の w に編成の間隔、残りの w に暗い運転席窓の番号を入れる。
+  float along = nearTrain.x/max(1.,uTrainRays[0].w);
+  // 車体の半分より広く取り、カーブで隣の車両の光が届く画素も含める。
+  int first = max(0,int(ceil(along-.72)));
+  int last = min(${MAX_CARS - 1},int(floor(along+.72)));
+  for (int i=first; i<=last; i++) {
     vec4 lamp = uTrainLights[i];
-    if (lamp.w==0.) continue;
-    vec2 q = trainOffset(p.xz,lamp.xyz);
-    float reachX = lamp.w*(8.5/19.45);
-    vec2 toWindow = vec2(clamp(q.x,-reachX,reachX)-q.x,-q.y);
-    vec2 ray = turn(toWindow,lamp.z);
-    float side = max(0.,dot(n.xz,ray)/max(.01,length(ray)));
-    vec2 distance = toWindow/vec2(5.1,reach);
-    float falloff = max(0.,1.-dot(distance,distance));
-    power = max(power,side*falloff*falloff);
+    vec2 offset = p.xz-lamp.xy;
+    if (lamp.w==0. || abs(offset.y)>20.) continue;
+    vec4 rayInfo = uTrainRays[i];
+    vec2 axis = vec2(lamp.z,rayInfo.y);
+    vec2 sideAxis = vec2(-axis.y,axis.x);
+    vec2 q = vec2(dot(offset,axis),dot(offset,sideAxis));
+    float across = abs(q.y)-${BODY_WIDTH / 2};
+    if (across<=0. || across>=12. || (ground && q.y>0.)) continue;
+    // 車両の座標で一番近い窓を引き、離れるほど縁を広げる。
+    float column = windowColumn(q.x/lamp.w,spacing);
+    float center = windowCenter(column,spacing)*lamp.w;
+    float dx = q.x-center;
+    float width = lamp.w*min(spacing*.43,uTrainDesign.y+across*.0016);
+    float edge = min(spacing*lamp.w*.17,.25+across*.075);
+    float shape = 1.-smoothstep(width-edge,width+edge,abs(dx));
+    if (shape==0.) continue;
+    if (uLightBore.x!=uLightBore.y) {
+      float windowX = lamp.x+center*axis.x-sign(q.y)*${BODY_WIDTH / 2}*axis.y;
+      shape *= smoothstep(-width,width,max(uLightBore.x-windowX,windowX-uLightBore.y));
+    }
+    float height = rayInfo.x+center*rayInfo.z-p.y;
+    vec3 ray = vec3(-dx*axis-sign(q.y)*across*sideAxis,height);
+    float side = max(0.,dot(n.xzy,ray)*inversesqrt(max(.25,dot(ray,ray))));
+    float falloff = (1.-smoothstep(.4,11.,across))*(1.-smoothstep(.65,3.,-height));
+    if (ground) falloff *= smoothstep(0.,1.35,across);
+    if (column==rayInfo.w) shape *= .19;
+    power = max(power,shape*side*falloff*falloff);
   }
-  return min(1.,power)*trainWindow()*.25*uTrainVisibility;
+  return power*smoothstep(.32,.84,uSun.w)*uTrainVisibility;
+}
+
+vec3 windowTint(vec3 base, float spill) {
+  return base*(1.+${glColor(color.train[4])}*vec3(1.,.51,.19)*spill);
 }
 
 float farmlandShade(vec3 p) {
@@ -787,7 +828,6 @@ void main() {
 }
 `
 
-// 低い構えで線路の陰に隠れる光は、見えている路肩にも落とす。
 export const terrainFragment = /* glsl */ `${header}${frame}${shadows}${riverLight}${seaUniform}${rainRipples}
 in vec3 vPosition;
 in vec4 vLand;
@@ -798,19 +838,6 @@ flat in vec4 vSeaCloud;
 in vec4 vSeaSky;
 uniform int uPass;
 out vec4 outColor;
-vec3 trainLight(vec3 p) {
-  float light = 0.;
-  for (int i = 0; i < ${MAX_CARS}; i++) {
-    vec4 lamp = uTrainLights[i];
-    if (lamp.w==0.) continue;
-    vec2 q = trainOffset(p.xz,lamp.xyz) + vec2(0., 1.5);
-    q /= vec2(lamp.w*(10.2/19.45), 6.2);
-    float shape = max(0., 1.-dot(q,q));
-    light = max(light, shape*shape);
-  }
-  return ${glColor(color.train[4])} * light * smoothstep(.32,.84,uSun.w) * .31*uTrainVisibility;
-}
-
 float eventRoad(vec3 p, float u) {
   float coverage = 0.;
   for (int i=0; i<4; i++) {
@@ -963,7 +990,8 @@ void main() {
     vec3 soil = groundLight(surface,p,1.-smoothstep(-3.,0.,coast),pool);
     if (uEventPools[0].w!=0.) soil *= 1.+${glColor(color.streetlight)}*headlightPool(p.xz);
     if (vLand.z>.01 && abs(p.z-48.)<80.) soil *= mix(1., farmlandShade(p), vLand.z);
-    if (uSun.w > .32 && abs(u) < 11.) soil += trainLight(p);
+    if (uSun.w>.32 && !tunnel && u<0. && u> -16.)
+      soil = windowTint(soil,1.18*windowSpill(p,n,true));
     vec3 landMist = mix(mist(uv), landHorizon,
       smoothstep(130., 540., p.z)*(1.-uFrame.x));
     float fog = haze(p);
@@ -1267,6 +1295,8 @@ void main() {
     p.x += .34*sin(uWave.x*3.+p.y*.72+p.x*.088);
     p.z += .19*sin(uWave.x*2.-p.y*.67);
   }
+  // 車両から離れた物は、画素ごとに窓を探さなくてよい。
+  vStretch = float(uSun.w>.32 && nearWindows(mid.xz-uTrainLights[0].xy,2.+length(aScale.xz)*.5));
   gl_Position = uView*vec4(p,1.);
   if (kind==M_eventBeam) {
     float angle = aDetail.x-aDetail.w;
@@ -1339,10 +1369,12 @@ float square(vec2 p, vec2 center, vec2 halfSize) {
   float edge = max(d.x,d.y);
   return 1.-smoothstep(-.006,.012,edge);
 }
-float rounded(vec2 p, vec2 halfSize, float r) {
+float roundedEdge(vec2 p, vec2 halfSize, float r) {
   vec2 d = abs(p)-halfSize+r;
-  float edge = length(max(d,0.))+min(max(d.x,d.y),0.)-r;
-  return 1.-smoothstep(-.004,.009,edge);
+  return length(max(d,0.))+min(max(d.x,d.y),0.)-r;
+}
+float rounded(vec2 p, vec2 halfSize, float r) {
+  return 1.-smoothstep(-.004,.009,roundedEdge(p,halfSize,r));
 }
 void main() {
   if (insideBore(vPosition.x)) discard;
@@ -1474,13 +1506,13 @@ void main() {
     float trim = square(local.xy,vec2(0.,-.195),vec2(.503,.061));
     if (uTrainDesign.w==1.) trim = 1.-smoothstep(-.246,-.224,local.y);
     if (uTrainDesign.w==2.) trim = square(local.xy,vec2(0.,-.108),vec2(.503,.022));
-    float windows = uTrainDesign.x;
-    float spacing = .9/windows;
-    float column = clamp(floor((local.x+.45)/spacing),0.,windows-1.);
-    float center = (column+.5)*spacing-.45;
+    float spacing = .9/uTrainDesign.x;
+    float column = windowColumn(local.x,spacing);
+    float center = windowCenter(column,spacing);
     float windscreen = legacy && front ? step(.5,column-3.0) : 0.;
     vec2 q = vec2(local.x-center+(local.y-.05)*.13*windscreen,local.y-.068);
-    windowMask = rounded(q,vec2(uTrainDesign.y,.119),uTrainDesign.z)*wall;
+    float edge = roundedEdge(q,vec2(uTrainDesign.y,.119),uTrainDesign.z);
+    windowMask = (1.-smoothstep(-.004,.009,edge))*wall;
     if (endFace) {
       float windshield = rounded(vec2(local.z,local.y-.065),vec2(.335,.118),.035);
       if (legacy) windowMask = max(windowMask,windshield);
@@ -1515,7 +1547,20 @@ void main() {
     }
     if (uClock>.43 && uClock<.72 && local.y>.29)
       base = rimLight(base,p,local,n,false,false);
-    vec3 painted = mix(base,${glColor(color.train[4])},windowMask*lamp);
+    vec3 glass = ${glColor(color.train[4])};
+    float night = smoothstep(.32,.84,uSun.w);
+    if (night>0.) {
+      float ceiling = smoothstep(-.12,.12,q.y);
+      float variation = sin(q.x*48.+column*2.1);
+      glass *= 1.+night*(.11*ceiling-.075+.024*variation);
+    }
+    vec3 painted = mix(base,glass,windowMask*lamp);
+    // 窓が収まる側面で、外側の数 CSS ピクセルにだけ光を足す。
+    if (night>0. && uPass==0 && wall>0.) {
+      float px = max(.00001,fwidth(edge))/(uScreen.y*uScreen.w);
+      float blur = 1.-smoothstep(0.,2.6*px,edge);
+      if (blur>0.) painted += glass*blur*blur*(1.-windowMask)*lamp*.15*night*(1.-haze(p));
+    }
     if (front && endFace && uLegacyTrain<1.) {
       vec2 bulb = vec2(abs(local.z)-.245,local.y+.155);
       if (uTrainFace==${face.flat}) bulb = vec2(local.z,local.y-.216);
@@ -1558,8 +1603,6 @@ void main() {
   if (kind==M_bore) painted = base*.58;
   if (uClock>.43 && uClock<.72 && (leaves || kind==M_roof))
     painted = rimLight(painted,p,local,n,leaves,kind==M_roof);
-  if (kind==M_trunk && uSun.w>.20)
-    painted *= 1.+${glColor(color.train[4])}*windowSpill(p,n,24.);
   if (kind==M_wetField) {
     vec2 ripple = p.xz*vec2(.031,.15);
     painted = mix(painted,mix(uColor[5],uColor[1],.5)*(.83+.027*sin(ripple.x+ripple.y+uWave.x))+rainRipples(p,.25),
@@ -1646,8 +1689,9 @@ void main() {
     float backlit = facingDisk(gl_FragCoord.x*uScreen.x)*duskLight();
     painted = mix(painted,${glColor(0x5f5866)},backlit*.72);
   }
-  if (kind==M_eventSolid || kind==M_eventCab || eventTrain)
-    painted *= 1.+${glColor(color.train[4])}*windowSpill(p,n,24.);
+  if (vStretch>0. && (leaves || kind==M_trunk || kind==M_rice || kind==M_lampPost ||
+      kind==M_eventSolid || kind==M_eventCab || eventTrain))
+    painted = windowTint(painted,1.15*windowSpill(p,n,false));
   vec2 uv = gl_FragCoord.xy*uScreen.xy;
   painted = cloudShade(painted,p.xz);
   if (canopy) {
@@ -1751,10 +1795,8 @@ void main() {
   float sunlit = step(-.035,dot(mix(vec3(0.,.76,-.65),n,vPole),uSun.xyz));
   vec3 light = vBase*mix(lightMultiplier(sunlit),vec3(.235,.294,.374),uSun.w*.86)
     + vec3(.105,.095,.08)*(1.-uSun.w*.76);
-  if (vPole>0. && uSun.w>.20) {
-    float windowHeight = 1.-smoothstep(.20,.59,abs(vPatch.y-.54));
-    light *= 1.+${glColor(color.train[4])}*windowSpill(vPosition,n,9.2)*windowHeight;
-  }
+  if (vPole>0. && uSun.w>.32)
+    light = windowTint(light,1.15*windowSpill(vPosition,n,false));
   outColor = vec4(applyHaze(cloudShade(light,vPosition.xz),vPosition,gl_FragCoord.xy*uScreen.xy), edge*vAlpha);
 }
 `

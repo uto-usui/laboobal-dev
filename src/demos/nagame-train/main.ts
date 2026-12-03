@@ -55,6 +55,7 @@ import {
   bodyFloor,
   carCount,
   carOffset,
+  face as trainFace,
   halfLength,
   trainEdge,
   trainHome,
@@ -367,10 +368,21 @@ function fillTrain(renderer: Renderer, view: View, route: Route, s: number) {
         pitch,
       )
     }
-    renderer.trainLights[car * 4] = x
-    renderer.trainLights[car * 4 + 1] = z
-    renderer.trainLights[car * 4 + 2] = yaw
-    renderer.trainLights[car * 4 + 3] = hidden ? 0 : model.bodyLength
+    const light = car * 4
+    renderer.trainLights[light] = x
+    renderer.trainLights[light + 1] = z
+    renderer.trainLights[light + 2] = c
+    renderer.trainLights[light + 3] = hidden ? 0 : model.bodyLength
+    // 窓の高さと車両の傾きを渡し、光を受ける画素で三角関数を使わずに済ませる。
+    renderer.trainRays[light] = track + BODY_CENTER + BODY_HEIGHT * 0.068
+    renderer.trainRays[light + 1] = t
+    renderer.trainRays[light + 2] = lift
+    renderer.trainRays[light + 3] =
+      car === 0
+        ? model.spacing
+        : head && model.face === trainFace.slanted
+          ? model.windows[0] - 1
+          : -1
   }
 }
 
