@@ -184,6 +184,22 @@ for (const demo of demos) {
 
     await interact(page, demo)
 
+    if (demo.slug === 'nagame-train') {
+      // GPU のないブラウザでは 1 回のクリックに数秒かかり、音の検査を足すと 30 秒を超える。
+      test.setTimeout(60_000)
+      const sound = page.getByRole('button', { name: '音', exact: true })
+      await expect(sound).toHaveAttribute('aria-pressed', 'false')
+      // 音の出力を開けない環境では最初の操作でボタンが無効になる。
+      await sound.click()
+      await page.waitForTimeout(2000)
+      expect(errors).toEqual([])
+      if (await sound.isEnabled()) {
+        await expect(sound).toHaveAttribute('aria-pressed', 'true')
+        await sound.press('Space')
+      }
+      await expect(sound).toHaveAttribute('aria-pressed', 'false')
+    }
+
     // 開いたまま縮めても、横にはみ出さない
     await page.setViewportSize({ width: 800, height: 500 })
     await page.waitForTimeout(500)

@@ -31,6 +31,7 @@ import {
 } from './palette'
 import { regionalBias } from './region'
 import { hash, type RouteStart } from './route'
+import type { SoundState } from './sound'
 import { Stance } from './stance'
 import {
   ACCELERATION,
@@ -440,6 +441,20 @@ class Scenery {
     const rect = canvas.getBoundingClientRect()
     this.view.width = Math.max(1, rect.width)
     this.view.height = Math.max(1, rect.height)
+  }
+
+  readonly sampleSound = (state: SoundState) => {
+    const renderer = this.renderer
+    if (!renderer) return
+    const { route, s, trainCenter } = this
+    state.phase = renderer.phase
+    state.cloud = renderer.weather[0]
+    state.rain = renderer.weather[2]
+    state.speed = this.velocity
+    state.scene = route.at(s).scene
+    state.tunnel = Number(!!route.tunnelAt(trainCenter))
+    state.bridge = Number(route.at(trainCenter).bridge.covers(trainCenter))
+    return renderer.events
   }
 
   private speedAtStart() {
@@ -1182,5 +1197,45 @@ if (button && canvas) {
     )
     scenery.start()
     mountSettings(scenery)
+    const sound = document.querySelector<HTMLButtonElement>('.train-sound')!
+    let context: AudioContext | undefined
+    sound.onclick = async () => {
+      const enabled = sound.ariaPressed !== 'true'
+      if (context) {
+        sound.ariaPressed = String(enabled)
+        if (enabled) void context.resume().catch(() => {})
+        else void context.suspend().catch(() => {})
+        return
+      }
+      try {
+        const Audio =
+          window.AudioContext ??
+          (window as Window & { webkitAudioContext?: typeof AudioContext })
+            .webkitAudioContext
+        if (Audio) context = new Audio()
+      } catch {
+        // 音の出力を開けなくても、眺めはそのまま見られる。
+      }
+      const ctx = context
+      if (!ctx) {
+        sound.disabled = true
+        return
+      }
+      sound.ariaPressed = 'true'
+      try {
+        // iOS では import を待つ前に、押した処理の中で無音を流す。
+        const unlock = ctx.createBufferSource()
+        unlock.buffer = ctx.createBuffer(1, 1, ctx.sampleRate)
+        unlock.connect(ctx.destination)
+        unlock.start()
+        void ctx.resume().catch(() => {})
+        const { mountSound } = await import('./sound-playback')
+        mountSound(ctx, sound, scenery.sampleSound)
+      } catch {
+        sound.ariaPressed = 'false'
+        context = undefined
+        void ctx.close().catch(() => {})
+      }
+    }
   } else showFallback('このブラウザでは WebGL 2 を使えません')
 }

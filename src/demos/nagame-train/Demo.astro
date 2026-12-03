@@ -6,14 +6,20 @@
   <canvas aria-hidden="true"></canvas>
 </button>
 <div class="train-settings" data-capture-hide>
-  <button
-    class="train-settings-toggle"
-    type="button"
-    aria-controls="train-settings-panel"
-    aria-expanded="false"
-  >
-    設定
-  </button>
+  <div class="train-controls">
+    <button class="train-sound" type="button" aria-pressed="false">
+      <span aria-hidden="true">♪</span>
+      音
+    </button>
+    <button
+      class="train-settings-toggle"
+      type="button"
+      aria-controls="train-settings-panel"
+      aria-expanded="false"
+    >
+      設定
+    </button>
+  </div>
   <div id="train-settings-panel" hidden></div>
 </div>
 
@@ -54,7 +60,12 @@
     visibility: hidden;
   }
 
-  .train-settings-toggle {
+  .train-controls {
+    display: flex;
+    gap: 2px;
+  }
+
+  .train-controls button {
     height: 25px;
     padding: 0 8px 0 4px;
     border: 0;
@@ -64,6 +75,11 @@
       600 11px / 1 system-ui,
       sans-serif;
     cursor: pointer;
+  }
+
+  .train-sound[aria-pressed="false"] span {
+    opacity: 0.55;
+    text-decoration: line-through;
   }
 
   .train-settings-toggle::before {

@@ -131,6 +131,16 @@ export class EventActors {
   private lastStart = NaN
   private lastKey = NaN
   private lastKind = -1
+
+  get soundCue() {
+    if (this.lastKind === 0 && this.count[WING]) return 'birds'
+    if (this.lastKind === 9 && this.count[LIGHT]) return 'meteor'
+    return undefined
+  }
+
+  get soundCueStart() {
+    return this.lastStart
+  }
   private phase = 0
   private birthPhase = 0
   private clockStart = 0
