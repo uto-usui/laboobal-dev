@@ -47,6 +47,9 @@ const uniformNames = [
   'uRidge',
   'uWind',
   'uWeather',
+  'uStorm',
+  'uRainOrigin',
+  'uRainLampHeight',
   'uClimate',
   'uCloud[0]',
   'uGusts[0]',
@@ -179,8 +182,13 @@ export class Renderer {
   readonly paint = new Float32Array(15)
   readonly ridges = new Float32Array(4)
   readonly wind = new Float32Array(4)
-  // 雲と霧の濃さ、雲の形の種と位相。
-  readonly weather = new Float32Array(4)
+  readonly air = [this.sky, this.hills]
+  readonly weather = new Float32Array(7)
+  // 雨、雨雲、虹の濃さと、雨粒の時刻。
+  readonly storm = new Float32Array(4)
+  readonly weatherSeed: number
+  cloudPhase = 0
+  raindrops = 0
   // 緑の色相、山の映り込み、雲の影。
   readonly climate = new Float32Array(3)
   readonly cloud = new Float32Array(12)
@@ -213,6 +221,7 @@ export class Renderer {
   readonly eventRoads = new Float32Array(16)
 
   private readonly skyProgram: Program
+  private readonly rainProgram: Program
   private readonly terrainProgram: Program
   private readonly objectProgram: Program
   private readonly lineProgram: Program
@@ -249,7 +258,9 @@ export class Renderer {
     route: Route,
   ) {
     this.generator = new SectionGenerator(route)
+    this.weatherSeed = ((route.seed >>> 0) % 997) / 997
     this.skyProgram = new Program(gl, shaders.skyVertex, shaders.skyFragment)
+    this.rainProgram = new Program(gl, shaders.rainVertex, shaders.rainFragment)
     this.terrainProgram = new Program(
       gl,
       shaders.terrainVertex,
@@ -504,7 +515,15 @@ export class Renderer {
     gl.uniform4fv(u['uEventRoads[0]'], this.eventRoads)
     gl.uniform4fv(u['uEventPools[0]'], this.events.pools)
     gl.uniform4fv(u.uWind, this.wind)
-    gl.uniform4fv(u.uWeather, this.weather)
+    gl.uniform4f(
+      u.uWeather,
+      this.weather[0],
+      this.weather[1],
+      this.weatherSeed,
+      this.cloudPhase,
+    )
+    gl.uniform4fv(u.uStorm, this.storm)
+    if (this.storm[0] > 0) gl.uniform1f(u.uRainOrigin, wrap(view.x, 4096))
     gl.uniform3fv(u.uClimate, this.climate)
     gl.uniform4fv(u['uCloud[0]'], this.cloud)
     gl.uniform4fv(u['uGusts[0]'], this.gusts)
@@ -691,7 +710,7 @@ export class Renderer {
     gl.enable(gl.BLEND)
     gl.blendEquation(gl.MAX)
     gl.blendFunc(gl.ONE, gl.ONE)
-    if (this.sun[4] > 0.002) {
+    if (this.sun[4] > 0.002 && this.storm[1] < 0.96) {
       this.uniforms(this.objectProgram, view, 1)
       for (let i = 0; i < shape.field; i++)
         this.chunks[i].draw(this.objectProgram)
@@ -754,6 +773,23 @@ export class Renderer {
       gl.blendFunc(gl.ONE, gl.ONE)
       this.uniforms(this.objectProgram, view, 2)
       this.drawEvents(2)
+    }
+    if (this.storm[0] > 0) {
+      const { id, u } = this.rainProgram
+      gl.useProgram(id)
+      gl.uniformMatrix4fv(u.uView, false, view.matrix)
+      gl.uniform4fv(u.uScreen, this.screen)
+      gl.uniform4fv(u.uStorm, this.storm)
+      gl.uniform4f(u.uWeather, 0, 0, this.weatherSeed, 0)
+      gl.uniform4f(u.uSun, 0, 0, 0, this.sun[3])
+      gl.uniform3fv(u['uColor[0]'], this.sky)
+      gl.uniform4fv(u['uTrainLights[0]'], this.trainLights)
+      gl.uniform1f(u.uTrainVisibility, this.trainVisibility)
+      gl.uniform1f(u.uRainLampHeight, this.train[1])
+      gl.uniform1i(u.uShadow, 0)
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA)
+      gl.bindVertexArray(this.skyVao)
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.raindrops)
     }
     gl.depthMask(true)
     gl.disable(gl.BLEND)

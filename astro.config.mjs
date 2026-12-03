@@ -9,6 +9,21 @@ export default defineConfig({
   // デモの隅に重なって邪魔なうえ、依存の事前バンドルがやり直されると 504 を返して E2E のコンソールのエラーになる
   devToolbar: { enabled: false },
   vite: {
+    plugins: [
+      {
+        name: 'nagame-shader-comments',
+        apply: 'build',
+        enforce: 'pre',
+        transform(source, id) {
+          if (!id.endsWith('/nagame-train/shaders.ts')) return
+          // GLSL のコメントはソースに残し、配信する文字列からだけ外す。
+          return source.replace(
+            /(\/\* glsl \*\/ `)([^`]*)/g,
+            (_, open, body) => open + body.replace(/^[ \t]*\/\/.*$/gm, ''),
+          )
+        },
+      },
+    ],
     optimizeDeps: {
       // 開発中に誰かが初めて import したときに事前バンドルがやり直され、開いているページが古い依存を読んで 504 になる。
       // 使う見込みのものを起動時にまとめて済ませておく

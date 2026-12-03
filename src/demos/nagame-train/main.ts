@@ -61,7 +61,13 @@ import {
   trains,
 } from './trains'
 import { View } from './view'
-import { type WeatherChoice, weatherAt, weatherOptions } from './weather'
+import {
+  rainbowLight,
+  rainbowPreviewStart,
+  type WeatherChoice,
+  weatherAt,
+  weatherOptions,
+} from './weather'
 import { material, railHeight, Route, scenes, writeObject } from './world'
 
 const TWO_PI = 2 * Math.PI
@@ -79,6 +85,7 @@ function numeric(value: string | null) {
 function options(query: URLSearchParams) {
   const requested = query.get('scene')
   const event = query.get('event')
+  const rainbow = event === 'rainbow'
   const first: PreviewEvent | undefined =
     event === 'stop-passing' ? event : eventKinds.find((kind) => kind === event)
   const weather = query.get('weather')
@@ -99,24 +106,31 @@ function options(query: URLSearchParams) {
     seed:
       numeric(query.get('seed')) ??
       crypto.getRandomValues(new Uint32Array(1))[0],
-    scene: first ? previewScene(first, scene) : scene,
+    scene: first
+      ? previewScene(first, scene)
+      : (scene ?? (rainbow ? 'seaside' : undefined)),
     first,
+    rainbow,
     weather: (weather === 'clear'
       ? 1
       : weather === 'cloud'
         ? 2
         : weather === 'fog'
           ? 3
-          : first === 'cloud'
-            ? 2
-            : 0) as WeatherChoice,
+          : weather === 'rain'
+            ? 4
+            : first === 'cloud'
+              ? 2
+              : 0) as WeatherChoice,
     train: trainIndex(query.get('train')),
     distance: distance === undefined ? undefined : clamp(distance, -1e9, 1e9),
     phase:
       phase === undefined
         ? scene === 'curve'
           ? timeOfDay.day
-          : previewPhase(first)
+          : rainbow
+            ? timeOfDay.morning
+            : previewPhase(first)
         : clamp(phase, 0, 1),
     stance:
       stance === 'high'
@@ -125,7 +139,7 @@ function options(query: URLSearchParams) {
           ? -1
           : stance === 'low'
             ? 0
-            : first === 'fireworks' || first === 'whale'
+            : rainbow || first === 'fireworks' || first === 'whale'
               ? 0
               : undefined,
     speed: clamp(numeric(query.get('speed')) ?? 1, 0.1, 24),
@@ -145,6 +159,10 @@ class Pacing {
 
   get ratio() {
     return QUALITY[this.level]
+  }
+
+  get raindrops() {
+    return this.level === 0 ? 450 : this.level < 3 ? 290 : 160
   }
 
   get reflections() {
@@ -367,7 +385,8 @@ class Scenery {
   private readonly initialS: number
   private readonly gusts = new Float64Array(9)
   private readonly point = new Float64Array(2)
-  private readonly weatherFrom = new Float32Array(2)
+  private readonly weatherFrom = new Float32Array(7)
+  private readonly birdWeather = new Float32Array(7)
   private weatherChange = 1
   private readonly land = new Float64Array(5)
   private readonly lookAheadLand = new Float64Array(5)
@@ -409,7 +428,11 @@ class Scenery {
         ? this.events.preview.focus - 158
         : config.first
           ? this.events.preview.start - 12
-          : this.route.initialS)
+          : config.rainbow
+            ? rainbowPreviewStart(config.seed)
+            : config.weather === 4 && this.route.initialS === 0
+              ? 900
+              : this.route.initialS)
     this.s = this.initialS
     this.velocity = this.speedAtStart()
     this.chase = this.s - this.velocity / FOLLOW
@@ -457,6 +480,18 @@ class Scenery {
     }
   }
 
+  private rainAt(s: number) {
+    weatherAt(
+      this.route.seed,
+      s,
+      this.config.phase,
+      this.config.weather,
+      this.birdWeather,
+      this.config.rainbow,
+    )
+    return this.birdWeather[2]
+  }
+
   private draw(immediate = false, dt = 0) {
     const renderer = this.renderer
     if (!renderer || this.gl.isContextLost()) return
@@ -487,6 +522,63 @@ class Scenery {
       renderer.hills,
       renderer.paint,
     )
+    const { weather, climate, cloud, sun, storm } = renderer
+    weatherAt(
+      route.seed,
+      s,
+      this.config.phase,
+      this.config.weather,
+      weather,
+      this.config.rainbow,
+    )
+    if (this.weatherChange < 1) {
+      this.weatherChange = Math.min(1, this.weatherChange + dt / 12)
+      const blend = smooth(this.weatherChange)
+      const from = this.weatherFrom
+      // 手動で切り替えても、雨と虹は同じコマに重ねない。
+      const first =
+        from[2] > 0 && weather[4] > 0
+          ? 2
+          : from[4] > 0 && weather[2] > 0
+            ? 4
+            : 0
+      if (weather[5] === 0) weather[6] = from[6]
+      for (let i = 0; i < 6; i++) {
+        const progress =
+          first !== 0 && (i === 2 || i === 4)
+            ? smooth(2 * this.weatherChange - Number(i !== first))
+            : blend
+        weather[i] = from[i] + (weather[i] - from[i]) * progress
+      }
+    }
+    const cover = weather[3]
+    storm[0] = weather[2]
+    storm[1] = cover
+    storm[2] = weather[4] * rainbowLight(sun)
+    storm[3] = wrap(s / EVENT_SPEED, 512)
+    renderer.raindrops = this.pacing.raindrops
+    if (weather[5] > 0) {
+      const azimuth = Math.atan2(sun[0], sun[2])
+      const turn = wrap(weather[6] - azimuth + Math.PI, TWO_PI) - Math.PI
+      const lit = azimuth + turn * weather[5] * smooth((sun[4] - 0.16) / 0.13)
+      const horizontal = Math.sqrt(1 - sun[1] * sun[1])
+      sun[0] = Math.sin(lit) * horizontal
+      sun[2] = Math.cos(lit) * horizontal
+    }
+    if (cover > 0) {
+      const tint = cover * 0.49
+      for (let layer = 0; layer < renderer.air.length; layer++) {
+        const palette = renderer.air[layer]
+        for (let i = 0; i < palette.length; i += 3) {
+          const grey =
+            palette[i] * 0.22 + palette[i + 1] * 0.64 + palette[i + 2] * 0.14
+          palette[i] += (0.85 * grey - palette[i]) * tint
+          palette[i + 1] += (0.91 * grey - palette[i + 1]) * tint
+          palette[i + 2] += (0.99 * grey - palette[i + 2]) * tint
+        }
+      }
+      sun[4] *= 1 - 0.81 * cover
+    }
     const coastal = this.config.scene
       ? smooth((this.land[1] - 0.19) / 0.64)
       : Math.max(
@@ -651,21 +743,12 @@ class Scenery {
     renderer.farShadows = this.pacing.farShadows
     fillTrain(renderer, view, route, center)
     this.events.roads(s, renderer.eventRoads, view.x)
-    const { weather, climate, cloud } = renderer
-    weatherAt(route.seed, s, this.config.phase, this.config.weather, weather)
-    if (this.weatherChange < 1) {
-      this.weatherChange = Math.min(1, this.weatherChange + dt / 12)
-      const blend = smooth(this.weatherChange)
-      for (let i = 0; i < 2; i++)
-        weather[i] =
-          this.weatherFrom[i] + (weather[i] - this.weatherFrom[i]) * blend
-    }
-    weather[2] = ((route.seed >>> 0) % 997) / 997
     const cloudPhase = -s / 38_000
-    weather[3] = wrap(cloudPhase - this.windTime * 0.0048, 2.3)
+    renderer.cloudPhase = wrap(cloudPhase - this.windTime * 0.0048, 2.3)
     renderer.seaCloudPhase = wrap(cloudPhase - drift * 0.00045, 2.3)
     const cloudShade =
       weather[0] *
+      (1 - cover) *
       (0.1 + 0.08 * smooth((renderer.sun[1] - 0.23) / 0.5)) *
       (1 - smooth(renderer.sun[3] / 0.4))
     renderer.seaCloudShade = this.pacing.cloudShadows ? cloudShade : 0
@@ -673,6 +756,7 @@ class Scenery {
     climate[0] = regionalBias(route.seed, s, 223) * 0.1
     climate[1] =
       Number(renderer.reflections) *
+      (1 - cover) *
       (this.config.scene ? 1 : smooth((s - 300) / 210)) *
       smooth((coastal - 0.55) / 0.4) *
       (1 - smooth((Math.max(view.frame[0], view.middle) - 0.07) / 0.43)) *
@@ -709,13 +793,29 @@ class Scenery {
         smooth((s - event.start) / 105) *
         smooth((event.end - s) / 105)
     }
+    let actor = event
+    // 雨をまたぐ畦には着地させない。飛行中の群れは途中で消さない。
+    if (
+      event?.kind === PERCHED &&
+      (storm[0] > 0 ||
+        this.rainAt(event.start) > 0 ||
+        this.rainAt(event.focus) > 0 ||
+        this.rainAt(event.end) > 0)
+    )
+      actor = undefined
+    if (
+      event?.kind === 0 &&
+      hash(event.key, 0, 228) > 0.18 &&
+      this.rainAt(event.focus) > 0
+    )
+      actor = undefined
     renderer.events.fill(
-      event,
+      actor,
       s,
       view,
       renderer.phase,
       this.reduced,
-      event === this.events.opening,
+      actor === this.events.opening,
       center + extent,
       center - extent,
       renderer.wind,
@@ -861,8 +961,7 @@ class Scenery {
     if (weather === this.config.weather) return
     this.config.weather = weather
     if (this.renderer && !this.reduced) {
-      this.weatherFrom[0] = this.renderer.weather[0]
-      this.weatherFrom[1] = this.renderer.weather[1]
+      this.weatherFrom.set(this.renderer.weather)
       this.weatherChange = 0
     } else {
       this.weatherChange = 1

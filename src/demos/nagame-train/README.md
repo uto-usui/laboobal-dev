@@ -37,7 +37,7 @@ WebGL 2 と GLSL で、基本形と土地の帯を描く。40 m ごとの区間�
 | `seed`       | 数を指定して地形や置き物の並びを再現                                                                                      |
 | `train`      | `1`〜`5`。番号の電車で走り始める。省略すると朱帯の電車                                                                    |
 | `t`          | `morning`、`day`、`dusk`、`evening`、`night`、または一日を 0〜1 で表す数。指定中は時刻を固定                              |
-| `weather`    | `clear` は晴れ、`cloud` は薄い雲、`fog` は朝霧。省略すると自動。朝霧は朝の時刻で見える                                    |
+| `weather`    | `clear` は晴れ、`cloud` は薄い雲、`fog` は朝霧、`rain` はにわか雨。省略すると自動。朝霧は朝の時刻で見える                 |
 | `speed`      | 距離の進み方の倍率。0.1〜24。既定値は 1                                                                                   |
 | `stance`     | `low`、`middle`、`high` で構えを固定                                                                                      |
 | `scene`      | `town`、`seaside`、`farmland`、`meadow`、`valley` で最初の場面を指定。`tunnel`、`bridge` ではそれぞれ入口の手前から始める |
@@ -58,3 +58,5 @@ WebGL 2 と GLSL で、基本形と土地の帯を描く。40 m ごとの区間�
 - 鹿は `?event=deer&seed=42&scene=meadow&stance=low` と `?event=deer&seed=10&scene=valley&stance=middle` で見られる。
 - 花火は `?event=fireworks&seed=20&scene=seaside` と `?event=fireworks&seed=11&scene=farmland` で見られる。
 - 畦の鳥は `?event=perched-birds&seed=42` で見られる。画面の右から入ってきた鳥の近くをタップすると、風が届いて飛び立つ。この確認用の設定では、最初に届いた風で飛び立つ。
+- 小雨は `?weather=rain&scene=seaside&seed=117&t=day&stance=low` で見られる。田の水面を見るには `?weather=rain&scene=farmland&seed=117&t=dusk&stance=high` を使う。
+- 虹は `?event=rainbow&scene=farmland&seed=117&t=morning` と `?event=rainbow&scene=farmland&seed=117&t=dusk` で見られる。夕の例に `&s=951` を足すと雨が来る手前、`&s=2731` を足すと雨が弱まるところから始まる。

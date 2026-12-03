@@ -46,6 +46,8 @@ uniform vec3 uPaint[5];
 uniform vec4 uRidge;
 uniform vec4 uWind;
 uniform vec4 uWeather;
+uniform vec4 uStorm;
+uniform float uRainOrigin;
 uniform vec3 uClimate;
 uniform vec4 uCloud[3];
 uniform vec4 uGusts[3];
@@ -179,7 +181,7 @@ float haze(vec3 p) {
   float start = mix(36., 160., uFrame.x) + 38.*uMiddle;
   float d = max(0., length(vec2(p.x*.45, beyond)) - start);
   float height = .8 + .2*exp(-max(0., p.y)*.042);
-  float density = d * height * (.0042 + uSun.w*.0048);
+  float density = d * height * (.0042 + uSun.w*.0048 + uStorm.y*.0035);
   if (uWeather.y>0.) {
     float mistHeight = mix(12.,41.,uWeather.y);
     float low = exp(-max(0.,p.y-1.5)/mistHeight);
@@ -272,7 +274,7 @@ vec3 lightMultiplier(float sunlit) {
   float dusk = duskLight();
   vec3 shadow = mix(vec3(.94),uColor[4],mix(.21,.49,dusk));
   vec3 light = mix(vec3(1.02),uColor[3]*1.19,mix(.29,.73,dusk));
-  return mix(shadow,light,sunlit);
+  return mix(mix(shadow,light,sunlit),vec3(.91,.92,.93),uStorm.y*.76);
 }
 
 vec3 moonTint(vec3 n) {
@@ -344,6 +346,106 @@ void main() {
 }
 `
 
+const rainHash = /* glsl */ `
+vec3 rainKey(vec3 key) {
+  key = fract(key*vec3(.1031,.1030,.0973)+uWeather.z);
+  key += dot(key,key.yxz+33.33);
+  return fract((key.xxy+key.yzz)*key.zyx);
+}
+`
+
+const shadowMap = /* glsl */ `
+uniform sampler2D uShadow;
+bool portrait() { return uScreen.z < uScreen.w*.72; }
+vec2 shadowUv(vec2 p) {
+  vec2 edge = portrait() ? vec2(138.,405.) : vec2(267.,262.);
+  vec2 size = vec2(edge.x*2.,edge.y+239.);
+  return (p+edge)/size;
+}
+`
+
+export const rainVertex = /* glsl */ `${header}${frame}${rainHash}${shadowMap}
+uniform float uRainLampHeight;
+out vec2 vDrop;
+flat out vec4 vRain;
+
+float rainLamp(vec3 p) {
+  float height = p.y-uRainLampHeight;
+  float street = textureLod(uShadow,shadowUv(p.xz),0.).b;
+  float lamps = street*(1.-smoothstep(8.,25.,abs(height)));
+  for (int i=0; i<${MAX_CARS}; i++) {
+    vec4 lamp = uTrainLights[i];
+    if (lamp.w==0.) continue;
+    vec2 q = abs(p.xz-lamp.xy);
+    vec3 d = vec3(max(0.,q.x-lamp.w*.5)/18.,height/30.,q.y/54.);
+    lamps = max(lamps,(1.-smoothstep(.08,1.,dot(d,d)))*uTrainVisibility);
+  }
+  return lamps;
+}
+
+void main() {
+  float id = float(gl_InstanceID);
+  vec3 key = rainKey(vec3(id,id*.23,id*.71));
+  float amount = uStorm.x*smoothstep(0.,.14,uStorm.x-.86*key.x);
+  if (amount <= 0.) {
+    gl_Position = vec4(2.,2.,2.,1.);
+    return;
+  }
+  float depth = mix(7.,570.,key.z*key.z);
+  bool byTrack = gl_InstanceID%3==0 && uTrainLights[0].w>0.;
+  if (byTrack) {
+    // 遠い筋の一部を線路の前後に散らし、夜も灯りの中を通るようにする。
+    vec4 car = uTrainLights[0];
+    float track = (uView*vec4(car.x,uRainLampHeight,car.y,1.)).w;
+    depth = max(190.,track+mix(-72.,104.,key.z));
+  }
+  float near = 1.-smoothstep(22.,380.,depth);
+  // 周期を整数にそろえ、時計が一周しても画面内の筋を飛ばさない。
+  float cycles = floor(mix(625.,1150.,byTrack ? 0. : near)*mix(.97,1.03,key.y));
+  float tick = uStorm.w*(cycles/512.)+key.y;
+  vec3 drop = rainKey(vec3(id,mod(floor(tick),cycles),19.));
+  float y = 1.10-2.20*fract(tick);
+  // 雲と同じ風の帯に沿って、落下中は左奥へ流れる。
+  vec4 drift = uView*vec4(vec3(-.391,0.,.92)*mix(.22,.44,drop.z)-vec3(0.,1.,0.),0.);
+  float slope = drift.x/drift.y;
+  vec2 center = vec2(2.14*drop.x-1.07+slope*y,y);
+  // 画面上の散らばりを視錐台に戻し、地形や車体と同じ深度で隠す。
+  mat3 perspective = mat3(uView[0].xyw,uView[1].xyw,uView[2].xyw);
+  vec3 p = inverse(perspective)*(vec3(center,1.)*depth-uView[3].xyw);
+  vec4 clip = uView*vec4(p,1.);
+
+  float night = smoothstep(.25,.88,uSun.w);
+  float lamp = night > 0. ? rainLamp(p)*night : 0.;
+  vec3 air = mix(vec3(.96),uColor[5],.26);
+  vec3 tint = mix(air,${glColor(color.streetlight)},lamp*.68);
+  float alpha = amount*(mix(.15,.32,near)*(1.-.99*night)+.48*lamp);
+  vRain = vec4(tint,alpha);
+
+  vec2 axis = normalize(vec2(-slope,-1.)/uScreen.xy);
+  float across = float(gl_VertexID%2)*2.-1.;
+  float along = float(gl_VertexID/2);
+  vDrop = vec2(across,1.-along);
+  // 長さは画面に合わせ、幅は描画バッファでも細くなりすぎないようにする。
+  float scale = .00125/uScreen.y;
+  float length = mix(6.+9.*drop.y,24.+21.*drop.y,near)*scale;
+  float width = clamp(scale,.78,1.35)*mix(.86,1.1,near);
+  vec2 offset = axis*(along-.5)*length + vec2(axis.y,-axis.x)*across*width;
+  clip.xy += clip.w*offset*2.*uScreen.xy;
+  gl_Position = clip;
+}
+`
+
+export const rainFragment = /* glsl */ `${header}
+in vec2 vDrop;
+flat in vec4 vRain;
+out vec4 outColor;
+void main() {
+  float edge = 1.-smoothstep(.20,1.,abs(vDrop.x));
+  float taper = smoothstep(0.,.19,vDrop.y)*(1.-smoothstep(.38,1.,vDrop.y));
+  outColor = vec4(vRain.rgb,edge*taper*vRain.a);
+}
+`
+
 export const skyFragment = /* glsl */ `${header}${frame}
 in vec2 vUv;
 out vec4 outColor;
@@ -358,7 +460,7 @@ vec3 thinClouds(vec3 sky, vec2 uv, float rise) {
     float center = thinCloudCenter(id,uWeather.w);
     float y = .17+id*.21+order*.13;
     vec2 q = vec2((uv.x-center)*max(.69,uScreen.z/uScreen.w/1.6),rise-y);
-    q /= vec2(.19+.085*order,.039+.034*order);
+    q /= vec2(.19+.085*order,.039+.034*order)*(1.+1.5*uStorm.y);
     float shape = max(
       1.-smoothstep(.11,1.,length(q)),
       .74*(1.-smoothstep(.06,1.,length((q-vec2(.58,-.21))*vec2(1.12,1.88))))
@@ -371,6 +473,23 @@ vec3 thinClouds(vec3 sky, vec2 uv, float rise) {
     sky = mix(sky,cloud,shape*fibers*uWeather.x*mix(.64,.27,uSun.w));
   }
   return sky;
+}
+
+vec3 rainbow(vec3 sky, vec2 uv) {
+  // 投影を逆にたどって視線を出し、反太陽点から約 42° の帯を描く。
+  vec3 front = vec3(uView[0].w,uView[1].w,uView[2].w);
+  vec3 right = vec3(uView[0].x,0.,uView[2].x);
+  vec3 up = vec3(uView[0].y,uView[1].y,uView[2].y);
+  float offset = dot(front,up);
+  up -= front*offset;
+  vec2 ndc = 2.*uv-1.;
+  vec3 ray = normalize(front+right*ndc.x/dot(right,right)+up*(ndc.y-offset)/dot(up,up));
+  float band = (dot(-uSun.xyz,ray)-.734)/.029;
+  if (band<=0. || band>=1.) return sky;
+  float fade = smoothstep(0.,.25,band)*(1.-smoothstep(.72,1.,band));
+  float gaps = .53+.47*smoothstep(-.7,.8,sin(ray.y*31.+ray.x*17.+uWeather.z*11.));
+  vec3 spectrum = .60+.39*cos(5.*band-vec3(.85,2.3,4.35));
+  return mix(sky,spectrum,fade*gaps*uStorm.z*.23*smoothstep(0.,.031,ray.y));
 }
 
 vec4 hillReflection(vec2 uv) {
@@ -405,7 +524,8 @@ void main() {
   float circle = 1.-smoothstep(.023-rim, .023+rim, length(disk));
   float across = smoothstep(.04, .48, uSun.z);
   vec3 sunColor = mix(vec3(1., .954, .66), uColor[3], moon*.88);
-  sky = mix(sky, sunColor, circle*across*max(uDaylight, moon)*(1.-uFrame.x));
+  sky = mix(sky, sunColor, circle*across*max(uDaylight, moon)*(1.-uFrame.x)*(1.-uStorm.y));
+  if (uStorm.z>0. && rise>0.) sky = rainbow(sky,vUv);
   if (uWeather.x>0. && rise>0.)
     sky = thinClouds(sky,vUv,rise);
   float edge = terrainEdge(vUv.x, ${SEA_LEVEL});
@@ -490,14 +610,7 @@ float surfaceHeight(vec2 p) {
 }
 `
 
-const shadows = /* glsl */ `
-uniform sampler2D uShadow;
-bool portrait() { return uScreen.z < uScreen.w*.72; }
-vec2 shadowUv(vec2 p) {
-  vec2 edge = portrait() ? vec2(138.,405.) : vec2(267.,262.);
-  vec2 size = vec2(edge.x*2.,edge.y+239.);
-  return (p+edge)/size;
-}
+const shadows = /* glsl */ `${shadowMap}
 vec3 townPool(vec3 paint, float power) {
   return paint*(1.+vec3(.54,.28,.08)*power*uTownEvening);
 }
@@ -506,13 +619,14 @@ vec3 groundLight(vec3 paint, vec3 p, float dry, out float pool) {
   vec2 uv = shadowUv(p.xz);
   float edge = smoothstep(0.,.055,min(uv.x,uv.y)) * smoothstep(0.,.065,1.-max(uv.x,uv.y));
   vec3 mask = texture(uShadow,uv).rgb * edge;
-  if (uGroundShadows>0. && uDaylight>.002) {
+  if (uGroundShadows>0. && uDaylight>.002 && uStorm.y<.96) {
     vec2 d = vec2(1.1)/vec2(textureSize(uShadow,0));
     float neighbors = texture(uShadow,uv+vec2(d.x,0.)).r+texture(uShadow,uv-vec2(d.x,0.)).r
       +texture(uShadow,uv+vec2(0.,d.y)).r+texture(uShadow,uv-vec2(0.,d.y)).r;
     mask.r = .42*mask.r+.145*neighbors*edge;
   }
-  float shade = mask.r*smoothstep(.002,.76,uDaylight)*mix(.50,.69,duskLight());
+  float shade = mask.r*smoothstep(.002,.76,uDaylight)*mix(.50,.69,duskLight())
+    *(1.-smoothstep(.68,.96,uStorm.y));
   paint *= mix(vec3(1.),uColor[4],shade) * (1.-.39*mask.g);
   pool = mask.b*dry;
   return paint + ${glColor(color.streetlight)}*pool*(1.-uTownEvening);
@@ -536,6 +650,25 @@ vec3 riverColor() {
 vec4 riverReflection(vec3 paint, vec3 p) {
   float ripple = sin(p.x*.22+p.y*.83+uWave.x*3.);
   return vec4(paint*mix(vec3(1.),riverColor(),.38),.64+.035*ripple);
+}
+`
+
+const rainRipples = /* glsl */ `${rainHash}
+vec3 rainRipples(vec3 p, float scale) {
+  if (uStorm.x==0. || p.z>230.) return vec3(0.);
+  vec2 grid = (p.xz+vec2(uRainOrigin,0.))*scale;
+  vec2 cell = floor(grid);
+  cell.x = mod(cell.x,4096.*scale);
+  float clock = uStorm.w+2.*fract(dot(cell,vec2(.618,.414)));
+  vec3 key = rainKey(vec3(cell,mod(floor(clock*.5),256.)));
+  float age = mod(clock,2.)-.5*fract(key.z*23.);
+  vec2 offset = fract(grid)-mix(vec2(.28),vec2(.72),key.xy);
+  float radius = length(offset);
+  float ring = abs(radius-age*(.15+.057*key.z));
+  float pixel = clamp(fwidth(radius)*.48,.005,.08);
+  float wave = (1.-smoothstep(.007,.007+pixel,ring))*smoothstep(0.,.14,age)
+    *(1.-smoothstep(.26,.58+.60*key.z,age))*(1.-smoothstep(.023,.08,pixel));
+  return uStorm.x*wave*(1.-smoothstep(90.,230.,p.z))*mix(.19,.115,uSun.w)*(uColor[6]+.25);
 }
 `
 
@@ -655,7 +788,7 @@ void main() {
 `
 
 // 低い構えで線路の陰に隠れる光は、見えている路肩にも落とす。
-export const terrainFragment = /* glsl */ `${header}${frame}${shadows}${riverLight}${seaUniform}
+export const terrainFragment = /* glsl */ `${header}${frame}${shadows}${riverLight}${seaUniform}${rainRipples}
 in vec3 vPosition;
 in vec4 vLand;
 in vec2 vRelief;
@@ -735,9 +868,7 @@ float seaGlint(vec2 position, float footprint) {
   // 区画ごとに点灯の時刻をずらし、次の点は別の場所に出す。
   float time = uSea.y+4.*fract(dot(cell,vec2(.618,.414)));
   float cycle = mod(floor(time*.25),350.);
-  vec3 key = fract(vec3(cell,cycle)*vec3(.1031,.1030,.0973)+uWeather.z);
-  key += dot(key,key.yxz+33.33);
-  key = fract((key.xxy+key.yzz)*key.zyx);
+  vec3 key = rainKey(vec3(cell,cycle));
   float age = mod(time,4.);
   float life = mix(.5,1.45,key.z);
   float light = smoothstep(0.,.16,age)*(1.-smoothstep(.24,life,age))*step(.61,fract(key.z*15.71));
@@ -788,7 +919,7 @@ void main() {
     float shallow = 1.-smoothstep(0.,bankWidth+9.,channel);
     vec3 tint = max(vec3(0.),uColor[1]-water)*vec3(.24,.42,.18)
       + water*vec3(.040,.093,-.018);
-    painted = applyHaze(water+tint*shallow*mix(1.,.42,uSun.w),p,uv);
+    painted = applyHaze(water+tint*shallow*mix(1.,.42,uSun.w)+rainRipples(p,.25),p,uv);
   }
   if (!inlet && (coast < 6. || u <= 7.)) {
     vec3 n = normalize(uGroundShadows>0. ? vSlopeNormal : groundNormal);
@@ -934,7 +1065,9 @@ void main() {
       vec3 sky = mix(skyAir(uv,0.,facing),inlandMist(),(1.-coastal)*(1.-.82*uSun.w));
       water = mix(water,sky,vSeaSky.a*openWater);
     }
-    if (uWeather.y>0.) water = mix(water,mist(uv),haze(p)*uWeather.y*.7);
+    if (uWeather.y+uStorm.y>0.)
+      water = mix(water,mist(uv),haze(p)*(.7*uWeather.y+.42*uStorm.y));
+    water += rainRipples(p,.125);
     painted = mix(painted,water,seaCover);
   }
   // 内陸で遠くの海面が見える角度でも、その手前から同じ霞につなぐ。
@@ -1152,7 +1285,7 @@ void main() {
   if (billboard) {
     float size = kind==M_eventGlow
       ? aScale.x * (uScreen.z/1280.) * mix(.77,1.,1.-smoothstep(.015,.065,uClock)) : aScale.x;
-    size *= 1.+.30*uWeather.y;
+    size *= 1.+.30*uWeather.y+.14*uStorm.x*smoothstep(.25,.75,uSun.w);
     vec2 stretch = vec2(1.,kind==M_eventGlow ? aScale.y : 1.);
     gl_Position.xy += aPosition.xz*stretch*(2.*size/uScreen.zw)*gl_Position.w;
   }
@@ -1160,7 +1293,7 @@ void main() {
 `
 
 // 宵の壁は通常の霞へ溶かし、窓明かりには霞を弱くかける。
-export const objectFragment = /* glsl */ `${header}${frame}${heightGrid}${shadows}${materials}${riverLight}
+export const objectFragment = /* glsl */ `${header}${frame}${heightGrid}${shadows}${materials}${riverLight}${rainRipples}
 in vec3 vPosition;
 in vec3 vLocal;
 in vec3 vNormal;
@@ -1198,7 +1331,7 @@ vec3 rimLight(vec3 base, vec3 p, vec3 local, vec3 n, bool leaves, bool roof) {
   float px = cssGradient(toEdge);
   float band = 1.-smoothstep(.45*px,1.65*px,toEdge);
   float up = smoothstep(.08,.48,n.y);
-  return mix(base,uColor[3],.68*band*up*behind*facing*duskLight());
+  return mix(base,uColor[3],.68*band*up*behind*facing*duskLight()*(1.-uStorm.y));
 }
 
 float square(vec2 p, vec2 center, vec2 halfSize) {
@@ -1429,7 +1562,7 @@ void main() {
     painted *= 1.+${glColor(color.train[4])}*windowSpill(p,n,24.);
   if (kind==M_wetField) {
     vec2 ripple = p.xz*vec2(.031,.15);
-    painted = mix(painted,mix(uColor[5],uColor[1],.5)*(.83+.027*sin(ripple.x+ripple.y+uWave.x)),
+    painted = mix(painted,mix(uColor[5],uColor[1],.5)*(.83+.027*sin(ripple.x+ripple.y+uWave.x))+rainRipples(p,.25),
       .64-uSun.w*.28);
   }
   if (kind==M_rice)

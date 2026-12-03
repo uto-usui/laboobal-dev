@@ -22,6 +22,7 @@ import {
 import {
   color,
   DAY_DISTANCE,
+  lightAt,
   smooth,
   timeOfDay,
 } from '../src/demos/nagame-train/palette.ts'
@@ -66,6 +67,7 @@ import { Stance } from '../src/demos/nagame-train/stance.ts'
 import { View } from '../src/demos/nagame-train/view.ts'
 import {
   cloudAt,
+  rainbowLight,
   weatherAt,
   WEATHER_DISTANCE,
   weatherEdge,
@@ -1202,9 +1204,11 @@ console.log(
   `出来事の終わりから次まで最短 ${shortest.toFixed(2)} 秒、流れ星 最短 ${meteorGap.toFixed(2)} 秒、連続 ${repeated} 回（直前2つ以内 ${repeatedWithinTwo} 回）、重なり ${overlap}、強い瞬間 最大 ${(strongestShare * 100).toFixed(2)}%`,
 )
 
-const weights = new Float32Array(2)
-const repeatWeights = new Float32Array(2)
-const weatherShares = new Uint32Array(3)
+const weights = new Float32Array(7)
+const repeatWeights = new Float32Array(7)
+const weatherShares = new Uint32Array(4)
+const weatherSun = new Float32Array(5)
+const unusedColors = new Float32Array(0)
 const regionalGreens = [
   color.grass,
   color.grassShade,
@@ -1225,6 +1229,14 @@ let shortestTransition = Infinity
 let longestTransition = 0
 let shortestWeatherMean = Infinity
 let longestWeatherMean = 0
+let showers = 0
+let shortestShower = Infinity
+let longestShower = 0
+let showerDistance = 0
+let eligibleRainbows = 0
+let rainbows = 0
+let lowestRainbowSun = Infinity
+let highestRainbowSun = 0
 let pairChecks = 0
 let regionalRoofs = 0
 let substitutions = 0
@@ -1235,27 +1247,67 @@ for (const seed of seeds) {
   const generator = new SectionGenerator(route)
   for (const s of [-300, 0, 150, 300]) {
     weatherAt(seed, s, undefined, 0, weights)
-    assert.deepEqual(Array.from(weights), [0, 0])
+    assert.ok(weights.every((weight) => weight === 0))
+    weatherAt(seed, s, undefined, 4, weights)
+    assert.equal(weights[2], 0)
   }
+  let rainingSince
+  let wasRainbow = false
+  let wasEligible = false
   for (let s = 0; s < length; s += 15) {
     weatherAt(seed, s, undefined, 0, weights)
-    const [cloud, fog] = weights
+    const [cloud, fog, rain, , rainbow] = weights
     const clear = 1 - cloud - fog
     assert.ok(clear >= -1e-7)
-    weatherShares[fog > Math.max(clear, cloud) ? 2 : cloud > clear ? 1 : 0]++
+    weatherShares[
+      rain > 0 ? 3 : fog > Math.max(clear, cloud) ? 2 : cloud > clear ? 1 : 0
+    ]++
+    if (rain > 0) rainingSince ??= s
+    else if (rainingSince !== undefined) {
+      const meters = s - rainingSince
+      shortestShower = Math.min(shortestShower, meters / 15)
+      longestShower = Math.max(longestShower, meters / 11)
+      showerDistance += meters
+      showers++
+      rainingSince = undefined
+    }
+    const phase = eventPhase(s)
     if (fog > 0) {
-      const phase = eventPhase(s)
       assert.ok(phase > 0.92 || phase < 0.17, `朝霧が出る時刻 ${phase}`)
     }
+    weatherAt(seed, s, undefined, 0, repeatWeights, false, true)
+    const window = repeatWeights[4]
+    if (window > 0) {
+      assert.equal(rain, 0)
+      lightAt(phase, unusedColors, weatherSun, unusedColors, unusedColors)
+    }
+    const eligible = window > 0 && rainbowLight(weatherSun) > 0
+    const visible = eligible && rainbow > 0
+    if (eligible && !wasEligible) eligibleRainbows++
+    if (visible) {
+      if (!wasRainbow) rainbows++
+      const degrees = (Math.asin(weatherSun[1]) * 180) / Math.PI
+      assert.ok(degrees <= 42 && phase < timeOfDay.evening)
+      lowestRainbowSun = Math.min(lowestRainbowSun, degrees)
+      highestRainbowSun = Math.max(highestRainbowSun, degrees)
+    }
+    wasEligible = eligible
+    wasRainbow = visible
     weatherSamples++
   }
 
   for (let block = 1; block * WEATHER_DISTANCE < length; block++) {
     const first = weatherEdge(seed, block, false)
     const after = weatherEdge(seed, block + 1, false)
-    const average = (after - first) / (2 * EVENT_SPEED)
-    shortestWeatherMean = Math.min(shortestWeatherMean, average)
-    longestWeatherMean = Math.max(longestWeatherMean, average)
+    // 晴れ、薄い雲、雨を一巡すると、天気の境を三つ通る。
+    shortestWeatherMean = Math.min(
+      shortestWeatherMean,
+      (after - first) / (3 * 15),
+    )
+    longestWeatherMean = Math.max(
+      longestWeatherMean,
+      (after - first) / (3 * 11),
+    )
     for (const cloud of [false, true]) {
       const meters = weatherTransition(seed, block, cloud)
       shortestTransition = Math.min(shortestTransition, meters / 15)
@@ -1274,7 +1326,8 @@ for (const seed of seeds) {
         weatherAt(seed, t + offset, undefined, 0, repeatWeights)
         if (
           Math.abs(weights[0] - repeatWeights[0]) > 0.05 ||
-          Math.abs(weights[1] - repeatWeights[1]) > 0.05
+          Math.abs(weights[1] - repeatWeights[1]) > 0.05 ||
+          Math.abs(weights[2] - repeatWeights[2]) > 0.05
         ) {
           distinct = true
           break
@@ -1345,13 +1398,18 @@ for (const seed of seeds) {
 }
 assert.notEqual(roofIndex(0.65, -1), roofIndex(0.65, 1))
 assert.notEqual(houseType(0.5, -1), houseType(0.5, 1))
-for (const [i, target] of [0.6, 0.3, 0.1].entries())
+for (const [i, target] of [0.55, 0.25, 0.08, 0.12].entries())
   assert.ok(Math.abs(weatherShares[i] / weatherSamples - target) < 0.015)
 assert.ok(shortestTransition >= 60 && longestTransition <= 90)
 assert.ok(shortestWeatherMean >= 5 * 60 && longestWeatherMean <= 9 * 60)
+assert.ok(shortestShower >= 60 && longestShower <= 180)
+assert.ok(Math.abs(rainbows / eligibleRainbows - 0.5) < 0.08)
 assert.ok(bays > 100 && totals[CLOUD] > 0 && substitutions > 0)
 console.log(
-  `天気 1000 km × ${seeds.length} 種、晴れ・薄い雲・朝霧 ${Array.from(weatherShares, (n) => ((100 * n) / weatherSamples).toFixed(2)).join(' / ')}%、平均間隔 ${(shortestWeatherMean / 60).toFixed(2)}〜${(longestWeatherMean / 60).toFixed(2)}分、移り変わり ${shortestTransition.toFixed(2)}〜${longestTransition.toFixed(2)}秒（${transitionCount} 件）`,
+  `天気 1000 km × ${seeds.length} 種、晴れ・薄い雲・朝霧・にわか雨 ${Array.from(weatherShares, (n) => ((100 * n) / weatherSamples).toFixed(2)).join(' / ')}%、平均間隔 ${(shortestWeatherMean / 60).toFixed(2)}〜${(longestWeatherMean / 60).toFixed(2)}分、移り変わり ${shortestTransition.toFixed(2)}〜${longestTransition.toFixed(2)}秒（${transitionCount} 件）`,
+)
+console.log(
+  `にわか雨 ${showers} 回、1 回 ${shortestShower.toFixed(1)}〜${longestShower.toFixed(1)} 秒（巡航 15 m/s で平均 ${(showerDistance / showers / 15).toFixed(1)} 秒）、虹 ${rainbows} 回 / 条件に合う雨上がり ${eligibleRainbows} 回、太陽高度 ${lowestRainbowSun.toFixed(2)}〜${highestRainbowSun.toFixed(2)}°`,
 )
 console.log(
   `一日と天気、1時間以内の照合 ${pairChecks} 件で繰り返し0。地方の章境 ${(Math.ceil(length / REGION_DISTANCE) - 1) * seeds.length} 件、緑 最大 ${widestHue.toFixed(2)}°、屋根 ${regionalRoofs} 軒 × 5 編成でアクセントの重複0（黄から明灰 ${substitutions} 軒）。入り江のカーブ ${bays} 件`,
