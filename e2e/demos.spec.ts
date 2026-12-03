@@ -184,6 +184,42 @@ for (const demo of demos) {
 
     await interact(page, demo)
 
+    if (demo.slug === 'nagame-train') {
+      // GPU のないブラウザでは 1 回のクリックに数秒かかり、音の検査を足すと 30 秒を超える。
+      test.setTimeout(60_000)
+      const music = page.getByRole('button', { name: '音楽', exact: true })
+      const effects = page.getByRole('button', { name: '効果音', exact: true })
+      // 入れた状態で始まり、上の interact のクリックで鳴り始めている。
+      await expect(music).toHaveAttribute('aria-pressed', 'true')
+      await expect(effects).toHaveAttribute('aria-pressed', 'true')
+      await effects.click()
+      await expect(effects).toHaveAttribute('aria-pressed', 'false')
+      await expect(music).toHaveAttribute('aria-pressed', 'true')
+      await page.waitForTimeout(2000)
+      await music.press('Space')
+      await expect(music).toHaveAttribute('aria-pressed', 'false')
+      await effects.press('Space')
+      await expect(effects).toHaveAttribute('aria-pressed', 'true')
+      await expect(music).toHaveAttribute('aria-pressed', 'false')
+      expect(errors).toEqual([])
+
+      await page.setViewportSize({ width: 320, height: 500 })
+      const controls = await page
+        .locator('.train-controls button')
+        .evaluateAll((buttons) =>
+          buttons.map((button) => {
+            const { left, right, top } = button.getBoundingClientRect()
+            return { left, right, top }
+          }),
+        )
+      expect(controls).toHaveLength(3)
+      for (const [i, { left, right, top }] of controls.entries()) {
+        expect(left).toBeGreaterThanOrEqual(controls[i - 1]?.right ?? 0)
+        expect(right).toBeLessThanOrEqual(320)
+        expect(top).toBe(controls[0].top)
+      }
+    }
+
     // 開いたまま縮めても、横にはみ出さない
     await page.setViewportSize({ width: 800, height: 500 })
     await page.waitForTimeout(500)

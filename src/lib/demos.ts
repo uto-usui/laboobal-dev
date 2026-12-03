@@ -41,10 +41,12 @@ export type Tag = (typeof TAGS)[number]
 /**
  * tech に使える言葉。何で作ったか
  * - js はライブラリを使わずに DOM を動かすもの。css は CSS が動きの主役のもの
+ * - webgl は three を使わず WebGL を直に書いたもの
  * - locomotive-scroll は中で Lenis を動かしている
  */
 export const TECH = [
   'three',
+  'webgl',
   'glsl',
   'webgpu',
   'wgsl',

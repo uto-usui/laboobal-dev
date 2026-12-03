@@ -1,0 +1,112 @@
+<button
+  class="view"
+  type="button"
+  aria-label="電車のながめ。押した場所に風を起こす"
+>
+  <canvas aria-hidden="true"></canvas>
+</button>
+<div class="train-settings" data-capture-hide>
+  <div class="train-controls">
+    <button class="train-sound" type="button" aria-pressed="true">
+      <span aria-hidden="true">♪</span>
+      音楽
+    </button>
+    <button class="train-sound" type="button" aria-pressed="true">
+      <span aria-hidden="true">≋</span>
+      効果音
+    </button>
+    <button
+      class="train-settings-toggle"
+      type="button"
+      aria-controls="train-settings-panel"
+      aria-expanded="false"
+    >
+      設定
+    </button>
+  </div>
+  <div id="train-settings-panel" hidden></div>
+</div>
+
+<script>
+  import './main'
+</script>
+
+<style>
+  .view,
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    touch-action: pan-y;
+  }
+
+  .view {
+    position: absolute;
+    inset: 0;
+    padding: 0;
+    border: 0;
+    background: linear-gradient(#6f86b4, #f2b78f 42%, #a9c48a 68%);
+  }
+
+  .train-settings {
+    position: fixed;
+    top: 0;
+    right: 15px;
+    z-index: 1001;
+    display: grid;
+    justify-items: end;
+    max-width: calc(100% - 30px);
+    max-height: calc(100% - 50px);
+    overflow: auto;
+  }
+
+  :global(body:has(.info-panel:not([hidden]))) .train-settings {
+    visibility: hidden;
+  }
+
+  .train-controls {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 2px;
+  }
+
+  .train-controls button {
+    height: 25px;
+    padding: 0 8px 0 4px;
+    border: 0;
+    background: #111;
+    color: #ebebeb;
+    white-space: nowrap;
+    font:
+      600 11px / 1 system-ui,
+      sans-serif;
+    cursor: pointer;
+  }
+
+  .train-sound[aria-pressed="false"] span {
+    opacity: 0.55;
+    text-decoration: line-through;
+  }
+
+  .train-settings-toggle::before {
+    content: "▸ ";
+  }
+
+  .train-settings-toggle[aria-expanded="true"]::before {
+    content: "▾ ";
+  }
+
+  #train-settings-panel {
+    max-width: 100%;
+  }
+
+  #train-settings-panel :global(.lil-root > .lil-title) {
+    display: none;
+  }
+
+  .view:focus-visible {
+    outline: 2px solid #fff1dc;
+    outline-offset: -5px;
+  }
+</style>
