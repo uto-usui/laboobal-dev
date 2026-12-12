@@ -1,10 +1,17 @@
 <canvas
   class="stage"
-  aria-label="おもちゃの街。ドラッグか矢印キー、WASDで歩きます。"
+  aria-label="おもちゃの街。ドラッグか矢印キー、WASDで歩きます。スペースキーでジャンプします。"
   tabindex="0"
 ></canvas>
 <p class="demo-hint" data-capture-hide>ドラッグか矢印キーで歩く</p>
 
+<button type="button" class="audio" aria-pressed="true" data-capture-hide>
+  効果音
+</button>
+<button type="button" class="jump" data-capture-hide>
+  <span aria-hidden="true">↑</span>
+  ジャンプ
+</button>
 <script>
   import './main'
 </script>
@@ -35,6 +42,50 @@
     background: #fffcf0e8;
     border-radius: 20px;
     padding: 8px 14px;
+  }
+  button {
+    position: absolute;
+    border: 0;
+    background: #fffdf1ee;
+    border-radius: 24px;
+    color: #303451;
+    font:
+      600 12px / 1 system-ui,
+      sans-serif;
+    cursor: pointer;
+    box-shadow: 0 2px 0 #4f40542e;
+    touch-action: manipulation;
+    user-select: none;
+  }
+  .audio {
+    top: 14px;
+    right: 16px;
+    padding: 10px 14px;
+  }
+  .audio::before {
+    content: "♪";
+    margin-right: 5px;
+    color: #087f6e;
+  }
+  .audio[aria-pressed="false"] {
+    color: #696674;
+    text-decoration: line-through;
+  }
+  .jump {
+    bottom: max(18px, env(safe-area-inset-bottom));
+    left: 16px;
+    padding: 12px 17px;
+  }
+  .jump span {
+    font-size: 16px;
+  }
+  button:active {
+    transform: translateY(2px);
+    box-shadow: none;
+  }
+  :global(body:has(.info-panel:not([hidden]))) button,
+  :global(body:has(.info-panel:not([hidden]))) .demo-hint {
+    visibility: hidden;
   }
   @media (pointer: coarse) {
     .demo-hint {

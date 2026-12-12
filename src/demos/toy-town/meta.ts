@@ -13,7 +13,7 @@ export default defineDemo({
   created: '2026-12-12',
   added: '2026-12-12',
   description:
-    'ドラッグや矢印キーで、ボールを蹴りながらどこまでも続くおもちゃの街を歩く。',
+    'ドラッグや矢印キーでおもちゃの街を歩き、ボールを蹴ったりスペースキーでジャンプしたりする。',
   tags: ['3d', 'drag', 'physics', 'random'],
   tech: ['three'],
 })

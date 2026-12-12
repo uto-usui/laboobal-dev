@@ -1,5 +1,6 @@
 import { Vector2 } from 'three'
-import { damp } from '../../shared/math'
+import { damp, clamp } from '../../shared/math'
+import type { Play } from './sound'
 import type { Models } from './models'
 
 export class Walker {
@@ -9,38 +10,96 @@ export class Walker {
   stride = 0
   swing = 0
 
+  height = 0
+  rise = 0
+  squash = 0
+  spring = 0
+  landed = true
+  speed = 0
+  play: Play = () => {}
+
+  jump(boost = false) {
+    if (!this.landed && !boost) return
+    this.rise = boost ? 12 : 8.8
+    this.landed = false
+    this.spring = -1.7
+    this.play(boost ? 'spring' : 'jump')
+  }
+
+  fall(dt: number, floor: number) {
+    this.rise -= dt * 21
+    this.height += this.rise * dt
+    if (this.height <= floor) {
+      if (!this.landed) {
+        this.spring = -Math.min(4, Math.abs(this.rise) * 0.39)
+        this.play('land')
+      }
+      this.height = floor
+      this.rise = 0
+      this.landed = true
+    } else this.landed = false
+    this.spring -= dt * (this.squash * 270 + this.spring * 17)
+    this.squash += dt * this.spring
+  }
+
   pose(dt: number, motion: Vector2, reduced: boolean) {
     const distance = motion.length()
     if (distance > 0.00001) {
       const turn = Math.atan2(motion.x, motion.y) - this.angle
       this.angle += damp(0, Math.atan2(Math.sin(turn), Math.cos(turn)), 21, dt)
-      this.stride += (distance * Math.PI) / 0.92
+      if (this.landed) {
+        const last = Math.floor(this.stride)
+        this.stride += distance / 0.78
+        if (Math.floor(this.stride) !== last) this.play('step')
+      }
     }
-    this.swing = damp(this.swing, Math.min(1, distance / (dt || 1) / 3), 18, dt)
+    const speed = distance / (dt || 1)
+    if (!reduced && this.landed)
+      this.spring -= 0.25 * Math.abs(speed - this.speed)
+    this.speed = speed
+    this.swing = damp(this.swing, Math.min(1, speed * 2.5), 22, dt)
     if (this.swing < 0.001 || reduced) this.swing = 0
   }
 
   draw({ at, place, contact }: Models) {
     const { position: p, angle, stride, swing } = this
-    const step = Math.sin(stride) * swing
-    const bounce = Math.abs(Math.cos(stride)) * 0.08 * swing
+    const phase = stride % 1
+    const side = Math.floor(stride) % 2 ? 1 : -1
+    const step = this.landed ? side * (1 - 2 * phase) * swing : 0.67
+    const bounce = Math.sin(phase * Math.PI) * 0.083 * swing
+    const scale = 1 + clamp(this.squash, -0.15, 0.08)
     const red = 0xfc3127
     const blue = 0x2458b9
     const skin = 0xffb677
     const brown = 0x432638
     const cream = 0xfff5de
     at(p.x, 0, p.y, angle)
-    contact(0, 0, 1.1, 0.84)
+    const shadow = 1 / (1 + 0.26 * this.height)
+    contact(
+      0,
+      0,
+      1.1 * shadow,
+      0.84 * shadow,
+      this.landed ? this.height + 0.035 : 0.035,
+    )
+    at(p.x, this.height, p.y, angle, scale)
     for (const s of [-1, 1]) {
-      const lift = 0.18 * Math.max(0, s * Math.cos(stride)) * swing
+      // 接地している靴を、体が進んだ距離だけ後ろに送る。
+      const lift = this.landed
+        ? s === side
+          ? 0
+          : 0.19 * Math.sin(phase * Math.PI) * swing
+        : s > 0
+          ? 0.14
+          : 0.045
       place(
         'tube',
         blue,
         0.16 * s,
         0.39 + lift / 2,
-        step * s * 0.14,
+        step * s * 0.171,
         0.24,
-        0.48,
+        0.48 + bounce,
         0.26,
         -step * s * 0.63,
       )
@@ -49,13 +108,13 @@ export class Walker {
         brown,
         0.16 * s,
         0.135 + lift,
-        step * s * 0.3 + 0.055,
+        step * s * 0.39 + 0.055,
         0.32,
         0.28,
         0.48,
       )
     }
-    at(p.x, bounce, p.y, angle)
+    at(p.x, this.height + bounce, p.y, angle, scale)
     place('egg', cream, 0, 0.92, 0, 0.74, 0.78, 0.57)
     place('egg', blue, 0, 0.71, 0, 0.77, 0.59, 0.63)
     place('egg', 0xffa313, 0, 0.94, -0.33, 0.68, 0.74, 0.38)

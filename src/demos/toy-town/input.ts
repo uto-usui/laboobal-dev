@@ -4,7 +4,11 @@ import { touchGate } from '../../shared/touch'
 import { onRunningChange } from '../../shared/visibility'
 import { heading, elevation } from './street'
 
-export function controls(canvas: HTMLCanvasElement) {
+export function controls(
+  canvas: HTMLCanvasElement,
+  unlock: () => void,
+  jump: () => void,
+) {
   touchGate(canvas)
   const keys = new Set<string>()
   // 仮想キーボードなどで物理キーの位置が届かないときはキー名を使う。
@@ -28,6 +32,7 @@ export function controls(canvas: HTMLCanvasElement) {
   canvas.addEventListener('blur', reset)
   canvas.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || id !== undefined) return
+    unlock()
     canvas.focus({ preventScroll: true })
     id = e.pointerId
     canvas.setPointerCapture(id)
@@ -45,6 +50,20 @@ export function controls(canvas: HTMLCanvasElement) {
       if (e.pointerId === id) release()
     })
   }
+  const jumpButton = document.querySelector<HTMLButtonElement>('.jump')!
+  jumpButton.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return
+    e.preventDefault()
+    unlock()
+    jump()
+  })
+  jumpButton.addEventListener('click', (e) => {
+    if (!e.detail) {
+      unlock()
+      jump()
+    }
+    canvas.focus({ preventScroll: true })
+  })
   window.addEventListener('keydown', (e) => {
     if (e.altKey || e.metaKey || e.ctrlKey || e.isComposing) return
     if (
@@ -52,9 +71,18 @@ export function controls(canvas: HTMLCanvasElement) {
       !(window === window.top && e.target === document.body)
     )
       return
+    if (e.code === 'Space' || e.key === ' ') {
+      e.preventDefault()
+      if (!e.repeat) {
+        unlock()
+        jump()
+      }
+      return
+    }
     const code = keyCode(e)
     if (!/^(Arrow(Up|Left|Down|Right)|Key[WASD])$/.test(code)) return
     e.preventDefault()
+    if (!e.repeat) unlock()
     keys.add(code)
   })
   window.addEventListener('keyup', (e) => keys.delete(keyCode(e)))

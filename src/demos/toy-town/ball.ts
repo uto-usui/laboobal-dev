@@ -10,6 +10,7 @@ const panels = [0xff5a32, 0xfffbdb, 0x227be1, 0xfffbdb, 0xffbc11, 0xfffbdb]
 const radius = 0.42
 
 export class Ball {
+  enabled = true
   position = new Vector2()
   velocity = new Vector2()
   orientation = new Quaternion()
@@ -27,16 +28,23 @@ export class Ball {
     this.height = this.rise = 0
   }
 
-  update(dt: number, town: Town, player: Vector2) {
+  update(dt: number, town: Town, player: Vector2, feet = 0) {
+    if (!this.enabled) return
     const p = this.position
     const v = this.velocity
     const distance = normal.subVectors(p, player).length()
-    if (distance < 0.84 && distance > 0 && this.height < 1) {
+    if (
+      distance < 0.84 &&
+      distance > 0 &&
+      this.height < feet + 1 &&
+      feet < this.height + 0.84
+    ) {
       normal.divideScalar(distance)
       p.addScaledVector(normal, 0.84 - distance)
       if (v.dot(normal) < 4.8) {
         v.addScaledVector(normal, 7.8 - v.dot(normal))
         this.rise = 3.8
+        town.play('kick')
       }
     }
     if (!v.lengthSq() && !this.rise) return
@@ -49,6 +57,7 @@ export class Ball {
     p.addScaledVector(v, dt)
     before.copy(p)
     town.move(p, radius)
+    town.bumpBall(p, radius, this.height)
     normal.subVectors(p, before).normalize()
     if (v.dot(normal) < 0) v.addScaledVector(normal, -1.74 * v.dot(normal))
     axis.set(v.y, 0, -v.x).normalize()
@@ -59,6 +68,7 @@ export class Ball {
   }
 
   draw(m: Models) {
+    if (!this.enabled) return
     const { x, y: z } = this.position
     m.at(x, 0, z)
     m.contact(0, 0, 0.87, 0.86)

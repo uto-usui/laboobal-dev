@@ -9,6 +9,7 @@ import { skipOnCi } from './meta'
 
 // ひとりでに動き続けるデモ。動きを減らす設定では止まった絵になる
 const AUTOPLAY = [
+  'toy-town',
   'amoeba',
   'blob',
   'blobradius',

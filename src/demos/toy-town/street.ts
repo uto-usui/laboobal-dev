@@ -1,108 +1,167 @@
 import type { Vector2 } from 'three'
 import { clamp, damp } from '../../shared/math'
 import type { Models } from './models'
+import { shop } from './shops'
+import { park, tree, planter, postbox } from './garden'
+import { fixtures, hasPost } from './fixtures'
+import { toys, drawToy } from './toys'
+import { neighbor, drawNeighbor } from './neighbors'
 
 export const heading = Math.atan(0.5)
 export const elevation = Math.PI / 4
-
 export const size = 14
-const white = 0xfff5dc
-const dark = 0x344964
-const glass = 0x477494
-const colors = [0xff6054, 0x29baa6, 0xffb62f, 0x5686ec, 0xe577ad]
 
-export function plan(i: number, j: number) {
-  let n = Math.imul(i, 73856093) ^ Math.imul(j, 19349663)
+const shops = [
+  'bread',
+  'flowers',
+  'books',
+  'coffee',
+  'donut',
+  'ice',
+  'market',
+  'fountain',
+  'carousel',
+] as const
+export type Kind = (typeof shops)[number]
+const palettes = [
+  [0xff5243, 0x00b89b, 0xffa718, 0x4184d7],
+  [0x1fb9bf, 0x3579e2, 0x98cb45, 0xff997c],
+  [0xffae22, 0xfc7244, 0xf35a85, 0x6b75bb],
+  [0xc58be7, 0x7e84f1, 0xff87ac, 0x1dbf8a],
+]
+const paving = [0xffdcad, 0xffd8bc, 0xffe6b4, 0xffdfce]
+
+function seed(i: number, j: number) {
+  let n = Math.imul(i, 73856093) ^ Math.imul(j, 19349663) ^ 0x2a452bc3
   n = Math.imul(n ^ (n >>> 16), 0x45d9f3b)
-  n = (n ^ (n >>> 16)) >>> 0
-  const bakery = i === -1 && j === -1
-  const park = !bakery && ((i === 0 && j === -1) || n % 5 === 2)
+  return (n ^ (n >>> 16)) >>> 0
+}
+
+// 交差点の四隅を決め、あとは区画ごとの種と、少し広い範囲で共有する配色で変化をつける。
+export function plan(i: number, j: number) {
+  const n = seed(i, j)
+  const district = seed(Math.floor(i / 4), Math.floor(j / 4)) % 4
+  const first = i === -1 && j === -1
+  let kind: Kind = shops[n % shops.length]
+  if (first) kind = 'bread'
+  if (i === 0 && j === -1) kind = 'fountain'
+  if (i === -1 && j === 0) kind = 'donut'
+  if (i === 0 && j === 0) kind = 'coffee'
+  if (i === 1 && j === -1) kind = 'flowers'
+  if (i === 1 && j === 0) kind = 'market'
+  if (i === -1 && j === -2) kind = 'books'
+  if (i === 0 && j === -2) kind = 'ice'
+  if (i === -2 && j === -1) kind = 'carousel'
+  const accent = first ? 0xff503e : palettes[district][(n >>> 6) % 4]
+  const round = kind === 'donut' || kind === 'ice'
+  const garden = kind === 'fountain' || kind === 'carousel'
+  const height = {
+    bread: 3.25,
+    books: 5.45,
+    flowers: 3.2,
+    coffee: 4.6,
+    ice: 3.25,
+    donut: 2.85,
+    market: 2.45,
+    carousel: 2.3,
+    fountain: 1.65,
+  }[kind]
+  const width = kind === 'books' ? 1.95 : kind === 'market' ? 2.1 : 2.9
   return {
     i,
     j,
-    park,
-    accent: bakery ? colors[0] : colors[(n >>> 4) % colors.length],
-    height: bakery ? 3.3 : 2.7 + (n % 4) * 0.48,
-    bakery: bakery || n % 3 === 1,
+    n,
+    kind,
+    accent,
+    round,
+    garden,
+    height,
+    width,
+    district,
+    fixtures: fixtures(kind, n, width),
+    toys: toys(i, j, n),
+    animal: garden || first || n % 4 === 1 ? neighbor(!garden, n) : undefined,
+    active: false,
+    spin: 0,
+    burst: 0,
+    jet: 0,
+    turn: 0,
     scale: 1,
+    treeX: garden ? -3.45 : 3.94,
+    treeZ: garden ? -2.9 : 2.87,
   }
 }
 export type Block = ReturnType<typeof plan> & { x: number; z: number }
 
-// 目の高さからカメラへ伸びる線が壁を通る手前で、建物を低くする。
 function roof(block: Block, p: Vector2) {
   const x = block.x - p.x
   const z = block.z - p.y
+  const w = block.width + 0.4
   const near = Math.max(
-    (x - 3.3) / Math.sin(heading),
-    (z - 3.15) / Math.cos(heading),
+    (x - w) / Math.sin(heading),
+    (z - 3.2) / Math.cos(heading),
   )
   const far = Math.min(
-    (x + 3.3) / Math.sin(heading),
+    (x + w) / Math.sin(heading),
     (z + 3.15) / Math.cos(heading),
   )
-  if (near > far || far < 0) return 1
+  // カメラ側の外壁沿いを歩くときは、足元にかすめるだけで屋根を下げない。
+  if (near > far || far < 0.65) return 1
   return clamp(
-    (0.28 + Math.max(0, near) * Math.tan(elevation)) / (block.height + 1.45),
-    0.08,
+    (0.73 + Math.max(0, near) * Math.tan(elevation)) / (block.height + 1.65),
+    0.14,
     1,
   )
 }
 
-function shop(m: Models, b: Block) {
-  const { place, at } = m
-  const { height: h, accent: c } = b
-  at(b.x, 0, b.z, 0, b.scale)
-  place('box', b.bakery ? 0xffda85 : 0xffefcd, 0, h / 2, 0, 5.8, h, 5.35)
-  place('box', c, 0, h, 0, 6.09, 0.33, 5.64)
-  place('box', white, 0, h + 0.19, 0, 5.78, 0.09, 5.33)
-  place('box', dark, -1.65, 1.08, 2.68, 1.29, 2.16, 0.09)
-  place('box', glass, -1.65, 1.32, 2.74, 1.07, 1.43, 0.05)
-  place('egg', 0xffba27, -1.2, 0.96, 2.8, 0.14, 0.14, 0.14)
-  for (let i = 0; i < 3; i++) {
-    place('box', glass, -0.37 + i * 1.09, 1.35, 2.7, 0.97, 1.36, 0.08)
-    place('box', glass, 2.92, 1.39, i * 1.46 - 1.46, 0.08, 1.43, 1.2)
-  }
-  place('box', c, 0.73, 0.62, 2.78, 3.39, 0.18, 0.34)
-  for (let i = -5; i <= 5; i++) {
-    const stripe = i % 2 ? c : white
-    place('box', stripe, i * 0.48, 2.39, 3.04, 0.48, 0.135, 1, 0.35)
-    place('box', stripe, i * 0.48, 2.137, 3.493, 0.48, 0.23, 0.11)
-  }
-  if (b.bakery) {
-    place('egg', 0xc46221, 0, h + 0.67, 1.44, 3.12, 1.28, 1.38, 0, 0.13, 0.18)
-    for (let i = -1; i <= 1; i++)
-      place(
-        'egg',
-        0xffda89,
-        i * 0.64,
-        h + 1.286 + i * 0.121 - Math.abs(i) * 0.06,
-        1.48,
-        0.2,
-        0.17,
-        0.72,
-        0,
-        0.42,
-        0.19,
-      )
-  }
-}
-
-function tree({ place, contact }: Models, x: number, z: number, s: number) {
-  contact(x, z, 1.4 * s, 1.35 * s)
-  place('tube', 0xa06145, x, 0.81 * s, z, 0.29 * s, 1.63 * s, 0.29 * s)
+function ground({ place, at }: Models, b: Block) {
+  at(b.x, 0, b.z)
+  place('slab', 0xe89b74, 0, -0.11, 0, 11.24, 0.16, 11.24)
+  place('slab', 0xfff2d8, 0, -0.045, 0, 11.18, 0.075, 11.18)
   place(
-    'leaf',
-    0x3eb783,
-    x,
-    2.05 * s,
-    z,
-    2.21 * s,
-    2.48 * s,
-    2.13 * s,
-    0.38,
-    0.18,
+    'slab',
+    b.garden ? 0x9bd96b : paving[b.district],
+    0,
+    -0.017,
+    0,
+    10.62,
+    0.034,
+    10.62,
   )
+  // 交差点の二辺に横断歩道を置き、残りは石畳を見せる。
+  for (let i = -1; i <= 1; i++) {
+    place('box', 0xfff9e3, -7 + 0.81 * i, -0.059, 4.13, 0.49, 0.018, 1.37)
+    place('box', 0xfff9e3, 4.13, -0.059, -7 + 0.81 * i, 1.37, 0.018, 0.49)
+    place(
+      'box',
+      0xffd8ab,
+      -7 + 0.8 * i,
+      -0.063,
+      -7,
+      0.53,
+      0.01,
+      0.53,
+      0,
+      Math.PI / 4,
+    )
+  }
+  for (let i = -3; i <= 3; i++) {
+    place('box', 0xf5c1a1, i * 1.4, -0.005, 5.43, 0.038, 0.009, 0.26)
+    place('box', 0xf5c1a1, 5.43, -0.005, i * 1.4, 0.26, 0.009, 0.038)
+  }
+  if (b.garden) {
+    place('tube', 0xffdfae, 0, 0.005, 0, 7.75, 0.015, 7.75)
+    for (let i = 0; i < 3; i++) {
+      place('slab', 0xffedc6, -4.08 - i * 0.49, 0.01, 0, 0.41, 0.026, 1.36)
+      place('slab', 0xffedc6, 0, 0.01, 4.08 + i * 0.49, 1.36, 0.026, 0.41)
+    }
+  } else {
+    for (let i = 0; i < 12; i++) {
+      const x = ((b.n >> (i % 4)) & 1) + 2.5 * Math.floor(i / 4) - 3.1
+      const z = 3.33 + (i % 4) * 0.47
+      place('box', i % 3 ? 0xffebc1 : 0xfbc496, x, 0.008, z, 0.79, 0.012, 0.36)
+    }
+  }
 }
 
 export function drawBlock(
@@ -111,27 +170,23 @@ export function drawBlock(
   p: Vector2,
   dt: number,
   reduced: boolean,
+  time: number,
 ) {
-  const { place, at } = m
-  at(b.x, 0, b.z)
-  place('box', 0xf7dbb0, 0, -0.105, 0, 9.6, 0.21, 9.6)
-  for (let i = -2; i <= 2; i++) {
-    place('box', white, -7 + 0.74 * i, -0.058, 3.94, 0.43, 0.015, 1.24)
-    place('box', white, 3.94, -0.058, -7 + 0.74 * i, 1.24, 0.015, 0.43)
+  ground(m, b)
+  drawNeighbor(m, b, time, reduced)
+  for (const toy of b.toys) drawToy(m, b, toy)
+  tree(m, b, p, b.treeX, b.treeZ, b.garden ? 1.2 : 0.9)
+  if (b.garden) {
+    park(m, b, p)
+    return
   }
-  for (let i = -1; i <= 1; i++) {
-    place('box', white, -7, -0.058, i * 1.55 - 0.62, 0.08, 0.015, 0.85)
-    place('box', white, i * 1.55 - 0.62, -0.058, -7, 0.85, 0.015, 0.08)
-  }
-  if (b.park) {
-    place('box', 0x9bd881, 0, 0.02, 0, 7.77, 0.06, 7.77)
-    tree(m, -1, -1, 1.33)
-    tree(m, 2, 1, 0.93)
-    tree(m, -2.57, 2, 1.04)
-  } else {
-    tree(m, 3.83, 3, 0.74)
-    const height = roof(b, p)
-    b.scale = reduced ? height : damp(b.scale, height, 18, dt)
-    shop(m, b)
-  }
+  tree(m, b, p, -3.93, -2.51, 1.14)
+  if (hasPost(b.kind, b.n)) postbox(m, b.x - 3.83, b.z + 3.95)
+  planter(m, b.x + 2.52, b.z + 3.2, b.accent)
+  const height = roof(b, p)
+  b.scale = reduced ? height : damp(b.scale, height, 18, dt)
+  m.at(b.x, 0, b.z)
+  m.contact(0, 0, b.width * 2.9, 7.5)
+  m.at(b.x, 0, b.z, 0, b.scale)
+  shop(m, b)
 }
