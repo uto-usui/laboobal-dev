@@ -5,7 +5,7 @@ import type { Play } from './sound'
 import type { Town } from './town'
 
 type ToyKind = 'cone' | 'parcel' | 'pin' | 'sign' | 'mat'
-function toy(kind: ToyKind, x: number, z: number) {
+export function toy(kind: ToyKind, x: number, z: number) {
   return {
     kind,
     x,
@@ -22,28 +22,6 @@ function toy(kind: ToyKind, x: number, z: number) {
 }
 export type Toy = ReturnType<typeof toy>
 
-export function toys(i: number, j: number, n: number) {
-  const items: Toy[] = []
-  const opening = i === -1 && j === -1
-  if (opening || n % 3 === 0) items.push(toy('sign', 4.42, 4.36))
-  if ((i === -1 && j === 0) || n % 7 === 2) items.push(toy('mat', 4.1, -4.26))
-  const kind = opening
-    ? 0
-    : i === 0 && j === -1
-      ? 1
-      : i === 0 && j === 0
-        ? 2
-        : (n >>> 9) % 6
-  if (kind === 0)
-    for (let k = 0; k < 3; k++) items.push(toy('cone', 4.8, -1.86 + k * 0.96))
-  if (kind === 1)
-    for (let k = 0; k < 3; k++)
-      items.push(toy('pin', k === 1 ? -3.9 : -4.64, -0.96 + (k - 1) * 0.52))
-  if (kind === 2)
-    for (let k = 0; k < 2; k++)
-      items.push(toy('parcel', -1.21 + k * 0.97, -4.36 + 0.32 * k))
-  return items
-}
 const here = new Vector2()
 const axis = new Vector3()
 const tilt = new Quaternion()

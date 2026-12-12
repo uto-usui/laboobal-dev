@@ -36,6 +36,14 @@ function softShadow() {
 
 // どの形も幅・高さ・奥行きが 1。置くときに仕上がりの大きさを渡す。
 const shapes = {
+  gable: new T.ExtrudeGeometry(
+    new T.Shape([
+      new T.Vector2(-0.5, 0),
+      new T.Vector2(0, 1),
+      new T.Vector2(0.5, 0),
+    ]),
+    { depth: 1, bevelEnabled: false },
+  ).center(),
   bevel: new RoundedBoxGeometry(1, 1, 1, 1, 0.1),
   slab: paver(),
   ring: new T.TorusGeometry(0.34, 0.16, 8, 24),
@@ -43,6 +51,7 @@ const shapes = {
   point: new T.ConeGeometry(0.5, 1, 12),
   box: new T.BoxGeometry(),
   egg: new T.SphereGeometry(0.5, 12, 8),
+  canopy: new T.DodecahedronGeometry(0.5, 0),
   leaf: new T.DodecahedronGeometry(0.5, 0),
   tube: new T.CylinderGeometry(0.5, 0.5, 1, 12),
   panel: new T.SphereGeometry(0.5, 3, 10, 0, Math.PI / 3),
@@ -63,6 +72,7 @@ export function models(scene: T.Scene) {
   const batches = new Map<Shape, T.InstancedMesh>()
   for (const [name, geometry] of Object.entries(shapes)) {
     const shadow = name === 'shade'
+    const faded = name === 'canopy'
     const gradient = name === 'bevel' || name === 'leaf' || name === 'tube'
     if (gradient) {
       // 下端だけわずかに青い陰を含ませ、同じ色の面が重なっても輪郭を読めるようにする。
@@ -76,11 +86,21 @@ export function models(scene: T.Scene) {
     }
     const mesh = new T.InstancedMesh(
       geometry,
-      shadow ? shade : gradient ? tinted : surface,
+      faded
+        ? new T.MeshLambertMaterial({
+            opacity: 0.21,
+            transparent: true,
+            depthWrite: false,
+          })
+        : shadow
+          ? shade
+          : gradient
+            ? tinted
+            : surface,
       name === 'box' ? 4400 : 1200,
     )
     mesh.frustumCulled = false
-    mesh.castShadow = !shadow
+    mesh.castShadow = !shadow && !faded
     mesh.receiveShadow = !shadow
     mesh.count = 0
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
@@ -117,6 +137,10 @@ export function models(scene: T.Scene) {
     root.elements[5] = height
   }
   const turn = new T.Matrix4()
+  const factor = new T.Vector3()
+  function stretch(x: number, y: number, z: number) {
+    root.scale(factor.set(x, y, z))
+  }
   function rotate(q: T.Quaternion) {
     root.multiply(turn.makeRotationFromQuaternion(q))
   }
@@ -138,6 +162,6 @@ export function models(scene: T.Scene) {
       }
     }
   }
-  return { at, rotate, place, contact, start, finish }
+  return { at, stretch, rotate, place, contact, start, finish }
 }
 export type Models = ReturnType<typeof models>

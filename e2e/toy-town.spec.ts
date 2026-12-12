@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { Vector2 } from 'three'
-import { size } from '../src/demos/toy-town/street'
+import { size, layout } from '../src/demos/toy-town/lanes'
+import { plan } from '../src/demos/toy-town/district'
 import { Walker } from '../src/demos/toy-town/walker'
 import { Town } from '../src/demos/toy-town/town'
 
@@ -38,12 +39,12 @@ test('toy-town は遠くから引き返すと同じ街に戻る', () => {
   })
 })
 
-test('toy-town でパン屋の壁に当たったボールが跳ね返って止まる', () => {
+test('toy-town でカフェの壁に当たったボールが跳ね返って止まる', () => {
   const town = new Town()
-  const player = new Vector2(-7, -2)
+  const player = new Vector2(-5.56, -3.8)
   town.rebase(player, player.clone())
   const ball = town.balls.find((b) => b.enabled)!
-  ball.reset(-7, -2.8)
+  ball.reset(-5.56, -4.6)
   ball.update(1 / 60, town, player)
   expect(ball.velocity.y).toBeLessThan(0)
   expect(ball.height).toBeGreaterThan(0)
@@ -62,7 +63,7 @@ test('toy-town のジャンプは着地まで連続で出せず、低いベン�
   town.rebase(p, p.clone())
   const cues: string[] = []
   player.play = (cue) => cues.push(cue)
-  p.set(7, -9.54)
+  p.set(6.25, -10.69)
   player.jump()
   for (let i = 0; i < 70; i++) {
     if (i === 12) player.jump()
@@ -86,7 +87,7 @@ test('toy-town ではマットを離れるまで再び跳ねず、標識は揺�
   town.update(p, 0, 1 / 60, false)
   expect(town.launch).toBe(false)
   const sign = town.blocks
-    .find((b) => b.kind === 'bread' && b.i === -1 && b.j === -1)!
+    .find((b) => b.first)!
     .toys.find((t) => t.kind === 'sign')!
   p.set(-2.08, -2.64)
   town.update(p, 0, 1 / 60, false)
@@ -100,13 +101,10 @@ test('toy-town の犬と鳥は動きを減らすとその場で止まる', () =>
   const town = new Town()
   const p = new Vector2()
   town.rebase(p, p.clone())
-  for (const [x, z] of [
-    [-7, -2.6],
-    [3.6, -5.49],
-  ]) {
-    p.set(x, z)
-    const a = town.blocks.find((b) => b.j === -1 && b.i === (x < 0 ? -1 : 0))!
-      .animal!
+  for (const i of [0, 1]) {
+    const block = town.blocks.find((b) => b.i === i && b.j === 0)!
+    const a = block.animal!
+    p.set(block.x + a.homeX + a.x - 1, block.z + a.homeZ + a.z)
     const start = { ...a }
     town.neighbors(p, 0.1, false)
     expect(a.near).toBe(true)
@@ -115,4 +113,59 @@ test('toy-town の犬と鳥は動きを減らすとその場で止まる', () =>
     town.neighbors(p, 0.1, true)
     expect(a).toEqual(snapshot)
   }
+})
+
+test('toy-town は境界で道と両岸の位置がつながる', () => {
+  let error = 0
+  for (let x = -10; x <= 10; x++)
+    for (let z = -8; z <= 8; z++) {
+      const b = layout(x, z)
+      const east = layout(x + 1, z),
+        south = layout(x, z + 1)
+      const delta = Math.abs(
+        b.lanes[0].points.at(-1)!.z - east.lanes[0].points[0].z,
+      )
+      error = Math.max(error, delta)
+      if (b.canal) {
+        for (const k of [1, 2])
+          error = Math.max(
+            error,
+            Math.abs(b.lanes[k].points.at(-1)!.x - south.lanes[k].points[0].x),
+          )
+      } else
+        error = Math.max(
+          error,
+          Math.abs(b.lanes[2].points[0].x - south.lanes[1].points[0].x),
+        )
+    }
+  expect(error).toBeLessThan(0.00001)
+})
+
+test('toy-town は隣り合う地区をまたいでも同じ家や遊び道具を近くに並べない', () => {
+  const seen = new Map<string, Vector2[]>()
+  function check(key: string, x: number, z: number, min: number) {
+    const p = new Vector2(x, z)
+    const other = seen.get(key) ?? []
+    for (const v of other)
+      if (v.distanceTo(p) < min)
+        throw new Error(`${key} at ${v.toArray()} and ${p.toArray()}`)
+    other.push(p)
+    seen.set(key, other)
+  }
+  for (let i = -10; i <= 10; i++)
+    for (let j = -6; j <= 6; j++) {
+      const b = plan(i, j)
+      const x = i * size,
+        z = j * size
+      if (b.ball) check('ball', x + b.xBall, z + b.zBall, 100)
+      if (b.animal?.dog)
+        check('dog', x + b.animal.homeX, z + b.animal.homeZ, 60)
+      if (b.showFeature)
+        check(b.kind, x + b.px, z + b.pz, b.kind === 'tower' ? 220 : 60)
+      for (const h of b.houses) {
+        const key = `house-${h.form}-${h.roof}`
+        check(key, x + h.x, z + h.z, 24)
+        check(`${key}-${h.trim}`, x + h.x, z + h.z, 90)
+      }
+    }
 })

@@ -1,60 +1,60 @@
 import type { Vector2 } from 'three'
-import { clamp } from '../../shared/math'
 import type { Models } from './models'
-import type { Block } from './street'
+import type { Block, Tree } from './district'
 
-export function tree(
-  m: Models,
-  b: Block,
-  p: Vector2,
-  x: number,
-  z: number,
-  s: number,
-) {
-  const { at, place, contact } = m
-  const dx = b.x + x - p.x
-  const dz = b.z + z - p.y
-  const depth = dx * 0.447 + dz * 0.894
-  const side = Math.abs(dx * 0.894 - dz * 0.447)
-  // 木の後ろに回ったときだけ樹冠を小さくし、赤い帽子が見えるようにする。
-  const k = clamp(
-    Math.max((side - s * 0.82) * 2, (depth - 2.3 * s) * 1.6, -depth * 2),
-    0.14,
-    1,
+export function tree(m: Models, b: Block, p: Vector2, t: Tree) {
+  const x = b.x + t.x,
+    z = b.z + t.z
+  const depth = (x - p.x) * 0.447 + (z - p.y) * 0.894
+  const side = Math.abs((x - p.x) * 0.894 - (z - p.y) * 0.447)
+  const sway = Math.sin(t.shake * 11) * t.shake * 0.21
+  const height = t.h * (t.kind === 1 ? 1.29 : 1)
+  const width = t.kind === 0 ? 2.56 : t.kind === 1 ? 1.57 : 3.43
+  const length = t.kind === 1 ? height * 0.8 : t.kind === 0 ? 2.63 : 1.68
+  const hidden = side < width / 2 + 0.38 && depth > 0 && depth < height + 0.35
+  m.at(x, 0, z)
+  m.contact(0, 0, 1.96, 1.64, 0.025)
+  m.place(
+    'tube',
+    0x915c40,
+    0,
+    (height - length / 2) / 2,
+    0,
+    0.33,
+    height - length / 2,
+    0.33,
   )
-  at(b.x + x, 0, b.z + z)
-  contact(0, 0, 1.75 * s, 1.6 * s, 0.019)
-  const t = k * s
-  place('tube', 0x995737, 0, 0.84 * t, 0, 0.36 * s, 1.68 * t, 0.36 * s)
-  const green = (b.n >> 5) % 2 ? 0x37bd83 : 0x67c658
-  place('leaf', green, 0, 2.26 * t, 0, 2.37 * t, 2.69 * t, 2.37 * t, 0.32, 0.16)
-  place(
-    'leaf',
-    0x45b673,
-    -0.62 * t,
-    1.91 * t,
-    0.25 * t,
-    1.58 * t,
-    1.59 * t,
-    1.41 * t,
+  m.place(
+    hidden ? 'canopy' : 'leaf',
+    [0x6eb764, 0x318867, 0x419774][t.kind],
+    sway,
+    height - length / 2,
+    0,
+    width,
+    length,
+    width,
+    0,
+    0.4,
+    -sway * 0.61,
   )
-  place(
-    'leaf',
-    0x8dd64d,
-    0.52 * t,
-    2.07 * t,
-    0.41 * t,
-    1.44 * t,
-    1.81 * t,
-    1.55 * t,
-  )
-  if (b.n % 3)
-    for (const [u, v, w] of [
-      [0.22, 2.31, 1.06],
-      [-0.46, 2.87, 0.65],
-      [1, 2.57, 0.37],
-    ])
-      place('leaf', 0xff9b18, u * t, v * t, w * t, 0.36 * t, 0.37 * t, 0.35 * t)
+  if (t.shake > 0) {
+    for (let k = 0; k < 3; k++) {
+      const u = 1 - t.shake
+      m.place(
+        'leaf',
+        k ? 0x92b94e : 0xf2973a,
+        Math.sin(k * 2 + u * 3),
+        0.1 + (height - length * 0.65) * (1 - u * u),
+        Math.cos(k * 2) + u,
+        0.2 * t.shake + 0.07,
+        0.07,
+        0.26,
+        0,
+        u * 7,
+        k + u * 5,
+      )
+    }
+  }
 }
 
 export function postbox(m: Models, x: number, z: number) {
@@ -67,26 +67,7 @@ export function postbox(m: Models, x: number, z: number) {
   m.place('box', 0xffedcc, 0, 1.21, 0.431, 0.32, 0.19, 0.04)
 }
 
-export function planter(m: Models, x: number, z: number, c: number) {
-  m.at(x, 0, z)
-  m.contact(0, 0, 1.1, 1.1)
-  m.place('tube', 0xd96c48, 0, 0.25, 0, 0.72, 0.5, 0.72)
-  m.place('tube', 0xf69a75, 0, 0.49, 0, 0.83, 0.16, 0.83)
-  m.place('leaf', 0x37ac70, 0, 0.74, 0, 1, 0.75, 1)
-  for (let i = -1; i <= 1; i++)
-    m.place(
-      'leaf',
-      i ? c : 0xffefb2,
-      i * 0.29,
-      1 - Math.abs(i) * 0.09,
-      0.13 - i * 0.1,
-      0.38,
-      0.38,
-      0.38,
-    )
-}
-
-function bench({ place }: Models) {
+export function bench({ place }: Models) {
   for (const s of [-1, 1]) {
     place('box', 0x414158, s * 1.01, 0.33, 0, 0.16, 0.61, 0.83)
     place('box', 0x414158, s * 1.01, 0.9, -0.32, 0.12, 0.93, 0.14)
@@ -171,28 +152,16 @@ function spinner({ place }: Models) {
   }
 }
 
-export function park(m: Models, b: Block, p: Vector2) {
-  tree(m, b, p, 3.57, 2.94, 1.08)
-  tree(m, b, p, 2.87, -3.68, 0.87)
-  m.at(b.x, 0, b.z - 3.11)
-  m.contact(0, 0, 2.68, 1.11, 0.024)
+export function park(m: Models, b: Block) {
+  const x = b.x + b.px,
+    z = b.z + b.pz
+  m.at(x, 0, z)
+  m.place('tube', 0xffe1b2, 0, -0.011, 0, 8.64, 0.042, 8.64)
+  m.at(x, 0, z - 3.11)
+  m.contact(0, 0, 2.68, 1.11, 0.029)
   bench(m)
-  for (let k = -2; k <= 2; k++) {
-    m.at(b.x - 3.42 + k * 0.47, 0, b.z + 3.41 + 0.23 * (k % 2))
-    m.place('leaf', 0x42b971, 0, 0.32, 0, 0.92, 0.75, 0.95)
-    m.place(
-      'leaf',
-      k % 2 ? 0xfffaec : 0xff8272,
-      0,
-      0.61,
-      0.18,
-      0.35,
-      0.35,
-      0.35,
-    )
-  }
-  m.at(b.x, 0, b.z, b.turn)
-  m.contact(0, 0, 4.83, 4.83, 0.021)
+  m.at(x, 0, z, b.turn)
+  m.contact(0, 0, 4.83, 4.83, 0.024)
   if (b.kind === 'fountain') fountain(m, b.jet, b.burst)
   else spinner(m)
 }

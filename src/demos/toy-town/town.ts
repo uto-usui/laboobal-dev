@@ -1,8 +1,8 @@
 import { Vector2 } from 'three'
-import { clamp } from '../../shared/math'
 import { Ball } from './ball'
-import { type Block, plan, size } from './street'
-import { distance } from './fixtures'
+import { type Block, plan } from './district'
+import { half, shore, size } from './lanes'
+import { distance, gap } from './fixtures'
 import { strike, tumble } from './toys'
 import { visit } from './neighbors'
 import type { Play } from './sound'
@@ -56,8 +56,8 @@ export class Town {
         // 負の街区番号も 0〜3 になるよう下位 2 ビットを取る。
         const slot = (i & 3) * 4 + (j & 3)
         const block = this.blocks[slot]
-        const localX = (x + 0.5) * size
-        const localZ = (z + 0.5) * size
+        const localX = x * size
+        const localZ = z * size
         if (block) {
           if (block.i !== i || block.j !== j) Object.assign(block, plan(i, j))
           block.x = localX
@@ -65,12 +65,11 @@ export class Town {
         } else {
           this.blocks[slot] = { ...plan(i, j), x: localX, z: localZ }
         }
-        // ボールは交差点のそばに置く。見える範囲は人から最大でも約 18。
-        // 遠くへ蹴ったときは画面を出た後に次の交差点へ回す。
         const ball = this.balls[slot]
-        const bx = x * size + 0.51
-        const bz = (z + 1) * size - 2.04
-        const enabled = (i === 0 && j === -1) || this.blocks[slot].n % 5 === 0
+        const tile = this.blocks[slot]
+        const bx = localX + tile.xBall
+        const bz = localZ + tile.zBall
+        const enabled = tile.ball
         if (!ball) {
           this.balls[slot] = new Ball(bx, bz)
           this.balls[slot].enabled = enabled
@@ -94,19 +93,33 @@ export class Town {
 
   move(p: Vector2, r: number, feet = 0) {
     for (const b of this.blocks) {
-      if (Math.abs(p.x - b.x) > 6 || Math.abs(p.y - b.z) > 6) continue
+      if (Math.abs(p.x - b.x) > half + 1 || Math.abs(p.y - b.z) > half + 1)
+        continue
+      const localZ = p.y - b.z
+      if (
+        b.canal &&
+        Math.abs(localZ) <= half &&
+        Math.abs(localZ - b.middle) > 1.68 - r
+      ) {
+        const bank = b.x + shore(b, localZ)
+        const side = p.x - bank
+        if (Math.abs(side) < 3.96 + r) {
+          if (Math.abs(side) < 3.87)
+            p.y = b.z + b.middle + Math.sign(localZ - b.middle) * (1.68 - r)
+          else p.x = bank + Math.sign(side) * (3.96 + r)
+        }
+      }
       for (const s of b.fixtures) {
         if (feet >= s.top - 0.001) continue
-        const x = p.x - b.x - s.x
-        const z = p.y - b.z - s.z
-        this.push(p, x - clamp(x, -s.w, s.w), z - clamp(z, -s.d, s.d), r + s.r)
+        const delta = gap(s, p.x - b.x, p.y - b.z)
+        this.push(p, delta.x, delta.z, r + s.r)
       }
       const a = b.animal
       if (a && feet < (a.dog ? 1.42 : 0.79) && a.flight < 0.71)
         this.push(
           p,
-          p.x - b.x - a.x,
-          p.y - b.z - a.z,
+          p.x - b.x - a.homeX - a.x,
+          p.y - b.z - a.homeZ - a.z,
           r + (a.dog ? 0.42 : 0.27),
         )
     }
@@ -117,7 +130,13 @@ export class Town {
     for (const b of this.blocks) {
       const x = p.x - b.x,
         z = p.y - b.z
-      if (Math.abs(x) > 6 || Math.abs(z) > 6) continue
+      if (Math.abs(x) > half + 1 || Math.abs(z) > half + 1) continue
+      if (
+        b.canal &&
+        Math.abs(x - b.bridge) < 4.9 &&
+        Math.abs(z - b.middle) < 1.74
+      )
+        height = Math.max(height, 0.18)
       for (const s of b.fixtures)
         if (s.top <= feet + 0.001 && distance(s, x, z) < 0.38)
           height = Math.max(height, s.top)
@@ -129,7 +148,7 @@ export class Town {
     for (const b of this.blocks) {
       const x = p.x - b.x,
         z = p.y - b.z
-      if (Math.abs(x) > 9 || Math.abs(z) > 9) continue
+      if (Math.abs(x) > half + 1 || Math.abs(z) > half + 1) continue
       for (const t of b.toys) {
         if (Math.hypot(x - t.x, z - t.z) > 1) continue
         const radius = strike(t, x, z, r, feet, this.play, false)
@@ -144,7 +163,18 @@ export class Town {
     for (const b of this.blocks) {
       const x = p.x - b.x,
         z = p.y - b.z
-      const d = Math.hypot(x, z)
+      const u = x - b.px,
+        v = z - b.pz
+      const d = Math.hypot(u, v)
+      for (const tree of b.trees) {
+        const hit = Math.hypot(x - tree.x, z - tree.z) < 0.64
+        if (hit && !tree.hit && !reduced) tree.shake = 1
+        tree.hit = hit
+        if (tree.shake > 0) {
+          tree.shake = reduced ? 0 : Math.max(0, tree.shake - dt / 1.15)
+          this.moving = true
+        }
+      }
       if (b.garden) {
         const active = d < 3.35
         if (active && !b.active) {
@@ -161,8 +191,8 @@ export class Town {
         } else if (b.spin > 0.01) {
           const angle = b.spin * dt
           if (Math.abs(feet - 0.57) < 0.01 && d < 2.3) {
-            p.x = b.x + x * Math.cos(angle) + z * Math.sin(angle)
-            p.y = b.z + z * Math.cos(angle) - x * Math.sin(angle)
+            p.x = b.x + b.px + u * Math.cos(angle) + v * Math.sin(angle)
+            p.y = b.z + b.pz + v * Math.cos(angle) - u * Math.sin(angle)
           }
           b.turn += angle
           b.spin *= Math.exp(-1.4 * dt)
@@ -198,7 +228,11 @@ export class Town {
     if (!reduced) this.time += dt
     let changed = false
     for (const b of this.blocks) {
-      if (Math.abs(b.x - p.x) > 18 || Math.abs(b.z - p.y) > 18) continue
+      if (
+        !b.animal ||
+        Math.hypot(b.x + b.animal.homeX - p.x, b.z + b.animal.homeZ - p.y) > 23
+      )
+        continue
       if (visit(b, p, this.time, dt, reduced, this.play)) changed = true
     }
     return changed

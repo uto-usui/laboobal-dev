@@ -4,11 +4,14 @@ import type { Block } from './street'
 import type { Models } from './models'
 import type { Play } from './sound'
 
-export function neighbor(dog: boolean, n: number) {
+export function neighbor(dog: boolean, n: number, canal: boolean) {
   return {
     dog,
-    x: dog ? -1.15 : -3.42,
-    z: dog ? 4.48 : 1.51,
+    species: canal && !dog ? 2 : (n >>> 8) % (dog ? 3 : 2),
+    homeX: 0,
+    homeZ: 0,
+    x: dog ? -1.15 : 0,
+    z: 0,
     phase: n % 5,
     near: false,
     turn: 0,
@@ -27,8 +30,8 @@ export function visit(
 ) {
   const a = b.animal
   if (!a) return false
-  const dx = p.x - b.x - a.x,
-    dz = p.y - b.z - a.z
+  const dx = p.x - b.x - a.homeX - a.x,
+    dz = p.y - b.z - a.homeZ - a.z
   const d = Math.hypot(dx, dz)
   const near = d < (a.near ? 3.1 : 2.45)
   if (near && !a.near) play(a.dog ? 'bark' : 'chirp')
@@ -42,13 +45,13 @@ export function visit(
       ? dx > 0
         ? -1.91
         : 1.75
-      : 1.84 * Math.sin(time * 0.91 + a.phase)
+      : 1.84 * Math.sin(time * [1.08, 0.86, 0.65][a.species] + a.phase)
     a.x = damp(a.x, target, near ? 2 : 3, dt)
-    a.pace += Math.abs(before - a.x) * 6
+    a.pace += Math.abs(before - a.x) * [7, 9, 4][a.species]
   } else {
     a.flight = damp(a.flight, near ? 1 : 0, near ? 6 : 2.8, dt)
     if (a.flight < 0.001) a.flight = 0
-    a.z = 1.51 + 0.72 * a.flight
+    a.z = 0.72 * a.flight
   }
   const angle = near
     ? Math.atan2(dx, dz)
@@ -69,14 +72,19 @@ export function drawNeighbor(
   const a = b.animal
   if (!a) return
   const { at, place, contact } = m
-  const x = b.x + a.x,
-    z = b.z + a.z
+  const x = b.x + a.homeX + a.x,
+    z = b.z + a.homeZ + a.z
   at(x, 0, z, a.turn)
   contact(0, 0, 0.91, 1.24, 0.023)
   const dark = 0x422d37
   const white = 0xfff7de
   if (a.dog) {
-    const fur = 0xd5803b
+    const fur = [0xd5803b, 0x514049, 0xffedcd][a.species]
+    m.stretch(
+      [0.95, 0.93, 1.24][a.species],
+      [0.95, 0.72, 1.24][a.species],
+      [0.95, 1.29, 1.29][a.species],
+    )
     const step = reduced ? 0 : Math.sin(a.pace)
     place('egg', fur, 0, 0.54, 0, 0.66, 0.61, 1.02)
     place('tube', 0xf0452f, 0, 0.73, 0.31, 0.61, 0.16, 0.63)
@@ -85,13 +93,13 @@ export function drawNeighbor(
     place('egg', dark, 0, 0.98, 0.82, 0.16, 0.12, 0.13)
     for (const s of [-1, 1]) {
       place(
-        'point',
-        fur,
-        0.26 * s,
-        1.32,
+        a.species === 0 ? 'point' : 'egg',
+        a.species === 2 ? 0xbc7750 : fur,
+        (a.species ? 0.36 : 0.26) * s,
+        a.species ? 1.04 : 1.32,
         0.32,
         0.35,
-        0.41,
+        a.species ? 0.59 : 0.41,
         0.32,
         0,
         0,
@@ -111,35 +119,60 @@ export function drawNeighbor(
         )
     }
     const wag = reduced ? 0 : Math.sin(time * (a.near ? 19 : 6))
-    place(
-      'egg',
-      white,
-      wag * 0.16,
-      0.73,
-      -0.49,
-      0.22,
-      0.57,
-      0.23,
-      -0.62,
-      0,
-      -wag * 0.56,
-    )
+    if (!a.species)
+      place(
+        'ring',
+        fur,
+        wag * 0.08,
+        0.77,
+        -0.55,
+        0.47,
+        0.46,
+        0.48,
+        0,
+        Math.PI / 2,
+      )
+    else
+      place(
+        'egg',
+        white,
+        wag * 0.16,
+        0.73,
+        -0.49,
+        0.22,
+        a.species === 2 ? 0.93 : 0.57,
+        0.23,
+        -0.62,
+        0,
+        -wag * 0.56,
+      )
   } else {
     const f = a.flight
-    at(x, 2.8 * f, z, a.turn)
+    at(x, [2.1, 2.65, 3.42][a.species] * f, z, a.turn)
+    const scale = [0.78, 1.05, 1.34][a.species]
+    m.stretch(scale, scale, scale)
     place('egg', white, 0, 0.28, 0, 0.57, 0.57, 0.75)
-    place('egg', 0x5386c9, 0, 0.54, 0.17, 0.53, 0.49, 0.48)
+    place(
+      'egg',
+      [0x935c39, 0x5386c9, white][a.species],
+      0,
+      0.54,
+      0.17,
+      0.53,
+      0.49,
+      0.48,
+    )
     place('point', 0xffb225, 0, 0.49, 0.47, 0.23, 0.32, 0.26, Math.PI / 2)
     for (const s of [-1, 1]) {
       place('egg', dark, s * 0.14, 0.57, 0.35, 0.078, 0.082, 0.08)
-      const flap = reduced ? 0 : Math.sin(time * 22) * f
+      const flap = reduced ? 0 : Math.sin(time * [27, 20, 9][a.species]) * f
       place(
         'egg',
-        0x4477c6,
+        [0xb57548, 0x4477c6, 0xd6e9eb][a.species],
         (0.26 + 0.22 * f) * s,
         0.3 + 0.26 * flap,
         -0.07,
-        0.21 + 0.64 * f,
+        0.21 + (a.species === 2 ? 1.22 : 0.64) * f,
         0.24,
         0.54,
         0,

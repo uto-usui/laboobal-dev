@@ -55,6 +55,14 @@ function run(renderer: T.WebGLRenderer) {
     dirty = true
   })
   const p = player.position
+  if (import.meta.env.DEV && location.search.includes('walk-inspect')) {
+    const q = new URLSearchParams(location.search)
+    if (q.has('x') && q.has('z')) {
+      const x = Number(q.get('x')),
+        z = Number(q.get('z'))
+      if (Math.abs(x) < 1e8 && Math.abs(z) < 1e8) p.set(x, z)
+    }
+  }
   const focus = p.clone()
   const look = new T.Vector3()
   const motion = new T.Vector2()
@@ -129,7 +137,7 @@ function run(renderer: T.WebGLRenderer) {
     light.position.copy(light.target.position).add(sun)
     art.start()
     art.at(0, 0, 0)
-    art.place('box', 0xc9bdba, 0, -0.27, 0, 75, 0.4, 75)
+    art.place('box', 0xffe3b9, 0, -0.26, 0, 100, 0.4, 100)
     for (const block of town.blocks) {
       // 画面外の街区も、屋根と影が見える距離までは残す。
       const x = block.x - focus.x,
@@ -138,9 +146,9 @@ function run(renderer: T.WebGLRenderer) {
       const depth =
         (x * Math.sin(heading) + z * Math.cos(heading)) * Math.sin(elevation)
       if (
-        Math.abs(across) > camera.right + 10 ||
-        depth > camera.top + 10 ||
-        depth < camera.bottom - 8
+        Math.abs(across) > camera.right + 28 ||
+        depth > camera.top + 28 ||
+        depth < camera.bottom - 23
       )
         continue
       drawBlock(art, block, p, dt, reduced, town.time)
@@ -159,6 +167,15 @@ function run(renderer: T.WebGLRenderer) {
         origin: town.origin.toArray(),
         height: player.height,
         landed: player.landed,
+        lanes: town.blocks.map((b) => ({
+          i: b.i,
+          j: b.j,
+          road: b.lanes[0].points,
+          water: b.canal,
+          kind: b.kind,
+          features: [b.post, b.ball, b.animal?.species, b.beach, b.showFeature],
+          homes: b.houses.map((h) => [h.form, h.roof, h.trim]),
+        })),
         blocks: town.blocks.map((b) => [b.x, b.z, b.kind, b.jet, b.turn]),
         toys: town.blocks.flatMap((b) =>
           b.toys.map((t) => [t.kind, b.x + t.x, b.z + t.z, t.angle]),
