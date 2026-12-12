@@ -7,6 +7,9 @@ import { heading, elevation } from './street'
 export function controls(canvas: HTMLCanvasElement) {
   touchGate(canvas)
   const keys = new Set<string>()
+  // 仮想キーボードなどで物理キーの位置が届かないときはキー名を使う。
+  const keyCode = ({ code, key }: KeyboardEvent) =>
+    code || (/^[wasd]$/i.test(key) ? `Key${key.toUpperCase()}` : key)
   const drag = new Vector2()
   const down = new Vector2()
   let id: number | undefined
@@ -49,11 +52,12 @@ export function controls(canvas: HTMLCanvasElement) {
       !(window === window.top && e.target === document.body)
     )
       return
-    if (!/^(Arrow(Up|Left|Down|Right)|Key[WASD])$/.test(e.code)) return
+    const code = keyCode(e)
+    if (!/^(Arrow(Up|Left|Down|Right)|Key[WASD])$/.test(code)) return
     e.preventDefault()
-    keys.add(e.code)
+    keys.add(code)
   })
-  window.addEventListener('keyup', (e) => keys.delete(e.code))
+  window.addEventListener('keyup', (e) => keys.delete(keyCode(e)))
   const held = (arrow: string, key: string) =>
     Number(keys.has(`Arrow${arrow}`) || keys.has(`Key${key}`))
   const direction = new Vector2()
