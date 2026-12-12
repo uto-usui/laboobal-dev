@@ -134,6 +134,7 @@ test.describe('指でのスクロールを奪わない', () => {
 
   const HOST = '/__touch-host__'
   const DRAG = [
+    'toy-town',
     'drag-pinch-simple',
     'drag-pinch-friction',
     'drag-pinch-lines',

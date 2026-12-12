@@ -1,0 +1,44 @@
+<canvas
+  class="stage"
+  aria-label="おもちゃの街。ドラッグか矢印キー、WASDで歩きます。"
+  tabindex="0"
+></canvas>
+<p class="demo-hint" data-capture-hide>ドラッグか矢印キーで歩く</p>
+
+<script>
+  import './main'
+</script>
+
+<style>
+  canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    background: #b3d6ce;
+    touch-action: pan-y;
+    cursor: grab;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  canvas:active {
+    cursor: grabbing;
+  }
+  canvas:focus-visible {
+    outline: 3px solid #233971;
+    outline-offset: -3px;
+  }
+  .demo-hint {
+    pointer-events: none;
+    color: #33324a;
+    font-weight: 600;
+    background: #fffcf0e8;
+    border-radius: 20px;
+    padding: 8px 14px;
+  }
+  @media (pointer: coarse) {
+    .demo-hint {
+      display: none;
+    }
+  }
+</style>
