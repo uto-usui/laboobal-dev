@@ -9,6 +9,7 @@ import { skipOnCi } from './meta'
 
 // ひとりでに動き続けるデモ。動きを減らす設定では止まった絵になる
 const AUTOPLAY = [
+  'toy-town',
   'amoeba',
   'blob',
   'blobradius',
@@ -134,6 +135,7 @@ test.describe('指でのスクロールを奪わない', () => {
 
   const HOST = '/__touch-host__'
   const DRAG = [
+    'toy-town',
     'drag-pinch-simple',
     'drag-pinch-friction',
     'drag-pinch-lines',

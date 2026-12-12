@@ -26,6 +26,27 @@ const LENGTH = 3600
 // poster: 'late' は、切り出しの終わりの 0.4 秒前のコマにする。描き足していくデモで、始めのコマではほとんど何も映らないため。
 // poster に数を書くと、切り出しの始めからその秒数のコマにする
 const TUNE = {
+  // ボールを蹴ってから、交差点を曲がって公園に向かう。
+  'toy-town': {
+    // 細かい屋根や敷石が多く、標準の 4 ではポスターが 45 KB を超える。
+    jpegQuality: 5,
+    poster: 0.3,
+    act: async (page) => {
+      await page.addStyleTag({ content: 'canvas {outline: none !important}' })
+      await page.mouse.move(400, 250)
+      await page.mouse.down()
+      await page.mouse.move(416, 319)
+      await wait(page, 570)
+      await page.mouse.move(463, 279)
+      await wait(page, 720)
+      await page.mouse.move(457, 225)
+      await wait(page, 640)
+      await page.mouse.move(417, 185)
+      await wait(page, 1150)
+      await page.mouse.up()
+      await wait(page, 520)
+    },
+  },
   'toy-figure': {
     chrome: true,
     ready: '.toy-figure[aria-busy="false"]',
@@ -418,7 +439,13 @@ for (const demo of targets) {
     'scale=480:300',
     frame,
   )
-  ffmpeg('-i', frame, '-q:v', '4', join(OUT, `${demo.slug}.jpg`))
+  ffmpeg(
+    '-i',
+    frame,
+    '-q:v',
+    String(tune.jpegQuality ?? 4),
+    join(OUT, `${demo.slug}.jpg`),
+  )
   webp(frame, demo.slug)
   console.log(`${demo.slug} (${demo.interaction})`)
 }
