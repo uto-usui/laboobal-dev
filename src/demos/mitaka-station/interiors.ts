@@ -1,138 +1,612 @@
-import * as T from 'three'
+import type * as T from 'three'
 import type { Box } from './boxes'
-import { height, type Block } from './layout'
+import { height } from './layout'
+import type { Sign } from './signs'
+import { counter, shelves } from './store-cases'
+import { bakery, market, deli, kiosk, eastShops } from './store-layout'
+import {
+  type Face,
+  shopParts,
+  east,
+  west,
+  north,
+  south,
+  steel,
+  gold,
+  paving,
+} from './store-materials'
+import { board, eave, foodPanel } from './store-signs'
 
-// 店内の見通しを残すため、手前のガラスには淡い反射だけを描く。
-export function glassFronts(scene: T.Scene, cube: T.IUniform) {
-  const geometry = new T.PlaneGeometry()
-  const material = new T.ShaderMaterial({
-    uniforms: { room: cube },
-    transparent: true,
-    depthWrite: false,
-    vertexShader: `
-      varying vec3 p;
-      varying vec2 st;
-      void main(){
-        st=uv;
-        p=(modelMatrix*vec4(position,1.)).xyz;
-        gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
-      }`,
-    fragmentShader: `
-      uniform samplerCube room;
-      varying vec3 p;
-      varying vec2 st;
-      void main(){
-        vec3 view=normalize(cameraPosition-p);
-        vec3 r=reflect(-view,vec3(-1.,0.,0.));
-        vec3 tint=textureLod(room,r,1.82).rgb;
-        float rim=1.-smoothstep(.0,.012,min(st.x,1.-st.x));
-        vec3 color=tint*vec3(.8,1.,1.1)+vec3(.01,.02,.019)+rim*.14;
-        gl_FragColor=vec4(color,.105+.36*pow(1.-abs(view.x),3.)+rim*.28);
-      }`,
-  })
-  for (const z of [-10.5, 10.5]) {
-    for (let i = -4; i <= 4; i++) {
-      const glass = new T.Mesh(geometry, material)
-      glass.position.set(7.275, height + 1.426, z + i)
-      glass.rotation.y = -Math.PI / 2
-      glass.scale.set(0.99, 2.79, 1)
-      scene.add(glass)
+const ivory = 0xf6ecd4
+const dark = 0x392b28
+
+function lights({ add }: Face, w: number, z: number) {
+  const n = Math.ceil(w / 0.91)
+  for (let i = 0; i < n; i++) {
+    const x = w * ((i + 0.5) / n - 0.5)
+    add(x, 2.488, z, 0.163, 0.024, 0.163, steel, 'metal', 'drum')
+    add(x, 2.47, z, 0.117, 0.019, 0.117, 0xfff4d7, 'light', 'drum')
+  }
+  add(0, 2.49, z - 0.285, w * 0.86, 0.03, 0.061, dark)
+  add(0, 2.47, z - 0.285, w * 0.855, 0.01, 0.016, steel)
+}
+
+function till({ add }: Face, x: number, z: number, y = 1.235) {
+  add(x, y - 0.176, z, 0.286, 0.046, 0.213, 0x2a2827)
+  add(x, y - 0.08, z, 0.061, 0.21, 0.056, steel)
+  add(x, y, z, 0.317, 0.201, 0.064, 0x262323, 'paint', 'slab', -0.16)
+  add(x, y, z + 0.034, 0.274, 0.16, 0.008, 0x608699, 'paint', 'slab', -0.16)
+  add(x, y - 0.064, z + 0.05, 0.279, 0.02, 0.013, 0xddcba4)
+}
+
+// カウンターと作業台の間はスタッフが立つので、奥壁から手前へ棚や機器を置く。
+function kitchen({ add }: Face, w: number, d: number, wood = false) {
+  add(
+    0,
+    1.25,
+    -d + 0.055,
+    w,
+    2.5,
+    0.11,
+    wood ? 0xc69462 : 0xe3dfcf,
+    wood ? 'wood' : 'paint',
+  )
+  add(0, 0.45, -d + 0.393, w - 0.135, 0.9, 0.55, wood ? 0x845239 : steel)
+  add(0, 0.91, -d + 0.41, w - 0.095, 0.072, 0.63, steel)
+  const n = Math.ceil(w / 0.74)
+  for (let i = 0; i < n; i++) {
+    const x = w * ((i + 0.5) / n - 0.5)
+    add(
+      x,
+      0.462,
+      -d + 0.68,
+      w / n - 0.046,
+      0.743,
+      0.029,
+      wood ? 0xba8651 : steel,
+    )
+    add(x, 0.733, -d + 0.717, 0.19, 0.022, 0.052, dark)
+    if (wood) {
+      add(x, 1.69, -d + 0.135, 0.036, 1.58, 0.047, dark)
+      for (let j = 0; j < 3; j++)
+        add(x, 1.26 + j * 0.4, -d + 0.14, w / n, 0.029, 0.044, dark)
     }
+    if (i % 3 === 1) {
+      add(x, 1.362, -d + 0.39, 0.58, 0.806, 0.535, steel)
+      for (let j = 0; j < 3; j++) {
+        add(x, 1.111 + j * 0.234, -d + 0.669, 0.485, 0.17, 0.023, 0x322e2d)
+        add(x, 1.168 + j * 0.234, -d + 0.696, 0.409, 0.025, 0.06, steel)
+      }
+    } else {
+      for (let j = 0; j < 4 + (i % 4); j++)
+        add(
+          x,
+          0.973 + 0.039 * j,
+          -d + 0.45,
+          0.361,
+          0.029,
+          0.276,
+          j % 2 ? 0xe3d1b6 : 0xfff4da,
+        )
+    }
+  }
+  add(0, 2.25, -d + 0.39, w - 0.13, 0.39, 0.62, wood ? dark : steel)
+  add(0, 2.039, -d + 0.6, w - 0.16, 0.029, 0.056, 0xffefd2, 'light')
+}
+
+function lintel(face: Face, w: number, name: string, wood = false) {
+  const { add } = face
+  add(0, 2.01, -0.38, w, 0.182, 0.118, wood ? 0x64392a : dark, 'wood')
+  for (const s of [-1, 1])
+    add(s * w * 0.35, 2.26, -0.38, 0.05, 0.506, 0.05, dark)
+  board(
+    face,
+    0,
+    2.021,
+    -0.303,
+    name === '米八' ? 0.805 : 1.1,
+    0.336,
+    name,
+    wood ? '#fff9e7' : '#e0a95b',
+  )
+}
+
+function miniOne(front: Face, side: Face) {
+  eave(front, bakery.d, 'mini', 0.35, true)
+  lights(front, bakery.d, -0.47)
+  front.add(-1.79, 1.25, -0.46, 1.059, 2.5, 0.91, ivory)
+  front.add(-1.79, 0.493, -0.008, 1.06, 0.168, 0.03, 0x971b2d)
+  foodPanel(front, -1.79, 1.467, 0.021, 0.75, 1.15, true)
+  counter(front, 'pastry', 0.506, 3.43)
+  till(front, -0.874, -0.64, 1.42)
+  for (const x of [-0.93, -0.26, 0.41, 1.08, 1.75]) {
+    front.add(x, 2.29, -0.64, 0.012, 0.428, 0.012, gold)
+    front.add(x, 2.046, -0.64, 0.192, 0.207, 0.192, gold, 'metal', 'globe')
+    front.add(x, 2.009, -0.64, 0.164, 0.153, 0.164, 0xffcf79, 'light', 'globe')
+  }
+  eave(side, bakery.w, 'potato', 0.71, true)
+  lights(side, bakery.w, -0.42)
+  kitchen(side, bakery.w, 4.59)
+  front.add(0, 1.25, -5.735, bakery.d, 2.5, 0.085, ivory)
+  shelves(front, 3.73, -5.377, true)
+  counter(side, 'pastry', -1.157, 1.59)
+  counter(side, 'potato', 1.268, 3.089)
+  side.add(1.96, 1.25, -0.987, 1.66, 2.5, 0.124, 0x815236, 'wood')
+  for (let i = 0; i < 18; i++)
+    side.add(
+      1.96,
+      0.098 + i * 0.134,
+      -0.901,
+      1.66,
+      0.067,
+      0.053,
+      0xe3bc8e,
+      'wood',
+    )
+  board(
+    side,
+    1.96,
+    1.828,
+    -0.834,
+    1.347,
+    0.553,
+    '松蔵ポテト',
+    '#552689',
+    '#ffffff',
+  )
+}
+
+type Front = ReturnType<typeof shopParts>['face']
+function supermarket(face: Front) {
+  const [main, bridge, back] = market
+  const open = face(main.x, -12.2, south)
+  eave(open, main.w, 'market', -0.5, true)
+  lights(open, main.w, -0.452)
+  open.add(-3.01, 1.25, -0.344, 1.426, 2.5, 0.687, ivory)
+  board(open, -3.01, 1.75, 0.013, 1.35, 0.33, 'QUEEN’S ISETAN', '#f4edda')
+  const corner = face(19.72, -12.2, south)
+  corner.add(0, 1.25, -0.596, 1.35, 2.5, 1.185, ivory)
+  board(
+    corner,
+    0,
+    1.25,
+    0.007,
+    0.65,
+    2.347,
+    'QUEEN’S ISETAN',
+    '#f7efdc',
+    undefined,
+    true,
+  )
+  const side = face(20.4, -18.48, east)
+  eave(side, 12.56, 'market', -2.96)
+  lights(side, 12.56, -0.394)
+  const end = face(7.15, back.z, west)
+  eave(end, back.d, 'market', 0, true)
+  end.add(0, 1.25, -0.133, back.d, 2.5, 0.256, ivory)
+  for (const [x, w] of [
+    [-3.45, 3.18],
+    [0.508, 4.32],
+    [5.84, 0.85],
+  ]) {
+    side.glass(x, 1.74, -0.062, w, 1.49)
+    side.glass(x, 0.548, -0.062, w, 0.927, 0, true)
+    for (const y of [0.07, 1.027, 2.412])
+      side.add(x, y, -0.066, w, 0.093, 0.126, 0x9b6b41, 'wood')
+    for (const s of [-1, 1])
+      side.add(x + (s * w) / 2, 1.25, -0.073, 0.039, 2.5, 0.063, steel)
+  }
+  side.add(0.521, 1.25, -bridge.w + 0.085, bridge.d, 2.5, 0.162, ivory)
+  side.add(0.521, 0.45, -0.69, bridge.d, 0.9, 0.69, 0xbb8859, 'wood')
+  open.add(0, 1.25, -4.564, main.w, 2.5, 0.11, ivory)
+  shelves(open, main.w - 0.12, -4.21, true)
+  for (const x of [14.94, 16.5, 18.67]) {
+    const island = face(x, -13.73, south)
+    for (const z of [0, -1.39])
+      shelves(island, 1.26, z, false, Math.floor(x * 3))
+    for (let i = 0; i < 4; i++) {
+      const u = (i - 1.5) * 0.31
+      island.add(u, 1.332, 0, 0.284, 0.063, 0.431, 0xb5884f, 'wood')
+      for (let j = 0; j < 5; j++)
+        island.add(
+          u + 0.099 * Math.cos(j * 2.36),
+          1.41 + 0.011 * j,
+          0.12 * Math.sin(j * 2.36),
+          0.132,
+          0.154,
+          0.114,
+          i % 2 ? 0xe2ba81 : 0xe9ddbe,
+          'food',
+          'globe',
+        )
+    }
+    island.add(0, 0.137, 0.14, 1.46, 0.274, 0.701, 0xaf8354, 'wood')
+    island.add(0, 0.071, 0.462, 1.445, 0.053, 0.06, 0xffc06b, 'light')
+  }
+  for (let j = 0; j < 5; j++)
+    open.add(
+      0,
+      2.456,
+      -0.79 - j * 0.85,
+      main.w - 0.2,
+      0.037,
+      0.062,
+      0xfffbe5,
+      'light',
+    )
+  const aisle = face(back.x, -21.16, south)
+  shelves(aisle, back.w - 0.41, -3.19, true)
+  aisle.add(-0.608, 1.25, -0.059, 12.01, 2.5, 0.11, ivory)
+  for (let j = 0; j < 7; j++) {
+    const x = 8.14 + j * 1.77
+    shelves(face(x, -22.72, east), 1.612, -0.043)
+    aisle.add(x - back.x, 2.45, -1.79, 0.071, 0.041, 3.42, 0xfffbe5, 'light')
   }
 }
 
-export function interior(b: Block, box: Box) {
-  const floor = height
-  const counter = b.x - 3.7
-  const cafe = b.z > 0
-  const wood = cafe ? 0x634333 : 0x704829
-  box(b.x, floor + 0.009, b.z, b.w, 0.018, b.d, 0x69544b)
-  box(b.x, floor + 2.969, b.z, b.w, 0.171, b.d, 0x342b28)
-  box(b.x + 5.29, floor + 1.6, b.z, 0.25, 3.19, b.d, 0x271f1c)
-  for (const s of [-1, 1]) {
-    box(7.74, 7.44, b.z + s * 1.42, 0.36, 2.85, 0.21, wood)
-    box(7.45, 7.42, b.z + s * 1.39, 0.072, 2.83, 0.046, 0x44362d)
-    box(7.39, 7.44, b.z + s * 0.9, 0.07, 2.85, 0.061, 0x393730)
-    box(7.26, 7.22, b.z + s * 0.16, 0.055, 0.76, 0.048, 0xb2b6ae, 0, 0, 'post')
-    for (let i = 0; i < 3; i++) {
-      const x = 11 + i * 2.4,
-        z = b.z + 2.64 * s
-      box(x, 7.04, z, 0.47, 2.04, 2.93, wood)
-      for (let j = 0; j < 4; j++) {
-        const y = 6.36 + j * 0.46
-        box(x - 0.28, y, z, 0.42, 0.041, 2.93, 0xad8263)
-        for (let k = 0; k < 11; k++) {
-          const tone = [
-            0xc1ad97, 0x573b28, 0x533e39, 0x774e38, 0xb56d37, 0x49717b,
-          ][(i * 7 + j * 3 + k * 5) % 6]
-          box(
-            x - 0.28,
-            y + 0.155,
-            z - 1.29 + k * 0.258,
-            0.19,
-            0.247,
-            0.17,
-            tone,
+function central(face: Front) {
+  const donut = face(kiosk.x, -8.4, north)
+  const rolls = face(kiosk.x, -3.5, south)
+  const side = face(20.4, kiosk.z, east)
+  const rear = face(16.1, kiosk.z, west)
+  eave(donut, kiosk.w, 'donut', 0.26)
+  eave(rolls, kiosk.w, 'gimbap', -0.26)
+  eave(rear, kiosk.d)
+  rear.add(0, 1.25, -0.084, kiosk.d, 2.5, 0.157, steel)
+  for (const f of [donut, rolls]) {
+    lights(f, kiosk.w, -0.64)
+    for (const s of [-1, 1])
+      f.add(s * 2.01, 1.25, -0.14, 0.28, 2.5, 0.28, steel)
+    f.add(0, 1.25, -2.424, kiosk.w - 0.12, 2.5, 0.048, 0xeceae2)
+  }
+  kitchen(face(17.36, -8.4, north), 2.14, 2.39)
+  kitchen(face(17.36, -3.5, south), 2.14, 2.39, true)
+  counter(donut, 'donut', 0.397, 2.887)
+  counter(rolls, 'roll', -0.397, 2.887)
+  till(donut, 1.503, -0.508, 1.409)
+  till(rolls, -1.55, -0.508, 1.409)
+  for (const i of [-1, 1]) {
+    const f = face(20.4, kiosk.z + i * 1.225, east)
+    eave(f, kiosk.d / 2, i === -1 ? 'koto' : 'mar')
+    lights(f, kiosk.d / 2, -0.32)
+    counter(f, i === -1 ? 'sweets' : 'tart', -i * 0.088, 2.018)
+    // 北面と南面のケースの奥で折り返し、東側の作業スペースを取る。
+    const back = face(20.4, kiosk.z + i * 0.771, east)
+    back.add(0, 1.25, -1.87, 1.49, 2.5, 0.064, i === -1 ? ivory : 0x579e8a)
+    till(f, i * 0.759, -0.479, 1.393)
+    back.add(0, 2.27, -1.648, 1.48, 0.262, 0.347, ivory)
+    back.add(0, 2.123, -1.609, 1.41, 0.016, 0.069, 0xffedd1, 'light')
+    if (i === 1) {
+      for (let k = 0; k < 2; k++) {
+        back.add(0, 1.3 + k * 0.34, -1.682, 1.48, 0.035, 0.285, ivory)
+        for (let j = 0; j < 5; j++) {
+          back.add(
+            (j - 2) * 0.285,
+            1.407 + k * 0.34,
+            -1.69,
+            0.261,
+            0.178,
+            0.242,
+            j % 3 ? 0xfaf2df : 0x8fcbb7,
+          )
+          back.add(
+            (j - 2) * 0.285,
+            1.486 + k * 0.34,
+            -1.69,
+            0.274,
+            0.039,
+            0.259,
+            0xe5d7b1,
           )
         }
       }
+    } else
+      for (let j = -1; j <= 1; j++) {
+        back.add(j * 0.469, 1.783, -1.817, 0.435, 0.656, 0.04, steel)
+        back.add(
+          j * 0.469,
+          1.783,
+          -1.788,
+          0.39,
+          0.608,
+          0.025,
+          [0x762424, 0x5fb699, 0xf7eddd][j + 1],
+        )
+        for (let k = 0; k < 3; k++)
+          back.add(
+            j * 0.469 + 0.096 * (k - 1),
+            1.78 + 0.062 * Math.sin(k * 3.6 + j),
+            -1.764,
+            0.131,
+            0.13,
+            0.046,
+            k === 1 ? 0xefb672 : 0xffeccc,
+            'food',
+            'globe',
+          )
+      }
+  }
+  side.add(0, 1.25, -0.48, 0.083, 2.5, 0.951, steel)
+}
+
+function eastWall(face: Front, z: number, papa: boolean) {
+  const f = face(23.15, z, west)
+  const w = 4.24
+  eave(f, w, papa ? 'papa' : 'rice')
+  lights(f, w, -0.426)
+  kitchen(f, w, 2.593, !papa)
+  for (const s of [-1, 1])
+    f.add(s * 2.185, 1.25, -1.723, 0.13, 2.5, 1.78, ivory)
+  for (const s of [-1, 1]) {
+    const angle = west + (s * Math.PI) / 4
+    const chamfer = face(23.49, z + s * 2.46, angle)
+    eave(chamfer, 0.962)
+    chamfer.add(
+      0,
+      1.25,
+      -0.088,
+      0.962,
+      2.5,
+      0.17,
+      papa ? steel : 0xd1ae81,
+      papa ? 'metal' : 'wood',
+    )
+    chamfer.add(0, 3.74, -0.12, 0.965, 1.298, 0.23, ivory)
+    const side = face(24.816, z + s * 2.8, s < 0 ? north : south)
+    eave(side, 1.972)
+    side.add(
+      0,
+      1.25,
+      -0.097,
+      1.97,
+      2.5,
+      0.188,
+      papa ? steel : 0xd5b993,
+      papa ? 'metal' : 'wood',
+    )
+    side.add(0, 3.74, -0.131, 1.98, 1.298, 0.24, ivory)
+    f.add(s * 2.024, 1.25, -0.13, 0.195, 2.5, 0.263, steel)
+    if (!papa) {
+      board(chamfer, 0, 1.505, 0.018, 0.75, 0.466, 'ほんのり屋', '#e4dbce')
+      board(side, 0, 1.51, 0.016, 1.79, 0.514, 'ほんのり屋', '#e4dbce')
     }
   }
-  for (const x of [9, 12, 15, 17]) {
-    for (const s of [-1, 1]) {
-      box(
+  if (papa) {
+    for (let i = -1; i <= 1; i++)
+      foodPanel(f, i * 1.25, 2.032, -0.12, 1.207, 0.689)
+    counter(f, 'puff', 0, 3.79)
+    till(f, 1.44, -0.601, 1.399)
+  } else {
+    counter(f, 'rice', -0.901, 1.85)
+    for (const x of [-1.85, 0.062, 1.876])
+      f.add(x, 1.25, -0.09, 0.064, 2.5, 0.178, dark)
+    for (const [y, h] of [
+      [0.526, 1.052],
+      [2.034, 0.931],
+    ])
+      f.add(0.977, y, -0.111, 1.777, h, 0.133, 0xd2b68f, 'wood')
+    f.glass(0.977, 1.31, -0.052, 1.777, 0.513)
+    for (const y of [1.056, 1.567])
+      f.add(0.977, y, -0.044, 1.79, 0.052, 0.071, dark)
+    f.add(-0.904, 2.122, -0.147, 1.888, 0.297, 0.166, 0x553528, 'wood')
+    f.add(-0.904, 1.965, -0.152, 1.888, 0.023, 0.101, 0xffbf69, 'light')
+    for (let i = 0; i < 9; i++) {
+      const x = -1.724 + 0.205 * i
+      f.add(
         x,
-        floor + 2.85,
-        b.z + s * 1.32,
-        0.276,
-        0.07,
-        0.276,
-        0x785138,
-        0,
-        0,
-        'post',
+        2.116,
+        -0.045,
+        0.179,
+        0.035,
+        0.179,
+        gold,
+        'metal',
+        'drum',
+        Math.PI / 2,
       )
-      box(
+      f.add(
         x,
-        floor + 2.81,
-        b.z + s * 1.32,
-        0.16,
-        0.037,
-        0.16,
-        0xffcf84,
-        0,
-        0,
-        'post',
+        2.116,
+        -0.024,
+        0.134,
+        0.018,
+        0.134,
+        0xdfb676,
+        'wood',
+        'drum',
+        Math.PI / 2,
       )
     }
   }
-  for (let i = -4; i <= 4; i += 2) {
-    const z = b.z + i * 0.82
-    box(counter, 8.61, z, 0.017, 0.55, 0.017, 0x2c302e)
-    box(counter, 8.304, z, 0.38, 0.221, 0.38, 0x2e2a29, 0, 0, 'post')
-    box(counter, 8.185, z, 0.33, 0.037, 0.33, 0xffce7b, 0, 0, 'post')
-    if (!cafe && i !== 0) continue
-    box(counter, 6.553, z, 0.76, 1.056, 1.64, wood)
-    box(counter, 7.108, z, 0.88, 0.112, 1.66, 0xce9d6b)
-    box(counter - 0.15, 7.21, z, 0.123, 0.18, 0.082, 0xe4d5bb, 0, 0, 'post')
-    box(counter - 0.225, 7.14, z, 0.215, 0.027, 0.214, 0xe4d5bb, 0, 0, 'post')
-    if (i === 0) {
-      box(counter + 0.05, 7.35, z + 0.31, 0.086, 0.42, 0.347, 0x202325, 0, 0.16)
-      box(counter - 0.01, 7.38, z + 0.31, 0.012, 0.23, 0.287, 0x66848d)
+  f.add(0, 3.742, -0.164, w, 1.299, 0.31, ivory)
+  f.add(0, 3.47, -1.602, w + 1.29, 1.947, 1.87, ivory)
+  f.add(0, 2.56, -0.45, w, 0.12, 0.94, ivory)
+}
+
+function southRow(face: Front) {
+  const front = face(7.15, deli.z, west)
+  const corner = face(7.15, 8.7, west)
+  eave(front, deli.d, 'green', 1.04, true)
+  lights(front, deli.d, -0.601)
+  counter(corner, 'salad', 0, 4.973)
+  shelves(face(10.952, 8.37, west), 2.31, -0.043, true)
+  corner.add(0.41, 2.247, -0.988, 3.97, 0.392, 1.19, steel)
+  for (let i = -3; i <= 3; i++) {
+    corner.add(
+      0.41 + 0.47 * i,
+      2.036,
+      -0.794,
+      0.089,
+      0.046,
+      0.596,
+      0xfffbed,
+      'light',
+    )
+  }
+  till(corner, 1.971, -0.486, 1.491)
+  for (const s of [-1, 1])
+    corner.add(s * 2.582, 1.25, -0.127, 0.227, 2.5, 0.242, steel)
+  // 角を回って見えるガラスケース。柱で区切り、奥の棚まで見通せるようにする。
+  const second = face(7.15, 14.12, west)
+  counter(second, 'salad', -0.34, 4.12)
+  kitchen(second, 5.34, 4.92)
+  lights(second, 5.32, -2.09)
+  till(second, 1.86, -0.713, 1.094)
+  for (const x of [2.41, 2.61])
+    second.add(x, 1.25, -0.188, 0.196, 2.5, 0.366, steel)
+  second.add(2.624, 1.22, -2.8, 0.155, 2.44, 5.48, ivory)
+  const back = face(20.6, 14.12, east)
+  eave(back, 5.44)
+  back.add(0, 1.25, -0.094, 5.44, 2.5, 0.16, ivory)
+  for (let i = -3; i <= 3; i++)
+    back.add(0.734 * i, 1.25, -0.007, 0.016, 2.49, 0.019, steel)
+  const wall = face(deli.x, 16.84, south)
+  wall.add(0, 1.25, -0.06, deli.w, 2.5, 0.117, 0xc7b8a5)
+  wall.add(0, 3.45, -0.13, deli.w, 1.9, 0.19, 0xd5c6af)
+  const salad = face(9.102, 6, north)
+  const rice = face(12.792, 6, north)
+  const poultry = face(16.111, 6, north)
+  const sushi = face(19.146, 6, north)
+  const end = face(20.6, 8.7, east)
+  for (const [f, w, kind] of [
+    [salad, 3.904, 'salad'],
+    [rice, 3.476, 'bento'],
+    [poultry, 3.162, 'chicken'],
+    [sushi, 2.908, 'sushi'],
+  ] as const) {
+    eave(f, w, kind === 'sushi' ? 'sushi' : undefined, 0, true)
+    lights(f, w, -0.522)
+    lights(f, w, -2.21)
+    if (kind === 'salad') kitchen(face(9.588, 6, north), 2.928, 5.267)
+    else if (kind === 'sushi') kitchen(face(18.737, 6, north), 2.09, 5.267)
+    else kitchen(f, w, 5.267, true)
+    const offset = kind === 'salad' ? -0.48 : kind === 'sushi' ? 0.46 : 0
+    counter(f, kind, offset, w - 0.072 - Math.abs(offset) * 2)
+    if (kind !== 'sushi') {
+      const workWidth = kind === 'salad' ? 2.074 : w - 0.28
+      f.add(0, 0.51, -2.998, workWidth, 1.02, 0.801, steel)
+      f.add(0, 1.04, -2.998, workWidth + 0.06, 0.068, 0.886, ivory)
+      for (let i = 0; i < 4; i++) {
+        const x = (i - 1.5) * 0.54
+        for (let j = 0; j < (i % 3) + 2; j++) {
+          f.add(
+            x,
+            1.115 + j * 0.059,
+            -3,
+            0.35,
+            0.054,
+            0.294,
+            kind === 'salad' ? steel : dark,
+          )
+          f.add(x, 1.146 + j * 0.059, -3, 0.365, 0.012, 0.301, ivory)
+        }
+      }
+    }
+    if (kind !== 'salad')
+      f.add(w / 2 - 0.039, 1.25, -3.13, 0.07, 2.5, 4.14, steel)
+    if (kind === 'sushi') lintel(f, w, '千代田鮨')
+    if (kind === 'bento' || kind === 'chicken') {
+      lintel(f, w, kind === 'bento' ? '米八' : '鶏三和', true)
+      f.add(0, 1.846, -0.421, w - 0.12, 0.024, 0.047, 0xffcf82, 'light')
+      f.add(0, 0.949, -0.666, w - 0.186, 0.041, 0.336, 0x783f27, 'wood')
+      for (let i = 0; i < 7; i++) {
+        const x = (i - 3) * 0.397
+        for (let j = 0; j <= i % 3; j++) {
+          const y = 0.998 + 0.068 * j
+          f.add(
+            x,
+            y,
+            -0.656,
+            0.358,
+            0.064,
+            0.25,
+            kind === 'bento' ? 0x482318 : 0xb59565,
+          )
+          f.add(x, y + 0.033, -0.656, 0.367, 0.013, 0.267, 0xffecc0)
+          f.add(
+            x,
+            y + 0.003,
+            -0.653,
+            0.096,
+            0.077,
+            0.283,
+            i % 2 ? 0xf5d59f : 0xe3b370,
+          )
+        }
+      }
+      for (let i = -1; i <= 1; i++) {
+        f.add(
+          i * 1.011,
+          1.728,
+          -0.614,
+          0.108,
+          0.239,
+          0.108,
+          0xffcb7c,
+          'light',
+          'drum',
+        )
+        f.add(i * 1.011, 1.943, -0.614, 0.019, 0.207, 0.019, dark)
+      }
+      f.add(-1.13, 1.062, -0.928, 0.422, 0.343, 0.235, 0x624231, 'wood')
+      till(f, -1.13, -0.893, 1.43)
+      for (const s of [-1, 1]) {
+        f.add(
+          s * (w / 2 - 0.066),
+          1.25,
+          -0.401,
+          0.076,
+          2.5,
+          0.091,
+          dark,
+          'wood',
+        )
+        for (let i = 0; i < 3; i++)
+          f.add(
+            s * (w / 2 - 0.233 - i * 0.086),
+            2.25,
+            -0.426,
+            0.027,
+            0.5,
+            0.039,
+            dark,
+          )
+      }
+    }
+    if (kind === 'salad') {
+      f.add(0, 2.154, -1.236, w - 0.15, 0.43, 1.475, steel)
+      f.add(0, 1.926, -0.562, w - 0.171, 0.025, 0.091, 0xfffbec, 'light')
+      till(f, -1.42, -0.57, 1.488)
     }
   }
-  box(16.56, 7.16, b.z, 0.69, 2.32, 6.7, wood)
-  for (let i = 0; i < 4; i++) {
-    box(16.13, 6.47 + i * 0.47, b.z, 0.35, 0.043, 6.71, 0xaa7859)
-    for (let k = -14; k <= 14; k++)
-      box(
-        16.11,
-        6.65 + i * 0.47,
-        b.z + 0.22 * k,
-        0.19,
-        0.31,
-        0.16,
-        k % 3 === 0 ? 0xcf996b : 0x646059,
-      )
+  eave(end, 5.4, 'sushi')
+  lights(end, 5.4, -0.47)
+  lintel(end, 5.2, '千代田鮨')
+  counter(end, 'sushi', 0.311, 4.35)
+  shelves(end, 2.39, -2.43, true)
+  till(end, -1.56, -0.421, 1.486)
+  end.add(-2.3, 1.25, -0.463, 0.764, 2.5, 0.83, 0xc6a379, 'wood')
+  end.add(2.584, 1.25, -0.12, 0.225, 2.5, 0.234, steel)
+}
+
+// 駅の案内板と異なり、店名は軒の折れ線や光の上に直接描く。
+export function stores(
+  scene: T.Scene,
+  box: Box,
+  _sign: Sign,
+  cube: T.IUniform,
+) {
+  const { face, finish } = shopParts(scene, cube)
+  paving(scene)
+  for (const b of [bakery, ...market, kiosk, deli]) {
+    box(b.x, height + 3.461, b.z, b.w - 0.36, 1.88, b.d - 0.36, 0x574336)
+    box(b.x, height + 3.14, b.z, b.w - 0.14, 0.021, b.d - 0.14, 0xffefd3)
+    face(b.x, b.z, south).add(0, 2.519, 0, b.w - 0.02, 0.044, b.d - 0.02, ivory)
   }
+  miniOne(face(7.15, bakery.z, west), face(bakery.x, -12.2, south))
+  supermarket(face)
+  central(face)
+  eastShops.forEach((z, i) => eastWall(face, z, i === 0))
+  southRow(face)
+  finish()
 }

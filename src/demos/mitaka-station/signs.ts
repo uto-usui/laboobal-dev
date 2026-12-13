@@ -128,13 +128,6 @@ export function createSigns(scene: T.Scene) {
       rect(0, 0, w, h, yellow)
       text('↑　出口', 384, 52, 56, 480, ink)
       text('Exit', 384, 116, 34, 280, ink)
-    } else if (id === 'elevator') {
-      text('↕   エレベーター    Elevator', 384, 78, 46, 708)
-    } else if (id === 'book' || id === 'coffee') {
-      const cafe = id === 'coffee'
-      rect(0, 0, w, h, cafe ? '#743d29' : '#254757')
-      text(cafe ? '焙 煎 珈 琲' : '書　店', 384, 55, 57, 580)
-      text(cafe ? 'C O F F E E' : 'B O O K S', 384, 121, 22, 640, '#f5d6a3')
     } else {
       text(id, 384, 74, 74, 700)
     }

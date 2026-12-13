@@ -1,5 +1,4 @@
 import { northEnd, southEnd, upperEntrance } from './amenities'
-import { interior } from './interiors'
 import type { Box } from './boxes'
 import {
   blocks,
@@ -14,7 +13,6 @@ import type { Sign } from './signs'
 
 const navy = 0x233443
 const steel = 0x9b9c97
-const brass = 0xd7a068
 const cream = 0xe3e1db
 const dark = 0x333943
 const amber = 0xddb84b
@@ -101,115 +99,6 @@ function gates(b: Block, box: Box, sign: Sign) {
   }
 }
 
-function shop(b: Block, box: Box, sign: Sign) {
-  const cafe = b.z > 0
-  const x = b.x - b.w / 2
-  const color = cafe ? 0x794533 : 0x314957
-  interior(b, box)
-  box(x, floor + 3.7, b.z, 0.32, 1.6, b.d, color)
-  box(x, floor + 2.92, b.z, 0.42, 0.08, b.d, brass)
-  for (const s of [-1, 1])
-    box(x, floor + 0.4, b.z + 3 * s, 0.36, 0.8, 3, 0x856345)
-  box(x, floor + 0.08, b.z, 0.23, 0.133, 2.9, 0x584537)
-  sign(cafe ? 'coffee' : 'book', 0, x - 0.17, floor + 3.55, b.z, 4.5, 1, -1)
-  for (const s of [-1, 1]) {
-    const front = b.z + (s * b.d) / 2
-    box(b.x, floor + 3.57, front, b.w, 1.83, 0.28, color)
-    box(b.x, floor + 1.48, front, b.w, 2.25, 0.08, 0x916545)
-    box(b.x, floor + 2.6, front, b.w, 0.09, 0.36, 0xffde9b)
-    sign(
-      cafe ? 'coffee' : 'book',
-      0,
-      b.x,
-      floor + 3.38,
-      front + s * 0.16,
-      3.3,
-      0.72,
-      s > 0 ? 0 : 2,
-    )
-    for (let a = -5; a <= 5; a++) {
-      box(b.x + a, floor + 1.47, front + s * 0.1, 0.09, 2.94, 0.19, dark)
-      for (let i = 0; i < 4; i++)
-        box(
-          b.x + a,
-          floor + 0.76 + 0.47 * i,
-          front + s * 0.05,
-          0.94,
-          0.31,
-          0.06,
-          [0xf4bf79, 0xffdfab, 0xb17747, 0xe69e57][(i + a + 8) % 4],
-        )
-    }
-  }
-  for (let i = 0; i < b.d; i++) {
-    const z = b.z + i - (b.d - 1) / 2
-    if (Math.abs(z - b.z) < 1.5) continue
-    if (!cafe) box(x + 0.063, floor + 1.82, z, 0.081, 2, 0.98, 0x503a29)
-    box(x - 0.13, floor + 1.82, z - 0.49, 0.15, 2.15, 0.055, dark)
-    if (cafe) {
-      box(x - 0.1, floor + 1.1, z, 0.21, 0.62, 0.99, 0x613931)
-      box(x - 0.17, floor + 1.46, z, 0.24, 0.087, 1, brass)
-      box(x - 0.11, floor + 1.59, z, 0.14, 0.2, 0.15, cream, 0, 0, 'post')
-      if (i % 2 === 0) {
-        box(x - 0.1, floor + 2.67, z, 0.04, 0.5, 0.017, navy)
-        box(x - 0.12, floor + 2.41, z, 0.19, 0.16, 0.34, dark, 0, 0, 'post')
-        box(
-          x - 0.12,
-          floor + 2.31,
-          z,
-          0.18,
-          0.055,
-          0.28,
-          0xffebae,
-          0,
-          0,
-          'post',
-        )
-      }
-      continue
-    }
-    for (let j = 0; j < 4; j++) {
-      box(x - 0.12, floor + 0.88 + 0.47 * j, z, 0.17, 0.045, 0.96, brass)
-      for (let n = 0; n < 14; n++) {
-        const h = 0.18 + ((i + j * 7 + n * 5) % 6) * 0.032
-        const spine = z - 0.416 + n * 0.064
-        if (n % 3 === 0)
-          box(
-            x - 0.14,
-            floor + 0.97 + 0.47 * j,
-            spine,
-            0.013,
-            0.035,
-            0.054,
-            0xcfc9b8,
-          )
-        if (n % 2 === 0)
-          box(
-            x - 0.14,
-            floor + 0.91 + 0.47 * j + h * 0.7,
-            spine,
-            0.012,
-            0.072,
-            0.016,
-            0x564d46,
-          )
-        const c = [
-          0xd4ad78, 0xeae3c8, 0xb45235, 0x405968, 0xb48a67, 0xe9dfbf, 0x61756e,
-        ]
-        box(
-          x - 0.09,
-          floor + 0.91 + 0.47 * j + h / 2,
-          z - 0.416 + n * 0.064,
-          0.09,
-          h,
-          0.056,
-          c[(i + n + j * 3) % 7],
-        )
-      }
-    }
-  }
-}
-
 export function concourse(box: Box, sign: Sign) {
   for (const b of blocks) {
     const { x, z, w, d, bottom, h } = b
@@ -220,9 +109,9 @@ export function concourse(box: Box, sign: Sign) {
       b.kind === 'fire'
     )
       continue
-    if (b.kind === 'support' || b.kind === 'amenity') continue
+    if (b.kind === 'support' || b.kind === 'amenity' || b.kind === 'shop')
+      continue
     if (b.kind === 'gate') gates(b, box, sign)
-    else if (b.kind === 'shop' && x > 0) shop(b, box, sign)
     else if (b.kind === 'upper') upperEntrance(box, sign)
     else if (b.kind === 'lift') {
       box(x, h / 2, z, w, h, d, steel)
@@ -377,7 +266,7 @@ export function concourse(box: Box, sign: Sign) {
   }
   board(-8.25, 4.68, 3.76, 0.596, 'junction', -1, 0, 9.13)
   board(-24.1, -7.73, 1.82, 0.46, 'wc-arrow', 1)
-  for (const z of [-9.58, 9.58]) {
+  for (const z of [-10.19, 4.06]) {
     board(
       6.91,
       z,

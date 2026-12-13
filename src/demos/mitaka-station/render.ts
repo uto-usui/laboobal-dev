@@ -318,13 +318,6 @@ export function architecture() {
           color=mix(color,vec3(.029,.022,.019)*(.64+micro.a),.81*gum);
           if(hall&&p.x<-26.)color*=.61+.39*smoothstep(1.45,1.51,abs(p.x+27.97));
         }
-        if(hall&&p.x>7.33&&p.x<18.57&&abs(abs(p.z)-10.5)<4.49&&p.y<9.){
-          float depth=p.x-7.33;
-          color*=mix(.78,.22,smoothstep(.32,2.92,depth));
-          float local=soft(lane(p.x,3.),.72)*soft(abs(abs(p.z)-10.5)-1.32,.72);
-          color+=tint*warm*local*.38;
-          if(tint.r>.85&&tint.g>.42&&p.y>8.1&&n.y<-.7)color=warm*3.6;
-        }
         if(hall&&p.y>11.48&&abs(p.z+5.)<5.&&p.x>7.2)color*=.17;
         if(!emits&&abs(n.y)<.5){
           float h=hall?p.y-6.:p.y;

@@ -400,3 +400,22 @@ test('mitaka-station の改札から化粧室へ抜けられ、自販機と回�
     }
   }
 })
+
+test('mitaka-station の広場から北と南の売場を通り、東の横通路で行き来できる', () => {
+  const p: Walker = { x: -1, y: height, z: -10.2 }
+  move(p, 22.34, 0)
+  expect(p.x).toBeCloseTo(21.34)
+  move(p, 0, 14.45)
+  expect(p.z).toBeCloseTo(4.25)
+  move(p, -22.34, 0)
+  expect(p.x).toBeCloseTo(-1)
+  expect(p.y).toBe(height)
+  // 3・4番線の階段と小島のカウンターの間を東から抜ける。
+  const aisle: Walker = { x: 21.34, y: height, z: -2.75 }
+  move(aisle, -4.65, 0)
+  expect(aisle.x).toBeCloseTo(16.69)
+  move(aisle, 0, -2)
+  expect(aisle.z).toBeGreaterThan(-3.5 + radius - 0.001)
+  expect(aisle.z).toBeLessThan(-3)
+  expect(aisle.ramp).toBeUndefined()
+})

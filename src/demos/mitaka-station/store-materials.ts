@@ -1,0 +1,251 @@
+import * as T from 'three'
+import { height } from './layout'
+
+// 店の正面から見て右が +x、手前が +z。面取りと曲面ガラスもこの座標で組む。
+export const west = -Math.PI / 2
+export const east = Math.PI / 2
+export const north = Math.PI
+export const south = 0
+export const steel = 0xb8b7b0
+export const gold = 0xc59848
+
+const shapes = {
+  slab: () => new T.BoxGeometry(),
+  globe: () => new T.SphereGeometry(0.5, 12, 8),
+  ring: () => new T.TorusGeometry(0.34, 0.16, 8, 18).rotateX(Math.PI / 2),
+  drum: () => new T.CylinderGeometry(0.5, 0.5, 1, 16),
+  pane: () => new T.PlaneGeometry(),
+}
+
+type Shape = keyof typeof shapes
+type Surface = keyof typeof surfaceIndex
+const surfaceIndex = {
+  paint: 0,
+  wood: 1,
+  metal: 2,
+  light: 3,
+  food: 4,
+  frost: 1,
+}
+type Part = { matrix: T.Matrix4; color: number; finish: number }
+
+// 細い縁やトレーの中身まで形ごとにまとめて描く。
+export function shopParts(scene: T.Scene, cube: T.IUniform) {
+  const groups = new Map<Shape, Part[]>()
+  const part = new T.Object3D()
+  function face(x: number, z: number, yaw: number) {
+    const c = Math.cos(yaw),
+      s = Math.sin(yaw)
+    function place(
+      u: number,
+      y: number,
+      v: number,
+      w: number,
+      h: number,
+      d: number,
+      pitch = 0,
+      roll = 0,
+    ) {
+      part.position.set(x + c * u + s * v, height + y, z - s * u + c * v)
+      part.rotation.set(pitch, yaw, roll, 'YXZ')
+      part.scale.set(w, h, d)
+      part.updateMatrix()
+    }
+    function add(
+      u: number,
+      y: number,
+      v: number,
+      w: number,
+      h: number,
+      d: number,
+      color: number,
+      finish: Surface = color === steel || color === gold ? 'metal' : 'paint',
+      shape: Shape = 'slab',
+      pitch = 0,
+      roll = 0,
+    ) {
+      place(u, y, v, w, h, d, pitch, roll)
+      let group = groups.get(shape)
+      if (!group) {
+        group = []
+        groups.set(shape, group)
+      }
+      group.push({
+        matrix: part.matrix.clone(),
+        color,
+        finish: surfaceIndex[finish],
+      })
+    }
+    function glass(
+      u: number,
+      y: number,
+      v: number,
+      w: number,
+      h: number,
+      pitch = 0,
+      frost = false,
+    ) {
+      add(u, y, v, w, h, 1, 0xf2ffff, frost ? 'frost' : 'paint', 'pane', pitch)
+    }
+    function picture(
+      u: number,
+      y: number,
+      v: number,
+      w: number,
+      h: number,
+      draw: (ctx: CanvasRenderingContext2D) => void,
+      bright = 1,
+    ) {
+      const canvas = document.createElement('canvas')
+      canvas.width = Math.min(3072, Math.ceil(w * 430))
+      canvas.height = Math.ceil(h * 430)
+      const ctx = canvas.getContext('2d')!
+      ctx.scale(canvas.width / w, canvas.height / h)
+      draw(ctx)
+      const map = new T.CanvasTexture(canvas)
+      map.colorSpace = T.SRGBColorSpace
+      map.anisotropy = 8
+      const mesh = new T.Mesh(
+        new T.PlaneGeometry(),
+        new T.MeshBasicMaterial({
+          map,
+          alphaTest: 0.22,
+          color: new T.Color(bright, bright, bright),
+        }),
+      )
+      place(u, y, v, w, h, 1)
+      mesh.applyMatrix4(part.matrix)
+      scene.add(mesh)
+    }
+    return { add, glass, picture }
+  }
+  function finish() {
+    for (const [shape, items] of groups) {
+      const glass = shape === 'pane'
+      const geometry = shapes[shape]()
+      geometry.setAttribute(
+        'surface',
+        new T.InstancedBufferAttribute(
+          new Float32Array(items.map((i) => i.finish)),
+          1,
+        ),
+      )
+      const material = new T.ShaderMaterial({
+        uniforms: { room: cube },
+        transparent: glass,
+        depthWrite: !glass,
+        vertexShader: `
+          attribute float surface;
+          flat varying float kind;
+          varying vec3 p,n,tint;
+          varying vec2 st;
+          void main(){
+            mat3 m=mat3(instanceMatrix);
+            vec3 scale2=vec3(dot(m[0],m[0]),dot(m[1],m[1]),dot(m[2],m[2]));
+            n=normalize(m*(normal/scale2));
+            p=(instanceMatrix*vec4(position,1.)).xyz;
+            kind=surface;
+            tint=instanceColor;
+            st=uv;
+            gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+          }`,
+        fragmentShader: `
+          uniform samplerCube room;
+          flat varying float kind;
+          varying vec3 p,n,tint;
+          varying vec2 st;
+          float hash(vec2 v){return fract(52.982*fract(dot(v,vec2(.06711,.00584))));}
+          void main(){
+            vec3 N=normalize(n);
+            vec3 view=normalize(cameraPosition-p);
+            vec3 r=reflect(-view,N);
+            float edge=pow(1.-clamp(dot(view,N),0.,1.),3.);
+            ${
+              glass
+                ? `
+              float rim=1.-smoothstep(.0,.009,min(st.x,1.-st.x));
+              vec3 env=textureLod(room,r,1.45+kind*4.).rgb;
+              vec3 c=env*vec3(.81,.93,1.)+vec3(.055,.085,.087)+rim*.3;
+              float strip=fract((p.x+p.z+1.7*r.x+2.4*r.z)*.47);
+              c+=vec3(1.,.95,.84)*.84*smoothstep(.94,1.,strip)*smoothstep(.05,.24,r.y);
+              c+=kind*(.42+.055*sin(p.y*390.));
+              gl_FragColor=vec4(c,.115+.43*edge+rim*.24+kind*.67);
+            `
+                : `
+              float h=p.y-6.;
+              float a=p.x+p.z;
+              float fleck=hash(floor(vec2(a,p.y)*530.))-.5;
+              float spots=.5+.5*cos(a*5.4);
+              float pool=spots*smoothstep(1.25,2.55,h);
+              float light=.68+.29*N.y+.086*N.z-.064*N.x+.43*pool;
+              light+=.31*smoothstep(.51,.68,h)*(1.-smoothstep(1.1,1.45,h));
+              light*=.62+.38*smoothstep(.0,.45,h);
+              vec3 c=tint*light*vec3(1.14,1.,.83);
+              if(kind==1.){
+                float grain=sin(420.*p.y+sin(a*3.+11.*p.y)*3.+sin(a*11.));
+                c*=.97+.082*grain+.06*sin(90.*p.y+a)+fleck*.105;
+              }else if(kind==2.){
+                vec3 env=textureLod(room,r,2.85).rgb;
+                float line=pow(.5+.5*cos(16.*r.y+2.*r.x),6.);
+                c=tint*(.25+env*.56+line*.53+edge*.41+fleck*.12);
+              }else if(kind==3.){
+                c=tint*6.8;
+              }else if(kind==4.){
+                c*=1.54+.49*fleck;
+                c+=vec3(.41,.31,.18)*pow(max(0.,dot(r,normalize(vec3(-.3,.88,.2)))),16.);
+              }
+              gl_FragColor=vec4(c*(1.+.036*fleck),1.);
+            `
+            }
+          }`,
+      })
+      const mesh = new T.InstancedMesh(geometry, material, items.length)
+      const tint = new T.Color()
+      items.forEach(({ matrix, color }, i) => {
+        mesh.setMatrixAt(i, matrix)
+        mesh.setColorAt(i, tint.setHex(color))
+      })
+      scene.add(mesh)
+    }
+  }
+  return { face, finish }
+}
+export type Face = ReturnType<ReturnType<typeof shopParts>['face']>
+
+// 元の床の映り込みと汚れを残して、売場の石だけ長方形の馬踏み目地にする。
+export function paving(scene: T.Scene) {
+  const mat = new T.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    vertexShader: `varying vec2 p;
+      void main(){
+        vec4 world=modelMatrix*vec4(position,1.);
+        p=world.xz;
+        gl_Position=projectionMatrix*viewMatrix*world;
+      }`,
+    fragmentShader: `varying vec2 p;
+    void main(){
+      vec2 q=p/vec2(.61,.305);
+      q.x+=.5*mod(floor(q.y),2.);
+      vec2 d=min(fract(q),1.-fract(q))/max(fwidth(p/vec2(.61,.305)),vec2(.001));
+      float seam=1.-smoothstep(.1,.87,min(d.x,d.y));
+      float v=fract(sin(dot(floor(q),vec2(23.2,79.1)))*3191.);
+      float grain=fract(52.982*fract(dot(floor(p*220.),vec2(.06711,.00584))));
+      vec3 c=vec3(.277,.149,.067)*(.7+.45*v+.22*grain-.31*seam);
+      gl_FragColor=vec4(c,.644);
+    }`,
+  })
+  // 広場の石と誘導ブロックは残し、店先の柱を越えた通路で茶色の石に切り替える。
+  // 階段と上階行きエスカレーターの開口をまたがない。
+  for (const [left, right, near, far] of [
+    [7.15, 16.1, -16.84, -5.65],
+    [16.1, 19.12, -16.84, -2.12],
+    [7.15, 19.12, 2.12, 16.84],
+    [19.12, 25.8, -24.75, 16.84],
+  ]) {
+    const floor = new T.Mesh(new T.PlaneGeometry(right - left, far - near), mat)
+    floor.rotation.x = -Math.PI / 2
+    floor.position.set((left + right) / 2, height + 0.005, (near + far) / 2)
+    scene.add(floor)
+  }
+}

@@ -38,6 +38,12 @@ WASD か矢印キーで歩き、Shift を押しながら走る。ドラッグで
 
 ホームでは西日が差す方向から駅を描き、最初に光を遮る面までの距離を記録する。[駅舎](render.ts) と [人物](cloth.ts) でこの距離を共通に使うと、柱の影をまたぐときに床と服の明るさが同じ場所で切り替わる。
 
+### 広場から店先へ
+
+改札から東を見ると、パンの売り場と惣菜のショーケースが階段を挟んで並ぶ。奥へ入ると別の店の正面が見えるように、[店先](interiors.ts) ごとに間口の中心と向きを決め、そこを基準に棚、値札、トレー、照明を置いた。店に沿って進むときは、同じ[区画の寸法](store-layout.ts)でカウンターの手前に止まる。
+
+広場の灰色の床は誘導ブロックを越えた先まで続く。店先の柱から奥だけ、茶色い石を半枚ずつずらして敷いた。階段の入口は、東へ下りるときと西へ下りるときで番線の左右が反対になる。写真を見た向きに合わせて、[矢印や数字](wayfinding.ts)を板の面ごとに描き分けた。
+
 ### 電車と発車案内を合わせる
 
 [駅の時計](traffic.ts) は 17 時 10 分から始まる。架空のダイヤを使い、各駅停車は三鷹で折り返す。列車の位置、扉の開閉、[乗り降り](exchange.ts)、発車標を同じ時刻から求める。描画に時間がかかっても、扉が開く時刻と人が降り始める時刻がずれにくい。
@@ -68,3 +74,8 @@ WASD か矢印キーで歩き、Shift を押しながら走る。ドラッグで
 - 化粧室の手前にある自販機: https://www.youtube.com/watch?v=pRcjWGZAD_8&t=1247s
 - 主改札の南側にある自販機と回収箱: https://www.youtube.com/watch?v=J3cT56uzwEw&t=1475s
 - 1・2番線の自販機の正面: https://www.youtube.com/watch?v=pRcjWGZAD_8&t=983s
+- アトレヴィ三鷹の改札内3階のフロアガイド: https://www.atre.co.jp/mitaka/floorguide/21/92/
+- 改札と店の位置が分かる館内図: https://musashino.goguynet.jp/2025/10/22/beardpapa_mitaka/
+- 北側の売り場と通路: https://www.youtube.com/watch?v=pRcjWGZAD_8&t=387s
+- 南側の惣菜の売り場と通路: https://www.youtube.com/watch?v=pRcjWGZAD_8&t=770s
+- 東の横通路と階段の上の案内: https://www.youtube.com/watch?v=J3cT56uzwEw&t=1350s
