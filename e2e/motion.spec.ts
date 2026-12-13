@@ -107,6 +107,13 @@ test.describe('動きを減らす設定', () => {
           timeout: 25_000,
         })
       }
+      if (slug === 'mitaka-station') {
+        // 人物の通信中も駅だけの静止画が出るので、乗客がそろってから比較する。
+        await expect(page.locator('.mitaka .loading')).toHaveCount(0, {
+          timeout: 20_000,
+        })
+        await expect(page.locator('.demo-fallback')).toHaveCount(0)
+      }
       // 写真やフォントを読み終えて絵が落ち着くまで待ち、そのあと 3.5 秒（自動で進むスライダーの間隔より長い）止まっているかを見る
       await expect.poll(() => isStill(page), { timeout: 15_000 }).toBe(true)
       expect(await isStill(page, 3500)).toBe(true)
