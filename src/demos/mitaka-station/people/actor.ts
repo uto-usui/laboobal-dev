@@ -8,6 +8,7 @@ type Library = {
   create(
     seed?: number,
     id?: number,
+    fitting?: (() => void)[],
   ): ReturnType<Awaited<ReturnType<typeof loadPassenger>>['create']>
 }
 export type ActorFactory = ReturnType<typeof actors>
@@ -74,8 +75,8 @@ export function actors(
     outsideMap,
   } = material.uniforms
   const shadows = { sunShadow, sunMatrix, nearShadow, nearMatrix }
-  return (seed = 0, id?: number) => {
-    const person = library.create(seed, id)
+  return (seed = 0, id?: number, fitting?: (() => void)[]) => {
+    const person = library.create(seed, id, fitting)
     const meshes: T.SkinnedMesh[] = []
     person.root.traverse((o) => {
       if (o instanceof T.SkinnedMesh) meshes.push(o)
@@ -113,12 +114,13 @@ export function actors(
       }
       const name = mesh.name.split('__').at(-1)!
       const eye = name === 'Eye' || name === 'Tear'
-      const source = mesh.geometry
+      let source: T.BufferGeometry | undefined
       const last = distant.has(name) ? 3 : middle.has(name) ? 2 : 1
       let depth: ReturnType<typeof depthOf> | undefined
       return (level: number, alpha: number, outside: boolean) => {
         mesh.visible = level <= last
         if (!mesh.visible) return
+        source ??= mesh.geometry
         mesh.geometry = detail(mesh, source, level)
         if (eye) mat.envMap = (outside ? outsideMap : insideMap).value
         if (eye) mat.envMapIntensity = 0.62

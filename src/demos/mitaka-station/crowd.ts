@@ -5,6 +5,7 @@ import { passBy, type Walker, type Obstacle } from './movement'
 import { passengers, walk } from './passengers'
 import { spacing } from './spacing'
 import { service } from './traffic'
+import type { Enqueue } from './people/prepare'
 import type { ActorFactory } from './people/actor'
 
 // カメラと主人公の間を横切る人に、足元の位置から一人分の濃さを決める。
@@ -43,12 +44,14 @@ export function crowd(
   waiting: Obstacle[],
   camera: T.PerspectiveCamera,
   create: ActorFactory,
+  enqueue?: Enqueue,
 ) {
   const people = passengers()
   const separate = spacing(people)
   const headings = new Float64Array(people.length)
   const capacity = people.length
   const actors: ReturnType<ActorFactory>[] = []
+  const preparing = new Set<number>()
   const matrix = new T.Matrix4()
   const view = new T.Frustum()
   const body = new T.Sphere(new T.Vector3(), 1.19)
@@ -149,9 +152,21 @@ export function crowd(
       if (player.y === height && p.y === 0 && distance > 12) continue
       let actor = actors[i]
       if (!actor) {
-        actor = create((i * 0.347) % 1, i)
-        actors[i] = actor
-        scene.add(actor.root)
+        if (preparing.has(i)) continue
+        const build = (fitting?: (() => void)[]) =>
+          create((i * 0.347) % 1, i, fitting)
+        const accept = (person: ReturnType<ActorFactory>) => {
+          preparing.delete(i)
+          actors[i] = person
+          scene.add(person.root)
+        }
+        if (enqueue) {
+          preparing.add(i)
+          enqueue({ distance, build, accept })
+          continue
+        }
+        actor = build()
+        accept(actor)
       }
       actor.update(x, y, z, facing, dt, footing, undefined, p.speed)
       actor.show(distance, alpha)

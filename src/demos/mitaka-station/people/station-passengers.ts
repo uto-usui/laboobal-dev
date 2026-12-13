@@ -25,10 +25,10 @@ export async function loadStationPassengers(count = passengers().length) {
     await library.prepare(outfits)
     return {
       outfits,
-      create(seed = 0, id?: number) {
+      create(seed = 0, id?: number, fitting?: (() => void)[]) {
         return id === undefined
           ? library.base()
-          : library.create(outfits[id], seed)
+          : library.create(outfits[id], seed, fitting)
       },
       dispose: library.dispose,
     }

@@ -11,6 +11,7 @@ import { hud } from './hud'
 import { follow } from './camera'
 import { beltShift, beltSpeed, height, ramps } from './layout'
 import { move, type Walker, type Obstacle } from './movement'
+import { preparePeople } from './people/prepare'
 import { actors, type ActorFactory } from './people/actor'
 import { loadStationPassengers as loadPassenger } from './people/station-passengers'
 import { feet, lighting } from './render'
@@ -203,8 +204,22 @@ async function start(
   const library = await ready
   if (!library) return
   const create = actors(library, material, software)
-  updateCrowd = crowd(scene, waiting, camera, create)
-  player = create()
-  scene.add(player.root)
-  dirty = true
+  const { enqueue, ready: visible } = preparePeople(
+    renderer,
+    scene,
+    () => {
+      dirty = true
+    },
+    software,
+  )
+  enqueue({
+    distance: 3,
+    build: () => create(),
+    accept(person) {
+      player = person
+      scene.add(player.root)
+      updateCrowd = crowd(scene, waiting, camera, create, enqueue)
+    },
+  })
+  await visible
 }

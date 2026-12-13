@@ -7,6 +7,17 @@ export function bodyShape(grid: Grid, values: Float32Array) {
   const [nx, ny, nz] = count
   if (values.length !== nx * ny * nz * 3) throw new Error('Invalid shape grid')
   const scale = count.map((n, i) => (n - 1) / (upper[i] - lower[i]))
+  // 体格を変える格子の上下には変位がない。髪や顔の大半は補間も複製も要らない。
+  let low = ny,
+    high = -1
+  for (let i = 0; i < values.length; i += 3) {
+    if (!values[i] && !values[i + 1] && !values[i + 2]) continue
+    const layer = Math.floor(i / (3 * nz)) % ny
+    low = Math.min(low, layer)
+    high = Math.max(high, layer)
+  }
+  const from = lower[1] + (low - 1) / scale[1],
+    to = lower[1] + (high + 1) / scale[1]
   function deform(point: T.Vector3) {
     const x = (point.x - lower[0]) * scale[0],
       y = (point.y - lower[1]) * scale[1],
@@ -33,12 +44,19 @@ export function bodyShape(grid: Grid, values: Float32Array) {
   function apply(source: T.BufferGeometry) {
     const existing = cache.get(source)
     if (existing) return existing
+    if (
+      low > high ||
+      (source.boundingBox &&
+        (source.boundingBox.min.y > to || source.boundingBox.max.y < from))
+    )
+      return source
     const position = source.getAttribute('position')
     const point = new T.Vector3(),
       moved = new T.Vector3(),
       target = new T.Vector3()
     let result: T.BufferGeometry | undefined
     for (let i = 0; i < position.count; i++) {
+      if (position.getY(i) < from || position.getY(i) > to) continue
       point.fromBufferAttribute(position, i)
       moved.copy(point)
       deform(moved)
@@ -63,6 +81,7 @@ export function bodyShape(grid: Grid, values: Float32Array) {
         n = new T.Vector3()
       const axis = new T.Vector3()
       for (let i = 0; i < position.count; i++) {
+        if (position.getY(i) < from || position.getY(i) > to) continue
         point.fromBufferAttribute(position, i)
         moved.fromBufferAttribute(result.attributes.position, i)
         if (point.distanceToSquared(moved) < 1e-14) continue

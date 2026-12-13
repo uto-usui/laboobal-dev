@@ -107,7 +107,7 @@ export async function loadWardrobe(
       }
     await Promise.all(requests)
   }
-  function create(outfit: Outfit, seed = 0) {
+  function create(outfit: Outfit, seed = 0, fitting?: (() => void)[]) {
     if (disposed) throw new Error('Wardrobe disposed')
     const scale = (outfit.shape.height ?? 1.7) / 1.7
     const shape = outfit.shape.file ? shapes.get(outfit.shape.file) : undefined
@@ -150,8 +150,13 @@ export async function loadWardrobe(
         }
         if (shape)
           root.traverse((obj) => {
-            if (obj instanceof T.SkinnedMesh)
+            if (!(obj instanceof T.SkinnedMesh)) return
+            const fit = () => {
               obj.geometry = shape.apply(obj.geometry)
+            }
+            // 単体の確認画面ではすぐに着せ、駅では受け取った部品を順に変形する。
+            if (fitting) fitting.push(fit)
+            else fit()
           })
       },
     })
