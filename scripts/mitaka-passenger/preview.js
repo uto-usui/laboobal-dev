@@ -172,3 +172,18 @@ if (new URLSearchParams(location.search).has('location')) {
   window.atStation = stationPreview(renderer, library)
   window.atStation()
 }
+
+// 人物とカメラは固定し、正面の照明だけを左右に振って髪の反射を比べる。
+window.hairLight = (angle) => {
+  const a = (angle * Math.PI) / 180
+  const saved = key.position.clone()
+  const intensity = key.intensity
+  const back = rim.intensity
+  key.position.set(Math.sin(a), 0.55, Math.cos(a))
+  key.intensity = 3.1
+  rim.intensity = 0.22
+  window.view(0, 0.25, 1.61)
+  key.position.copy(saved)
+  key.intensity = intensity
+  rim.intensity = back
+}

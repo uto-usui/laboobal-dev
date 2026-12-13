@@ -2,6 +2,7 @@ from math import cos, exp, pi, sin, tau
 
 import bpy
 import numpy as np
+from mathutils.bvhtree import BVHTree
 from mesh import Surface, blend, ease, material, relief, texture
 
 
@@ -392,11 +393,23 @@ def shirt(points, faces, arm):
 
     # 首に沿う台襟と、前で開く折り襟は別の面にする。
     def band(u, v):
-        a = 0.17 + (tau - 0.34) * u
-        y = 1.407 + 0.039 * v - 0.014 * cos(a)
-        details.add((0.063 * sin(a), y, 0.022 + 0.066 * cos(a)), trunk(1.4), (u, v))
+        a = tau * u
+        y = 1.407 + 0.040 * v - 0.011 * cos(a)
+        radius = 0.0585 + 0.002 * cos(2 * a) + 0.0013 + 0.002 * (1 - v)
+        details.add((radius * sin(a), y, 0.022 + radius * cos(a)), trunk(1.4), (u, v))
 
-    details.grid(84, 6, band)
+    details.grid(96, 8, band)
+
+    # 折り返しを首に向けて閉じる。上から見ても台襟の内側に背景が抜けない。
+    def facing(u, v):
+        a = tau * u
+        r = 0.0585 + 0.002 * cos(2 * a) + 0.0013 - 0.0038 * v
+        y = 1.447 - 0.011 * cos(a) - 0.0014 * v
+        details.add((r * sin(a), y, 0.022 + r * cos(a)), trunk(1.4), (u, v))
+
+    details.grid(96, 3, facing)
+
+    surface = BVHTree.FromPolygons(shirt.v.tolist(), shirt.f)
 
     def collar(u, v):
         distance = min(u, 1 - u)
@@ -406,13 +419,29 @@ def shirt(points, faces, arm):
             + 0.29 * v * (1 if u < 0.5 else -1) * exp(-((distance / 0.063) ** 2))
         )
         point = exp(-((distance / 0.072) ** 1.3))
-        y = 1.447 - 0.016 * cos(a) - (0.034 + 0.034 * point) * v + 0.003 * sin(pi * v)
-        r = 0.068 + 0.010 * v + 0.021 * v * point + 0.0013 * sin(pi * v)
-        details.add(
-            (r * sin(a), y, 0.022 + (r + 0.018 * v * point) * cos(a)), trunk(y), (u, v)
+        y = 1.447 - 0.011 * cos(a) - (0.034 + 0.034 * point) * v + 0.003 * sin(pi * v)
+        r = (
+            0.0603
+            + 0.002 * cos(2 * a)
+            + 0.021 * v
+            + 0.022 * v * point
+            + 0.0045 * sin(pi * v)
         )
+        x = r * sin(a)
+        z = 0.022 + (r + 0.018 * v * point) * cos(a)
+        # 前の襟先は胸に沿わせる。台襟の折り返しから徐々に表面に近づける。
+        if cos(a) > 0.45:
+            hit = surface.ray_cast((x, y, 0.24), (0, 0, -1))[0]
+            if hit:
+                t = ease((v - 0.14) / 0.78) * ease((cos(a) - 0.45) / 0.25)
+                z += (hit.z + 0.0035 - z) * t
+        # 肩に載る縁は、布を落とした後の身頃より数 mm 上に保つ。
+        above = surface.ray_cast((x, 1.49, z), (0, -1, 0))[0]
+        if above is not None:
+            y = max(y, above.y + 0.003)
+        details.add((x, y, z), trunk(y), (u, v))
 
-    details.grid(104, 12, collar, True)
+    details.grid(144, 18, collar, True)
 
     # 前立て沿いに折り返す。縁は縫い代の分だけ表へ出す。
     def placket(u, v):

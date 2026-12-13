@@ -133,9 +133,9 @@ export async function loadPassenger() {
     if (mat.name === 'HairCards') {
       const hair = new T.MeshPhysicalMaterial()
       T.MeshStandardMaterial.prototype.copy.call(hair, mat)
-      hair.anisotropy = 0.69
+      hair.anisotropy = 0.81
       hair.anisotropyRotation = Math.PI / 2
-      hair.alphaTest = 0.29
+      hair.alphaTest = mat.alphaTest
       hair.depthWrite = true
       hair.transparent = false
       obj.material = hair
