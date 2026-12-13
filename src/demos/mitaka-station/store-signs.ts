@@ -41,7 +41,6 @@ type Label =
   | 'market'
   | 'donut'
   | 'koto'
-  | 'mar'
   | 'gimbap'
   | 'papa'
   | 'rice'
@@ -92,20 +91,6 @@ function title(ctx: CanvasRenderingContext2D, label: Label, x: number) {
       break
     case 'koto':
       text(ctx, 'コ ト イ チ', x, 0.29, 1.29, 0.23, ink)
-      break
-    case 'mar':
-      ctx.fillStyle = '#52b99c'
-      ctx.fillRect(x - 1.02, 0.09, 2.04, 0.4)
-      text(
-        ctx,
-        'Atelier de Mar',
-        x,
-        0.3,
-        1.76,
-        0.24,
-        'white',
-        '"Arial Rounded MT Bold",sans-serif',
-      )
       break
     case 'gimbap':
       for (const [i, word] of ['angnam', 'imbap'].entries()) {

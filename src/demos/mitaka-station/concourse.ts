@@ -104,6 +104,7 @@ export function concourse(box: Box, sign: Sign) {
     const { x, z, w, d, bottom, h } = b
     if (
       b.kind === 'drinks' ||
+      b.kind === 'rack' ||
       b.kind === 'bench' ||
       b.kind === 'bins' ||
       b.kind === 'fire'

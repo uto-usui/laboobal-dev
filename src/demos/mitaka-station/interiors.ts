@@ -288,7 +288,8 @@ function central(face: Front) {
   for (const v of [-1.71, -2.98]) lights(rolls, 5.28, v)
   for (const i of [-1, 1]) {
     const f = face(20.4, -3.2 + i * 2.6, east)
-    eave(f, 5.2, i === -1 ? 'koto' : 'mar')
+    // 南半分は青緑の什器だけが写真で分かる。上の軒は無地にする。
+    eave(f, 5.2, i === -1 ? 'koto' : undefined)
     lights(f, 5.2, -0.32)
     counter(f, i === -1 ? 'sweets' : 'tart', -i * 0.343, 3.99)
     // 北面と南面のケースの奥で折り返し、東側の作業スペースを取る。

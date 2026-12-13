@@ -53,6 +53,7 @@ export interface Block {
     | 'upper'
     | 'bench'
     | 'drinks'
+    | 'rack'
     | 'bins'
     | 'fire'
     | 'support'
@@ -87,6 +88,7 @@ for (const { x, z, w, d } of storeBlocks) block('shop', x, z, w, d)
 block('drinks', -20.9, -19.4, 1.22, 0.91, height, 1.84)
 // 南は機体の右側の回収箱を含む。正面から見て右が西になる。
 block('drinks', -17.21, 24.2, 1.64, 0.91, height, 1.84)
+block('rack', -16.11, 24.17, 0.49, 0.48, height, 1.16)
 block('fire', -11.62, -9.5, 0.43, 0.42, height, 1.58)
 block('fire', -11.62, 9.5, 0.43, 0.42, height, 1.58)
 block('upper', 11.24, -3.93, 9.52, 3.45)

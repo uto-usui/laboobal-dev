@@ -42,7 +42,7 @@ WASD か矢印キーで歩き、Shift を押しながら走る。ドラッグで
 
 改札から東を見ると、パンの売り場と惣菜のショーケースが階段を挟んで並ぶ。奥へ入ると別の店の正面が見えるように、[店先](interiors.ts) ごとに間口の中心と向きを決め、そこを基準に棚、値札、トレー、照明を置いた。店に沿って進むときは、同じ[区画の寸法](store-layout.ts)でカウンターの手前に止まる。
 
-広場の灰色の床は誘導ブロックを越えた先まで続く。店先の柱から奥だけ、茶色い石を半枚ずつずらして敷いた。階段の入口は、東へ下りるときと西へ下りるときで番線の左右が反対になる。写真を見た向きに合わせて、[矢印や数字](wayfinding.ts)を板の面ごとに描き分けた。
+広場の灰色の床は誘導ブロックを越えた先まで続く。北の通路では黄色い線をたどると東の横通路に出る。南の通路からは、3・4 番線の階段の先に回り込んだ店の正面が見える。店先の柱から奥だけ、茶色い石を半枚ずつずらして敷いた。階段の入口は、東へ下りるときと西へ下りるときで番線の左右が反対になる。写真を見た向きに合わせて、[矢印や数字](wayfinding.ts)を板の面ごとに描き分けた。
 
 ### 電車と発車案内を合わせる
 
@@ -84,3 +84,8 @@ WASD か矢印キーで歩き、Shift を押しながら走る。ドラッグで
 - 5・6番線へ下りるエレベーター脇の発車標: https://www.youtube.com/watch?v=J3cT56uzwEw&t=887s
 - 中央特快の停車駅: https://timetables.jreast.co.jp/en/2612/train/155/155901.html
 - 平日の快速の停車駅: https://timetables.jreast.co.jp/en/2612/train/155/157631.html
+- 南の通路の両側の売り場: https://www.youtube.com/watch?v=pRcjWGZAD_8&t=774s
+- 東の横通路に出るところの誘導線: https://www.youtube.com/watch?v=pRcjWGZAD_8&t=782s
+- 上階行きのエスカレーターを見上げたところ: https://www.youtube.com/watch?v=AevVdDC8bzI&t=1236s
+- アトレ口のガラス越しに見える客席: https://www.youtube.com/watch?v=J3cT56uzwEw&t=1426s
+- 自販機の横のラックと回収箱: https://www.youtube.com/watch?v=AevVdDC8bzI&t=1169s

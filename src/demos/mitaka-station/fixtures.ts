@@ -1,7 +1,7 @@
 import type { Box } from './boxes'
 import { blocks, halfLength, height, islands } from './layout'
 import type { Sign } from './signs'
-import { vending } from './vending'
+import { leafletRack, vending } from './vending'
 
 const alloy = 0xaeb2ae
 const enamel = 0xd1cdc1
@@ -81,6 +81,7 @@ export function fixtures(box: Box, sign: Sign) {
     const { x, z, kind, bottom } = b
     if (kind === 'bench') bench(box, x, z)
     if (kind === 'drinks') vending(box, b)
+    if (kind === 'rack') leafletRack(box, b)
     if (kind === 'column' && bottom === 0) {
       box(x, 0.45, z, 0.52, 0.9, 0.61, 0x947b68, 0, 0, 'post')
       for (const side of [-1, 1]) {

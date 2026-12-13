@@ -443,3 +443,16 @@ test('mitaka-station の南通路と売り場の下を通る階段で床が重�
   move(p, 4, 0)
   expect(p.y).toBe(0)
 })
+
+test('mitaka-station のアトレ口の窓と南のラックを通り抜けない', () => {
+  const rack = blocks.find((b) => b.kind === 'rack')!
+  // 中央から近づくと隣の自販機の角に先に当たるため、ラックの左半分を狙う。
+  const p = { x: rack.x + rack.w / 4, y: height, z: 22 }
+  move(p, 0, 4)
+  expect(p.z).toBeLessThanOrEqual(rack.z - rack.d / 2 - radius + 0.001)
+  expect(p.z).toBeGreaterThan(rack.z - rack.d / 2 - radius - 0.061)
+  const cafe = { x: -4, y: height, z: 22 }
+  move(cafe, 0, 4)
+  expect(cafe.z).toBeLessThanOrEqual(24.8 - radius + 0.001)
+  expect(cafe.z).toBeGreaterThan(24.4)
+})
