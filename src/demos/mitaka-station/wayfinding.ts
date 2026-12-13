@@ -400,6 +400,28 @@ export function wayfinding(c: CanvasRenderingContext2D, id: string, z: number) {
       text(name, px + 116, py + 111, 43, 212, color, 690)
     }
     c.restore()
+  } else if (id === 'es-glass') {
+    box(0, 0, 768, 156, white)
+    text('1・2', 119, 52, 48, 135)
+    text('中央・総武線（各駅停車）', 119, 97, 18, 199)
+    text('地下鉄東西線', 119, 127, 15, 152)
+    box(236, 0, 4, 156, ink)
+    arrow(291, 78, 0, 0.68)
+    box(342, 0, 75, 156, yellow)
+    text('出口', 379, 58, 31, 66)
+    text('Exit', 379, 101, 21, 58)
+    text('化粧室', 471, 65, 23, 94)
+    text('Restrooms', 471, 101, 15, 89)
+    box(527, 0, 4, 156, ink)
+    box(539, 23, 14, 110, orange)
+    text(z === 0 ? '5・6' : '3・4・5・6', 624, 49, 39, 128)
+    text('中央線（快速）', 624, 91, 17, 133)
+    text('Chūō Line (Rapid)', 624, 118, 14, 123)
+    arrow(728, 78, 1, 0.61)
+  } else if (id === 'lockers') {
+    box(0, 0, 768, 156, white)
+    text('コインロッカー', 305, 78, 59, 494)
+    arrow(653, 78, 1, 0.81)
   } else if (id === 'lift-local') {
     box(0, 0, 768, 156, '#493344')
     box(373, 5, 16, 146, yellow)

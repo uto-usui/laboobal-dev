@@ -191,3 +191,41 @@ export function liftDisplays(scene: T.Scene) {
     clock.needsUpdate = true
   }
 }
+
+// 東のエスカレーターを上がると、ガラスの腰のすりガラス越しに昇降路の枠が見える。
+export function liftGlass(scene: T.Scene, room: T.IUniform) {
+  const shape = new T.PlaneGeometry(2.28, 2.95)
+  const mat = new T.ShaderMaterial({
+    uniforms: { room },
+    vertexShader: `
+      varying vec3 world;
+      varying vec2 st;
+      void main(){
+        st=uv;
+        world=(modelMatrix*vec4(position,1.)).xyz;
+        gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
+      }`,
+    fragmentShader: `
+      varying vec3 world;
+      varying vec2 st;
+      uniform samplerCube room;
+      void main(){
+        vec3 eye=normalize(cameraPosition-world);
+        float clear=smoothstep(.31,.53,st.y+.023*st.x);
+        vec3 r=reflect(-eye,vec3(1.,0.,0.));
+        float post=1.-smoothstep(.012,.022,abs(fract(st.x*4.+.09)-.5));
+        vec3 shaft=mix(vec3(.058,.068,.075),vec3(.014,.023,.026),post);
+        vec3 color=mix(vec3(.284,.336,.277),shaft,clear);
+        color+=textureLod(room,r,mix(4.,1.3,clear)).rgb*(.12+.39*clear);
+        color+=.035*smoothstep(.95,1.,cos(24.*r.y+3.*r.z));
+        gl_FragColor=vec4(color,1.);
+      }`,
+  })
+  for (const b of blocks) {
+    if (b.kind !== 'lift' || b.z < 0) continue
+    const glass = new T.Mesh(shape, mat)
+    glass.rotation.y = Math.PI / 2
+    glass.position.set(b.x + b.w / 2 + 0.044, height + 1.595, b.z)
+    scene.add(glass)
+  }
+}

@@ -210,6 +210,42 @@ export function concourse(box: Box, sign: Sign) {
       for (const base of [0, floor]) {
         for (const side of [-1, 1]) {
           const front = x + side * (w / 2 + 0.025)
+          if (base === floor && side === 1 && z >= 0) {
+            for (const k of [-1, 1]) {
+              box(
+                front,
+                base + 1.59,
+                z + 1.157 * k,
+                0.111,
+                3.16,
+                0.075,
+                0x9c876f,
+              )
+              box(
+                front,
+                base + 1.59 + 1.492 * k,
+                z,
+                0.115,
+                0.102,
+                2.28,
+                0x9c876f,
+              )
+            }
+            box(front + 0.048, base + 2.354, z, 0.068, 0.454, 2.268, 0x544136)
+            sign('es-glass', z, front + 0.09, base + 2.354, z, 2.238, 0.412, 1)
+            if (!z)
+              sign(
+                'lockers',
+                0,
+                front + 0.08,
+                base + 2.031,
+                z - 0.96,
+                0.335,
+                0.151,
+                1,
+              )
+            continue
+          }
           box(front, base + 1.2, z, 0.08, 2.4, 1.73, navy)
           for (const k of [-1, 1])
             box(
@@ -382,6 +418,46 @@ export function concourse(box: Box, sign: Sign) {
       8.84,
       z < 0 ? 'north-corner' : undefined,
     )
+  }
+  // 広場の縦の誘導線から北の店先を通り、東で各ホームのエレベーターへ分かれる。
+  // 茶色の石張りより上に敷き、角と分岐だけを点状ブロックにする。
+  const crossX = 21.34,
+    aisleZ = -10.23
+  function guide(x: number, z: number, length: number, across: boolean) {
+    const n = Math.ceil(length / 0.32)
+    const pitch = length / n
+    for (let j = 0; j < n; j++) {
+      const s = pitch * (j + 0.5 - n / 2)
+      box(
+        x + (across ? s : 0),
+        floor + 0.012,
+        z + (across ? 0 : s),
+        across ? pitch - 0.004 : 0.325,
+        0.018,
+        across ? 0.325 : pitch - 0.004,
+        amber,
+      )
+    }
+    for (const side of [-0.108, -0.036, 0.036, 0.108])
+      box(
+        x + (across ? 0 : side),
+        floor + 0.024,
+        z + (across ? side : 0),
+        across ? length : 0.021,
+        0.006,
+        across ? 0.021 : length,
+        0xe9be4b,
+      )
+  }
+  guide((crossX - 1) / 2, aisleZ, crossX + 1, true)
+  guide(crossX, 0, 38, false)
+  for (const z of islands) guide(crossX + 0.246, z, 0.492, true)
+  for (const [x, z] of [
+    [-1, aisleZ],
+    [crossX, aisleZ],
+    ...islands.map((z) => [crossX, z]),
+  ]) {
+    box(x, floor + 0.031, z, 0.622, 0.018, 0.622, 0xf3b437)
   }
   for (const z of [-5, 5]) {
     box(-25.5, floor + 0.008, z, 4, 0.016, 0.32, amber)

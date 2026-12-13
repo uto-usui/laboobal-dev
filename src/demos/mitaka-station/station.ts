@@ -1,3 +1,4 @@
+import { liftGlass } from './lift-displays'
 import { stores } from './interiors'
 import { posters } from './posters'
 import * as T from 'three'
@@ -18,6 +19,7 @@ export function station(scene: T.Scene) {
   const { box } = batch
   const signs = createSigns(scene)
   const poster = posters(scene)
+  liftGlass(scene, parts.material.uniforms.insideMap)
   stores(scene, box, signs.sign, parts.material.uniforms.insideMap)
   concourse(box, signs.sign)
   const below = new T.Group()
