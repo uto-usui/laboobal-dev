@@ -69,12 +69,24 @@ export function actors(
       const mat = mesh.material as T.MeshStandardMaterial
       const original = mat.onBeforeCompile.bind(mat)
       const key = mat.customProgramCacheKey()
-      mat.customProgramCacheKey = () => `westLight-${key}`
+      const masked = mat.alphaTest > 0
+      mat.customProgramCacheKey = () => `westLight-${masked}-${key}`
       mat.onBeforeCompile = (program, context) => {
         original(program, context)
         westLight(program, shadows)
+        // 毛束の切り抜きには元のテクスチャだけを使う。残った画素を肌や服と同じ濃さで合成する。
+        if (masked) {
+          program.fragmentShader = program.fragmentShader
+            .replace(
+              '#include <map_fragment>',
+              'diffuseColor.a = 1.;\n#include <map_fragment>',
+            )
+            .replace(
+              '#include <alphatest_fragment>',
+              '#include <alphatest_fragment>\ndiffuseColor.a = opacity;',
+            )
+        }
       }
-      const alphaTest = mat.alphaTest
       const eye = mesh.name === 'Eye' || mesh.name === 'Tear'
       const source = mesh.geometry
       const last = distant.has(mesh.name) ? 3 : middle.has(mesh.name) ? 2 : 1
@@ -97,9 +109,9 @@ export function actors(
         if (fading && !depth) depth = depthOf(mesh, mat)
         if (depth) {
           depth.visible = fading
+          depth.material.opacity = alpha
           depth.geometry = mesh.geometry
         }
-        mat.alphaTest = alphaTest * alpha
         mat.opacity = alpha
       }
     })
