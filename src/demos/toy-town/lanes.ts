@@ -137,8 +137,17 @@ export type Building = {
   roof: number
   trim: number
   cafe: boolean
-  shop: 'cafe' | 'flowers' | 'cycle' | 'fruit' | 'home'
+  shop: 'cafe' | 'flowers' | 'cycle' | 'fruit' | 'fish' | 'home'
 }
+export function doorPosition(b: Building) {
+  const s = Math.sin(b.angle),
+    c = Math.cos(b.angle)
+  return pt(
+    b.p.x + (0.85 - b.width) * c + b.depth * s,
+    b.p.z - (0.85 - b.width) * s + b.depth * c,
+  )
+}
+
 export type Item = {
   variant?: number
   kind: string
@@ -498,19 +507,23 @@ export function generate(i: number, j: number): Plan {
           const frontage = length(a, b)
           const seed = hash(i * 64 + k * 12 + n, j * 2 + side)
           const end = n === 0 || n === count - 1
-          const shop: Building['shop'] = cafe
-            ? 'cafe'
-            : quaySide && n === 0 && mod(j, 3) === 0
-              ? 'cycle'
-              : marketFront && n === 0
-                ? side
-                  ? 'flowers'
-                  : 'fruit'
-                : !uphill && end && seed % 7 === 1 && !marketFront
-                  ? seed % 3
-                    ? 'flowers'
-                    : 'fruit'
-                  : 'home'
+          let shop: Building['shop'] = 'home'
+          if (cafe) shop = 'cafe'
+          else if (quaySide && n === 0)
+            shop = mod(j, 3) === 0 ? 'cycle' : 'fish'
+          else if (marketFront && n === 0) shop = side ? 'flowers' : 'fruit'
+          else if (!uphill && !marketFront && !quaySide && end) {
+            if (seed % 7 === 1) shop = seed % 3 ? 'flowers' : 'fruit'
+            else if (
+              seed % 7 === 6 &&
+              side &&
+              n === count - 1 &&
+              k === slices - 1
+            )
+              shop = 'flowers'
+            else if (seed % 7 === 2 && side && frontage > 4.6)
+              shop = seed % 3 === 1 ? 'cycle' : 'cafe'
+          }
           const joined = quaySide || marketFront || oldTown
           const setback = cafe
             ? 4.28
@@ -575,20 +588,15 @@ export function generate(i: number, j: number): Plan {
                   : end
                     ? 5.31
                     : 3.16
-          const room: RoomKind | undefined = cafe
-            ? 'cafe'
-            : shop !== 'home'
-              ? width > 1.92
-                ? 'shop'
-                : undefined
-              : quaySide && n === 1
-                ? 'warehouse'
-                : !quaySide &&
-                    !marketFront &&
-                    (seed % 4 === 0 ||
-                      (i === 0 && j === -1 && side === 1 && k === 1))
-                  ? 'house'
-                  : undefined
+          // 表が見える建物に候補を置く。実際に入れる扉は隣の街区と合わせて選ぶ。
+          let room: RoomKind | undefined
+          if (Math.cos(Math.atan(0.5) - angle) > 0.06) {
+            if (shop === 'cafe') room = 'cafe'
+            else if (shop !== 'home') {
+              if (width > 1.92) room = 'shop'
+            } else if (quaySide && n === 1) room = 'warehouse'
+            else if (height === 3.16 || height === 7.43 || end) room = 'house'
+          }
           const rearSpace = Math.min(rear(a), rear(b)) - setback - depth * 2
           const attached = joined && Math.abs(left - lastRight) < 0.001
           // 角地や庭を挟むところでは、列の途中でも側面に窓を付ける。
@@ -619,7 +627,7 @@ export function generate(i: number, j: number): Plan {
             cafe,
           }
           out.houses.push(adjacent)
-          if (shop !== 'home' && !cafe && frontage > 3.7) {
+          if (shop !== 'home' && shop !== 'cafe' && frontage > 3.7) {
             const spot = f.at(
               (left + right) / 2 - dir * Math.min(0.87, width - 1.22),
               dir * 0.62,
@@ -636,7 +644,11 @@ export function generate(i: number, j: number): Plan {
     if (uphill && !quaySide && !plaza && !play && !market) {
       const edge = basis(poly[3], poly[2])
       const p = edge.at(edge.len / 2, -0.95)
-      if (contains(poly, p, 0.5)) item('step', p, 0.45, edge.angle)
+      if (
+        contains(poly, p, 0.5) &&
+        out.houses.every((h) => !h.room || length(h.front, p) > h.width + 1.55)
+      )
+        item('step', p, 0.45, edge.angle)
     }
     const front = basis(poly[3], poly[2])
     if (
@@ -656,8 +668,21 @@ export function generate(i: number, j: number): Plan {
     for (let d = 3; d < front.len - 2.6; d += 6.3) {
       if (i === -1 && j === -1 && k === slices - 1 && d > front.len - 6.9)
         continue
-      const p = front.at(d, walk[sides[2]] - 0.72)
-      item('tree', p, 0.52)
+      // カメラから見て並木の葉で矢印が隠れるときは、同じ歩道に沿ってずらす。
+      for (const u of [d, d + 2.02, d - 1.89]) {
+        if (u < 1 || u > front.len - 1) continue
+        const p = front.at(u, walk[sides[2]] - 0.72)
+        if (
+          out.houses.some((h) => {
+            if (!h.room) return false
+            const v = delta(doorPosition(h), p)
+            return v.z > 0 && v.z < 5 && Math.abs(v.x - v.z / 2) < 1.52
+          })
+        )
+          continue
+        item('tree', p, 0.52)
+        break
+      }
     }
   }
   return out
@@ -682,17 +707,27 @@ export function waterfront(x: number, z: number) {
   return { offset: x - center, bridge, width, dz: z - row(near) }
 }
 
+// 隣接する列は同じ平面図を参照する。遠くへ歩いたときにも古い図を残し続けない。
+const plansByCell = new Map<string, Plan>()
 export function nearby(i: number, j: number) {
   const x = i * size,
     z = j * size
   const plans: Plan[] = []
   const col0 = Math.floor(x / period) * 5
   const row0 = Math.floor(z / 132) * 5
-  for (let a = col0 - 2; a <= col0 + 6; a++) {
-    if (col(a) > x + half + 14 || col(a + 1) < x - half - 14) continue
-    for (let b = row0 - 3; b <= row0 + 6; b++) {
-      if (row(b) > z + half + 14 || row(b + 1) < z - half - 14) continue
-      plans.push(generate(a, b))
+  for (let a = col0 - 3; a <= col0 + 7; a++) {
+    if (col(a) > x + half + 46 || col(a + 1) < x - half - 46) continue
+    for (let b = row0 - 4; b <= row0 + 8; b++) {
+      if (row(b) > z + half + 46 || row(b + 1) < z - half - 46) continue
+      const key = `${a}/${b}`
+      let area = plansByCell.get(key)
+      if (!area) {
+        area = generate(a, b)
+        if (plansByCell.size === 64)
+          plansByCell.delete(plansByCell.keys().next().value!)
+        plansByCell.set(key, area)
+      }
+      plans.push(area)
     }
   }
   return plans

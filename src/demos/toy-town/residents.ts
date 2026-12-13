@@ -75,8 +75,8 @@ export function residents(plan: Plan) {
       }
     }
     if (o.kind === 'parasol') {
-      add('chat', { x: o.p.x - 7.78, z: o.p.z + 0.59 }, 1.4)
-      add('chat', { x: o.p.x - 6.38, z: o.p.z + 1.18 }, -1.88)
+      add('chat', { x: o.p.x - 6.31, z: o.p.z + 0.59 }, 1.4)
+      add('chat', { x: o.p.x - 4.89, z: o.p.z + 1.18 }, -1.88)
     }
   }
   const street = plan.roads.find((r) => r.rank === 'main' && !r.bridge)

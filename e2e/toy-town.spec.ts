@@ -457,3 +457,43 @@ test('toy-town の倉庫で店員、樽、荷箱に向かって歩いても重�
     }
   }
 })
+
+test('toy-town の近くの扉は店の種類や住宅の階数、外観が重ならない', () => {
+  const seen = new Map<string, Vector2[]>()
+  const types = new Set<string>()
+  for (let i = -8; i <= 8; i++)
+    for (let j = -5; j <= 5; j++) {
+      const b = plan(i, j)
+      for (const door of b.doors) {
+        const h = b.houses.find((h) => h.n === door.seed)!
+        const p = new Vector2(door.x + i * size, door.z + j * size)
+        const type =
+          door.kind === 'house'
+            ? `house-${door.floors}`
+            : door.kind === 'warehouse'
+              ? door.kind
+              : door.shop
+        types.add(type)
+        for (const key of [type, [h.form, h.roof, h.trim].join('/')]) {
+          const points = seen.get(key) ?? []
+          if (points.some((q) => q.distanceTo(p) < 31))
+            throw new Error(`${key} が重複 ${p.toArray()}`)
+          points.push(p)
+          seen.set(key, points)
+        }
+      }
+    }
+  expect(types).toEqual(
+    new Set([
+      'cafe',
+      'flowers',
+      'fruit',
+      'cycle',
+      'fish',
+      'house-1',
+      'house-2',
+      'house-3',
+      'warehouse',
+    ]),
+  )
+})

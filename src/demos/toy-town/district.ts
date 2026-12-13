@@ -3,6 +3,7 @@ import { circle, box, type Solid } from './fixtures'
 import {
   half,
   nearby,
+  doorPosition,
   size,
   type Building,
   type Point,
@@ -51,11 +52,35 @@ export function plan(i: number, j: number) {
   let animal: ReturnType<typeof neighbor> | undefined
   const areas = nearby(i, j)
   const ground = groundFor(areas, originX, originZ)
+  const candidates = areas.flatMap((a) => a.houses.filter((h) => h.room))
+  // 画面の対角に入る同業の店、同じ階数の住宅、同じ外観の候補は一軒に絞る。
+  // 判定は生成順に依存させず、出発点の近くでは最寄りの扉を優先する。
+  const priority = (h: House) => {
+    const d = Math.hypot(h.p.x, h.p.z)
+    return d < 48 ? d - 48 : h.n
+  }
+  const open = (h: House) =>
+    !candidates.some((other) => {
+      if (other === h || priority(other) >= priority(h)) return false
+      const sameRoom =
+        h.room === other.room &&
+        (h.room === 'house' ? h.height === other.height : h.shop === other.shop)
+      const sameFront =
+        h.form === other.form && h.roof === other.roof && h.trim === other.trim
+      if (!sameRoom && !sameFront) return false
+      const a = doorPosition(h),
+        b = doorPosition(other)
+      return Math.hypot(a.x - b.x, a.z - b.z) < 31
+    })
   for (const area of areas) {
     for (const house of area.houses) {
       const p = local(house.p)
       if (!owns(p)) continue
-      const localHouse = { ...house, p }
+      const localHouse = {
+        ...house,
+        p,
+        room: house.room && open(house) ? house.room : undefined,
+      }
       houses.push(localHouse)
       const door = entrance(localHouse)
       if (door) doors.push(door)
@@ -107,7 +132,7 @@ export function plan(i: number, j: number) {
           break
         default:
           items.push({ ...o, p })
-          if (['fruit', 'flowers', 'cycle'].includes(o.kind))
+          if (['fruit', 'flowers', 'cycle', 'fish'].includes(o.kind))
             fixtures.push(box(x, z, 1.15, 0.411, 1.1, a))
           else if (o.kind === 'bench') {
             fixtures.push(

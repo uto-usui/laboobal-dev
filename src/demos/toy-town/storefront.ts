@@ -11,6 +11,7 @@ export const shopColors = {
   fruit: 0xe49436,
   flowers: 0xd96761,
   home: ink,
+  fish: 0x4175a6,
 }
 export function sign(
   { place }: Models,
@@ -43,6 +44,10 @@ export function sign(
         0,
         -0.31,
       )
+  } else if (type === 'fish') {
+    place('egg', c, x + 0.05, y, z, 0.48, 0.295, 0.059)
+    place('point', c, x - 0.22, y, z, 0.32, 0.24, 0.05, 0, 0, -Math.PI / 2)
+    place('egg', white, x + 0.15, y + 0.04, z + 0.04, 0.072, 0.072, 0.04)
   } else if (type === 'flowers') {
     for (let k = 0; k < 5; k++) {
       const a = (k * 2 * Math.PI) / 5
@@ -197,4 +202,45 @@ export function market(m: Models, variant: number) {
       if (variant === 2) pot(m, k * 1.16, 1, 0.49, k ? 0xf38e9f : white, 0.84)
       else produce(m, k * 1.25, 0.99, 0.49, [0xea6044, honey, 0x99bd43][k + 1])
     }
+}
+
+export function fishTray({ place }: Models) {
+  place('bevel', wood, 0, 0.33, 0, 2.31, 0.65, 0.88)
+  place('bevel', 0xb9ebe8, 0, 0.67, 0, 2.4, 0.27, 0.95)
+  for (let n = -1; n <= 1; n++) {
+    place('egg', 0x5183a7, n * 0.65, 0.9, 0.07, 0.41, 0.24, 0.76, 0, 0.39)
+    place('leaf', ink, n * 0.65 - 0.15, 0.89, -0.33, 0.34, 0.14, 0.22)
+    place('egg', ink, n * 0.65 + 0.09, 1, 0.25, 0.075, 0.075, 0.075)
+  }
+}
+
+export function threshold(
+  { place }: Models,
+  x: number,
+  z: number,
+  entering: boolean,
+) {
+  place(
+    'slab',
+    0x2c8079,
+    x,
+    0.044,
+    z,
+    entering ? 1.5 : 1.89,
+    0.05,
+    entering ? 1.04 : 1.2,
+  )
+  for (const s of [-1, 1])
+    place(
+      'box',
+      white,
+      x + s * 0.2,
+      0.08,
+      z,
+      0.56,
+      0.036,
+      0.115,
+      0,
+      s * (entering ? -0.632 : 0.632),
+    )
 }

@@ -1,6 +1,6 @@
 import type { Models } from './models'
 import { width, depth, exitMat, type Room, type Piece } from './rooms'
-import { pot, bicycle, produce } from './storefront'
+import { pot, bicycle, produce, threshold, fishTray } from './storefront'
 import { heading } from './street'
 
 const wood = 0xb47148,
@@ -10,22 +10,24 @@ const wood = 0xb47148,
   teal = 0x388e89
 const colors = [0xdb7349, 0x469485, 0xeeb442, 0x567ea6, 0xfff3d7]
 
-function visitor({ place }: Models, c: number, apron: boolean) {
+function visitor({ place }: Models, c: number, apron: boolean, seed: number) {
+  const hair = [0x5c3830, 0xa75433, 0x3a3440, 0x895132][seed % 4]
+  const skin = [0xffbe86, 0xd39263, 0xffcc97][(seed >>> 8) % 3]
   for (const s of [-1, 1]) {
     place('tube', dark, s * 0.15, 0.37, 0, 0.22, 0.62, 0.22)
     place('egg', 0x50353a, s * 0.15, 0.127, 0.061, 0.32, 0.26, 0.44)
-    place('egg', 0xffbb84, s * 0.394, 0.92, 0.074, 0.24, 0.41, 0.24)
+    place('egg', skin, s * 0.394, 0.92, 0.074, 0.24, 0.41, 0.24)
   }
   place('egg', c, 0, 0.91, 0, 0.82, 0.92, 0.69)
   if (apron) place('bevel', cream, 0, 0.91, 0.31, 0.56, 0.61, 0.12)
-  place('egg', 0x5c3830, 0, 1.55, -0.066, 1.02, 0.97, 0.98)
-  place('egg', 0xffbe86, 0, 1.46, 0.115, 0.92, 0.85, 0.87)
+  place('egg', hair, 0, 1.55, -0.066, 1.02, 0.97, 0.98)
+  place('egg', skin, 0, 1.46, 0.115, 0.92, 0.85, 0.87)
   for (const s of [-1, 1])
     place('egg', 0x352834, 0.18 * s, 1.49, 0.515, 0.077, 0.116, 0.055)
-  if (apron) {
+  if (apron || (seed >>> 4) % 2) {
     place('tube', c, 0, 1.89, 0, 1.07, 0.173, 1.06)
     place('egg', c, 0, 1.99, 0, 0.96, 0.34, 0.96)
-  } else place('egg', 0x57372d, 0.22, 1.91, -0.32, 0.48, 0.48, 0.48)
+  } else place('egg', hair, 0.22, 1.91, -0.32, 0.48, 0.48, 0.48)
 }
 function furniture(m: Models, o: Piece, room: Room) {
   const { place, contact } = m
@@ -34,7 +36,7 @@ function furniture(m: Models, o: Piece, room: Room) {
   contact(0, 0, w * 1.35, d * 1.35, 0.033)
   switch (o.kind) {
     case 'clerk':
-      visitor(m, c, room.door.kind !== 'house')
+      visitor(m, c, room.door.kind !== 'house', room.door.seed)
       break
     case 'mat':
       place('slab', c, 0, 0.012, 0, w, 0.043, d)
@@ -120,6 +122,9 @@ function furniture(m: Models, o: Piece, room: Room) {
     case 'cycle':
       bicycle(m, 0, 0, c)
       break
+    case 'fish':
+      fishTray(m)
+      break
     case 'fruit':
       produce(m, -0.64, 0, 0, 0xf29345)
       produce(m, 0.64, 0, 0, 0x9aca42)
@@ -162,7 +167,19 @@ function furniture(m: Models, o: Piece, room: Room) {
             )
           } else if (room.door.kind === 'shop') {
             const x = i * w * 0.1 + tilt * 0.42
-            if (room.door.shop === 'flowers') {
+            if (room.door.shop === 'fish') {
+              place(
+                'tube',
+                row % 2 ? teal : dark,
+                x,
+                y + 0.26,
+                0,
+                0.31,
+                0.38,
+                0.31,
+              )
+              place('tube', light, x, y + 0.47, 0, 0.33, 0.055, 0.33)
+            } else if (room.door.shop === 'flowers') {
               if (i % 2 === 0) pot(m, x, y + 0.059, 0, tone, 0.49)
             } else if (room.door.shop === 'cycle') {
               if (i % 2 === 0)
@@ -273,12 +290,22 @@ export function drawRoom(m: Models, room: Room) {
     center = (room.maxX + room.minX) / 2
   const stock = room.door.kind === 'warehouse'
   const shade = stock ? 0x8f6549 : 0xca8a59
+  const { seed } = room.door
+  const plaster = [0xf9d8bc, 0xffe8bd, 0xbadbd0, 0xeadde3, 0xf6d999][
+    (seed >>> 12) % 5
+  ]
+  const boards = [
+    [0xe7b984, 0xeac28b],
+    [0xc68d68, 0xcf9871],
+    [0xedcdac, 0xf6d4ad],
+    [0xdca875, 0xe5b27a],
+  ][(seed >>> 10) % 4]
   at(center, 0, 0)
   place('bevel', 0x704b40, 0, -0.42, 0, span + 0.48, 0.83, depth * 2 + 0.52)
   for (let k = 0; k < 18; k++)
     place(
       'box',
-      k % 3 ? 0xe7b984 : 0xeac28b,
+      boards[k % 3 ? 0 : 1],
       0,
       -0.041,
       ((k - 8.5) * depth) / 9,
@@ -298,7 +325,7 @@ export function drawRoom(m: Models, room: Room) {
     at(x, 0, z, rotation)
     const high = !low && Math.cos(view - rotation) < 0.04
     const h = high ? 3.36 : 0.41
-    place('box', stock ? 0xc9986e : 0xffe8bd, 0, h / 2, 0, length, h, 0.24)
+    place('box', stock ? 0xc9986e : plaster, 0, h / 2, 0, length, h, 0.24)
     place('box', shade, 0, h, 0, length + 0.07, 0.14, 0.32)
     if (!high) return
     place('box', shade, 0, 0.22, 0, length, 0.36, 0.32)
@@ -342,9 +369,7 @@ export function drawRoom(m: Models, room: Room) {
       )
   }
   at(0, 0, exitMat.center)
-  place('slab', 0x2c8079, 0, 0.044, 0, 1.89, 0.05, exitMat.length)
-  for (const s of [-1, 1])
-    place('box', cream, 0.2 * s, 0.08, 0, 0.56, 0.036, 0.115, 0, s * 0.632)
+  threshold(m, 0, 0, false)
   for (const o of room.furniture) furniture(m, o, room)
   m.frame(0)
 }

@@ -2,7 +2,7 @@ import type { Models } from './models'
 import type { Item } from './lanes'
 import { postbox, bench } from './garden'
 
-import { lamp, market, pot, bicycle, produce } from './storefront'
+import { lamp, market, pot, bicycle, produce, fishTray } from './storefront'
 const white = 0xfff3d5
 export function parasol(m: Models, x: number, z: number, c: number) {
   m.at(x, 0, z)
@@ -65,6 +65,7 @@ export function landmark(m: Models, b: Item, x: number, z: number) {
   if (b.kind === 'stall') market(m, b.variant ?? 0)
   if (b.kind === 'lamp') lamp(m)
   if (b.kind === 'cycle') bicycle(m, 0, 0)
+  if (b.kind === 'fish') fishTray(m)
   if (b.kind === 'fruit') {
     const y = b.variant ? 0.66 : 0
     if (b.variant) {

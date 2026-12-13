@@ -1,7 +1,7 @@
 import type { Models } from './models'
 import type { House } from './district'
 
-import { sign, shopColors, pot } from './storefront'
+import { sign, shopColors, pot, threshold } from './storefront'
 const cream = 0xfff0d0,
   glass = 0x385969
 const walls = [0xffebc7, 0xf6ca9e, 0xffdfa7, 0xf7e6d5]
@@ -325,8 +325,7 @@ export function shop(m: Models, b: House, district: number, opening = 0) {
   }
   if (b.room) {
     const x = -w + 0.85
-    place('slab', 0x287867, x, 0.034, d + 0.89, 1.31, 0.04, 0.81)
-    place('slab', 0xf6c359, x, 0.056, d + 0.89, 1.15, 0.025, 0.65)
+    threshold(m, x, d + 0.89, true)
     place('box', 0x394a4c, x + 0.74, 1.81, d + 0.14, 0.17, 0.41, 0.21)
     place('egg', 0xffdf65, x + 0.74, 1.86, d + 0.23, 0.268, 0.35, 0.31)
     place('point', 0x355750, x + 0.74, 2.08, d + 0.22, 0.39, 0.23, 0.39)
