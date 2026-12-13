@@ -1,6 +1,7 @@
 import * as T from 'three'
-import { clamp, damp } from '../../shared/math'
+import { clamp, damp, lerp } from '../../shared/math'
 import {
+  along,
   blocks,
   eastStair,
   halfWidth,
@@ -168,6 +169,45 @@ function advance(p: Passenger, travel: number, dt: number) {
     p.direction += damp(0, Math.atan2(Math.sin(turn), Math.cos(turn)), 9, dt)
     return
   }
+}
+
+// 踏面の中心に靴底を固定し、反対の足だけ次の二段先まで持ち上げる。
+// 上りは段番号が減るので、下りと同じ軌跡を逆向きにたどれる。
+function stairPose(
+  p: Passenger,
+  x: number,
+  z: number,
+  scale: number,
+  width: number,
+) {
+  if (p.y <= 0 || p.y >= height) return
+  const ramp = ramps.find(
+    (r) =>
+      !r.belt &&
+      Math.abs(z - r.z) < r.width / 2 &&
+      along(r, x) >= 0 &&
+      along(r, x) <= run,
+  )
+  if (!ramp) return
+  const step = (along(ramp, x) * 36) / run
+  const facing = ramp.sign * Math.sign(Math.sin(p.direction))
+  let waist = 0.864
+  const legs = [0, 1].map((parity) => {
+    const cycle = (step - parity + 2) % 2
+    const swing = Math.max(0, cycle - 1)
+    const start = step - cycle + 0.5
+    const end = start + 2
+    const u = swing * swing * (3 - 2 * swing)
+    const forward =
+      ((((lerp(start, end, u) - step) * run) / 36) * facing) / width - 0.052
+    const floor = (at: number) => clamp(height * (1 - at / 36), 0, height)
+    const lift = 0.178 * Math.sin(Math.PI * swing)
+    const ankle =
+      0.078 + (lerp(floor(start), floor(end), u) + lift - p.y) / scale
+    waist = Math.min(waist, ankle + Math.sqrt(0.823 ** 2 - forward ** 2))
+    return { ankle, forward }
+  })
+  return { waist, legs }
 }
 
 function silhouettes(scene: T.Scene, capacity: number) {
@@ -371,7 +411,10 @@ function silhouettes(scene: T.Scene, capacity: number) {
       root.position.set(x, p.y, z)
       root.rotation.y = p.direction
       root.updateMatrix()
-      const waist = 0.884 - bob
+      const stairs = stairPose(p, x, z, scale, width)
+      const waist = stairs?.waist ?? 0.884 - bob
+      const shoulder = 0.189 + (0.022 * ((i * 7) % 13)) / 12
+      const spread = 0.04 + (0.056 * ((i * 13) % 19)) / 18
       part(0, hue, 0, waist, 0, incline)
       if (i % 4 === 1) part(1, hue, 0, waist, 0)
       const nod = p.phone ? 0.43 : 0.045 * Math.sin(time * 0.95 + i)
@@ -383,9 +426,18 @@ function silhouettes(scene: T.Scene, capacity: number) {
         part(10, i % 2 ? 0x413732 : 0x1c222a, 0, waist + 0.21, -0.201, incline)
       for (const s of [-1, 1]) {
         const drive = stride * s
-        const thigh = -drive * 0.38 - 0.12
-        const shin =
+        let thigh = -drive * 0.38 - 0.12
+        let shin =
           thigh + 0.23 + Math.max(0, -s * Math.cos(p.phase)) * 0.56 * walk
+        const foot = stairs?.legs[s > 0 ? 1 : 0]
+        if (foot) {
+          const down = waist - foot.ankle
+          const bend = Math.acos(
+            clamp(Math.hypot(foot.forward, down) / 0.824, 0, 1),
+          )
+          thigh = -Math.atan2(foot.forward, down) - bend
+          shin = thigh + 2 * bend
+        }
         const knee = waist - 0.414 * Math.cos(thigh)
         const forward = -0.414 * Math.sin(thigh)
         part(5, pants, s * 0.104, waist, 0, thigh)
@@ -394,19 +446,30 @@ function silhouettes(scene: T.Scene, capacity: number) {
           7,
           i % 4 === 0 ? 0xc4c3b8 : 0x201d21,
           s * 0.104,
-          Math.max(0.078, knee - 0.41 * Math.cos(shin)),
-          forward - 0.41 * Math.sin(shin),
+          foot?.ankle ?? Math.max(0.078, knee - 0.41 * Math.cos(shin)),
+          foot?.forward ?? forward - 0.41 * Math.sin(shin),
         )
         const phone = p.phone && s > 0
-        const arm = phone ? -0.48 : drive * 0.41 + 0.13
+        const swing = foot ? foot.forward * 1.28 : drive * 0.41
+        const arm = phone ? -0.48 : swing + 0.13
         const wrist = phone ? -2.1 : arm - 0.245 - incline * 2
-        const y = waist + 0.438
-        const elbowY = y - 0.291 * Math.cos(arm),
-          elbowZ = -0.291 * Math.sin(arm)
-        part(8, hue, 0.219 * s, y, 0, arm, 0.12 * s)
-        part(8, hue, 0.254 * s, elbowY, elbowZ, wrist)
-        part(9, skinTone, 0.254 * s, elbowY, elbowZ, wrist)
-        if (phone) part(11, 0xffffff, 0.23, elbowY + 0.21, elbowZ + 0.29, -0.34)
+        const y = waist + 0.423
+        const reach = 0.291 * Math.cos(spread)
+        const elbowX = (shoulder + 0.291 * Math.sin(spread)) * s
+        const elbowY = y - reach * Math.cos(arm),
+          elbowZ = -reach * Math.sin(arm)
+        part(8, hue, shoulder * s, y, 0, arm, spread * s)
+        part(8, hue, elbowX, elbowY, elbowZ, wrist)
+        part(9, skinTone, elbowX, elbowY, elbowZ, wrist)
+        if (phone)
+          part(
+            11,
+            0xffffff,
+            elbowX - 0.024,
+            elbowY + 0.21,
+            elbowZ + 0.29,
+            -0.34,
+          )
       }
       if (p.y === 0 || p.y === height) {
         joint.position.set(0, 0.046, 0)

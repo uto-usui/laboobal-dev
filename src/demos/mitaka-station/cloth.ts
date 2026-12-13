@@ -35,7 +35,10 @@ const dress = /* glsl */ `
     float style=mod(floor(id*.47)+id*3.,5.);
     bool skirt=mod(id,4.)==1.;
     bool longCut=skirt||mod(id,6.)==0.;
-    portrait=longCut?(mod(id,3.)==1.?3.:1.):(mod(id,5.)==4.?2.:0.);
+    // 服装と独立に顔と分け目を選ぶ。同じ列に並ぶ乗客は番号が2ずつ増える。
+    float variant=mod(floor(id*.5)+floor(id/11.),2.);
+    portrait=(longCut?1.:0.)+2.*variant;
+    float cut=mod(floor(id*.71)+id*3.,6.);
     bool suit=style==2.||style==3.;
     bool nylon=style==1.;
     bool hood=style==4.;
@@ -55,14 +58,23 @@ const dress = /* glsl */ `
     if(kind==k_skin||kind==k_face) vColor.rgb=mix(vColor.rgb,vec3(.67,.36,.24),.38*(1.-smoothstep(.16,.18,position.y)));
     if(kind==k_hair||kind==k_longHair){
       if(longCut&&mod(id,5.)==4.)vColor.rgb*=.24;
+      if(portrait==2.) vColor.rgb=mix(vColor.rgb,vec3(.39,.36,.33),.18+.56*smoothstep(.051,.096,abs(position.x)));
       if(kind==k_longHair){
         if(mod(id,3.)==0.)transformed.x*=.38+.62*smoothstep(.01,.115,position.y);
         else if(mod(id,3.)==1.)transformed.y=max(position.y,position.y*.44+.017);
       }else{
-        float cut=portrait==2.?0.:mod(id,4.);
+
         float fringe=smoothstep(.04,.102,position.z)*(1.-smoothstep(.13,.179,position.y));
         transformed.y+=fringe*(cut==0.?.033:cut==1.?-.021:.002);
         if(cut==3.) transformed.y+=fringe*position.x*.48;
+        if(cut==4.) {
+          transformed.x-=.028*smoothstep(.14,.215,position.y);
+          transformed.y-=fringe*(position.x*.43-.013);
+        }
+        if(cut==5.){
+          transformed.y+=.028*smoothstep(.15,.21,position.y);
+          transformed.y+=fringe*(.033-.64*abs(position.x));
+        }
         if(cut==0.){
           transformed.y+=.032*(1.-smoothstep(.09,.157,position.y))*(1.-fringe);
           transformed.xz*=.945;
@@ -87,7 +99,8 @@ const dress = /* glsl */ `
       float level=ankle > ${height.toFixed(1)}*.5 ? ${height.toFixed(1)} : 0.;
       float gap=(ankle-level)/h-.078;
       float weight=mix(1.,smoothstep(.02,.4,-position.y),shin);
-      float drop=clamp(gap,-.034,.061)*(1.-smoothstep(.071,.155,abs(gap)));
+      // 最初と最後の踏面は平地から約8cm離れているので、そこまで引き戻さない。
+      float drop=clamp(gap,-.034,.061)*(1.-smoothstep(.052,.075,abs(gap)));
       transformed-=weight*drop*rows[1]/h;
       if(suit)vColor.rgb*=kind==k_shoe?.21:.72;
     }
@@ -99,7 +112,9 @@ const dress = /* glsl */ `
         transformed.xz*=.97-.2*smoothstep(.08,.28,-position.y);
         transformed.y=max(position.y,-.284);
       }else{
-        transformed.x-=side*.036*smoothstep(-.04,.06,position.y);
+        transformed.xz*=.9;
+        transformed.x-=side*.029*smoothstep(-.04,.06,position.y);
+        transformed.y-=.014*smoothstep(.0,.06,position.y);
       }
     }
     if(kind==k_skin&&position.y<-.2&&gl_InstanceID%2==0)transformed.x+=.031*smoothstep(.31,.4,-position.y);
