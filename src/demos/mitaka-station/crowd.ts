@@ -7,6 +7,7 @@ import { service } from './traffic'
 import { gait, stride } from './gait'
 import { clothing } from './cloth'
 import { piece } from './people'
+import { proportions } from './people/proportions'
 
 const coats = [
   0x344554, 0x947767, 0x22222a, 0x45524a, 0x67424a, 0xafa491, 0x333440,
@@ -18,16 +19,7 @@ const fabric = 0xffffff
 
 function silhouettes(scene: T.Scene, capacity: number) {
   const poses = Array.from({ length: capacity }, (_, i) => gait(i * 0.347))
-  const builds = poses.map((_, i) => {
-    const width = 0.8 + ((i * 11) % 17) * 0.021
-    return {
-      scale: 0.9 + ((i * 17) % 21) * 0.009,
-      width,
-      depth: width,
-      shoulder: 0.189 + (0.022 * ((i * 7) % 13)) / 12,
-      neck: 0,
-    }
-  })
+  const builds = poses.map((_, i) => proportions(i))
   const temp = new T.Group()
   const cloth = clothing()
   // 手前の乗客だけ、全身の深度を先に描く。最前面だけを背景と混ぜれば、
@@ -181,10 +173,22 @@ function silhouettes(scene: T.Scene, capacity: number) {
       new Float32Array(capacity * 4),
       1,
     )
-    geometry.setAttribute('instanceOpacity', opacity)
+    // 透明な人を除いた順と、その人だけを抜き出した順は違う。
+    // 頂点と索引は共有し、体格の列は通常描画と手前の描画にそれぞれ持たせる。
+    const near = new T.BufferGeometry()
+    for (const [key, attribute] of Object.entries(geometry.attributes))
+      near.setAttribute(key, attribute)
+    near.setIndex(geometry.index)
+    for (const shape of [geometry, near]) {
+      shape.setAttribute(
+        'instanceProfile',
+        new T.InstancedBufferAttribute(new Float32Array(capacity * 4 * 4), 4),
+      )
+    }
+    near.setAttribute('instanceOpacity', opacity)
     const solid = new T.InstancedMesh(geometry, cloth, capacity * 4)
-    const surface = new T.InstancedMesh(geometry, depth, capacity * 4)
-    const front = new T.InstancedMesh(geometry, fade, capacity * 4)
+    const surface = new T.InstancedMesh(near, depth, capacity * 4)
+    const front = new T.InstancedMesh(near, fade, capacity * 4)
     surface.instanceMatrix = front.instanceMatrix
     surface.renderOrder = 1
     front.renderOrder = 2
@@ -195,6 +199,7 @@ function silhouettes(scene: T.Scene, capacity: number) {
     return { solid, surface, front, opacity }
   })
   let alpha = 1
+  let passenger = 0
   const shadow = new T.InstancedMesh(
     new T.PlaneGeometry(1.27, 0.84).rotateX(-Math.PI / 2),
     new T.ShaderMaterial({
@@ -239,6 +244,14 @@ function silhouettes(scene: T.Scene, capacity: number) {
     if (upperBody) joint.matrix.premultiply(torso.matrix)
     batch.setMatrixAt(n, matrix.multiplyMatrices(root.matrix, joint.matrix))
     batch.setColorAt(n, tint.setHex(color))
+    const { scale, width, depth } = builds[passenger]
+    batch.geometry.attributes.instanceProfile.setXYZW(
+      n,
+      passenger,
+      scale,
+      width,
+      depth,
+    )
     if (alpha < 1) opacity.setX(n, alpha)
   }
   return {
@@ -256,6 +269,7 @@ function silhouettes(scene: T.Scene, capacity: number) {
       dt: number,
     ) {
       alpha = visibility
+      passenger = i
       const hue = coats[(i * 7 + Math.floor(i / 4)) % coats.length]
       const pants = i % 3 ? 0x20242c : 0x514f4c
       const skinTone = skin[i % 4]
@@ -365,11 +379,13 @@ function silhouettes(scene: T.Scene, capacity: number) {
     finish() {
       for (const { solid, front, surface, opacity } of batches) {
         surface.visible = front.visible = front.count > 0
+        solid.geometry.attributes.instanceProfile.needsUpdate = true
         solid.instanceMatrix.needsUpdate = true
         if (solid.instanceColor) solid.instanceColor.needsUpdate = true
         if (!front.count) continue
         surface.count = front.count
         surface.instanceColor = front.instanceColor
+        front.geometry.attributes.instanceProfile.needsUpdate = true
         opacity.needsUpdate = true
         front.instanceMatrix.needsUpdate = true
         if (front.instanceColor) front.instanceColor.needsUpdate = true

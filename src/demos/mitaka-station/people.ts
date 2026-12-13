@@ -5,6 +5,7 @@ import { feet } from './render'
 import { gait, stride } from './gait'
 import type { Walker } from './movement'
 import { Model } from './people/model'
+import { proportions } from './people/proportions'
 import { face, hair, longerHair } from './people/head'
 import {
   backpack,
@@ -107,7 +108,8 @@ export function character() {
     const elbow = joint(shoulder, 0, -0.293, (m) => sleeve(m, true, true, s))
     return { s, hip, knee, foot, shoulder, elbow }
   })
-  const build = { scale: 1, width: 1, depth: 1, shoulder: 0.2, neck: 0 }
+  const build = proportions(-1)
+  root.scale.set(build.width, build.scale, build.depth)
   const state = gait()
   const ankleRotation = new T.Euler()
   const target = new T.Quaternion()
