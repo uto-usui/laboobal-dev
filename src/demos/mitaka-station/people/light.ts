@@ -99,7 +99,11 @@ export function westLight(
     float direct=sunlight(worldPoint+N*.004);
     float floorLight=sunlight(vec3(worldPoint.x-.56,.078,worldPoint.z));
     float incidence=max(0.,dot(N,normalize(vec3(-1.,.17,.14))));
-    // 床の反射は直射より彩度を下げ、顔と衣服に同じ光を当てる。
+    // 床の反射は直射より彩度を下げる。肌は光が回り込むので、白い服より照り返しを弱くする。
+    #ifdef PASSENGER_SKIN
+      floorLight*=.28;
+      direct*=.46;
+    #endif
     vec3 amber=vec3(1.,.79,.61);
     outgoingLight*=.735+vec3(.36,.34,.31)*floorLight+amber*direct*.085;
     outgoingLight+=diffuseColor.rgb*amber*direct*(incidence*1.1+.04);

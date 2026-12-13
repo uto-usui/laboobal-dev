@@ -267,6 +267,7 @@ export async function loadPassengerRig() {
       obj.material = obj.material.clone()
       if (obj.material.name === 'Skin') {
         const skin = obj.material as T.MeshStandardMaterial
+        skin.defines = { ...skin.defines, PASSENGER_SKIN: 1 }
         skin.onBeforeCompile = (program) => {
           program.fragmentShader = program.fragmentShader.replace(
             '#include <lights_physical_pars_fragment>',
