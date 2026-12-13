@@ -60,7 +60,7 @@ person.update(x, y, z, yaw, dt, ramp, travel, initialSpeed)
 - create の引数は最初の歩行周期の位置（0 以上 1 未満）です。update の引数は足元の駅座標（m）、向き（ラジアン）、経過秒数、既存の Ramp、フレーム中の移動距離（m）、初回の速度（m/s）の順です。最後の 3 つは省略できます。経路と進行方向は呼び出し側で決めます。
 - 1 単位は 1 m、Y 上、正面 +Z、本人の左が +X です。静止時の靴底は Y = 0 です。feet は右、左の順で足首の Bone を返します。足首から見た踵の支点は (0, −0.078, −0.064)、蹴り出す支点は (0, −0.078, 0.12) です。移動後の位置は localToWorld で変換します。
 - 骨はバインド時に全てモデルと同じ軸にそろえました。骨盤から上は pelvis、spine_01〜03、neck_01、head です。左右は末尾の _l と _r で分けます。腕は clavicle、upperarm、lowerarm、hand、指です。upperarm_twist と lowerarm_twist は袖のねじれを分けます。脚は thigh、calf、foot、ball の順です。関節間の長さは子の原点までの距離です。
-- gait.ts の歩行周期、踵とつま先の支点、階段の計算を使います。歩行姿勢を再生した後、靴が届く高さまで腰を下げて膝を解きます。左右の肘と膝のしわは曲げ角に応じて動かします。走り専用の収録区間や遠景用のモデルは含めていません。
+- gait.ts の歩行周期、踵とつま先の支点、階段の計算を使います。歩行姿勢を再生した後、靴が届く高さまで腰を下げて膝を解きます。左右の肘と膝のしわは曲げ角に応じて動かします。速くなると run.json の上体と腕の動きに切り替わります。
 - 退場時には person.dispose() を呼びます。全員を消してから library.dispose() で共有の形状、画像、材質を解放します。
 
 ## GLB を作り直す
@@ -73,10 +73,11 @@ mkdir -p "$input"
 git clone https://github.com/makehumancommunity/mpfb2.git "$input/core"
 git -C "$input/core" checkout 0bf1118c5918b60c6f86c7ad7f05fa3cf1012613
 curl -fL https://zenodo.org/api/records/8127870/files/100STYLE.zip/content -o "$input/100STYLE.zip"
-unzip -j "$input/100STYLE.zip" '100STYLE/Neutral/Neutral_FW.bvh' '100STYLE/Neutral/Neutral_ID.bvh' '100STYLE/Neutral/Neutral_TR1.bvh' -d "$input"
+unzip -j "$input/100STYLE.zip" '100STYLE/Neutral/Neutral_FW.bvh' '100STYLE/Neutral/Neutral_FR.bvh' '100STYLE/Neutral/Neutral_ID.bvh' '100STYLE/Neutral/Neutral_TR1.bvh' -d "$input"
 (cd "$input" && shasum -a 256 -c ../../scripts/mitaka-passenger/SHA256SUMS)
 blender -b --factory-startup --python-exit-code 1 --python scripts/mitaka-passenger/export.py -- "$input"
-pnpm exec biome format --write src/demos/mitaka-station/people/passenger.json
+blender -b --factory-startup --python-exit-code 1 --python scripts/mitaka-passenger/run.py -- "$input"
+pnpm exec biome format --write src/demos/mitaka-station/people/{passenger,run}.json
 ```
 
 body.py が MPFB の基準体から関節を決めた後、顔と首の表面にだけ体型差を加えます。portrait.py は肌の面を 2 回細分割してから頭皮の密度と毛束を作ります。features.py はまぶた、角膜、まつげと涙の縁を作ります。complexion.py は同梱の架空の顔画像とモデルの正面で、目頭、目尻、鼻先、口角、顎先など 30 点の位置を対応させます。左右の眉と眼球は別に作るため元画像から除き、肌の色、法線、粗さをそれぞれ 2048 × 2048 で焼きます。
@@ -86,3 +87,5 @@ anatomy.py では細分割した肌に頬骨、眼窩、鼻唇溝と口元の起
 tailor.py では身頃と袖を縫い、体と衝突させて 14 フレーム布を落とします。袖と身頃は腕ぐりの各点をそろえて曲率をならし、袖口と襟は別に作ります。動かす格子の間隔を 2 倍にし、細かい格子との差を接空間法線に焼きます。服の重みは各関節からの距離に合わせて指定しています。
 
 motion.py で各頂点の重みが 4 骨以内で合計 1 になることを検査し、静止と歩行のクリップを追加します。JSON の contact は歩行周期内の開始と終了フレームの目安です。右足は周期をまたぎます。実際の支持時間は gait.ts が速度から決めます。
+
+run.py は走りの左右の着地を一周期として、上体の回転を 30 fps で取り出します。前傾、肩の振幅、肘と指の曲げを駅の走行速度に合わせて調整し、四元数を 1 万倍した整数で run.json に保存します。収録の出典と区間は[素材と変更点](../../src/demos/mitaka-station/people/passenger.md)にあります。

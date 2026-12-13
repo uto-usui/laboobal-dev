@@ -10,7 +10,7 @@ export default defineDemo({
   credits: [
     {
       label:
-        '100STYLE（Ian Mason, Sebastian Starke, Taku Komura）の歩行・静止・旋回を加工',
+        '100STYLE（Ian Mason, Sebastian Starke, Taku Komura）の歩行・走行・静止・旋回を加工',
       url: 'https://www.ianxmason.com/100style/',
     },
     {

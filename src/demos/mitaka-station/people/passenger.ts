@@ -6,6 +6,7 @@ import { gait, stride } from '../gait'
 import type { Ramp } from '../layout'
 import url from './passenger.glb?url'
 import motion from './passenger.json'
+import running from './run.json'
 
 const build = { width: 1, scale: 1, depth: 1, shoulder: 0.169, neck: 0 }
 const up = new T.Vector3(0, 1, 0)
@@ -152,6 +153,24 @@ const skinLight = T.ShaderChunk.lights_physical_pars_fragment.replace(
 
 export async function loadPassenger() {
   const gltf = await new GLTFLoader().loadAsync(url)
+  const forward = T.AnimationClip.findByName(gltf.animations, 'FW')
+  if (!forward) throw new Error('Missing passenger clip FW')
+  // 一周期の長さをそろえ、脚の接地は歩行と共通にして上体と指の回転を差し替える。
+  const channels: Record<string, number[]> = running
+  const tracks = forward.tracks.map((track) => {
+    const values = channels[track.name.split('.')[0]]
+    if (!values) return track
+    const times = Array.from(
+      { length: values.length / 4 },
+      (_, i) => (forward.duration * i) / Math.max(1, values.length / 4 - 1),
+    )
+    return new T.QuaternionKeyframeTrack(
+      track.name,
+      times,
+      values.map((q) => q / 10000),
+    )
+  })
+  gltf.animations.push(new T.AnimationClip('FR', forward.duration, tracks))
   const meshes = new Set<T.BufferGeometry>(),
     materials = new Set<T.Material>(),
     textures = new Set<T.Texture>()
@@ -209,7 +228,8 @@ export async function loadPassenger() {
       return a
     }
     const idle = action('ID'),
-      walk = action('FW')
+      walk = action('FW'),
+      run = action('FR')
     const shirt = root.getObjectByName('Shirt') as T.SkinnedMesh
     const pants = root.getObjectByName('Slacks') as T.SkinnedMesh
     const corrected = [
@@ -263,8 +283,11 @@ export async function loadPassenger() {
       idle.time =
         (elapsed + seed * idle.getClip().duration) % idle.getClip().duration
       walk.time = clipTime(state.phase)
+      const sprint = state.stairs ? 0 : state.run
+      run.time = state.phase * run.getClip().duration
       idle.setEffectiveWeight(1 - state.amount)
-      walk.setEffectiveWeight(state.amount)
+      walk.setEffectiveWeight(state.amount * (1 - sprint))
+      run.setEffectiveWeight(state.amount * sprint)
       // ミキサーは前回と値が同じだと書き戻さないので補正前の姿勢から毎回解く。
       corrected.forEach((bone, i) => {
         bone.quaternion.copy(beforeIK[i].rotation)
