@@ -22,17 +22,15 @@ const bound = new T.Sphere(new T.Vector3(0, 0.9, 0), 1.18)
 // 手前で薄くなる人物だけ、全身で共有する深度を色より先に描く。
 // 服の中の肌や裏側の髪が重なっても、背景との合成は一番手前の面だけ。
 function depthOf(mesh: T.SkinnedMesh, mat: T.MeshStandardMaterial) {
-  const depth = new T.SkinnedMesh(
-    mesh.geometry,
-    new T.MeshBasicMaterial({
-      transparent: true,
-      blending: T.NoBlending,
-      colorWrite: false,
-      side: mat.side,
-      map: mat.alphaTest ? mat.map : null,
-      alphaTest: mat.alphaTest,
-    }),
-  )
+  // 別の頂点シェーダーだと、袖のしわと骨を合成した位置の丸めで深度がずれる。
+  const surface = mat.clone()
+  surface.onBeforeCompile = mat.onBeforeCompile
+  surface.customProgramCacheKey = mat.customProgramCacheKey
+  surface.blending = T.NoBlending
+  surface.colorWrite = false
+  surface.depthWrite = true
+  surface.depthFunc = T.LessEqualDepth
+  const depth = new T.SkinnedMesh(mesh.geometry, surface)
   depth.material.forceSinglePass = true
   depth.bind(mesh.skeleton, mesh.bindMatrix)
   depth.morphTargetInfluences = mesh.morphTargetInfluences
