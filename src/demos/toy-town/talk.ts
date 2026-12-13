@@ -85,7 +85,13 @@ export function conversation(
     line.textContent = text.slice(0, Math.floor(shown)).join('')
     if (!reduced) play('talk')
     if (shown === text.length) {
-      next.textContent = page < pages.length - 1 ? '次へ ▸' : '閉じる'
+      if (page < pages.length - 1) next.textContent = '次へ ▸'
+      else {
+        // 最後のページでもキー操作は会話の箱で受け取る。
+        if (document.activeElement === next)
+          dialog.focus({ preventScroll: true })
+        next.hidden = true
+      }
       line.setAttribute('aria-label', pages[page])
     }
   }
@@ -102,13 +108,13 @@ export function conversation(
     canvas.focus({ preventScroll: true })
     resume()
   }
-  function advance() {
+  function advance(byKey = false) {
     if (!pages.length) return
     if (shown < letters.length) write(Infinity)
     else if (page < pages.length - 1) {
       page++
       start()
-    } else close()
+    } else if (byKey) close()
   }
   async function open() {
     if (!current || dialog.open || !prompt.getClientRects().length) return
@@ -119,6 +125,7 @@ export function conversation(
     label.textContent = names[target.topic]
     line.removeAttribute('aria-label')
     line.textContent = '…'
+    next.hidden = false
     next.textContent = '読み込み中'
     page = 0
     pages = []
@@ -137,8 +144,8 @@ export function conversation(
     }
   }
   prompt.addEventListener('click', open)
-  next.addEventListener('click', advance)
-  line.addEventListener('click', advance)
+  next.addEventListener('click', () => advance())
+  line.addEventListener('click', () => advance())
   cancel.addEventListener('click', close)
   dialog.addEventListener('cancel', (event) => {
     event.preventDefault()
@@ -151,7 +158,7 @@ export function conversation(
       if (!talk && (e.target === cancel || !['Enter', ' '].includes(e.key)))
         return
       e.preventDefault()
-      if (!e.repeat) advance()
+      if (!e.repeat) advance(true)
     } else if (
       current &&
       (talk || e.key === 'Enter') &&
