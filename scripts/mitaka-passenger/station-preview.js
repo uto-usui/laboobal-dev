@@ -103,9 +103,15 @@ export function stationPreview(renderer, library) {
   const person = library.create()
   scene.add(person.root)
   person.root.traverse((obj) => {
-    if (obj.isSkinnedMesh)
-      obj.material.onBeforeCompile = (program) =>
-        westLight(program, shadow.uniforms)
+    if (!obj.isSkinnedMesh) return
+    const mat = obj.material
+    const previous = mat.onBeforeCompile.bind(mat)
+    const key = mat.customProgramCacheKey()
+    mat.customProgramCacheKey = () => `westLight-${key}`
+    mat.onBeforeCompile = (program, context) => {
+      previous(program, context)
+      westLight(program, shadow.uniforms)
+    }
   })
   return (place = 'gate', angle = 0, distance = 1.12, look = 1.32) => {
     const platform = place === 'platform'

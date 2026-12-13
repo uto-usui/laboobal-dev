@@ -2,6 +2,7 @@ from math import atan2, cos, exp, pi, sin
 
 import bpy
 import numpy as np
+from anatomy import collar_top, neck_section, sculpt
 from complexion import face_material, project_uv
 from features import gaze
 from mathutils import Vector
@@ -52,10 +53,10 @@ def skin(points, faces, weights, arm):
     z += 0.0028 * local(0.014, 1.544, 0.004, 0.005) - 0.0015 * local(
         0.019, 1.541, 0.003, 0.005
     )
-    z += 0.0032 * local(0.045, 1.557, 0.016, 0.012) - 0.0029 * local(
+    z += 0.0028 * local(0.045, 1.557, 0.021, 0.017) - 0.0013 * local(
         0.045, 1.53, 0.018, 0.021
     )
-    z += 0.003 * local(0, 1.487, 0.026, 0.011)
+    z += 0.0023 * local(0, 1.487, 0.029, 0.014)
     body = Surface()
     indices = {}
     for face in faces:
@@ -76,7 +77,7 @@ def skin(points, faces, weights, arm):
         for i in face:
             if i not in indices:
                 x, y, z = points[i]
-                a = abs(x)
+                a = np.hypot(x, 0.0012)
                 c = np.array([1.0, 1.0, 1.0])
                 if y > 1.39:
 
@@ -85,18 +86,18 @@ def skin(points, faces, weights, arm):
                             (z - 0.06) / 0.043
                         )
 
-                    c *= 1 - 0.26 * spot(0.031, 1.588, 0.023, 0.01)
+                    c *= 1 - 0.12 * spot(0.031, 1.588, 0.023, 0.01)
                     c *= (
                         1
-                        - 0.43 * spot(0.0105, 1.537, 0.005, 0.0025)
+                        - 0.25 * spot(0.0105, 1.537, 0.005, 0.0025)
                         - 0.13 * spot(0.018, 1.542, 0.0027, 0.005)
                     )
                     boundary = (
-                        1.513 - 0.0023 * (a / 0.023) ** 2 + 0.00088 * sin(205 * a)
+                        1.513 - 0.0023 * (a / 0.023) ** 2 + 0.00058 * sin(205 * a)
                     )
                     c *= (
                         1
-                        - 0.42 * spot(0, boundary, 0.025, 0.0013)
+                        - 0.22 * spot(0, boundary, 0.025, 0.0013)
                         - 0.18 * spot(0.023, 1.511, 0.003, 0.003)
                     )
                     c *= 1 - 0.18 * spot(0, 1.5, 0.021, 0.0037)
@@ -105,8 +106,8 @@ def skin(points, faces, weights, arm):
                     )
                     # 顎下の陰と台襟による遮蔽は別々に付ける。
                     angle = atan2(x, z - 0.022)
-                    top = 1.447 - 0.011 * cos(angle)
-                    c *= 1 - 0.42 * ease((top + 0.014 - y) / 0.018)
+                    top = collar_top(angle)
+                    c *= 1 - 0.49 * ease((top + 0.013 - y) / 0.014)
                     ear = ease((a - 0.065) / 0.012) * ease((1.616 - y) / 0.019)
                     c *= 1 - ear * (
                         0.23
@@ -124,19 +125,35 @@ def skin(points, faces, weights, arm):
                 else:
                     w = weights[i]
                 pos = points[i].copy()
-                if 1.385 < y < 1.482:
-                    # 首の根元の断面を台襟と共有する。顎側へ徐々に元の形状に戻す。
+                if 1.385 < y < 1.509:
+                    # 顎先を巻き込まないように首の後側だけを耳の下までつなぐ。
                     angle = atan2(x, z - 0.022)
-                    radius = 0.0585 + 0.002 * cos(2 * angle)
-                    k = ease((1.482 - y) / 0.023)
-                    pos[0] += k * (sin(angle) * radius - x)
-                    pos[2] += k * (0.022 + cos(angle) * radius - z)
+                    limit = 1.48 + 0.029 * ease((abs(angle) - 0.95) / 0.62)
+                    t = ease((limit - y) / 0.023)
+                    shape = np.array(neck_section(angle, y))
+                    pos += (shape - pos) * t
+                    if y < collar_top(angle) + 0.012:
+                        follow = ease((y - collar_top(angle)) / 0.012)
+                        w = {key: value * follow for key, value in w.items()}
+                        w["spine_03"] = w.get("spine_03", 0) + 1 - follow
                 indices[i] = body.add(pos, w, project_uv(x, y, z), np.maximum(0.009, c))
             new.append(indices[i])
         body.f.append(new)
-    obj = body.build("Skin", face_material(), arm)
-    # 後頭部は左右の UV を端で折り返し、顔の中央を横断する面を作らない。
+    obj = body.build("Skin", material("Fit", (1, 1, 1)), arm)
+    # 変形前に細分割を確定させ、眉と生え際も書き出す面に沿わせる。
+    bpy.context.view_layer.objects.active = obj
+    smooth = obj.modifiers.new("Silhouette", "SUBSURF")
+    smooth.levels = 2
+    smooth.uv_smooth = "PRESERVE_BOUNDARIES"
+    obj.modifiers.move(len(obj.modifiers) - 1, 0)
+    bpy.ops.object.modifier_apply(modifier=smooth.name)
+    sculpt(obj.data)
+    # 細分割が終わった実座標を投影し、左右に分かれた元メッシュの UV は使わない。
     uv = obj.data.uv_layers.active.data
+    for loop in obj.data.loops:
+        x, z, y = obj.data.vertices[loop.vertex_index].co
+        uv[loop.index].uv = project_uv(x, y, -z)
+    # 後頭部は左右の UV を端で折り返し、顔の中央を横断する面を作らない。
     for polygon in obj.data.polygons:
         if (
             max(uv[k].uv.x for k in polygon.loop_indices)
@@ -146,13 +163,7 @@ def skin(points, faces, weights, arm):
             for k in polygon.loop_indices:
                 if uv[k].uv.x < 0.5:
                     uv[k].uv.x += 1
-    # 変形前に細分割を確定させ、眉と生え際も書き出す面に沿わせる。
-    bpy.context.view_layer.objects.active = obj
-    smooth = obj.modifiers.new("Silhouette", "SUBSURF")
-    smooth.levels = 2
-    smooth.uv_smooth = "PRESERVE_BOUNDARIES"
-    obj.modifiers.move(len(obj.modifiers) - 1, 0)
-    bpy.ops.object.modifier_apply(modifier=smooth.name)
+    obj.data.materials[0] = face_material()
     hull = BVHTree.FromPolygons(
         [(v.co.x, v.co.z, -v.co.y) for v in obj.data.vertices],
         [tuple(f.vertices) for f in obj.data.polygons],

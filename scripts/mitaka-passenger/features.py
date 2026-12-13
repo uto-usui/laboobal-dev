@@ -160,7 +160,7 @@ def gaze(hull, arm, complexion):
     lid_mesh.normals_split_custom_set_from_vertices(normals)
     # 口の奥に光が回り込んでも、上下の唇の間は暗く保つ。
     mouth = Surface()
-    mouth.oval((0, 1.5128, 0.135), (0.0195, 0.00185, 0.001), HEAD)
+    mouth.oval((0, 1.5098, 0.135), (0.0195, 0.00185, 0.001), HEAD)
     mouth.build("OralShadow", material("OralShadow", (0.12, 0.033, 0.029), 0.8), arm)
     for mesh, name, c, r in [
         (white, "Eye", None, 0.125),

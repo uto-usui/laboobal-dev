@@ -2,6 +2,7 @@ from math import cos, exp, pi, sin, tau
 
 import bpy
 import numpy as np
+from anatomy import collar_top, neck_section, shoulder_line
 from mathutils.bvhtree import BVHTree
 from mesh import Surface, blend, ease, material, relief, texture
 
@@ -102,7 +103,7 @@ def relax_shoulder(shirt):
     shirt.v = vertices[ids]
 
 
-def shirt(points, faces, arm):
+def shirt(points, faces, arm, skin):
     coll = Surface()
     coll.v = points[: max(max(f) for f in faces) + 1]
     coll.f = faces
@@ -373,6 +374,7 @@ def shirt(points, faces, arm):
 
             shirt.f = [face for face in shirt.f if not opening(face)]
     relax_shoulder(shirt)
+    shoulder_line(shirt)
     cotton = material(
         "Poplin",
         (1, 1, 1),
@@ -392,24 +394,58 @@ def shirt(points, faces, arm):
     details = Surface()
 
     # 首に沿う台襟と、前で開く折り襟は別の面にする。
-    def band(u, v):
-        a = tau * u
-        y = 1.407 + 0.040 * v - 0.011 * cos(a)
-        radius = 0.0585 + 0.002 * cos(2 * a) + 0.0013 + 0.002 * (1 - v)
-        details.add((radius * sin(a), y, 0.022 + radius * cos(a)), trunk(1.4), (u, v))
-
-    details.grid(96, 8, band)
-
-    # 折り返しを首に向けて閉じる。上から見ても台襟の内側に背景が抜けない。
-    def facing(u, v):
-        a = tau * u
-        r = 0.0585 + 0.002 * cos(2 * a) + 0.0013 - 0.0038 * v
-        y = 1.447 - 0.011 * cos(a) - 0.0014 * v
-        details.add((r * sin(a), y, 0.022 + r * cos(a)), trunk(1.4), (u, v))
-
-    details.grid(96, 3, facing)
+    def fitted(a, y, clearance):
+        # 台襟の円周を実際に書き出す首から測る。顎には当てない。
+        dx, dz = sin(a), cos(a)
+        hit = skin.ray_cast((0, y, 0.021), (dx, 0, dz), 0.094)[0]
+        if hit is None:
+            return neck_section(a, y, clearance)
+        return hit.x + clearance * dx, y, hit.z + clearance * dz
 
     surface = BVHTree.FromPolygons(shirt.v.tolist(), shirt.f)
+
+    def band(u, v):
+        a = tau * u
+        top = collar_top(a)
+        details.add(
+            fitted(a, top - 0.040 * (1 - v), 0.001 + 0.005 * (1 - v)),
+            trunk(top),
+            (u, v),
+        )
+
+    details.grid(128, 12, band)
+
+    # 台襟の下端を身頃まで延ばし、前立ての両脇から肌がのぞかないようにする。
+    def join(u, v):
+        a = (u - 0.5) * 1.24
+        h = collar_top(a) - 0.040
+        start = np.array(fitted(a, h, 0.006))
+        dx, dz = sin(a), cos(a)
+        stop = surface.ray_cast((0, h - 0.013, 0.021), (dx, 0, dz), 0.18)[0]
+        if stop is None:
+            stop = fitted(a, h - 0.013, 0.001)
+        p = start + (np.array(stop) - start) * v
+        p[0] += 0.0014 * dx * sin(pi * v)
+        p[2] += 0.0014 * dz * sin(pi * v)
+        details.add(p, trunk(h), (u, v))
+
+    details.grid(34, 4, join)
+
+    def facing(u, v):
+        a = tau * u
+        top = collar_top(a)
+        details.add(fitted(a, top - 0.0015 * v, 0.001 - 0.004 * v), trunk(top), (u, v))
+
+    details.grid(128, 4, facing)
+
+    # 台襟の前中心で左右を重ね、下端を前立てに収める。
+    def overlap(u, v):
+        a = (u - 0.5) * 0.57
+        top = collar_top(a)
+        x, y, z = fitted(a, top - 0.038 * (1 - v), 0.0024 + 0.008 * (1 - v))
+        details.add((x, y, z), trunk(y), (u, v))
+
+    details.grid(20, 12, overlap)
 
     def collar(u, v):
         distance = min(u, 1 - u)
@@ -419,16 +455,12 @@ def shirt(points, faces, arm):
             + 0.29 * v * (1 if u < 0.5 else -1) * exp(-((distance / 0.063) ** 2))
         )
         point = exp(-((distance / 0.072) ** 1.3))
-        y = 1.447 - 0.011 * cos(a) - (0.034 + 0.034 * point) * v + 0.003 * sin(pi * v)
-        r = (
-            0.0603
-            + 0.002 * cos(2 * a)
-            + 0.021 * v
-            + 0.022 * v * point
-            + 0.0045 * sin(pi * v)
+        top = collar_top(a)
+        y = top - (0.034 + 0.034 * point) * v + 0.002 * sin(pi * v)
+        x, _, z = fitted(
+            a, y, 0.0016 + 0.014 * v + 0.011 * point * v + 0.002 * sin(pi * v)
         )
-        x = r * sin(a)
-        z = 0.022 + (r + 0.018 * v * point) * cos(a)
+        z += 0.012 * point * v * cos(a)
         # 前の襟先は胸に沿わせる。台襟の折り返しから徐々に表面に近づける。
         if cos(a) > 0.45:
             hit = surface.ray_cast((x, y, 0.24), (0, 0, -1))[0]
@@ -438,10 +470,18 @@ def shirt(points, faces, arm):
         # 肩に載る縁は、布を落とした後の身頃より数 mm 上に保つ。
         above = surface.ray_cast((x, 1.49, z), (0, -1, 0))[0]
         if above is not None:
-            y = max(y, above.y + 0.003)
+            y += ease(v / 0.55) * max(0, above.y + 0.003 - y)
         details.add((x, y, z), trunk(y), (u, v))
 
+    start = len(details.v)
     details.grid(144, 18, collar, True)
+    # 1本ずつ当たりを取った襟の縁は、隣同士の高さもそろえて縫い目を滑らかにする。
+    lapel = np.array(details.v[start:]).reshape(19, 145, 3)
+    for _ in range(4):
+        lapel[1:, 1:-1] = 0.5 * lapel[1:, 1:-1] + 0.25 * (
+            lapel[1:, :-2] + lapel[1:, 2:]
+        )
+    details.v[start:] = list(lapel.reshape(-1, 3))
 
     # 前立て沿いに折り返す。縁は縫い代の分だけ表へ出す。
     def placket(u, v):
@@ -456,6 +496,8 @@ def shirt(points, faces, arm):
     )
     buttons = Surface()
     thread = Surface()
+    button = fitted(0, collar_top(0) - 0.019, 0.009)
+    buttons.oval(button, (0.0053, 0.0053, 0.0017), trunk(button[1]))
     for i in range(6):
         p = placket(0.5, (2 + i * 10) / 55)
         buttons.oval(p + [0, 0, 0.0018], (0.0056, 0.0056, 0.0022), trunk(p[1]))

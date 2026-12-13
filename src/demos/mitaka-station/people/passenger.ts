@@ -118,6 +118,16 @@ function leg(find: (name: string) => T.Bone, side: string) {
   return { prepare, solve, foot }
 }
 
+// 側光が額をかすめるとき、拡散反射だけを明暗の境でなだらかにつなぐ。
+// 鏡面反射や服の照明は変えない。
+const skinLight = T.ShaderChunk.lights_physical_pars_fragment.replace(
+  'reflectedLight.directDiffuse += irradiance * diffuseBRDF',
+  `float incidence = dot(geometryNormal, directLight.direction);
+   float falloff = max(0.0, 0.26 - abs(incidence));
+   vec3 softLight = irradiance + directLight.color * falloff * falloff / 1.04;
+   reflectedLight.directDiffuse += softLight * diffuseBRDF`,
+)
+
 export async function loadPassenger() {
   const gltf = await new GLTFLoader().loadAsync(url)
   const meshes = new Set<T.BufferGeometry>(),
@@ -156,6 +166,15 @@ export async function loadPassenger() {
     root.traverse((obj) => {
       if (!(obj instanceof T.SkinnedMesh)) return
       obj.material = obj.material.clone()
+      if (obj.material.name === 'Skin') {
+        const skin = obj.material as T.MeshStandardMaterial
+        skin.onBeforeCompile = (program) => {
+          program.fragmentShader = program.fragmentShader.replace(
+            '#include <lights_physical_pars_fragment>',
+            skinLight,
+          )
+        }
+      }
       instances.add(obj.material)
       skeletons.add(obj.skeleton)
       obj.frustumCulled = false

@@ -187,3 +187,48 @@ window.hairLight = (angle) => {
   key.intensity = intensity
   rim.intensity = back
 }
+
+// 投影のずれと面の起伏を分けて見る。色だけの表示では眉と眼球を隠す。
+window.faceStudy = (mode = 'clay', angle = 0, light = 1) => {
+  const saved = []
+  const clay = new T.MeshStandardMaterial({
+    color: 0xbebcba,
+    roughness: 0.8,
+    side: T.DoubleSide,
+  })
+  const uv = new T.MeshBasicMaterial({
+    map: person.root.getObjectByName('Skin').material.map,
+    side: T.DoubleSide,
+  })
+  const direction = key.position.clone()
+  const power = key.intensity
+  const back = rim.intensity
+  const ambient = fill.intensity
+  person.root.traverse((obj) => {
+    if (!obj.isSkinnedMesh) return
+    saved.push([obj, obj.material, obj.visible])
+    obj.visible =
+      mode === 'uv'
+        ? ['Skin', 'Lid'].includes(obj.name)
+        : !['Brow', 'Lash', 'HairCards'].includes(obj.name)
+    obj.material = mode === 'uv' ? uv : clay
+  })
+  try {
+    key.position.set(3 * light, 1.4, 2)
+    key.intensity = 3.35
+    rim.intensity = 0
+    fill.intensity = 0.95
+    window.view(angle, 0.34, 1.549)
+  } finally {
+    for (const [obj, material, visible] of saved) {
+      obj.material = material
+      obj.visible = visible
+    }
+    key.position.copy(direction)
+    key.intensity = power
+    rim.intensity = back
+    fill.intensity = ambient
+    clay.dispose()
+    uv.dispose()
+  }
+}
