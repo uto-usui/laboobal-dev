@@ -1,9 +1,10 @@
 import * as T from 'three'
-import { clamp, damp, lerp } from '../../shared/math'
+import { clamp, damp } from '../../shared/math'
 import { along, halfWidth, height, ramps, run } from './layout'
 import { passBy, type Walker, type Obstacle } from './movement'
 import { passengers, walk, type Passenger } from './passengers'
 import { service } from './traffic'
+import { gait, stride } from './gait'
 import { clothing } from './cloth'
 import { piece } from './people'
 
@@ -15,46 +16,18 @@ const hair = [0x201e22, 0x402b25, 0x1a1517, 0x473632, 0x7a7573]
 const skin = [0xc98762, 0xeead82, 0xd49a7b, 0xbe8e78]
 const fabric = 0xffffff
 
-// 踏面の中心に靴底を固定し、反対の足だけ次の二段先まで持ち上げる。
-// 上りは段番号が減るので、下りと同じ軌跡を逆向きにたどれる。
-function stairPose(
-  p: Passenger,
-  x: number,
-  z: number,
-  scale: number,
-  width: number,
-) {
-  if (p.y <= 0 || p.y >= height) return
-  const ramp = ramps.find(
-    (r) =>
-      !r.belt &&
-      Math.abs(z - r.z) < r.width / 2 &&
-      along(r, x) >= 0 &&
-      along(r, x) <= run,
-  )
-  if (!ramp) return
-  const step = (along(ramp, x) * 36) / run
-  const facing = ramp.sign * Math.sign(Math.sin(p.direction))
-  let waist = 0.864
-  const legs = [0, 1].map((parity) => {
-    const cycle = (step - parity + 2) % 2
-    const swing = Math.max(0, cycle - 1)
-    const start = step - cycle + 0.5
-    const end = start + 2
-    const u = swing * swing * (3 - 2 * swing)
-    const forward =
-      ((((lerp(start, end, u) - step) * run) / 36) * facing) / width - 0.052
-    const floor = (at: number) => clamp(height * (1 - at / 36), 0, height)
-    const lift = 0.178 * Math.sin(Math.PI * swing)
-    const ankle =
-      0.078 + (lerp(floor(start), floor(end), u) + lift - p.y) / scale
-    waist = Math.min(waist, ankle + Math.sqrt(0.823 ** 2 - forward ** 2))
-    return { ankle, forward }
-  })
-  return { waist, legs }
-}
-
 function silhouettes(scene: T.Scene, capacity: number) {
+  const poses = Array.from({ length: capacity }, (_, i) => gait(i * 0.347))
+  const builds = poses.map((_, i) => {
+    const width = 0.8 + ((i * 11) % 17) * 0.021
+    return {
+      scale: 0.9 + ((i * 17) % 21) * 0.009,
+      width,
+      depth: width,
+      shoulder: 0.189 + (0.022 * ((i * 7) % 13)) / 12,
+      neck: 0,
+    }
+  })
   const temp = new T.Group()
   const cloth = clothing()
   // 手前の乗客だけ、全身の深度を先に描く。最前面だけを背景と混ぜれば、
@@ -237,6 +210,7 @@ function silhouettes(scene: T.Scene, capacity: number) {
   shadow.frustumCulled = false
   scene.add(shadow)
   const root = new T.Object3D(),
+    torso = new T.Object3D(),
     joint = new T.Object3D(),
     matrix = new T.Matrix4(),
     tint = new T.Color()
@@ -248,13 +222,21 @@ function silhouettes(scene: T.Scene, capacity: number) {
     z: number,
     angle = 0,
     roll = 0,
+    yaw = 0,
+    upperBody = false,
   ) {
     joint.position.set(x, y, z)
-    joint.rotation.set(angle, 0, roll)
+    joint.rotation.set(
+      angle,
+      yaw,
+      roll,
+      upperBody ? 'XYZ' : id === 7 ? 'YXZ' : 'ZXY',
+    )
     joint.updateMatrix()
     const { solid, front, opacity } = batches[id]
     const batch = alpha < 1 ? front : solid,
       n = batch.count++
+    if (upperBody) joint.matrix.premultiply(torso.matrix)
     batch.setMatrixAt(n, matrix.multiplyMatrices(root.matrix, joint.matrix))
     batch.setColorAt(n, tint.setHex(color))
     if (alpha < 1) opacity.setX(n, alpha)
@@ -271,71 +253,92 @@ function silhouettes(scene: T.Scene, capacity: number) {
       x: number,
       z: number,
       visibility: number,
+      dt: number,
     ) {
       alpha = visibility
       const hue = coats[(i * 7 + Math.floor(i / 4)) % coats.length]
       const pants = i % 3 ? 0x20242c : 0x514f4c
       const skinTone = skin[i % 4]
-      const walk = Math.min(1, p.speed / 0.99)
-      const stride = Math.sin(p.phase) * walk
-      const bob = 0.016 * Math.cos(p.phase * 2) * walk
-      const incline = p.speed > 2 ? 0.18 : 0.025
-      const scale = 0.9 + ((i * 17) % 21) * 0.009
-      const width = 0.8 + ((i * 11) % 17) * 0.021
-      root.scale.set(width, scale, width)
+      const state = poses[i]
+      const build = builds[i]
+      const { width, scale, depth, shoulder, neck } = build
+      root.scale.set(width, scale, depth)
       root.position.set(x, p.y, z)
       root.rotation.y = p.direction
       root.updateMatrix()
-      const stairs = stairPose(p, x, z, scale, width)
-      const waist = stairs?.waist ?? 0.884 - bob
-      const shoulder = 0.189 + (0.022 * ((i * 7) % 13)) / 12
+      const ramp =
+        p.y > 0 && p.y < height
+          ? ramps.find(
+              (r) =>
+                !r.belt &&
+                Math.abs(z - r.z) < r.width / 2 &&
+                along(r, x) >= 0 &&
+                along(r, x) <= run,
+            )
+          : undefined
+      stride(state, build, x, p.y, z, p.direction, dt, ramp, undefined, p.speed)
+      const { waist, sway, twist, turn, run: running } = state
+      const climb = ramp ? Math.max(0, -ramp.sign * Math.sin(p.direction)) : 0
+      const incline = 0.032 + 0.16 * running + 0.095 * climb
+      torso.position.set(sway, waist, 0)
+      torso.rotation.set(incline, turn, -sway * 0.66, 'YXZ')
+      torso.updateMatrix()
       const spread = 0.04 + (0.056 * ((i * 13) % 19)) / 18
-      part(0, hue, 0, waist, 0, incline)
-      if (i % 4 === 1) part(1, hue, 0, waist, 0)
-      const nod = p.phone ? 0.43 : 0.045 * Math.sin(time * 0.95 + i)
-      part(2, skinTone, 0, waist + 0.55, incline * 0.5, nod)
-      part(3, hair[i % 5], 0, waist + 0.55, incline * 0.5, nod)
-      if (i % 4 === 1 || i % 6 === 0)
-        part(4, hair[i % 5], 0, waist + 0.55, incline * 0.5, nod)
+      part(0, hue, 0, 0, 0, 0, 0, 0, true)
+      if (i % 4 === 1) part(1, hue, sway, waist, 0, 0, 0, twist)
+      const nod =
+        (p.phone ? 0.43 : 0.045 * Math.sin(time * 0.95 + i)) - 0.77 * incline
+      for (const id of [2, 3, 4]) {
+        if (id === 4 && i % 4 !== 1 && i % 6 !== 0) continue
+        part(
+          id,
+          id === 2 ? skinTone : hair[i % 5],
+          0,
+          0.55 + neck,
+          0,
+          nod,
+          sway * 0.52,
+          -0.79 * turn,
+          true,
+        )
+      }
       if (i % 3 === 1)
-        part(10, i % 2 ? 0x413732 : 0x1c222a, 0, waist + 0.21, -0.201, incline)
-      for (const s of [-1, 1]) {
-        const drive = stride * s
-        let thigh = -drive * 0.38 - 0.12
-        let shin =
-          thigh + 0.23 + Math.max(0, -s * Math.cos(p.phase)) * 0.56 * walk
-        const foot = stairs?.legs[s > 0 ? 1 : 0]
-        if (foot) {
-          const down = waist - foot.ankle
-          const bend = Math.acos(
-            clamp(Math.hypot(foot.forward, down) / 0.824, 0, 1),
-          )
-          thigh = -Math.atan2(foot.forward, down) - bend
-          shin = thigh + 2 * bend
-        }
-        const knee = waist - 0.414 * Math.cos(thigh)
-        const forward = -0.414 * Math.sin(thigh)
-        part(5, pants, s * 0.104, waist, 0, thigh)
-        part(6, pants, s * 0.104, knee, forward, shin)
+        part(10, i % 2 ? 0x413732 : 0x1c222a, 0, 0.21, -0.201, 0, 0, 0, true)
+      for (const leg of state.legs) {
+        const s = leg.side
+        const r = 0.415 * Math.cos(leg.thigh)
+        part(5, pants, leg.hipX, waist, leg.hipZ, leg.thigh, leg.roll)
+        part(
+          6,
+          pants,
+          leg.hipX + r * Math.sin(leg.roll),
+          waist - r * Math.cos(leg.roll),
+          leg.hipZ - 0.415 * Math.sin(leg.thigh),
+          leg.shin,
+          leg.roll,
+        )
         part(
           7,
           i % 4 === 0 ? 0xc4c3b8 : 0x201d21,
-          s * 0.104,
-          foot?.ankle ?? Math.max(0.078, knee - 0.41 * Math.cos(shin)),
-          foot?.forward ?? forward - 0.41 * Math.sin(shin),
+          leg.x,
+          leg.y,
+          leg.z,
+          leg.pitch,
+          0,
+          leg.yaw,
         )
         const phone = p.phone && s > 0
-        const swing = foot ? foot.forward * 1.28 : drive * 0.41
-        const arm = phone ? -0.48 : swing + 0.13
-        const wrist = phone ? -2.1 : arm - 0.245 - incline * 2
-        const y = waist + 0.423
+        const arm = phone
+          ? -0.48
+          : 0.114 + state.stride * s * (0.27 + 0.22 * running) + 0.16 * running
+        const wrist = phone ? -2.1 : arm - 0.29 - running * 0.87
         const reach = 0.291 * Math.cos(spread)
         const elbowX = (shoulder + 0.291 * Math.sin(spread)) * s
-        const elbowY = y - reach * Math.cos(arm),
+        const elbowY = 0.423 - reach * Math.cos(arm),
           elbowZ = -reach * Math.sin(arm)
-        part(8, hue, shoulder * s, y, 0, arm, spread * s)
-        part(8, hue, elbowX, elbowY, elbowZ, wrist)
-        part(9, skinTone, elbowX, elbowY, elbowZ, wrist)
+        part(8, hue, shoulder * s, 0.423, 0, arm, spread * s, 0, true)
+        part(8, hue, elbowX, elbowY, elbowZ, wrist, 0, 0, true)
+        part(9, skinTone, elbowX, elbowY, elbowZ, wrist, 0, 0, true)
         if (phone)
           part(
             11,
@@ -344,6 +347,9 @@ function silhouettes(scene: T.Scene, capacity: number) {
             elbowY + 0.21,
             elbowZ + 0.29,
             -0.34,
+            0,
+            0,
+            true,
           )
       }
       if (p.y === 0 || p.y === height) {
@@ -449,7 +455,7 @@ export function crowd(
       const x = p.x + (p.offsetX ?? 0),
         z = p.z + (p.offsetZ ?? 0)
       const alpha = visibility(camera.position, player, x, p.y, z)
-      if (alpha > 0) shapes.draw(p, i, time, x, z, alpha)
+      if (alpha > 0) shapes.draw(p, i, time, x, z, alpha, dt)
     }
     shapes.finish()
     for (const { z, pair } of flaps) {

@@ -1,8 +1,8 @@
 import * as T from 'three'
-import { clamp, damp } from '../../shared/math'
+import { clamp } from '../../shared/math'
 import { clothing } from './cloth'
 import { feet } from './render'
-import { along, height, run } from './layout'
+import { gait, stride } from './gait'
 import type { Walker } from './movement'
 import { Model } from './people/model'
 import { face, hair, longerHair } from './people/head'
@@ -105,22 +105,13 @@ export function character() {
       sleeve(m, true, false, s),
     )
     const elbow = joint(shoulder, 0, -0.293, (m) => sleeve(m, true, true, s))
-    return {
-      s,
-      hip,
-      knee,
-      foot,
-      shoulder,
-      elbow,
-      forward: 0,
-      rise: 0,
-      swing: 0,
-      floor: 0,
-    }
+    return { s, hip, knee, foot, shoulder, elbow }
   })
-  let phase = 0,
-    pace = 0,
-    time = 0
+  const build = { scale: 1, width: 1, depth: 1, shoulder: 0.2, neck: 0 }
+  const state = gait()
+  const ankleRotation = new T.Euler()
+  const target = new T.Quaternion()
+  let time = 0
   function pose(
     p: Walker,
     travel: number,
@@ -128,100 +119,50 @@ export function character() {
     reduce: boolean,
     distance: number,
   ) {
-    const speed = travel / Math.max(dt, 0.001)
-    pace = reduce ? speed : damp(pace, speed, 16, dt)
     if (!reduce) time += dt
-    const gait = clamp(pace / 1.55, 0, 1)
-    const running = clamp((pace - 1.75) / 2.6, 0, 1)
-    const step = 0.69 + 0.52 * running
-    phase = (phase + (Math.PI * travel) / step) % (2 * Math.PI)
-    const wave = Math.cos(phase) * gait
-    const grade = p.ramp
-      ? (-p.ramp.sign * Math.sin(root.rotation.y) * height) / run
+    stride(state, build, p.x, p.y, p.z, root.rotation.y, dt, p.ramp, travel)
+    const { waist, sway, run: running, amount, turn } = state
+    const rest = (1 - amount) * Math.sin(time * 1.9)
+    const climb = p.ramp
+      ? Math.max(0, -p.ramp.sign * Math.sin(root.rotation.y))
       : 0
-    const bounce = Math.sin(phase + running * 0.62) ** 2
-    const rest = (1 - gait) * Math.sin(time * 1.9)
-    hips.position.set(
-      0.018 * gait * Math.sin(phase) + 0.013 * rest,
-      0.895 +
-        (0.852 - 0.895 + (0.048 + 0.048 * running) * bounce) * gait -
-        0.065 * Math.abs(grade),
-      0,
-    )
+    hips.position.set(0, waist, 0)
+    chest.position.x = sway
     chest.rotation.set(
-      0.042 + 0.18 * running + 0.19 * Math.max(grade, 0) + 0.006 * rest,
-      -0.126 * wave,
-      0.026 * wave - 0.011 * rest,
+      0.042 + 0.18 * running + 0.095 * climb + 0.006 * rest,
+      turn,
+      -sway * 0.66 - 0.011 * rest,
+      'YXZ',
     )
+    head.position.y = 0.571 + build.neck
     head.rotation.set(
-      -0.72 * chest.rotation.x + 0.012 * rest,
-      0.105 * wave + 0.055 * (1 - gait) * Math.sin(0.77 * time),
-      -0.014 * wave,
+      -0.78 * chest.rotation.x + 0.012 * rest,
+      -0.8 * turn + 0.055 * (1 - amount) * Math.sin(0.77 * time),
+      sway * 0.52,
     )
-    for (const limb of limbs) {
-      const { s } = limb
-      const a = ((phase + (s === 1 ? 0 : Math.PI)) / (Math.PI * 2)) % 1
-      const contact = 0.5 - 0.2 * running
-      const swing = Math.max(0, (a - contact) / (1 - contact))
-      const span = step * contact * gait
-      // 着地中は進んだ距離だけ足首を引き、蹴り出しから次の接地まで弧を描く。
-      const forward =
-        (a < contact
-          ? span * (1 - (2 * a) / contact)
-          : -span * Math.cos(Math.PI * swing)) +
-        0.034 * s * (1 - gait)
-      const rise =
-        gait *
-        Math.sin(Math.PI * swing) *
-        (0.103 + 0.215 * running + 0.19 * Math.abs(grade)) *
-        (1 + 0.29 * Math.cos(Math.PI * swing))
-      let floor = forward * grade
-      if (p.ramp && !p.ramp.belt) {
-        const x =
-          p.x +
-          (0.096 * s + hips.position.x) * Math.cos(root.rotation.y) +
-          forward * Math.sin(root.rotation.y)
-        const index = Math.floor((along(p.ramp, x) * 36) / run)
-        floor = clamp(height - ((index + 0.5) * height) / 36, 0, height) - p.y
-      }
-      limb.forward = forward
-      limb.rise = rise
-      limb.swing = swing
-      limb.floor = floor
-      // 両足のうち低い段の足にも届く範囲で腰を下げる。膝が伸び切る直前にわずかに余裕を残す。
-      const reach = Math.sqrt(0.829 ** 2 - forward ** 2)
-      hips.position.y = Math.min(hips.position.y, reach + 0.078 + rise + floor)
-    }
     for (const [
       i,
-      { s, hip, knee, foot, shoulder, elbow, forward, rise, swing, floor },
+      { s, hip, knee, foot, shoulder, elbow },
     ] of limbs.entries()) {
-      const down = hips.position.y - 0.078 - rise - floor
-      const bend = Math.acos(clamp(Math.hypot(forward, down) / 0.83, 0.08, 1))
-      hip.rotation.set(
-        -Math.atan2(forward, down) - bend,
-        0,
-        -hips.position.x / 0.83,
-      )
-      knee.rotation.x = 2 * bend
-      foot.rotation.set(
-        -hip.rotation.x -
-          knee.rotation.x +
-          rise * (1.38 + Math.cos(Math.PI * swing)),
-        s * 0.078,
-        -hip.rotation.z,
-      )
+      const leg = state.legs[i]
+      hip.position.set(leg.hipX, 0, leg.hipZ)
+      hip.rotation.set(leg.thigh, 0, leg.roll, 'ZXY')
+      knee.rotation.x = leg.shin - leg.thigh
+      // 足首は膝と股関節の回転を打ち消してから、靴底を床に合わせる。
+      ankleRotation.set(leg.pitch, leg.yaw, 0, 'YXZ')
+      foot.quaternion
+        .multiplyQuaternions(hip.quaternion, knee.quaternion)
+        .invert()
+        .multiply(target.setFromEuler(ankleRotation))
       foot.getWorldPosition(feet[i])
+      shoulder.position.x = build.shoulder * s
       shoulder.rotation.set(
-        0.131 + s * wave * (0.39 + 0.18 * running) + 0.21 * running,
-        0.05 * s,
-        s * (0.108 + 0.048 * running) + 0.008 * rest,
+        0.122 + s * state.stride * (0.29 + 0.21 * running) + 0.24 * running,
+        0.042 * s,
+        s * (0.086 + 0.045 * running),
       )
       elbow.rotation.x =
-        -0.265 -
-        0.96 * running -
-        0.084 * gait +
-        0.09 * s * gait * Math.sin(phase)
+        -0.244 - 0.99 * running - 0.11 * amount + 0.078 * s * state.stride
     }
     const alpha = clamp((distance - 0.42) / 1.14, 0, 1)
     mat.opacity = alpha

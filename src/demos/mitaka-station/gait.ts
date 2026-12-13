@@ -1,0 +1,242 @@
+import { clamp, damp, lerp } from '../../shared/math'
+import { along, height, run, type Ramp } from './layout'
+
+export interface Build {
+  scale: number
+  width: number
+  depth: number
+  shoulder: number
+  neck: number
+}
+
+function leg(side: number) {
+  return {
+    side,
+    planted: false,
+    anchorX: 0,
+    anchorZ: 0,
+    facing: 0,
+    hipX: 0,
+    hipZ: 0,
+    x: 0,
+    y: 0,
+    z: 0,
+    pitch: 0,
+    yaw: 0,
+    thigh: 0,
+    shin: 0,
+    roll: 0,
+  }
+}
+
+export function gait(seed = 0) {
+  return {
+    x: NaN,
+    z: NaN,
+    stairs: false,
+    phase: seed % 1,
+    speed: 0,
+    waist: 0.89,
+    sway: 0,
+    twist: 0,
+    turn: 0,
+    stride: 0,
+    run: 0,
+    amount: 0,
+    legs: [leg(-1), leg(1)],
+  }
+}
+
+type Pose = ReturnType<typeof gait>
+type Foot = ReturnType<typeof leg>
+const ease = (a: number) => a * a * (3 - 2 * a)
+const angle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
+
+// 踏面の中央に支持脚を置き、もう片方の足を2段先に運ぶ。上りも同じ曲線を逆向きにたどる。
+function stair(
+  foot: Foot,
+  step: number,
+  facing: number,
+  y: number,
+  body: Build,
+) {
+  const cycle = (step + (foot.side < 0 ? 0 : 1)) % 2
+  const swing = Math.max(0, cycle - 1)
+  const start = step - cycle + 0.5
+  const u = ease(swing)
+  const level = (at: number) => clamp(height * (1 - at / 36), 0, height)
+  foot.z = ((((start + 2 * u - step) * run) / 36) * facing) / body.depth - 0.052
+  foot.y =
+    0.078 +
+    (lerp(level(start), level(start + 2), u) +
+      0.178 * Math.sin(Math.PI * swing) -
+      y) /
+      body.scale
+  foot.x = foot.side * 0.079
+  foot.pitch = foot.yaw = 0
+  foot.planted = cycle < 1
+}
+
+// 床についた足は駅の座標で覚える。歩幅が変わったり、斜めによけたりしても、
+// その位置から毎フレーム膝を解き直す。足を振り出す間だけ次の接地点へ補間する。
+function floorFoot(
+  foot: Foot,
+  pose: Pose,
+  body: Build,
+  x: number,
+  z: number,
+  yaw: number,
+  step: number,
+  contact: number,
+  reset: boolean,
+) {
+  const { amount, run: running } = pose
+  const a = (pose.phase + (foot.side < 0 ? 0.5 : 0)) % 1
+  const support = a < contact
+  const swing = clamp((a - contact) / (1 - contact), 0, 1)
+  // 足を前に出し切る時期を少し遅らせ、着地前に腰が急に下がるのを防ぐ。
+  const u = ease(swing) - 1.48 * (1 - swing) ** 2 * swing ** 4
+  const sin = Math.sin(yaw),
+    cos = Math.cos(yaw)
+  const lateral =
+    foot.side * lerp(0.102, 0.064 - 0.024 * running, amount) * body.width
+  const reach =
+    (contact - 2 * a) * step - (0.053 + 0.025 * running) * body.depth
+  if (reset || (support && !foot.planted) || amount === 0) {
+    foot.anchorX = x + cos * lateral + sin * reach
+    foot.anchorZ = z - sin * lateral + cos * reach
+    foot.facing = yaw
+  }
+  // 落下地点までに進む距離を含めると、離地・着地の前後で靴の速度が連続する。
+  const landing = reach + 2 * step
+  const dx = lerp(foot.anchorX - x, cos * lateral + sin * landing, u)
+  const dz = lerp(foot.anchorZ - z, -sin * lateral + cos * landing, u)
+  const localX = (dx * cos - dz * sin) / body.width
+  const localZ = (dz * cos + dx * sin) / body.depth
+  const rise = Math.sin(Math.PI * swing)
+  const heel = -0.17 * (1 - running * 0.58)
+  const toe = 0.69 + 0.16 * running
+  // 踵で着地し、つま先を残して蹴り出す。回転の中心を靴底に移す。
+  const pitch = support
+    ? heel * (1 - ease(clamp(a / 0.102, 0, 1))) +
+      toe * ease(clamp((a / contact - 0.73) / 0.27, 0, 1))
+    : lerp(toe, heel, ease(swing)) + 0.24 * rise
+  const pivot = pitch < 0 ? -0.064 : 0.12
+  const c = Math.cos(pitch),
+    s = Math.sin(pitch)
+  const lift =
+    rise * (0.051 + 0.233 * running) * (1 + 0.39 * Math.cos(Math.PI * swing))
+  const footYaw = angle(foot.facing - yaw) * (1 - u)
+  const shift = 0.078 * s + pivot * (1 - c)
+  foot.x = lerp(0.093 * foot.side, localX + shift * Math.sin(footYaw), amount)
+  foot.z = lerp(0.032 * foot.side, localZ + shift * Math.cos(footYaw), amount)
+  foot.y = 0.078 + amount * (lift + 0.078 * (c - 1) + pivot * s)
+  foot.pitch = pitch * amount
+  foot.yaw = footYaw * amount
+  foot.planted = support
+}
+
+// 大腿とすねの長さを等しくし、左右のずれを含む平面内で膝の位置を解く。
+function solve(foot: Foot, pose: Pose) {
+  const side = foot.x - foot.hipX
+  const forward = foot.z - foot.hipZ
+  const down = pose.waist - foot.y
+  const span = Math.hypot(side, down)
+  const bend = Math.acos(clamp(Math.hypot(span, forward) / 0.83, 0, 1))
+  foot.roll = Math.atan2(side, down)
+  foot.thigh = -Math.atan2(forward, span) - bend
+  foot.shin = foot.thigh + 2 * bend
+}
+
+export function stride(
+  pose: Pose,
+  body: Build,
+  x: number,
+  y: number,
+  z: number,
+  yaw: number,
+  dt: number,
+  ramp?: Ramp,
+  travel?: number,
+  initialSpeed = 0,
+) {
+  const delta = Math.hypot(x - pose.x, z - pose.z)
+  const reset = !(delta < 0.8)
+  const distance = travel ?? (reset ? 0 : delta)
+  pose.x = x
+  pose.z = z
+  const speed = dt ? distance / dt : initialSpeed
+  pose.speed = reset || !dt ? initialSpeed : damp(pose.speed, speed, 18, dt)
+  const scale = body.scale
+  const pace = pose.speed / scale
+  pose.amount = ease(clamp((pace - 0.02) / 0.93, 0, 1))
+  pose.run = ease(clamp((pace - 1.8) / 1.15, 0, 1))
+  // 日常歩行の平均 1.30 m/s で一歩 65.55 cm。速歩から走行に移ると接地時間を短くする。
+  const step =
+    scale *
+    lerp(
+      clamp(0.6555 + (pace - 1.3) * 0.18, 0.45, 0.76),
+      clamp(0.96 + (pace - 2.85) * 0.255, 0.88, 1.46),
+      pose.run,
+    )
+  const contact = lerp(0.57, 0.289, pose.run)
+  const stairs = ramp && !ramp.belt ? ramp : undefined
+  const at = stairs ? clamp((along(stairs, x) * 36) / run, 0, 36) : 0
+  const facing = stairs ? stairs.sign * Math.sign(Math.sin(yaw)) : 1
+  if (stairs) pose.phase = ((facing * at + 36) % 2) / 2
+  else pose.phase = (pose.phase + distance / (2 * step)) % 1
+  const wave = pose.phase * 2 * Math.PI
+  const swing = stairs
+    ? -Math.cos(Math.PI * at) * facing
+    : Math.cos(wave - 0.14)
+  pose.stride = swing * pose.amount
+  pose.twist = -pose.stride * (0.078 + 0.051 * pose.run)
+  pose.turn = pose.stride * (0.097 + 0.092 * pose.run)
+  pose.sway = pose.amount * (0.028 - 0.016 * pose.run) * Math.sin(wave)
+  const bounce = Math.sin(wave - 0.23 - 0.59 * pose.run) ** 2
+  pose.waist =
+    0.891 +
+    pose.amount *
+      (-0.041 +
+        0.047 * bounce +
+        pose.run * (0.042 * bounce - 0.044) -
+        (stairs ? 0.025 : 0))
+  for (const foot of pose.legs) {
+    if (stairs) stair(foot, at, facing, y, body)
+    else {
+      floorFoot(
+        foot,
+        pose,
+        body,
+        x,
+        z,
+        yaw,
+        step,
+        contact,
+        reset || pose.stairs || !!ramp?.belt,
+      )
+      if (ramp?.belt)
+        foot.y -=
+          (ramp.sign *
+            (foot.x * body.width * Math.cos(yaw) +
+              foot.z * body.depth * Math.sin(yaw)) *
+            height) /
+          run /
+          scale
+    }
+    foot.hipX = pose.sway + foot.side * 0.094 * Math.cos(pose.twist)
+    foot.hipZ = -foot.side * 0.094 * Math.sin(pose.twist)
+    const reach = Math.sqrt(
+      Math.max(
+        0.37,
+        0.829 ** 2 - (foot.x - foot.hipX) ** 2 - (foot.z - foot.hipZ) ** 2,
+      ),
+    )
+    // 振り出す脚が伸びきる直前は足を上げ、接地した足だけが腰の高さを決める。
+    if (foot.planted || stairs)
+      pose.waist = Math.min(pose.waist, foot.y + reach)
+    else foot.y = Math.max(foot.y, pose.waist - reach)
+  }
+  pose.stairs = !!stairs
+  for (const foot of pose.legs) solve(foot, pose)
+}

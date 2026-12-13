@@ -24,7 +24,9 @@ WASD か矢印キーで歩き、Shift を押しながら走る。ドラッグで
 
 ### 足を置く、乗客とすれ違う
 
-three.js で腰、膝、足首を親子関係でつなぐ。腰の位置を変えると膝と足首が一緒に動く。主人公が進んだ距離から左右の足を出す順番を決める。踏面の高さと足首の位置が決まれば、太ももとすねの長さから膝の角度が求まる。両足が違う段にある間は、低い方の足が届くところまで腰を下げる。
+主人公と乗客は[同じ手順で脚を動かす](gait.ts)。靴が着いた場所を駅の座標で覚えておき、そこから股関節までの距離と脚の長さを使って膝の曲がり具合を決める。腰が左右に移っても、靴底は床の同じ場所に残る。踵から着き、つま先を残して蹴り出す。階段では足裏の中央を段の中央に合わせ、低い段にも足が届くように腰を下げる。
+
+日本の成人の日常歩行の計測を参考に、毎秒 1.3 m で進む人の一歩を約 66 cm とした。歩くときは片足の一周期の約 6 割を接地に使う。走るときは約 3 割に短くし、両足が浮く時間を作った。速い足取りほど、踏み出した脚と同じ側の腰を前へ、肩を後ろへ大きく回す。
 
 [乗客](crowd.ts) は同じ部品をまとめて描けるよう、頭、上着、袖、靴などの部位ごとに `InstancedMesh` を使う。架空の 4 人分の顔に、髪型、肩幅、服、持ち物を組み合わせた。降りた人は階段に向かい、主人公のそばで少し横によける。曲がり角でもよけた分まで体と一緒に回らないよう、ずらした距離は東西と南北に分けて持つ。
 
@@ -53,3 +55,7 @@ three.js で腰、膝、足首を親子関係でつなぐ。腰の位置を変�
 - 1・2番線の写真: https://commons.wikimedia.org/wiki/File:JR_East_Mitaka_Station_Platform_1・2%2C_Mitaka_City_20240127.jpg
 - 3・4番線の写真: https://commons.wikimedia.org/wiki/File:JR_East_Mitaka_Station_Platform_3・4%2C_Mitaka_City_20240127.jpg
 - 5・6番線の写真: https://commons.wikimedia.org/wiki/File:JR_East_Mitaka_Station_Platform_5・6%2C_Mitaka_City_20240127.jpg
+- 日本の成人の日常歩行の計測値: https://pmc.ncbi.nlm.nih.gov/articles/PMC7496516/
+- 歩行の接地期と遊脚期: https://pmc.ncbi.nlm.nih.gov/articles/PMC10113840/
+- 歩行速度と骨盤・胸郭の回転: https://pubmed.ncbi.nlm.nih.gov/17669652/
+- 走行速度と接地時間: https://pmc.ncbi.nlm.nih.gov/articles/PMC3761913/

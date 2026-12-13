@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { gait, stride } from '../src/demos/mitaka-station/gait'
 import { passengers, walk } from '../src/demos/mitaka-station/passengers'
 import { boardingDoors, ride } from '../src/demos/mitaka-station/exchange'
 import {
@@ -290,4 +291,91 @@ test('mitaka-station の冒頭30秒は主改札前を横切る人と入退場す
   }
   expect(nearest).toBeLessThan(Infinity)
   expect(nearest).toBeGreaterThan(0.8)
+})
+
+test('mitaka-station の歩行と走行で靴を着いた位置から滑らせない', () => {
+  for (const fps of [20, 60])
+    for (const speed of [1.06, 1.3, 1.7, 2.85, 4.6]) {
+      const pose = gait()
+      const body = {
+        scale: 1,
+        width: 0.93,
+        depth: 1.04,
+        shoulder: 0.18,
+        neck: 0,
+      }
+      const last = new Map<number, number>()
+      let drift = 0,
+        ground = 0,
+        contacts = 0
+      for (let frame = 0; frame <= fps * 5; frame++) {
+        const z = (frame * speed) / fps
+        stride(pose, body, 0, 0, z, 0, 1 / fps, undefined, undefined, speed)
+        for (const f of pose.legs) {
+          if (!f.planted) {
+            last.delete(f.side)
+            continue
+          }
+          // 足首を直に参照せず、股関節から骨をたどり靴底の回転の中心を測る。
+          const forward =
+            f.hipZ - 0.415 * (Math.sin(f.thigh) + Math.sin(f.shin))
+          const y =
+            pose.waist -
+            0.415 * (Math.cos(f.thigh) + Math.cos(f.shin)) * Math.cos(f.roll)
+          const pivot = f.pitch < 0 ? -0.064 : 0.12
+          const foot =
+            z +
+            body.depth *
+              (forward -
+                0.078 * Math.sin(f.pitch) +
+                pivot * (Math.cos(f.pitch) - 1))
+          ground = Math.max(
+            ground,
+            Math.abs(y - 0.078 * Math.cos(f.pitch) - pivot * Math.sin(f.pitch)),
+          )
+          const planted = last.get(f.side)
+          if (planted === undefined) {
+            last.set(f.side, foot)
+            contacts++
+          } else drift = Math.max(drift, Math.abs(foot - planted))
+        }
+      }
+      expect(contacts).toBeGreaterThan(6)
+      expect(ground).toBeLessThan(0.001)
+      expect(drift).toBeLessThan(0.001)
+    }
+})
+
+test('mitaka-station の東西の階段で靴底を踏面の中央に置く', () => {
+  const body = {
+    scale: 0.92,
+    width: 0.88,
+    depth: 1.07,
+    shoulder: 0.19,
+    neck: 0.01,
+  }
+  for (const ramp of ramps.filter((r) => !r.belt))
+    for (const dir of [-1, 1]) {
+      const pose = gait()
+      let error = 0
+      for (let frame = 1; frame < 360; frame++) {
+        const t = dir > 0 ? frame / 360 : 1 - frame / 360
+        const x = ramp.top + ramp.sign * t * run
+        const y = height * (1 - t)
+        const facing = dir * ramp.sign
+        stride(pose, body, x, y, ramp.z, (facing * Math.PI) / 2, 1 / 60, ramp)
+        const foot = pose.legs.find((f) => f.planted)!
+        const center = x + facing * (foot.z + 0.052) * body.depth
+        const step =
+          Math.floor(((center - ramp.top) * ramp.sign * 36) / run) + 0.5
+        error = Math.max(
+          error,
+          Math.abs(center - ramp.top - (ramp.sign * step * run) / 36),
+          Math.abs(
+            y + body.scale * (foot.y - 0.078) - height * (1 - step / 36),
+          ),
+        )
+      }
+      expect(error).toBeLessThan(0.001)
+    }
 })

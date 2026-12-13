@@ -9,7 +9,6 @@ interface Rider {
   z: number
   speed: number
   direction: number
-  phase: number
 }
 
 // 4・5号車は快速の2階建てと各停で乗降口が異なる。
@@ -113,7 +112,6 @@ export function ride(
     p.x = lerp(from[0], to[0], f)
     p.y = lerp(from[1], to[1], f)
     p.z = lerp(from[2], to[2], f)
-    p.phase = distance * 4.75
     p.speed = distance === queue ? 0 : t < enters ? speed : 1.24
     p.direction = p.speed
       ? Math.atan2(to[0] - from[0], to[2] - from[2])

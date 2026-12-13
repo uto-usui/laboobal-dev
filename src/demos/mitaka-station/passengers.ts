@@ -11,7 +11,6 @@ export interface Passenger {
   z: number
   index: number
   distance: number
-  phase: number
   direction: number
   speed: number
   offsetX?: number
@@ -29,7 +28,6 @@ export function passengers() {
     direction = 0,
     phone = false,
   ) {
-    const who = people.length
     const p = {
       route,
       x: 0,
@@ -37,7 +35,6 @@ export function passengers() {
       z: 0,
       index: 0,
       distance: 0,
-      phase: who * 2.11,
       direction,
       speed,
       phone,
@@ -130,7 +127,6 @@ export function passengers() {
 function advance(p: Passenger, travel: number, dt: number) {
   const path = p.route
   p.distance += travel
-  p.phase += travel * 4.75
   for (;;) {
     const [x, z, y = height] = path[p.index]
     const [tx, tz, ty = height] = path[(p.index + 1) % path.length]
