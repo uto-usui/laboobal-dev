@@ -299,7 +299,7 @@ export function hair(m: Model, hero = false) {
 export function longerHair(m: Model) {
   m.surface('longHair', 0.56)
   const rows: Ring[] = Array.from({ length: 12 }, (_, i) => [i, 1, 1])
-  m.loft(0xffffff, rows, 1, 48, (p, a, t) => {
+  m.loft(0xffffff, rows, 1, 88, (p, a, t) => {
     // 耳の前に細い房を残し、後ろは首を囲むように落とす。
     const angle =
       Math.PI - (Math.PI - 1.11 + 0.057 * Math.sin(t * 6)) * Math.cos(a)
