@@ -14,6 +14,10 @@ const varyings = /* glsl */ `
   varying vec3 localPoint, worldPoint;
   varying vec2 coord;
   varying vec4 fabric;
+  float clipperFade(vec3 p){
+    float level=.086+.046*smoothstep(-.095,-.005,p.z);
+    return (1.-smoothstep(.012,.043,p.z))*(1.-smoothstep(.018,.058,abs(p.y-level)));
+  }
   #ifdef FADING
     varying float visibility;
   #endif
@@ -60,6 +64,16 @@ const dress = /* glsl */ `
       if(longCut&&kind==k_skin)transformed.x*=1.-.21*smoothstep(.059,.073,abs(position.x));
     }
     if(kind==k_skin||kind==k_face) vColor.rgb=mix(vColor.rgb,vec3(.67,.36,.24),.38*(1.-smoothstep(.16,.18,position.y)));
+    // 髪と地肌の法線を頭の丸みにそろえ、短い毛の下に陰が残るのを防ぐ。
+    if(portrait==2.&&(kind==k_hair||kind==k_face)){
+      vec3 scalp=(position-vec3(0.,.127,0.))*vec3(1.6,.83,1.);
+      vec3 n=normalize(normalMatrix*mat3(instanceMatrix)*scalp);
+      vNormal=mix(vNormal,n,clipperFade(position));
+      if(kind==k_hair){
+        float nape=(1.-smoothstep(-.08,-.045,position.z))*(1.-smoothstep(.082,.117,position.y));
+        transformed.z+=.006*nape;
+      }
+    }
     if(kind==k_hair||kind==k_longHair){
       if(portrait==2.) vColor.rgb=mix(vColor.rgb,vec3(.22,.205,.195),.14+.37*smoothstep(.046,.09,abs(position.x)));
       if(kind==k_longHair){
@@ -69,6 +83,20 @@ const dress = /* glsl */ `
           transformed.y+=.093*tip;
           transformed.z+=.033*tip*tip;
           transformed.x*=1.+.042*sin(tip*3.14)-.12*tip*tip;
+        }else{
+          // 首の両側に沿って下ろし、肩に当たるところから外へ流す。
+          float fall=1.-smoothstep(-.148,.068,position.y);
+          float neck=1.-smoothstep(.0,.092,abs(position.y-.04));
+          float flow=coord.x+.011*sin(id*.83)+.013*sin(position.y*26.+coord.x*14.);
+          float bundle=sin(65.*flow)+.46*sin(117.*flow);
+          transformed.x*=1.-.062*neck+fall*(.31+.07*bundle);
+          float back=smoothstep(.018,.115,-position.z);
+          float collar=suit?.015:.032;
+          transformed.z+=(.011*neck-fall*(collar+.008*bundle))*back;
+          transformed.z+=.019*fall*fall*fall*back+.022*fall*bundle*(1.-back);
+          transformed.y-=fall*(.021+.011*bundle+.009*sin(178.*flow));
+          look=fall;
+          vColor.rgb*=1.+(.28*neck+fall)*(.19*bundle-.12);
         }
       }else{
         float fringe=smoothstep(.023,.09,position.z)*(1.-smoothstep(.145,.211,position.y));
@@ -227,6 +255,7 @@ const texture = /* glsl */ `
   vec4 fine=texture2D(weave,q*3.6);
   vec4 cloud=texture2D(weave,q*.74);
   float grain=fine.b-.5,mottle=cloud.a-.5;
+  float fleck=grain;
   float relief=.19;
   if(kind==k_skin||kind==k_face){
     if(kind==k_face){
@@ -256,6 +285,10 @@ const texture = /* glsl */ `
     // 同じ束の中では反射がつながり、束が変わると少しずつずれる。
     float flow=coord.x+.003*sin(31.*coord.x+3.*coord.y);
     vec4 fibers=texture2D(weave,vec2(flow*2.,coord.y*.009));
+    if(kind==k_longHair&&fabric.w>.5){
+      // 毛先の縁では束ごとに細いすき間を残す。
+      if(coord.y<-.41+.046*max(0.,fibers.b-.31))discard;
+    }
     float band=coord.y-.49-.085*sin(19.*flow)-.025*(fibers.a-.5);
     float glint=exp(-band*band*65.);
     diffuseColor.rgb*=(.92+.78*glint)*(1.+1.15*(fibers.b-.5)+.47*(fibers.a-.5));
@@ -289,6 +322,13 @@ const texture = /* glsl */ `
       diffuseColor.rgb*=1.+.42*stitch*step(.32,fract(142.*q.y));
     }
     if(kind==k_scarf)diffuseColor.rgb*=.91+.09*cos(q.x*850.+5.*sin(q.y*44.));
+  }
+  // 白髪の刈り上げは地肌と上の毛束に同じ濃淡を重ね、境目をぼかす。
+  if(round(fabric.z)==2.&&(kind==k_hair||kind==k_face)){
+    float fade=clipperFade(localPoint);
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.078,.07,.064)*(.93+.57*fleck),fade);
+    rough=mix(rough,.74,fade);
+    relief*=1.-fade;
   }
 `
 
