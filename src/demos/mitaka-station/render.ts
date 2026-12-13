@@ -291,10 +291,21 @@ export function architecture() {
           pool+=tint*vec3(.72,.78,.81)*soft(p.x+1.1,6.75)*soft(lane(p.z,19.),3.42)*.86;
           pool+=tint*vec3(.87,.72,.55)*opening*.30;
           if(stone){
-            float spill=soft(p.x+48.,3.09)+soft(p.x-41.,3.6);
-            pool+=vec3(.33,.29,.22)*spill*soft(lane(p.z,19.),4.82);
+            // 橋の入口から床に届く光を、端の梁と縦に走る配線棚で区切る。
+            float bay=min(p.x+48.,40.-p.x);
+            float line=lane(p.z+.095*bay,19.);
+            float aperture=(1.-smoothstep(-1.62,-1.23,bay))*smoothstep(-5.5,-4.76,bay);
+            float ribs=soft(line,.21)+.64*soft(line-.61,.074)+.53*soft(line-3.33,.11);
+            float spill=aperture*(1.-.88*ribs)*soft(line,4.86);
+            float transition=smoothstep(-1.84,-1.23,bay)*(1.-smoothstep(5.,12.,bay));
+            color*=1.-.53*transition;
+            pool+=vec3(.78,.65,.44)*spill;
             pool*=paving(p.xz,.32,micro,dust)*texture2D(platformShade,p.xz/vec2(256.,64.)+.5).r;
           }
+          // 線路向かいの壁が拾う空とホームの反射。管の上側と取付面で明るさを変える。
+          float wall=soffit*smoothstep(27.75,28.18,abs(p.z))*(1.-smoothstep(29.,30.,abs(p.z)));
+          float reveal=.28+.72*soft(lane(p.x+42.,4.9)-2.45,1.46);
+          pool+=(tint*vec3(.47,.58,.72)+vec3(.022,.028,.04))*wall*reveal*(.62+.43*n.y-.18*n.x);
           color+=pool;
         }
         if(stone){
@@ -338,9 +349,18 @@ export function architecture() {
           color=color*.29+(sheen*.75+grad*(.75+.63*edge))*concourseShadow(p);
           color*=.96+.32*(brushed-.5)+.19*(wear.b-.5);
           color+=vec3(.18*scratch+.09*bevel);
-          if(abs(p.y-7.09)<.079&&extent.y>.11&&extent.y<.15){
-            float lamp=soft(R.y-.56,.127)+.41*soft(R.y-.18,.052);
-            color+=ivory*lamp*(.46+.37*sin(p.x*1.24+p.z*.53))+.22*env;
+          if(metal>.9){
+            // 笠木の曲面には吹き抜けの点灯と、低い天井の蛍光灯の列が圧縮されて映る。
+            vec2 hit=p.xz+R.xz*(10.22-p.y)/max(.14,R.y);
+            float row=soft(lane(hit.y+.58,5.),.32)*soft(lane(hit.x+26.,5.),1.29);
+            float line=soft(lane(hit.y-2.5,5.),.23);
+            float atrium=1.-smoothstep(4.9,5.15,abs(p.z+5.));
+            float pitch=lane(p.x+R.x*1.28,7.);
+            float bulb=soft(pitch,.052)+.84*soft(pitch-1.05,.042);
+            float points=soft(R.y-.46,.126)*bulb*atrium;
+            float shine=(row+.53*line)*smoothstep(.12,.5,R.y);
+            color=color*.21+env*.19+vec3(.038,.043,.052)*smoothstep(-.16,.25,R.y);
+            color+=ivory*(4.2*points+(.86-.77*atrium)*shine+.055*soft(R.y-.34,.22));
           }
         }
         if(abs(n.y)>.92&&stone==false&&tint.r>.41&&p.y<6.05){

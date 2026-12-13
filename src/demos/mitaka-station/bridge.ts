@@ -1,3 +1,4 @@
+import { CatmullRomCurve3, Vector3 } from 'three'
 import type { Box } from './boxes'
 import { islands } from './layout'
 
@@ -78,6 +79,106 @@ function bridgeSide(box: Box, s: number) {
   }
 }
 
+// ケーブルの曲線を短い円柱でつなぎ、他の配管と同じ描画にまとめる。
+function cable(box: Box, points: number[][], diameter: number, color: number) {
+  const path = new CatmullRomCurve3(
+    points.map(([x, y, z]) => new Vector3(x, y, z)),
+  )
+  const samples = path.getPoints(22)
+  for (let i = 1; i < samples.length; i++) {
+    const a = samples[i - 1],
+      b = samples[i]
+    const delta = b.clone().sub(a)
+    const center = a.clone().lerp(b, 0.5)
+    const tilt = Math.atan2(-delta.x, Math.hypot(delta.y, delta.z))
+    box(
+      center.x,
+      center.y,
+      center.z,
+      diameter,
+      delta.length() + diameter * 0.32,
+      diameter,
+      color,
+      tilt,
+      Math.atan2(delta.z, delta.y),
+      'post',
+    )
+  }
+}
+
+function junction(box: Box, z: number, k: number) {
+  const side = (d: number) => z + k * d
+  const offset = k > 0 ? 0.12 : 0
+  for (let i = 0; i < 3; i++) {
+    const lane = side(0.33 + i * 0.143)
+    const at = -4.93 + 0.21 * i + 3 * offset
+    cable(
+      box,
+      [
+        [at, 4.53, lane],
+        [at + 0.26, 4.32, lane],
+        [-3.95, 4.19 + 0.07 * i, lane],
+        [-3.16, 4.33, side(0.47 + i * 0.117)],
+        [-1.82, 4.05 + offset + 0.048 * i, side(0.59 + i * 0.111)],
+        [-0.51, 4.21 + offset, side(0.46 + i * 0.113)],
+        [-0.02, 4.04, side(0.55 + i * 0.112)],
+        [0.145, 3.82, side(0.57 + i * 0.112)],
+        [0.204, 3.28 + 0.07 * i, side(0.56 + i * 0.12)],
+        [0.72, 3.1 + 0.07 * i, side(0.56 + i * 0.12)],
+      ],
+      i === 0 ? 0.061 : 0.045,
+      [0x332e2a, 0x66655c, 0x393b3e][i],
+    )
+    box(at, 4.53, lane, 0.113, 0.134, 0.134, duct, 0, 0, 'pipe')
+    box(
+      0.176,
+      3.63,
+      side(0.57 + i * 0.112),
+      0.086,
+      0.071,
+      0.084,
+      0x999683,
+      0,
+      0,
+      'post',
+    )
+  }
+  for (const x of [-3.16, -0.51]) {
+    box(x, 4.17, side(0.62), 0.08, 0.056, 0.82, duct)
+    for (const d of [0.27, 0.97])
+      box(x, 4.36, side(d), 0.044, 0.47, 0.042, beam)
+  }
+  cable(
+    box,
+    [
+      [-3.15, 4.31, side(0.91)],
+      [-2.53, 4.0, side(1.05)],
+      [-1.83, 3.83, side(1.28)],
+      [-1.17, 3.94, side(1.83)],
+      [-0.78, 4.51, side(2.13)],
+    ],
+    0.039,
+    rubber,
+  )
+  // 扉の縁、ラッチ、広告灯を固定する溝。面からわずかに離して影が残るようにする。
+  box(0.146, 2.89, side(0.16), 0.048, 0.026, 0.32, beam)
+  box(0.147, 3.24, side(0.322), 0.047, 1.78, 0.023, beam)
+  box(0.108, 2.72, side(0.234), 0.074, 0.167, 0.051, 0x41443f)
+  box(0.13, 3.06, side(0.15), 0.072, 0.116, 0.21, k > 0 ? 0xcaa555 : 0xd8d6c6)
+  for (let j = 0; j < 3; j++)
+    box(0.091, 3.09 - j * 0.027, side(0.15), 0.009, 0.012, 0.128, beam)
+  box(0.044, 2.209, side(0.556), 0.088, 0.136, 1.085, 0x4d514e)
+  box(-0.002, 2.127, side(0.556), 0.085, 0.042, 1.088, rubber)
+  box(-0.009, 2.075, side(0.556), 0.056, 0.048, 1.044, 0x9b9c97)
+  for (const d of [0.066, 1.028]) {
+    box(0.013, 1.11, side(d), 0.052, 2.01, 0.045, beam)
+    for (const y of [0.27, 1.82]) {
+      box(-0.018, y, side(d), 0.045, 0.149, 0.051, duct)
+      box(-0.045, y, side(d), 0.017, 0.024, 0.024, rubber, 0, 0, 'pipe')
+    }
+  }
+}
+
 export function bridge(box: Box) {
   // 線路上は張り出しを続け、階段やエスカレーターの上は開けておく。
   for (const [z, w] of [
@@ -120,6 +221,7 @@ export function bridge(box: Box) {
     for (let i = 0; i < 8; i++)
       box(0.167, 3.79 - i * 0.045, z, 0.031, 0.019, 0.54, 0x57594f)
     for (const k of [-1, 1]) {
+      junction(box, z, k)
       box(1.18, 3.13, z + k * 0.71, 0.48, 1.8, 0.28, 0x979b90)
       box(0.895, 3.26, z + k * 0.71, 0.113, 1.27, 0.31, 0xb1aca0)
       box(0.89, 2.47, z + k * 0.71, 0.119, 0.085, 0.31, 0x434545)

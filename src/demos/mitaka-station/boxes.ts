@@ -32,7 +32,7 @@ export function boxes(
     color: number,
     tilt = 0,
     cross = 0,
-    shape?: 'pipe' | 'round' | 'post',
+    shape?: 'pipe' | 'round' | 'post' | 'cap',
   ) {
     if (fixed && !tilt && !cross) grid.sample(x, y, z, w, h, d, color)
     const rail =
@@ -46,15 +46,19 @@ export function boxes(
       ((x < -26.99 && x > -29 && Math.abs(z) < 7.3) ||
         (z > 24 && Math.abs(x) < 2))
     const profile =
-      shape === 'post'
-        ? 4
-        : rail || shape === 'pipe'
-          ? w > d
-            ? 1
-            : 2
-          : gate || shape === 'round'
-            ? 3
-            : 0
+      shape === 'cap'
+        ? w > d
+          ? 5
+          : 6
+        : shape === 'post'
+          ? 4
+          : rail || shape === 'pipe'
+            ? w > d
+              ? 1
+              : 2
+            : gate || shape === 'round'
+              ? 3
+              : 0
     const key = Math.floor((x + 36) / 72) * 8 + profile
     let items = groups.get(key)
     if (!items) {
@@ -75,15 +79,31 @@ export function boxes(
           ? new RoundedBoxGeometry(1, 1, 1, 2, 0.105)
           : profile === 0
             ? new T.BoxGeometry()
-            : new T.CylinderGeometry(0.5, 0.5, 1, 16)
-      if (profile === 1) shape.rotateZ(Math.PI / 2)
-      if (profile === 2) shape.rotateX(Math.PI / 2)
+            : new T.CylinderGeometry(0.5, 0.5, 1, profile >= 5 ? 40 : 16)
+      if (profile >= 5) {
+        // 笠木は中央を少し平らにして肩を丸める。断面 |x|³+|z|³=一定 の勾配から法線も作り直す。
+        const { position, normal } = shape.attributes
+        const v = new T.Vector3()
+        for (let i = 0; i < position.count; i++) {
+          const x = position.getX(i),
+            z = position.getZ(i)
+          if (!x && !z) continue
+          const r = 0.5 / Math.cbrt(Math.abs(x) ** 3 + Math.abs(z) ** 3)
+          position.setXYZ(i, r * x, position.getY(i), r * z)
+          if (!normal.getY(i)) {
+            v.set(x * Math.abs(x), 0, z * Math.abs(z)).normalize()
+            normal.setXYZ(i, v.x, 0, v.z)
+          }
+        }
+      }
+      if (profile === 1 || profile === 5) shape.rotateZ(Math.PI / 2)
+      if (profile === 2 || profile === 6) shape.rotateX(Math.PI / 2)
       const finish = new Float32Array(items.length * 2)
       const mesh = new T.InstancedMesh(shape, material, items.length)
       shape.setAttribute('finish', new T.InstancedBufferAttribute(finish, 2))
       const tint = new T.Color()
       items.forEach(({ matrix, color }, i) => {
-        finish[i * 2] = metalColors.has(color) ? 0.81 : 0
+        finish[i * 2] = profile >= 5 ? 0.96 : metalColors.has(color) ? 0.81 : 0
         finish[i * 2 + 1] = metalColors.has(color)
           ? 0.31
           : color === 0xaaa6a0

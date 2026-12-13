@@ -87,6 +87,9 @@ export function station(scene: T.Scene) {
           0.14,
           0.176,
           0xaeb2ae,
+          0,
+          0,
+          'cap',
         )
       }
       if (!r.belt) {
@@ -109,7 +112,7 @@ export function station(scene: T.Scene) {
       }
       const end = r.top + r.sign * inset
       box(end, height + 0.53, r.z, 0.14, 1.06, r.width, trim)
-      box(end, height + 1.09, r.z, 0.172, 0.14, r.width, 0xaeb2ae)
+      box(end, height + 1.09, r.z, 0.172, 0.14, r.width, 0xaeb2ae, 0, 0, 'cap')
     }
     const steps = 36
     const group = new T.Group()
