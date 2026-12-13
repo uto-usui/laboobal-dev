@@ -29,6 +29,9 @@ for (const z of islands) {
 }
 ramps.push({ top: -23, sign: -1, z: 19, width: 2, belt: -1 })
 
+// 3・4番線の東階段は途中から売り場の下にもぐる。歩く距離は他の階段と同じ。
+export const openingLength = (r: Ramp) =>
+  r.top === eastStair && r.z === 0 ? 6 : run
 export const along = (r: Ramp, x: number) => (x - r.top) * r.sign
 export const elevation = (s: number) => height * (1 - s / run)
 export const nearestIsland = (z: number) => islands[Math.round(z / 19) + 1]

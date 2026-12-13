@@ -8,6 +8,7 @@ import {
   height,
   islands,
   nearestIsland,
+  openingLength,
   ramps,
   run,
 } from './layout'
@@ -91,8 +92,9 @@ export function hud(stage: HTMLElement, redraw: () => void) {
       }
       for (const r of ramps) {
         if (r.z !== center) continue
-        const mid = r.top + (r.sign * run) / 2
-        if (!upper || !r.belt) block(mid, center, run, r.width, '#283538')
+        const length = upper ? openingLength(r) : run
+        const mid = r.top + (r.sign * length) / 2
+        if (!upper || !r.belt) block(mid, center, length, r.width, '#283538')
         block(
           upper ? r.top : r.top + r.sign * run,
           center,

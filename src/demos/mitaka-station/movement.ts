@@ -9,6 +9,7 @@ import {
   height,
   inside,
   nearestIsland,
+  openingLength,
   radius,
   ramps,
   run,
@@ -39,7 +40,8 @@ function step(p: Walker, x: number, z: number) {
       const dz = Math.abs(z - r.z)
       if (dz >= r.width / 2 + radius) continue
       const to = up ? along(r, x) : run - along(r, x)
-      if (to <= -radius || to >= run + radius) continue
+      if (to <= -radius || to >= (up ? openingLength(r) : run) + radius)
+        continue
       const from = up ? along(r, p.x) : run - along(r, p.x)
       if (dz > r.width / 2 - radius || from > 0) return
       if (to > 0) {

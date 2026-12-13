@@ -2,7 +2,7 @@ import { stores } from './interiors'
 import { posters } from './posters'
 import * as T from 'three'
 import { boxes, stationParts } from './boxes'
-import { hall, height, ramps, run } from './layout'
+import { hall, height, ramps, run, openingLength } from './layout'
 import { concourse } from './concourse'
 import { fittings } from './fittings'
 import { lettering } from './lettering'
@@ -40,7 +40,7 @@ export function station(scene: T.Scene) {
     ...new Set([
       hall.west,
       hall.east,
-      ...ramps.flatMap((r) => [r.top, r.top + r.sign * run]),
+      ...ramps.flatMap((r) => [r.top, r.top + r.sign * openingLength(r)]),
     ]),
   ]
     .filter((x) => x >= hall.west && x <= hall.east)
@@ -53,7 +53,7 @@ export function station(scene: T.Scene) {
     const floor = (end: number) =>
       box(x, height - 0.2, (start + end) / 2, width, 0.4, end - start, stone)
     for (const r of openings) {
-      if ((x - r.top) * r.sign > 0 && (x - r.top) * r.sign < run) {
+      if ((x - r.top) * r.sign > 0 && (x - r.top) * r.sign < openingLength(r)) {
         floor(r.z - r.width / 2)
         start = r.z + r.width / 2
       }
@@ -64,7 +64,7 @@ export function station(scene: T.Scene) {
   box(0, height - 0.2, 28, 6, 0.4, 6, stone)
   for (const r of ramps) {
     const inset = Math.min(
-      run,
+      openingLength(r),
       r.sign < 0 ? r.top - hall.west : hall.east - r.top,
     )
     if (inset > 0) {
@@ -94,7 +94,7 @@ export function station(scene: T.Scene) {
       }
       if (!r.belt) {
         for (const side of [-1, 1]) {
-          for (let i = 0; i < 6; i++) {
+          for (let i = 0; i < inset / 2; i++) {
             const x = r.top + r.sign * (1 + 2 * i)
             const z = r.z + side * (r.width / 2 + 0.055)
             box(x, height + 0.54, z, 1.96, 0.96, 0.04, steel)

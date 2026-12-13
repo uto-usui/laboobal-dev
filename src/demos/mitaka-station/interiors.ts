@@ -3,7 +3,14 @@ import type { Box } from './boxes'
 import { height } from './layout'
 import type { Sign } from './signs'
 import { counter, shelves } from './store-cases'
-import { bakery, market, deli, kiosk, eastShops } from './store-layout'
+import {
+  bakery,
+  market,
+  deli,
+  kiosk,
+  rollsShop,
+  eastShops,
+} from './store-layout'
 import {
   type Face,
   shopParts,
@@ -246,39 +253,52 @@ function supermarket(face: Front) {
 
 function central(face: Front) {
   const donut = face(kiosk.x, -8.4, north)
-  const rolls = face(kiosk.x, -3.5, south)
-  const side = face(20.4, kiosk.z, east)
+  const rolls = face(rollsShop.x, 2, south)
+  const side = face(20.4, -3.2, east)
   const rear = face(16.1, kiosk.z, west)
   eave(donut, kiosk.w, 'donut', 0.26)
-  eave(rolls, kiosk.w, 'gimbap', -0.26)
+  eave(rolls, rollsShop.w, 'gimbap', -0.45)
   eave(rear, kiosk.d)
   rear.add(0, 1.25, -0.084, kiosk.d, 2.5, 0.157, steel)
-  for (const f of [donut, rolls]) {
-    lights(f, kiosk.w, -0.64)
+  const returnWall = face(13.15, rollsShop.z, west)
+  eave(returnWall, rollsShop.d)
+  returnWall.add(0, 1.25, -0.07, rollsShop.d, 2.5, 0.14, ivory)
+  for (const [f, w] of [
+    [donut, kiosk.w],
+    [rolls, rollsShop.w],
+  ] as const) {
+    lights(f, w, -0.64)
     for (const s of [-1, 1])
-      f.add(s * 2.01, 1.25, -0.14, 0.28, 2.5, 0.28, steel)
-    f.add(0, 1.25, -2.424, kiosk.w - 0.12, 2.5, 0.048, 0xeceae2)
+      f.add(s * (w / 2 - 0.14), 1.25, -0.14, 0.28, 2.5, 0.28, steel)
   }
-  kitchen(face(17.36, -8.4, north), 2.14, 2.39)
-  kitchen(face(17.36, -3.5, south), 2.14, 2.39, true)
+  kitchen(face(17.36, -8.4, north), 2.14, 4.18)
+  kitchen(face(15.83, 2, south), 5.29, 4.1, true)
+  // 隣の菓子店の背板はキンパ売場側からは木目の間仕切りに見える。
+  const divider = face(18.481, -0.391, west)
+  divider.add(0, 1.25, -0.012, 3.44, 2.5, 0.032, 0xa7794f, 'wood')
+  for (let i = -5; i <= 5; i++)
+    divider.add(i * 0.318, 1.25, 0.019, 0.034, 2.5, 0.055, dark, 'wood')
+  for (const y of [0.944, 1.707, 2.42])
+    divider.add(0, y, 0.019, 3.437, 0.036, 0.058, dark, 'wood')
   counter(donut, 'donut', 0.397, 2.887)
-  counter(rolls, 'roll', -0.397, 2.887)
+  counter(rolls, 'roll', -0.429, 5.87)
   till(donut, 1.503, -0.508, 1.409)
-  till(rolls, -1.55, -0.508, 1.409)
+  till(rolls, -2.72, -0.508, 1.409)
+  for (const v of [-1.71, -2.98]) lights(rolls, 5.28, v)
   for (const i of [-1, 1]) {
-    const f = face(20.4, kiosk.z + i * 1.225, east)
-    eave(f, kiosk.d / 2, i === -1 ? 'koto' : 'mar')
-    lights(f, kiosk.d / 2, -0.32)
-    counter(f, i === -1 ? 'sweets' : 'tart', -i * 0.088, 2.018)
+    const f = face(20.4, -3.2 + i * 2.6, east)
+    eave(f, 5.2, i === -1 ? 'koto' : 'mar')
+    lights(f, 5.2, -0.32)
+    counter(f, i === -1 ? 'sweets' : 'tart', -i * 0.343, 3.99)
     // 北面と南面のケースの奥で折り返し、東側の作業スペースを取る。
-    const back = face(20.4, kiosk.z + i * 0.771, east)
-    back.add(0, 1.25, -1.87, 1.49, 2.5, 0.064, i === -1 ? ivory : 0x579e8a)
+    const back = face(20.4, -3.2 + i * 2.02, east)
+    back.add(0, 1.25, -1.87, 4.21, 2.5, 0.064, i === -1 ? ivory : 0x579e8a)
     till(f, i * 0.759, -0.479, 1.393)
-    back.add(0, 2.27, -1.648, 1.48, 0.262, 0.347, ivory)
-    back.add(0, 2.123, -1.609, 1.41, 0.016, 0.069, 0xffedd1, 'light')
+    back.add(0, 2.27, -1.648, 4.18, 0.262, 0.347, ivory)
+    back.add(0, 2.123, -1.609, 4.14, 0.016, 0.069, 0xffedd1, 'light')
     if (i === 1) {
       for (let k = 0; k < 2; k++) {
-        back.add(0, 1.3 + k * 0.34, -1.682, 1.48, 0.035, 0.285, ivory)
+        back.add(0, 1.3 + k * 0.34, -1.682, 4.18, 0.035, 0.285, ivory)
         for (let j = 0; j < 5; j++) {
           back.add(
             (j - 2) * 0.285,
@@ -598,7 +618,7 @@ export function stores(
 ) {
   const { face, finish } = shopParts(scene, cube)
   paving(scene)
-  for (const b of [bakery, ...market, kiosk, deli]) {
+  for (const b of [bakery, ...market, kiosk, rollsShop, deli]) {
     box(b.x, height + 3.461, b.z, b.w - 0.36, 1.88, b.d - 0.36, 0x574336)
     box(b.x, height + 3.14, b.z, b.w - 0.14, 0.021, b.d - 0.14, 0xffefd3)
     face(b.x, b.z, south).add(0, 2.519, 0, b.w - 0.02, 0.044, b.d - 0.02, ivory)

@@ -15,6 +15,7 @@ import {
   halfWidth,
   height,
   islands,
+  openingLength,
   radius,
   ramps,
   run,
@@ -410,12 +411,35 @@ test('mitaka-station の広場から北と南の売場を通り、東の横通�
   move(p, -22.34, 0)
   expect(p.x).toBeCloseTo(-1)
   expect(p.y).toBe(height)
-  // 3・4番線の階段と小島のカウンターの間を東から抜ける。
-  const aisle: Walker = { x: 21.34, y: height, z: -2.75 }
-  move(aisle, -4.65, 0)
-  expect(aisle.x).toBeCloseTo(16.69)
-  move(aisle, 0, -2)
-  expect(aisle.z).toBeGreaterThan(-3.5 + radius - 0.001)
-  expect(aisle.z).toBeLessThan(-3)
-  expect(aisle.ramp).toBeUndefined()
+  // 南の通路の両側で、カウンターまで歩いても階段には下りない。
+  for (const x of [13.75, 16.1, 18.3]) {
+    for (const side of [-1, 1]) {
+      const aisle: Walker = { x, y: height, z: 4 }
+      move(aisle, 0, side * 3)
+      expect(aisle.y).toBe(height)
+      expect(aisle.ramp).toBeUndefined()
+      // 柱や壁への判定は最大6cmずつ進める。最後の1刻み分は手前で止まる。
+      const clearance = 2 - Math.abs(aisle.z - 4)
+      expect(clearance).toBeGreaterThanOrEqual(radius - 0.001)
+      expect(clearance).toBeLessThanOrEqual(radius + 0.061)
+    }
+  }
+})
+
+test('mitaka-station の南通路と売り場の下を通る階段で床が重ならない', () => {
+  const stair = ramps.find((r) => r.z === 0 && r.top === eastStair)!
+  const opening = openingLength(stair)
+  expect((height * opening) / run - 0.4).toBeGreaterThan(2.4)
+  const x = stair.top + opening
+  const front = blocks.find(
+    (b) => b.kind === 'shop' && Math.abs(b.z + b.d / 2 - 2) < 0.01,
+  )!
+  expect(front.x - front.w / 2).toBeGreaterThan(x)
+  expect(front.x - front.w / 2 - x).toBeLessThan(0.4)
+  const p: Walker = { x: 6.7, y: height, z: 0 }
+  move(p, 9, 0)
+  expect(p.ramp).toBe(stair)
+  expect(p.y).toBeLessThan(2)
+  move(p, 4, 0)
+  expect(p.y).toBe(0)
 })

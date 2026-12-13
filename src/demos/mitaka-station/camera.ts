@@ -8,6 +8,7 @@ import {
   height,
   halfWidth,
   nearestIsland,
+  openingLength,
   inside,
   ramps,
   run,
@@ -28,6 +29,8 @@ function obstructed(x: number, y: number, z: number) {
   for (const r of ramps) {
     const s = along(r, x)
     if (s < 0 || s > run || Math.abs(z - r.z) > r.width / 2 + 0.06) continue
+    const end = openingLength(r)
+    if (s > end - 0.2 && y > height - 0.55 && y < height + 1.25) return true
     const rail = Math.abs(z - r.z) > r.width / 2 - 0.12
     if (
       rail &&
@@ -35,7 +38,6 @@ function obstructed(x: number, y: number, z: number) {
         (!r.belt && y > height - 0.51 && y < height + 1.21))
     )
       return true
-    if (s > run - 0.2 && y > height - 0.55 && y < height + 1.25) return true
     return y < elevation(s) + 0.2
   }
   return (
