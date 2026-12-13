@@ -11,6 +11,25 @@ export const gold = 0xc59848
 
 const shapes = {
   slab: () => new T.BoxGeometry(),
+  // 底にマチがあり、口をつぶして封をした菓子袋。
+  pouch: () => {
+    const pack = new T.CylinderGeometry(0.5, 0.5, 1, 10, 6)
+    const a = pack.attributes.position
+    for (let i = 0; i < a.count; i++) {
+      const y = a.getY(i),
+        x = a.getX(i),
+        z = a.getZ(i)
+      const fold = Math.max(0, (y - 0.12) / 0.38)
+      a.setXYZ(
+        i,
+        x * (0.94 + 0.14 * fold),
+        y,
+        z * (1 - 0.935 * fold) * (0.98 + 0.17 * Math.cos(15 * y + 4 * x)),
+      )
+    }
+    pack.computeVertexNormals()
+    return pack
+  },
   globe: () => new T.SphereGeometry(0.5, 12, 8),
   ring: () => new T.TorusGeometry(0.34, 0.16, 8, 18).rotateX(Math.PI / 2),
   drum: () => new T.CylinderGeometry(0.5, 0.5, 1, 16),
@@ -25,6 +44,7 @@ const surfaceIndex = {
   metal: 2,
   light: 3,
   food: 4,
+  wrap: 5,
   frost: 1,
 }
 type Part = { matrix: T.Matrix4; color: number; finish: number; recess: number }
@@ -45,9 +65,10 @@ export function shopParts(scene: T.Scene, cube: T.IUniform) {
       d: number,
       pitch = 0,
       roll = 0,
+      spin = 0,
     ) {
       part.position.set(x + c * u + s * v, height + y, z - s * u + c * v)
-      part.rotation.set(pitch, yaw, roll, 'YXZ')
+      part.rotation.set(pitch, yaw + spin, roll, 'YXZ')
       part.scale.set(w, h, d)
       part.updateMatrix()
     }
@@ -63,8 +84,9 @@ export function shopParts(scene: T.Scene, cube: T.IUniform) {
       shape: Shape = 'slab',
       pitch = 0,
       roll = 0,
+      spin = 0,
     ) {
-      place(u, y, v, w, h, d, pitch, roll)
+      place(u, y, v, w, h, d, pitch, roll, spin)
       let group = groups.get(shape)
       if (!group) {
         group = []
@@ -206,6 +228,18 @@ export function shopParts(scene: T.Scene, cube: T.IUniform) {
               }else if(kind==4.){
                 c*=1.21+.52*fleck+.23*spots;
                 c+=vec3(.41,.31,.18)*pow(max(0.,dot(r,normalize(vec3(-.3,.88,.2)))),16.);
+              }
+              if(kind==5.){
+                float seal=step(.456,abs(st.y-.5));
+                float weight=fract(dot(tint,vec3(41.1,27.54,52.8)));
+                float label=1.-smoothstep(.042+.152*weight,.059+.152*weight,abs(st.y-.4-weight*.27));
+                if(weight<.31)label*=1.-smoothstep(.23,.3,abs(st.x-.5));
+                float motif=step(.33,cos(37.*st.x+4.*sin(8.*st.y)));
+                c*=.81+.13*motif+.29*seal+.18*fleck;
+                vec3 paper=mix(vec3(.86,.62,.33),vec3(.96,.91,.82),weight);
+                c=mix(c,paper*light,.88*label);
+                c*=1.-.69*label*step(.43,sin(st.x*83.))*step(.72,sin(st.y*62.));
+                c+=vec3(.33,.24,.13)*pow(max(0.,r.y),12.);
               }
               c*=mix(1.,kind==3.?.48:.29,inside);
               gl_FragColor=vec4(c*(1.+.036*fleck),1.);

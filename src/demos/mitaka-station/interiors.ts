@@ -1,3 +1,4 @@
+import { boxedMeals, islandTop } from './merchandise'
 import type * as T from 'three'
 import type { Box } from './boxes'
 import { height } from './layout'
@@ -209,25 +210,9 @@ function supermarket(face: Front) {
   shelves(open, main.w - 0.12, -4.21, true)
   for (const [variant, x] of [14.94, 16.5, 18.67].entries()) {
     const top = 0.3 + (2 + variant) * 0.336
-    const island = face(x, -13.73, south)
+    const island = face(x, [-13.27, -13.88, -13.53][variant], south)
     for (const z of [0, -1.39]) shelves(island, 1.26, z, false, variant)
-    island.add(0, top, 0, 1.29, 0.041, 0.54, 0xbd8c59, 'wood')
-    for (let i = 0; i < 4; i++) {
-      const u = (i - 1.5) * 0.31
-      island.add(u, top + 0.041, 0, 0.284, 0.063, 0.431, 0xb5884f, 'wood')
-      for (let j = 0; j < 5; j++)
-        island.add(
-          u + 0.099 * Math.cos(j * 2.36),
-          top + 0.12 + 0.011 * j,
-          0.12 * Math.sin(j * 2.36),
-          0.132,
-          0.154,
-          0.114,
-          i % 2 ? 0xe2ba81 : 0xe9ddbe,
-          'food',
-          'globe',
-        )
-    }
+    islandTop(island, top, variant)
     island.add(0, 0.137, 0.14, 1.46, 0.274, 0.701, 0xaf8354, 'wood')
     island.add(0, 0.071, 0.462, 1.445, 0.053, 0.06, 0xffc06b, 'light')
   }
@@ -508,21 +493,22 @@ function southRow(face: Front) {
       const workWidth = kind === 'salad' ? 2.074 : w - 0.28
       f.add(0, 0.51, -2.998, workWidth, 1.02, 0.801, steel)
       f.add(0, 1.04, -2.998, workWidth + 0.06, 0.068, 0.886, ivory)
-      for (let i = 0; i < 4; i++) {
-        const x = (i - 1.5) * 0.54
-        for (let j = 0; j < (i % 3) + 2; j++) {
-          f.add(
-            x,
-            1.115 + j * 0.059,
-            -3,
-            0.35,
-            0.054,
-            0.294,
-            kind === 'salad' ? steel : dark,
-          )
-          f.add(x, 1.146 + j * 0.059, -3, 0.365, 0.012, 0.301, ivory)
+      if (kind === 'salad')
+        for (let i = 0; i < 4; i++) {
+          const x = (i - 1.5) * 0.54
+          for (let j = 0; j < (i % 3) + 2; j++) {
+            f.add(
+              x,
+              1.115 + j * 0.059,
+              -3,
+              0.35,
+              0.054,
+              0.294,
+              kind === 'salad' ? steel : dark,
+            )
+            f.add(x, 1.146 + j * 0.059, -3, 0.365, 0.012, 0.301, ivory)
+          }
         }
-      }
     }
     if (kind !== 'salad')
       f.add(w / 2 - 0.039, 1.25, -3.13, 0.07, 2.5, 4.14, steel)
@@ -531,31 +517,7 @@ function southRow(face: Front) {
       lintel(f, w, kind === 'bento' ? '米八' : '鶏三和', true)
       f.add(0, 1.846, -0.421, w - 0.12, 0.024, 0.047, 0xffcf82, 'light')
       f.add(0, 0.949, -0.666, w - 0.186, 0.041, 0.336, 0x783f27, 'wood')
-      for (let i = 0; i < 7; i++) {
-        const x = (i - 3) * 0.397
-        for (let j = 0; j <= i % 3; j++) {
-          const y = 0.998 + 0.068 * j
-          f.add(
-            x,
-            y,
-            -0.656,
-            0.358,
-            0.064,
-            0.25,
-            kind === 'bento' ? 0x482318 : 0xb59565,
-          )
-          f.add(x, y + 0.033, -0.656, 0.367, 0.013, 0.267, 0xffecc0)
-          f.add(
-            x,
-            y + 0.003,
-            -0.653,
-            0.096,
-            0.077,
-            0.283,
-            i % 2 ? 0xf5d59f : 0xe3b370,
-          )
-        }
-      }
+      boxedMeals(f, kind === 'chicken')
       for (let i = -1; i <= 1; i++) {
         f.add(
           i * 1.011,

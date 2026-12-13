@@ -1,3 +1,4 @@
+import { assortment, stock, ticket } from './merchandise'
 import { type Face, gold, steel } from './store-materials'
 
 const baseColors = {
@@ -17,7 +18,7 @@ const baseColors = {
 type Food = keyof typeof baseColors
 
 function tray(
-  { add }: Face,
+  face: Face,
   kind: Food,
   x: number,
   y: number,
@@ -25,6 +26,10 @@ function tray(
   w: number,
   index: number,
 ) {
+  const { add } = face
+  const rand = stock(
+    baseColors[kind] + index * 257 + Math.floor(197 * x + 59 * y),
+  )
   const sweet = [
     'donut',
     'tart',
@@ -39,16 +44,40 @@ function tray(
     add(x + s * (w / 2 - 0.005), y + 0.018, z, 0.01, 0.037, 0.25, trayColor)
   // 前列から何個か売れ、奥から補充した分は手前と並びが少しずれる。
   const count = Math.max(2, Math.floor(w / (kind === 'bento' ? 0.145 : 0.103)))
-  const sell = (index * 17 + Math.floor((x + 12) * 13)) % 7
+  const left = rand() * 0.87
+  const remaining = rand() > 0.81 ? 0.33 : rand() > 0.48 ? 0.76 : 0.97
+  const fill = 0.51 + rand() * 0.65
+  const menu = Math.floor(rand() * 5)
   for (let k = 0; k < count * 2; k++) {
-    if (k >= count && (k + sell) % 9 < 2) continue
-    const seed = index * 3 + k
+    if (
+      k > 0 &&
+      (rand() > remaining ||
+        (k >= count && Math.abs((k % count) / count - left) < 0.12))
+    )
+      continue
+    const seed = index * 3 + k + menu
     const u =
-        x +
-        w * (((k % count) + 0.5) / count - 0.5) +
-        0.009 * Math.sin(seed * 7),
-      v = z + (k < count ? -0.057 : 0.057) + 0.006 * Math.cos(seed * 41)
+        x + w * (((k % count) + 0.5) / count - 0.5) + 0.015 * (rand() - 0.5),
+      v = z + (k < count ? -0.057 : 0.057) + 0.021 * (rand() - 0.5)
     const tint = [0xed9e3d, 0x823829, 0xffe3a2, 0xde8091, 0x986538][index % 5]
+    if (kind === 'chicken' && menu % 2 === 0) {
+      add(u, y + 0.042, v, 0.009, 0.012, 0.158, 0xb8915a, 'wood')
+      for (let i = -1; i <= 1; i++)
+        add(
+          u + 0.007 * Math.sin(seed + i),
+          y + 0.053,
+          v + 0.033 * i,
+          0.063,
+          0.054,
+          0.038,
+          [0x8a3515, 0xc3743d, 0xba5327][i + 1],
+          'food',
+          'globe',
+          0,
+          0.27 * Math.sin(seed),
+        )
+      continue
+    }
     switch (kind) {
       case 'donut':
         add(u, y + 0.04, v, 0.1, 0.105, 0.1, 0xbf6529, 'food', 'ring')
@@ -122,21 +151,21 @@ function tray(
           kind === 'salad'
             ? [0x39722c, 0x85ac29, 0xb8321e, 0xe3b962, 0xffecbc]
             : [0xe7cd9b, 0x722f14, 0xbd5823, 0x697e31, 0xcc7027]
-        const portion = 3 + ((seed + sell) % 4)
+        const portion = Math.round(fill * (3 + rand() * 4))
         if (kind === 'bento')
           add(u, y + 0.021, v, 0.123, 0.018, 0.11, 0x632b21, 'paint')
         for (let j = 0; j < portion; j++) {
           const a = seed + 2.4 * j
           add(
             u + 0.034 * Math.cos(a),
-            y + 0.031 + 0.009 * j,
+            y + 0.031 + 0.012 * fill * j,
             v + 0.037 * Math.sin(a),
             0.065 + 0.018 * Math.sin(seed + j),
             0.021 + 0.01 * (j % 3),
             0.071 + 0.02 * Math.cos(seed + j),
-            kind === 'bento' && k % count < 2
-              ? 0xf3d9a9
-              : colors[(index + ((seed + j) % 3)) % 5],
+            kind === 'bento' && j < 2
+              ? [0xf2d9a3, 0xd1ae86, 0xdc9987][menu % 3]
+              : colors[(menu + ((seed + j) % 3)) % 5],
             'food',
             'globe',
             a,
@@ -188,38 +217,16 @@ function tray(
         break
     }
   }
-  // 価格や品名は資料から読めないので、カードの縁、印字の濃淡と留め具を描く。
-  const tag = x + 0.034 * Math.cos(index * 3.27)
-  const size = index % 3 === 0 ? 0.161 : 0.124
-  const color =
-    kind === 'bento' ? 0x891b1b : kind === 'chicken' ? 0x462519 : 0xb26132
-  add(
-    tag,
-    y + 0.04,
-    z + 0.137,
-    size,
-    0.077,
-    0.008,
-    0xfff5d6,
-    'paint',
-    'slab',
-    -0.22,
-  )
-  add(tag, y + 0.072, z + 0.135, size, 0.011, 0.005, color)
-  add(tag + size * 0.21, y + 0.021, z + 0.148, size * 0.38, 0.014, 0.005, color)
-  for (let j = 0; j < 2; j++) {
-    for (let i = 0; i < 5; i++)
-      add(
-        tag + size * (i / 6 - 0.34),
-        y + 0.054 - j * 0.012,
-        z + 0.141 + j * 0.003,
-        0.009 + 0.006 * Math.cos(i * index + j),
-        0.006,
-        0.003,
-        0x524135,
-      )
-  }
-  add(tag, y + 0.002, z + 0.137, 0.049, 0.015, 0.025, steel)
+  if (rand() > 0.15)
+    ticket(
+      face,
+      x,
+      y,
+      z + 0.132,
+      kind === 'bento' ? 0x91191e : kind === 'chicken' ? 0x643019 : 0x9a5028,
+      rand,
+      kind === 'salad' && y < 0.88 && rand() > 0.84,
+    )
 }
 
 export function counter(face: Face, kind: Food, x: number, w: number) {
@@ -244,7 +251,7 @@ export function counter(face: Face, kind: Food, x: number, w: number) {
     : round || kind === 'sweets' || kind === 'tart'
       ? 3
       : 2
-  const n = Math.max(2, Math.round(w / 0.405))
+  const rand = stock(base * 109 + Math.floor(x * 127 + w * 73))
   for (let j = 0; j < levels; j++) {
     const y = bottom + 0.036 + j * (flat ? 0.15 : levels === 2 ? 0.327 : 0.248)
     const v = flat ? -0.183 - j * 0.326 : -0.194 - j * 0.079
@@ -259,16 +266,27 @@ export function counter(face: Face, kind: Food, x: number, w: number) {
     )
     if (j > 0)
       add(x, y - 0.019, v + 0.1, w - 0.016, 0.023, 0.039, trim, 'light')
-    for (let i = 0; i < n; i++)
+    // 同じ段のトレーも料理によって幅が違う。最後に半端な隙間が残らないように割り振る。
+    const n = Math.max(
+      2,
+      Math.round(w / ((flat ? 0.46 : 0.39) + 0.094 * (rand() - 0.5))),
+    )
+    const widths = Array.from({ length: n }, () => 0.72 + 0.58 * rand())
+    const total = widths.reduce((sum, value) => sum + value, 0)
+    let left = x - w / 2
+    for (let i = 0; i < n; i++) {
+      const span = (widths[i] * w) / total
       tray(
         face,
         kind,
-        x + w * ((i + 0.5) / n - 0.5),
+        left + span / 2,
         y + 0.019,
-        v,
-        w / n - 0.026,
-        i + j * n,
+        v - 0.026 * rand(),
+        span - 0.025,
+        i + j * 31,
       )
+      left += span
+    }
   }
   if (flat) return
   // 分割した円弧の一片ずつにガラスと縦枠を載せる。
@@ -335,15 +353,15 @@ export function counter(face: Face, kind: Food, x: number, w: number) {
 }
 
 export function shelves(
-  { add }: Face,
+  face: Face,
   w: number,
   depth: number,
   cold = false,
   variant = 0,
 ) {
+  const { add } = face
   const color = cold ? 0x433b33 : 0xc18a54
   const rows = cold ? 5 : 2 + (variant % 3)
-  const n = Math.floor(w / 0.136)
   add(
     0,
     cold ? 1.12 : 0.15 + rows * 0.168,
@@ -360,48 +378,6 @@ export function shelves(
     add(0, y + 0.034, depth + 0.243, w, 0.033, 0.042, 0xefcc95)
     if (cold)
       add(0, y + 0.317, depth + 0.17, w, 0.015, 0.029, 0xfffbe5, 'light')
-    for (let i = 0; i < n; i++) {
-      const k = j * 3 + Math.floor(i / (2 + ((j + variant) % 3))) + variant
-      if ((i * 13 + variant + j * 3) % 17 === 5) continue
-      const h = 0.11 + 0.029 * (k % 6)
-      const x = w * ((i + 0.5) / n - 0.5)
-      const color = [
-        0x91342a, 0xb78336, 0x365962, 0xd5b773, 0x838348, 0xe3d4ab, 0x51342c,
-      ][k % 7]
-      add(
-        x,
-        y + 0.025 + h / 2,
-        depth + 0.056,
-        0.123,
-        h,
-        0.176,
-        color,
-        'food',
-        k % 3 ? 'slab' : 'drum',
-      )
-      if (k % 3 === 0) {
-        add(
-          x,
-          y + 0.043 + h,
-          depth + 0.056,
-          0.069,
-          0.038,
-          0.069,
-          0xe5c799,
-          'paint',
-          'drum',
-        )
-      }
-      add(
-        x,
-        y + 0.025 + h * 0.59,
-        depth + (k % 3 ? 0.148 : 0.143),
-        0.098,
-        k % 2 ? 0.072 : 0.042,
-        0.005,
-        k % 4 ? 0xf6e9cc : 0xe7bc69,
-      )
-      add(x, y + 0.025 + h * 0.66, depth + 0.152, 0.073, 0.016, 0.004, color)
-    }
+    assortment(face, w, y + 0.025, depth, variant, cold)
   }
 }
