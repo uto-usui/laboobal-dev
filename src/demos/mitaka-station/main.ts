@@ -2,7 +2,7 @@ import * as T from 'three'
 import { loop, onResize, pixelRatio } from '../../shared/dom'
 import { createGlStage } from '../../shared/gl'
 import { clamp, damp } from '../../shared/math'
-import { onReducedMotion } from '../../shared/motion'
+import { autoplayLoop, onReducedMotion } from '../../shared/motion'
 import { touchGate } from '../../shared/touch'
 import { onRunningChange } from '../../shared/visibility'
 import { follow } from './camera'
@@ -30,14 +30,19 @@ function start(renderer: T.WebGLRenderer) {
   const light = new T.DirectionalLight(0xffdca6, 2.1)
   light.position.set(-5, 6, -3)
   scene.add(light)
-  station(scene)
+  const updateBelts = station(scene)
+  let time = 0
+  autoplayLoop((dt) => {
+    time += dt
+    updateBelts(time)
+  })
   const camera = new T.PerspectiveCamera(55, 1, 0.045, 220)
   const updateCamera = follow(camera)
   const player = character()
   scene.add(player.root)
-  player.root.rotation.y = Math.PI / 2
+  player.root.rotation.y = Math.PI / 2 - 0.065
   const p: Walker = { x: -23, y: height, z: -5 }
-  let yaw = 0,
+  let yaw = 0.065,
     pitch = 0.12,
     phase = 0,
     vx = 0,
@@ -52,9 +57,13 @@ function start(renderer: T.WebGLRenderer) {
     dirty = true
   }
   window.addEventListener('blur', reset)
+  document.querySelector('.info-toggle')?.addEventListener('click', reset)
+  if (window.self !== window.top)
+    stage.querySelector('.demo-hint')!.prepend('クリックして操作　')
   onRunningChange(reset)
   window.addEventListener('keydown', (e) => {
     if (
+      !document.hasFocus() ||
       e.metaKey ||
       e.ctrlKey ||
       e.altKey ||
@@ -112,6 +121,7 @@ function start(renderer: T.WebGLRenderer) {
     const { x, z } = p
     if (Math.hypot(vx, vz) > 0.001) move(p, vx * dt, vz * dt)
     const travel = Math.hypot(p.x - x, p.z - z)
+    if (!reduced && p.ramp?.belt) move(p, -p.ramp.sign * 0.55 * dt, 0)
     const actor = player.root
     if (travel > 0.0001) {
       const turn = Math.atan2(p.x - x, p.z - z) - actor.rotation.y

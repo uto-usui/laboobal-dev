@@ -23,7 +23,7 @@ function obstructed(x: number, y: number, z: number) {
     )
       return true
   }
-  if (Math.abs(x) > 35 && y > 4.1) return true
+  if ((x > 38.4 || x < -35.9) && y > 4.0) return true
   if (y < 4 && Math.abs(z - nearestIsland(z)) > 5.6) return true
   for (const r of ramps) {
     const s = along(r, x)
@@ -62,7 +62,7 @@ export function follow(camera: PerspectiveCamera) {
     const vz = -dz * back + dx * side
     const vy = 3 * Math.sin(angle)
     const base = p.y + 1.24
-    let limit = 3
+    let limit = p.ramp ? 2.75 : 3
     for (let i = 1; i <= 36; i++) {
       if (
         obstructed(
@@ -71,7 +71,7 @@ export function follow(camera: PerspectiveCamera) {
           p.z + (vz * i) / 36,
         )
       ) {
-        limit = (i - 1) / 12
+        limit = Math.min(limit, (i - 1) / 12)
         break
       }
     }

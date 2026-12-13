@@ -41,7 +41,10 @@ function step(p: Walker, x: number, z: number) {
       if (to <= -radius || to >= run + radius) continue
       const from = up ? along(r, p.x) : run - along(r, p.x)
       if (dz > r.width / 2 - radius || from > 0) return
-      if (to > 0) entering = r
+      if (to > 0) {
+        if (up && r.belt) return
+        entering = r
+      }
     }
     if (up) {
       if (
@@ -55,7 +58,7 @@ function step(p: Walker, x: number, z: number) {
       )
         return
     } else if (
-      Math.abs(x) > halfLength - radius ||
+      Math.abs(x) > halfLength(nearestIsland(p.z)) - radius ||
       Math.abs(z - nearestIsland(p.z)) > halfWidth - radius
     )
       return
@@ -74,6 +77,7 @@ function step(p: Walker, x: number, z: number) {
 
 export function move(p: Walker, dx: number, dz: number) {
   // 軸を分けると壁沿いの動きが残る。低いフレームレートで手すりを飛び越えないように刻む。
+  if (p.ramp?.belt && dx * p.ramp.sign > 0) dx = 0
   const n = Math.ceil(Math.hypot(dx, dz) / 0.06)
   for (let i = 0; i < n; i++) {
     if (dx) step(p, p.x + dx / n, p.z)

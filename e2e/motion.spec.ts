@@ -32,6 +32,7 @@ const AUTOPLAY = [
   'html-emaki',
   'html-takiage',
   'marquee',
+  'mitaka-station',
   'move-a-node-with-springiness',
   'move-an-object-while-drawing-a-circle',
   'nagame-train',

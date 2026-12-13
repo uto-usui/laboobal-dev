@@ -2,7 +2,9 @@
   <canvas
     aria-label="三鷹駅を歩く。WASD か矢印で移動、Shift で走る。ドラッグで見回す。"
   ></canvas>
-  <p data-capture-hide>WASD / 矢印で歩く　Shift で走る　ドラッグで見回す</p>
+  <p class="demo-hint" data-capture-hide>
+    WASD / 矢印で歩く　Shift で走る　ドラッグで見回す
+  </p>
 </div>
 
 <script>
@@ -29,8 +31,8 @@
   }
   p {
     position: absolute;
-    bottom: 5%;
-    left: 5%;
+    top: 18px;
+    left: 20px;
     color: white;
     font-size: clamp(11px, 1.1cqw, 15px);
     text-shadow: 0 1px 4px black;

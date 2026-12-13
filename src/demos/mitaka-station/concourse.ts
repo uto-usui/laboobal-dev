@@ -1,0 +1,292 @@
+import type { Box } from './boxes'
+import {
+  blocks,
+  hall,
+  height as floor,
+  islands,
+  westStair,
+  eastStair,
+  type Block,
+} from './layout'
+import type { Sign } from './signs'
+
+const navy = 0x233443
+const steel = 0x738591
+const brass = 0xd7a068
+const cream = 0xe9e1cb
+const dark = 0x333943
+const amber = 0xf2b62e
+
+function gates(b: Block, box: Box, sign: Sign) {
+  const west = b.x === hall.west
+  const length = west ? b.d : b.w
+  const count = Math.round(length / 1.2)
+  for (let i = 0; i <= count; i++) {
+    const off = length * (i / count - 0.5)
+    function part(
+      x: number,
+      y: number,
+      z: number,
+      w: number,
+      h: number,
+      d: number,
+      color: number,
+    ) {
+      if (west) box(b.x + x, floor + y, b.z + off + z, w, h, d, color)
+      else box(b.x + off + z, floor + y, b.z - x, d, h, w, color)
+    }
+    part(0, 0.47, 0, 1.72, 0.9, 0.3, steel)
+    part(0, 0.94, 0, 1.86, 0.12, 0.34, navy)
+    part(0, 0.1, 0, 1.74, 0.2, 0.31, dark)
+    part(0.86, 0.67, 0, 0.055, 0.4, 0.28, navy)
+    part(0.9, 0.69, 0, 0.02, 0.09, 0.16, 0x5cffe9)
+    part(0.57, 1.02, 0, 0.26, 0.04, 0.23, 0x79cde7)
+    part(-0.48, 1.075, 0, 0.19, 0.16, 0.31, navy)
+    if (i < count) {
+      const wing = (length / count - 0.3) / 2
+      for (const s of [-1, 1])
+        part(
+          0.35,
+          0.59,
+          length / count / 2 + (s * wing) / 2,
+          0.075,
+          0.52,
+          wing - 0.014,
+          0x376f7a,
+        )
+    }
+  }
+  if (west) {
+    box(-33, floor + 4.5, 0, 10, 0.3, 35, cream)
+    for (const z of [-13, -8, 8, 13])
+      box(-33, floor + 2.2, z, 0.8, 4.4, 0.8, steel)
+    box(-27.8, floor + 3.4, 0, 0.32, 1.24, 15, navy)
+    sign('exit', 0, -27.62, floor + 3.4, 0, 5.8, 1.13, 1)
+    for (const s of [-1, 1])
+      sign('三 鷹 駅   Mitaka', 0, -27.62, floor + 3.4, s * 5, 3.5, 0.77, 1)
+  } else {
+    box(0, floor + 3, 24.9, 4, 0.82, 0.24, navy)
+    sign('ic', 0, 0, floor + 3, 24.76, 3.8, 0.73, 2)
+  }
+}
+
+function shop(b: Block, box: Box, sign: Sign) {
+  const cafe = b.z > 0
+  const x = b.x - b.w / 2
+  const color = cafe ? 0x794533 : 0x314957
+  box(b.x, floor + 2.25, b.z, b.w - 0.1, 4.5, b.d - 0.1, color)
+  box(x, floor + 3.7, b.z, 0.32, 1.6, b.d, color)
+  box(x, floor + 2.92, b.z, 0.42, 0.08, b.d, brass)
+  box(x, floor + 0.4, b.z, 0.36, 0.8, b.d, 0x856345)
+  sign(cafe ? 'coffee' : 'book', 0, x - 0.17, floor + 3.55, b.z, 4.5, 1, -1)
+  for (const s of [-1, 1]) {
+    const front = b.z + (s * b.d) / 2
+    box(b.x, floor + 3.57, front, b.w, 1.83, 0.28, color)
+    box(b.x, floor + 1.48, front, b.w, 2.25, 0.08, 0x916545)
+    box(b.x, floor + 2.6, front, b.w, 0.09, 0.36, 0xffde9b)
+    sign(
+      cafe ? 'coffee' : 'book',
+      0,
+      b.x,
+      floor + 3.38,
+      front + s * 0.16,
+      3.3,
+      0.72,
+      s > 0 ? 0 : 2,
+    )
+    for (let a = -5; a <= 5; a++) {
+      box(b.x + a, floor + 1.47, front + s * 0.1, 0.09, 2.94, 0.19, dark)
+      for (let i = 0; i < 4; i++)
+        box(
+          b.x + a,
+          floor + 0.76 + 0.47 * i,
+          front + s * 0.05,
+          0.94,
+          0.31,
+          0.06,
+          [0xf4bf79, 0xffdfab, 0xb17747, 0xe69e57][(i + a + 8) % 4],
+        )
+    }
+  }
+  for (let i = 0; i < b.d; i++) {
+    const z = b.z + i - (b.d - 1) / 2
+    box(x - 0.016, floor + 1.82, z, 0.095, 2, 0.96, cafe ? 0xf3bd81 : 0x795a44)
+    box(x - 0.13, floor + 1.82, z - 0.49, 0.15, 2.15, 0.055, dark)
+    if (cafe) {
+      box(x - 0.1, floor + 1.1, z, 0.21, 0.62, 0.99, 0x613931)
+      box(x - 0.17, floor + 1.46, z, 0.24, 0.087, 1, brass)
+      box(x - 0.11, floor + 1.59, z, 0.14, 0.2, 0.15, cream)
+      if (i % 2 === 0) {
+        box(x - 0.1, floor + 2.67, z, 0.04, 0.5, 0.017, navy)
+        box(x - 0.12, floor + 2.41, z, 0.19, 0.16, 0.34, dark)
+        box(x - 0.12, floor + 2.31, z, 0.18, 0.055, 0.28, 0xffebae)
+      }
+      continue
+    }
+    for (let j = 0; j < 4; j++) {
+      box(x - 0.12, floor + 0.88 + 0.47 * j, z, 0.17, 0.045, 0.96, brass)
+      for (let n = 0; n < 7; n++) {
+        const h = 0.18 + ((i + j * 7 + n * 5) % 6) * 0.032
+        const c = [
+          0xd4ad78, 0xeae3c8, 0xb45235, 0x405968, 0xb48a67, 0xe9dfbf, 0x61756e,
+        ]
+        box(
+          x - 0.09,
+          floor + 0.91 + 0.47 * j + h / 2,
+          z - 0.38 + n * 0.126,
+          0.09,
+          h,
+          0.11,
+          c[(i + n + j * 3) % 7],
+        )
+      }
+    }
+  }
+}
+
+export function concourse(box: Box, sign: Sign) {
+  for (const b of blocks) {
+    const { x, z, w, d, bottom, h } = b
+    if (b.kind === 'gate') gates(b, box, sign)
+    else if (b.kind === 'shop' && x > 0) shop(b, box, sign)
+    else if (b.kind === 'upper') {
+      for (let i = 0; i < 27; i++) {
+        const h = (i + 1) / 6
+        box(x - w / 2 + (i + 0.5) / 3, floor + h / 2, z, 1 / 3, h, d, steel)
+      }
+      for (const k of [-1, 1]) {
+        box(x, floor + 2.55, z + k, 10.06, 1.12, 0.15, navy, 0.464)
+        box(x, floor + 3.2, z + k, 10.06, 0.07, 0.17, brass, 0.464)
+      }
+      box(x - w / 2, floor + 1, z, 0.1, 2, d, navy)
+      sign(
+        '4F   商業施設',
+        0,
+        x - w / 2 - 0.06,
+        floor + 1.45,
+        z,
+        2.15,
+        0.52,
+        -1,
+      )
+    } else if (b.kind === 'lift') {
+      box(x, h / 2, z, w, h, d, steel)
+      for (const base of [0, floor]) {
+        for (const side of [-1, 1]) {
+          const front = x + side * (w / 2 + 0.025)
+          box(front, base + 1.2, z, 0.08, 2.4, 1.73, navy)
+          for (const k of [-1, 1])
+            box(
+              front + side * 0.05,
+              base + 1.1,
+              z + k * 0.37,
+              0.06,
+              2.2,
+              0.72,
+              0xbfc4c1,
+            )
+          box(
+            front + side * 0.07,
+            base + 1.15,
+            z + 0.97,
+            0.05,
+            0.44,
+            0.15,
+            dark,
+          )
+          sign(
+            'elevator',
+            0,
+            front + side * 0.08,
+            base + 2.44,
+            z,
+            2.1,
+            0.32,
+            side,
+          )
+        }
+      }
+      box(x - 1.25, 3.04, z, 0.28, 0.84, 4.5, navy)
+      sign('landing', z, x - 1.4, 3.04, z, 4.38, 0.78, -1)
+    } else {
+      const column = b.kind === 'column'
+      box(x, bottom + h / 2, z, w, h, d, column ? steel : cream)
+      box(x, bottom + 0.16, z, w + 0.055, 0.32, d + 0.055, navy)
+      box(x, bottom + h - 0.24, z, w + 0.11, 0.48, d + 0.11, dark)
+      if (column) {
+        box(x, bottom + 2.38, z, w + 0.04, 0.13, d + 0.04, amber)
+        box(x, bottom + 2.61, z, w + 0.03, 0.3, d + 0.03, navy)
+      }
+      if (b.kind === 'shop')
+        sign('お手洗い    WC', 0, x, 9, z + d / 2 + 0.01, 4, 0.82, 0)
+    }
+  }
+  box(-37.95, floor + 2.25, 0, 0.25, 4.5, 35, 0xa9987a)
+  for (let z = -14; z <= 14; z += 2) {
+    box(-37.7, floor + 1.55, z, 0.32, 3.1, 1.85, 0x576d75)
+    box(-37.5, floor + 3.2, z, 0.34, 0.14, 2, 0xffde9a)
+  }
+  box(-1, 10.6, 0, 54, 0.2, 50, 0xc2bcb0)
+  for (let i = 0; i <= 108; i++)
+    box(-28 + i * 0.5, 10.48, 0, 0.028, 0.035, 50, 0x726e66)
+  for (let i = 0; i < 10; i++) {
+    const z = i * 5 - 22.5
+    box(-1, 10.36, z, 54, 0.29, 0.47, 0x575d60)
+    box(-1, 10.18, z, 54, 0.09, 0.32, 0xf8efd3)
+    for (let x = -25; x <= 20; x += 5) {
+      box(x, 10.33, z + 2.1, 3.6, 0.19, 0.51, 0x616365)
+      box(x, 10.22, z + 2.1, 3.49, 0.04, 0.4, 0xffffeb)
+    }
+  }
+  function board(
+    x: number,
+    z: number,
+    width: number,
+    h: number,
+    id: string,
+    turn: number,
+    line = 0,
+  ) {
+    const y = floor + 3.16
+    box(x, y, z, 0.19, h + 0.08, width + 0.08, navy)
+    for (const s of [-1, 1])
+      box(
+        x,
+        (y + 10.45) / 2,
+        z + s * width * 0.37,
+        0.05,
+        10.45 - y,
+        0.05,
+        steel,
+      )
+    sign(id, line, x + turn * 0.101, y, z, width, h, turn)
+    if (id === 'guide') sign('exit', 0, x + 0.101, y, z, width, h, 1)
+    if (id === 'route')
+      sign('三 鷹 駅   Mitaka', 0, x - turn * 0.101, y, z, width, h, -turn)
+  }
+  for (const z of islands) {
+    for (const side of [-1, 1])
+      board(side < 0 ? westStair : eastStair, z, 4.25, 0.88, 'route', -side, z)
+    board(hall.east - 0.17, z, 3.04, 0.64, '上り専用', -1)
+  }
+  board(-17.5, -4.6, 5.85, 1.15, 'guide', -1)
+  board(-17.5, 4.6, 5.85, 1.15, 'guide', -1)
+  for (const z of [-5, 5]) {
+    box(-25.5, floor + 0.008, z, 4, 0.016, 0.32, amber)
+    for (const delta of [-0.1, 0, 0.1])
+      box(-25.5, floor + 0.019, z + delta, 4, 0.009, 0.04, 0xffd754)
+  }
+  for (const z of [-15.8, -5, 5, 15.8]) {
+    box(-12.25, floor + 0.008, z, 22.5, 0.016, 0.32, amber)
+    for (const delta of [-0.1, 0, 0.1])
+      box(-12.25, floor + 0.019, z + delta, 22.5, 0.009, 0.04, 0xffd754)
+  }
+  box(-1, floor + 0.013, 2.5, 0.33, 0.02, 43, amber)
+  for (const z of [-15.8, -5, 5, 15.8])
+    box(-1, floor + 0.027, z, 0.64, 0.02, 0.64, 0xf1a831)
+  for (const z of islands) {
+    box(-0.5, floor + 0.015, z, 14, 0.02, 0.32, amber)
+    for (const x of [westStair + 0.5, -1, eastStair - 0.5])
+      box(x, floor + 0.03, z, 0.64, 0.02, 0.64, 0xf1a831)
+  }
+}
