@@ -1,0 +1,335 @@
+import * as T from 'three'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { clone } from 'three/addons/utils/SkeletonUtils.js'
+import { clamp, damp } from '../../../shared/math'
+import { gait, stride } from '../gait'
+import type { Ramp } from '../layout'
+import url from './passenger.glb?url'
+import motion from './passenger.json'
+
+const build = { width: 1, scale: 1, depth: 1, shoulder: 0.169, neck: 0 }
+const up = new T.Vector3(0, 1, 0)
+const rad = Math.PI / 180
+type Foot = ReturnType<typeof gait>['legs'][number]
+
+function clipTime(phase: number) {
+  const d = motion.distance
+  const target = d[d.length - 1] * phase
+  let i = 1
+  while (i < d.length - 1 && d[i] < target) i++
+  return (
+    (i - 1 + (target - d[i - 1]) / Math.max(1e-6, d[i] - d[i - 1])) / motion.fps
+  )
+}
+
+function leg(find: (name: string) => T.Bone, side: string) {
+  const thigh = find(`thigh_${side}`),
+    calf = find(`calf_${side}`),
+    foot = find(`foot_${side}`),
+    toe = find(`ball_${side}`)
+  const a = calf.position.length(),
+    b = foot.position.length()
+  const target = new T.Vector3(),
+    hip = new T.Vector3(),
+    pole = new T.Vector3()
+  const direction = new T.Vector3(),
+    relative = new T.Quaternion(),
+    orient = new T.Quaternion()
+  const anchor = new T.Vector3()
+  const boot = new T.Euler()
+  const shin = new T.Quaternion()
+  const restThigh = calf.position.clone().normalize()
+  const restCalf = foot.position.clone().normalize()
+  const axis = new T.Vector3()
+  let locked = false,
+    facing = 0
+  function prepare(
+    f: Foot,
+    pelvis: T.Bone,
+    x: number,
+    z: number,
+    yaw: number,
+    reset: boolean,
+    stairs: boolean,
+    stopped: boolean,
+  ) {
+    hip
+      .copy(thigh.position)
+      .applyQuaternion(pelvis.quaternion)
+      .add(pelvis.position)
+    pole
+      .copy(calf.position)
+      .applyQuaternion(thigh.quaternion)
+      .applyQuaternion(pelvis.quaternion)
+    target.set(f.x, f.y, f.z)
+    const pitch = f.pitch
+    // ごく短い前進の繰り返しでは、同じ足が何度も支持脚になる。
+    // 停止後の一歩で前の支点を引きずらない。切り返しでつま先が後ろを向いた場合も踏み直す。
+    if (
+      !f.planted ||
+      reset ||
+      stairs ||
+      stopped ||
+      Math.cos(facing - yaw) < 0.26
+    )
+      locked = false
+    // 発進と停止で gait が両足を静止位置に寄せる間も、支持脚の支点は床に残す。
+    if (f.planted && !stairs && !stopped) {
+      const pivot = pitch < 0 ? -0.064 : 0.12
+      const forward = 0.078 * Math.sin(pitch) + pivot * (1 - Math.cos(pitch))
+      if (!locked) {
+        facing = Math.cos(f.yaw) < 0.26 ? yaw : yaw + f.yaw
+        anchor.copy(target).applyAxisAngle(up, yaw)
+        anchor.x += x - forward * Math.sin(facing)
+        anchor.z += z - forward * Math.cos(facing)
+        locked = true
+      }
+      target
+        .set(
+          anchor.x - x + forward * Math.sin(facing),
+          0.078 * Math.cos(pitch) + pivot * Math.sin(pitch),
+          anchor.z - z + forward * Math.cos(facing),
+        )
+        .applyAxisAngle(up, -yaw)
+    }
+    if (!stairs) {
+      // 方向転換で前の着地点へ脚が届かないときは、腰を床まで下げずに靴を浮かせて引き寄せる。
+      const length = Math.hypot(target.x - hip.x, target.z - hip.z)
+      const reach = Math.sqrt(
+        Math.max(0.01, (a + b - 0.003) ** 2 - (hip.y - target.y - 0.072) ** 2),
+      )
+      if (length > reach) {
+        const lift = Math.min(1, (length - reach) * 8)
+        locked = false
+        target.lerp(hip, 1 - (reach * (1 - 0.17 * lift)) / length)
+        target.y = f.y + 0.063 * lift
+      }
+    }
+    orient.setFromEuler(
+      boot.set(pitch, locked ? facing - yaw : f.yaw, 0, 'YXZ'),
+    )
+    toe.rotation.x = -Math.max(0, pitch)
+    const span =
+      (a + b - 0.002) ** 2 - (hip.x - target.x) ** 2 - (hip.z - target.z) ** 2
+    return target.y + Math.sqrt(Math.max(0.01, span)) - hip.y
+  }
+  function solve(pelvis: T.Bone, dy: number) {
+    hip.y += dy
+    direction.subVectors(target, hip)
+    const d = clamp(
+      direction.length(),
+      Math.abs(a - b) + 0.0001,
+      a + b - 0.0001,
+    )
+    direction.normalize()
+    // 収録姿勢から膝の向きを取り、伸び切るところだけ前向きの成分を強める。
+    pole.z += 0.32
+    pole.addScaledVector(direction, -pole.dot(direction)).normalize()
+    const along = (a * a - b * b + d * d) / (2 * d)
+    pole
+      .multiplyScalar(Math.sqrt(Math.max(0, a * a - along * along)))
+      .addScaledVector(direction, along)
+    relative.setFromUnitVectors(restThigh, axis.copy(pole).normalize())
+    thigh.quaternion.copy(pelvis.quaternion).invert().multiply(relative)
+    direction.multiplyScalar(d).sub(pole).normalize()
+    shin.setFromUnitVectors(restCalf, direction)
+    calf.quaternion.copy(relative).invert().multiply(shin)
+    foot.quaternion.copy(shin).invert().multiply(orient)
+    return 2 * Math.acos(Math.min(1, Math.abs(calf.quaternion.w)))
+  }
+  return { prepare, solve, foot }
+}
+
+// 側光が額をかすめるとき、拡散反射だけを明暗の境でなだらかにつなぐ。
+// 鏡面反射や服の照明は変えない。
+const skinLight = T.ShaderChunk.lights_physical_pars_fragment.replace(
+  'reflectedLight.directDiffuse += irradiance * diffuseBRDF',
+  `float incidence = dot(geometryNormal, directLight.direction);
+   float falloff = max(0.0, 0.26 - abs(incidence));
+   vec3 softLight = irradiance + directLight.color * falloff * falloff / 1.04;
+   reflectedLight.directDiffuse += softLight * diffuseBRDF`,
+)
+
+export async function loadPassenger() {
+  const gltf = await new GLTFLoader().loadAsync(url)
+  const meshes = new Set<T.BufferGeometry>(),
+    materials = new Set<T.Material>(),
+    textures = new Set<T.Texture>()
+  gltf.scene.traverse((obj) => {
+    if (!(obj instanceof T.SkinnedMesh)) return
+    meshes.add(obj.geometry)
+    const mat = obj.material as T.MeshStandardMaterial
+    materials.add(mat)
+    for (const value of Object.values(mat))
+      if (value instanceof T.Texture) textures.add(value)
+    if (mat.name === 'HairCards') {
+      const hair = new T.MeshPhysicalMaterial()
+      T.MeshStandardMaterial.prototype.copy.call(hair, mat)
+      hair.anisotropy = 0.81
+      hair.anisotropyRotation = Math.PI / 2
+      hair.alphaTest = mat.alphaTest
+      hair.depthWrite = true
+      hair.transparent = false
+      obj.material = hair
+      materials.add(hair)
+    }
+  })
+  function create(seed = 0) {
+    const root = clone(gltf.scene)
+    const find = (name: string) => root.getObjectByName(name) as T.Bone
+    const pelvis = find('pelvis'),
+      chest = find('spine_03'),
+      neck = find('neck_01')
+    const state = gait(seed)
+    const legs = [leg(find, 'r'), leg(find, 'l')]
+    const mixer = new T.AnimationMixer(root)
+    const instances = new Set<T.Material>(),
+      skeletons = new Set<T.Skeleton>()
+    root.traverse((obj) => {
+      if (!(obj instanceof T.SkinnedMesh)) return
+      obj.material = obj.material.clone()
+      if (obj.material.name === 'Skin') {
+        const skin = obj.material as T.MeshStandardMaterial
+        skin.onBeforeCompile = (program) => {
+          program.fragmentShader = program.fragmentShader.replace(
+            '#include <lights_physical_pars_fragment>',
+            skinLight,
+          )
+        }
+      }
+      instances.add(obj.material)
+      skeletons.add(obj.skeleton)
+      obj.frustumCulled = false
+    })
+    function action(name: string) {
+      const clip = T.AnimationClip.findByName(gltf.animations, name)
+      if (!clip) throw new Error(`Missing passenger clip ${name}`)
+      const a = mixer.clipAction(clip).play()
+      a.paused = true
+      return a
+    }
+    const idle = action('ID'),
+      walk = action('FW')
+    const shirt = root.getObjectByName('Shirt') as T.SkinnedMesh
+    const pants = root.getObjectByName('Slacks') as T.SkinnedMesh
+    const corrected = [
+      pelvis,
+      chest,
+      neck,
+      ...['l', 'r'].flatMap((side) =>
+        ['thigh', 'calf', 'foot'].map((k) => find(`${k}_${side}`)),
+      ),
+    ]
+    const beforeIK = corrected.map((b) => ({
+      rotation: b.quaternion.clone(),
+      position: b.position.clone(),
+    }))
+    const elbows = [find('lowerarm_r'), find('lowerarm_l')]
+    let elapsed = 0,
+      yawLast = 0,
+      turn = 0
+    function update(
+      x: number,
+      y: number,
+      z: number,
+      yaw: number,
+      dt: number,
+      ramp?: Ramp,
+      travel?: number,
+      initialSpeed = 0,
+    ) {
+      const reset = !(Math.hypot(x - state.x, z - state.z) < 0.8)
+      const angle = yaw - yawLast
+      turn =
+        reset || !dt
+          ? 0
+          : damp(
+              turn,
+              clamp(
+                Math.atan2(Math.sin(angle), Math.cos(angle)) / (dt * 1.57),
+                -1,
+                1,
+              ),
+              10,
+              dt,
+            )
+      yawLast = yaw
+      root.position.set(x, y, z)
+      root.rotation.y = yaw
+      stride(state, build, x, y, z, yaw, dt, ramp, travel, initialSpeed)
+      // 静止中に左右どちらを先に振り出すか決め、最初の支持脚は接地の中盤から始める。
+      if (!ramp && !state.amount) state.phase = state.phase < 0.5 ? 0.29 : 0.79
+      elapsed += dt
+      idle.time =
+        (elapsed + seed * idle.getClip().duration) % idle.getClip().duration
+      walk.time = clipTime(state.phase)
+      idle.setEffectiveWeight(1 - state.amount)
+      walk.setEffectiveWeight(state.amount)
+      // ミキサーは前回と値が同じだと書き戻さないので補正前の姿勢から毎回解く。
+      corrected.forEach((bone, i) => {
+        bone.quaternion.copy(beforeIK[i].rotation)
+        bone.position.copy(beforeIK[i].position)
+      })
+      mixer.update(0)
+      corrected.forEach((bone, i) => {
+        beforeIK[i].rotation.copy(bone.quaternion)
+        beforeIK[i].position.copy(bone.position)
+      })
+      pelvis.position.x += state.sway
+      const follow = turn * state.amount
+      chest.rotateY(rad * motion.turn.chest[0] * follow)
+      chest.rotateZ(rad * motion.turn.chest[2] * follow)
+      neck.rotateY(rad * motion.turn.neck[0] * follow)
+      const dy = Math.min(
+        0,
+        ...legs.map((limb, i) =>
+          limb.prepare(
+            state.legs[i],
+            pelvis,
+            x,
+            z,
+            yaw,
+            reset,
+            !!ramp,
+            !state.amount,
+          ),
+        ),
+      )
+      pelvis.position.y += dy
+      for (const [i, limb] of legs.entries()) {
+        const bend = limb.solve(pelvis, dy)
+        if (pants.morphTargetInfluences)
+          pants.morphTargetInfluences[i ? 0 : 1] = clamp(bend / 1.2, 0, 1)
+        const elbow = elbows[i]
+        if (shirt.morphTargetInfluences)
+          shirt.morphTargetInfluences[i ? 0 : 1] = clamp(
+            0.32 + Math.abs(elbow.quaternion.x) * 2,
+            0,
+            1,
+          )
+      }
+      root.updateMatrixWorld(true)
+    }
+    return {
+      root,
+      update,
+      feet: legs.map((l) => l.foot),
+      state,
+      dispose() {
+        mixer.stopAllAction()
+        mixer.uncacheRoot(root)
+        root.removeFromParent()
+        for (const m of instances) m.dispose()
+        for (const s of skeletons) s.dispose()
+      },
+    }
+  }
+  return {
+    create,
+    dispose() {
+      for (const g of meshes) g.dispose()
+      for (const m of materials) m.dispose()
+      for (const t of textures) t.dispose()
+    },
+  }
+}

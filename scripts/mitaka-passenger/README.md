@@ -1,0 +1,88 @@
+# 三鷹駅の乗客を 1 人ずつ確かめる
+
+4 月中旬の服装を想定し、短髪、白い長袖シャツ、チャコールのスラックス、革靴の人物を作りました。上着や荷物は付けていません。駅のページとは別に手元で開けます。
+
+## 手元で見る
+
+リポジトリのルートで次のコマンドを実行します。Astro が使う Vite で確認用の HTML を開きます。
+
+```sh
+pnpm install --frozen-lockfile
+node node_modules/.pnpm/vite@*/node_modules/vite/bin/vite.js --port 5317 --strictPort
+```
+
+別の端末で次のように撮影します。正投影の高さは 1.92 m です。単体表示では駅の render.ts にある半球光と平行光 2 灯の初期値を使います。URL の末尾に ?station を付けるとアンチエイリアスを切ります。
+
+```sh
+function passenger_browser() { agent-browser --session mitaka-human --webgpu "$@"; }
+passenger_browser set viewport 540 960
+passenger_browser open http://localhost:5317/scripts/mitaka-passenger/
+passenger_browser wait --fn '!!window.testWalk'
+passenger_browser eval 'view(135)'
+passenger_browser eval 'testWalk(60, "walk")'
+passenger_browser eval 'testWalk(30, "turn")'
+passenger_browser eval 'step(2.25, "turn", 0)'
+passenger_browser eval 'twins()'
+```
+
+- `view(角度, 高さ, 注視点の高さ, 透視投影)` は正面 0、左側面 90、背面 180 度です。透視投影を true にすると縦画角は 55 度です。
+- `testWalk(fps, "walk")` は 1.3 m/s で 5.25 秒、`"turn"` は発進、90 度の旋回、停止です。slip は踵、足裏、つま先の支点ごとに、同じ足の固定区間の先頭から駅座標で何 m 動いたかの最大値です。靴底全体の変形量は含めません。dy は腰の 1 フレームあたりの最大上下動です。samples は時刻（秒）、腰、胸、頭の向き（度）、腰の高さ（m）の順です。
+- `step(秒, "walk", 90)` で途中の姿勢、`feet(秒, 0.43)` でカメラを Z = 0.43 m に固定した足元を表示します。足元は 900 × 400 px を想定しています。床の目盛りは 10 cm 刻みです。
+- `hairLight(-62)`、`hairLight(0)`、`hairLight(62)` の順に実行すると、カメラと姿勢を固定して光源の向きだけを変えられます。生え際の透け方とつやの位置を見比べます。
+- `faceStudy("uv")` は眉と眼球を隠し、肌の色だけを表示します。`faceStudy("clay", 0, -1)` と `faceStudy("clay", 0, 1)` は肌の画像を外した状態で左右から光を当てます。元画像の目元が二重に出ていないか、顔に起伏があるかを分けて確認できます。
+- `twins()` は複製した 2 人の形状の共有と、材質、骨、モーフの独立を検査します。`measure()` は各部の範囲を mm で返します。Shirt は高さ 1.29 m 以上、Skin は 1.48 m 以上に絞っています。
+
+## 改札前とホームの光で比べる
+
+確認ページの URL に `?station&location` を付けると、駅舎と駅の照明、影、反射、露出補正を使います。改札前の座標は (−21, 6, −4.8)、ホームは (−54, 0, 3) です。西日が斜め前から当たるようにホームでは人物を西寄りに向けています。背景に列車や他の乗客は出しません。
+
+```sh
+passenger_browser set viewport 960 640
+passenger_browser open 'http://localhost:5317/scripts/mitaka-passenger/?station&location'
+passenger_browser wait --fn '!!window.atStation'
+passenger_browser eval 'atStation("gate", 0, 0.72, 1.461)'
+passenger_browser eval 'atStation("platform", 0, 0.72, 1.461)'
+```
+
+`atStation(場所, 角度, 距離, 注視点の高さ)` の角度は人物の正面から測った度数、距離と高さは m です。駅のページには影響しません。ホームの西日を確認するため、station-preview.js は乗客を中心とする 3 m 四方の深度を 1536 × 1536 で取り、服や顔に落ちる影を補間します。床からの反射は直射光より彩度を下げ、角膜と涙の縁には駅舎の環境マップを使います。これらは確認用の描画処理です。
+
+## 駅につなぐ
+
+[passenger.ts](../../src/demos/mitaka-station/people/passenger.ts) の読み込みは 1 回です。表示する人ごとに create を呼びます。
+
+```ts
+const library = await loadPassenger()
+const person = library.create(0.25)
+scene.add(person.root)
+person.update(x, y, z, yaw, dt, ramp, travel, initialSpeed)
+```
+
+- create の引数は最初の歩行周期の位置（0 以上 1 未満）です。update の引数は足元の駅座標（m）、向き（ラジアン）、経過秒数、既存の Ramp、フレーム中の移動距離（m）、初回の速度（m/s）の順です。最後の 3 つは省略できます。経路と進行方向は呼び出し側で決めます。
+- 1 単位は 1 m、Y 上、正面 +Z、本人の左が +X です。静止時の靴底は Y = 0 です。feet は右、左の順で足首の Bone を返します。足首から見た踵の支点は (0, −0.078, −0.064)、蹴り出す支点は (0, −0.078, 0.12) です。移動後の位置は localToWorld で変換します。
+- 骨はバインド時に全てモデルと同じ軸にそろえました。骨盤から上は pelvis、spine_01〜03、neck_01、head です。左右は末尾の _l と _r で分けます。腕は clavicle、upperarm、lowerarm、hand、指です。upperarm_twist と lowerarm_twist は袖のねじれを分けます。脚は thigh、calf、foot、ball の順です。関節間の長さは子の原点までの距離です。
+- gait.ts の歩行周期、踵とつま先の支点、階段の計算を使います。歩行姿勢を再生した後、靴が届く高さまで腰を下げて膝を解きます。左右の肘と膝のしわは曲げ角に応じて動かします。走り専用の収録区間や遠景用のモデルは含めていません。
+- 退場時には person.dispose() を呼びます。全員を消してから library.dispose() で共有の形状、画像、材質を解放します。
+
+## GLB を作り直す
+
+[素材と許諾](../../src/demos/mitaka-station/people/passenger.md) を参照してください。Blender 5.2.2 LTS と付属の Python、NumPy を使いました。作業用のディレクトリには MPFB コア、BVH、変形前の GLB と編集用の blend が残ります。リポジトリには入力を照合するハッシュ、生成用のコード、配布する GLB と JSON を入れます。
+
+```sh
+input=.work/passenger
+mkdir -p "$input"
+git clone https://github.com/makehumancommunity/mpfb2.git "$input/core"
+git -C "$input/core" checkout 0bf1118c5918b60c6f86c7ad7f05fa3cf1012613
+curl -fL https://zenodo.org/api/records/8127870/files/100STYLE.zip/content -o "$input/100STYLE.zip"
+unzip -j "$input/100STYLE.zip" '100STYLE/Neutral/Neutral_FW.bvh' '100STYLE/Neutral/Neutral_ID.bvh' '100STYLE/Neutral/Neutral_TR1.bvh' -d "$input"
+(cd "$input" && shasum -a 256 -c ../../scripts/mitaka-passenger/SHA256SUMS)
+blender -b --factory-startup --python-exit-code 1 --python scripts/mitaka-passenger/export.py -- "$input"
+pnpm exec biome format --write src/demos/mitaka-station/people/passenger.json
+```
+
+body.py が MPFB の基準体から関節を決めた後、顔と首の表面にだけ体型差を加えます。portrait.py は肌の面を 2 回細分割してから頭皮の密度と毛束を作ります。features.py はまぶた、角膜、まつげと涙の縁を作ります。complexion.py は同梱の架空の顔画像とモデルの正面で、目頭、目尻、鼻先、口角、顎先など 30 点の位置を対応させます。左右の眉と眼球は別に作るため元画像から除き、肌の色、法線、粗さをそれぞれ 2048 × 2048 で焼きます。
+
+anatomy.py では細分割した肌に頬骨、眼窩、鼻唇溝と口元の起伏を付けます。首と肩は [AIST/HQL 人体寸法・形状データベース 2003](https://www.airc.aist.go.jp/dhrt/fbodydb/2003_Statistics.pdf) の青年男性群の平均を参考に、首の付け根幅を 142.3 mm、首の側面の付け根から肩峰までの高低差を 68.1 mm としました。[AIST 人体寸法データベース 1997–98](https://www.airc.aist.go.jp/dhrt/97-98_Statistics.pdf) の全頭高も参考にし、顎先から頭頂までの距離を決めています。胸鎖乳突筋と喉を成形した後、台襟の内側を首の表面に沿わせます。
+
+tailor.py では身頃と袖を縫い、体と衝突させて 14 フレーム布を落とします。袖と身頃は腕ぐりの各点をそろえて曲率をならし、袖口と襟は別に作ります。動かす格子の間隔を 2 倍にし、細かい格子との差を接空間法線に焼きます。服の重みは各関節からの距離に合わせて指定しています。
+
+motion.py で各頂点の重みが 4 骨以内で合計 1 になることを検査し、静止と歩行のクリップを追加します。JSON の contact は歩行周期内の開始と終了フレームの目安です。右足は周期をまたぎます。実際の支持時間は gait.ts が速度から決めます。

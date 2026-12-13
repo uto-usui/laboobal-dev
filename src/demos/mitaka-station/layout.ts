@@ -10,6 +10,9 @@ export const westStair = -8
 export const eastStair = 7
 export const run = 12
 export const radius = 0.32
+export const beltSpeed = 0.55
+// 左右の足が元の順番に戻る2段で一周。ベルトの形だけは1段で繰り返す。
+export const beltShift = (time: number) => (time * beltSpeed) % ((2 * run) / 36)
 
 export interface Ramp {
   top: number
@@ -18,6 +21,7 @@ export interface Ramp {
   width: number
   // ホームから上がる向きが -1。階段は 0。
   belt: number
+  shift?: number
 }
 export const ramps: Ramp[] = []
 for (const z of islands) {

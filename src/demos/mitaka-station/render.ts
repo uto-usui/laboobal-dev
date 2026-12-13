@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { createFullscreenScene, FULLSCREEN_VERTEX } from '../../shared/gl'
+import { closeShadow } from './people/light'
 import { patinaGLSL, residue, trafficWear } from './patina'
 import { captureSurroundings, reflection, sunDepth } from './reflection'
 import { probeOrigin, probeSize } from './irradiance'
@@ -529,6 +530,15 @@ export function lighting(
 ) {
   const depth = sunDepth(renderer, scene)
   const common = material.uniforms
+  const near = software ? undefined : closeShadow(renderer, scene)
+  const center = new T.Vector3()
+  Object.assign(
+    common,
+    near?.uniforms ?? {
+      nearMatrix: { value: new T.Matrix4().makeTranslation(10, 0, 0) },
+      nearShadow: { value: null },
+    },
+  )
   common.sunShadow.value = depth.texture
   common.sunMatrix.value = depth.matrix
   renderer.domElement.addEventListener('webglcontextrestored', depth.draw)
@@ -662,6 +672,8 @@ export function lighting(
     if (onPlatform && !software) {
       dome.visible = false
       depth.draw()
+      center.lerpVectors(feet[0], feet[1], 0.5)
+      near?.draw(center)
       dome.visible = true
     }
     fill.intensity = onPlatform ? 1.31 : 1.63

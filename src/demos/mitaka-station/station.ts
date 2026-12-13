@@ -4,7 +4,7 @@ import { stores } from './interiors'
 import { posters } from './posters'
 import * as T from 'three'
 import { boxes, stationParts } from './boxes'
-import { hall, height, ramps, run, openingLength } from './layout'
+import { beltShift, hall, height, ramps, run, openingLength } from './layout'
 import { concourse } from './concourse'
 import { fittings } from './fittings'
 import { lettering } from './lettering'
@@ -206,7 +206,7 @@ export function station(scene: T.Scene) {
   signs.finish()
   parts.material.uniforms.probes.value = parts.grid.solve()
   const updateBelts = (time: number) => {
-    const shift = (time * 0.55) % (run / 36)
+    const shift = beltShift(time) % (run / 36)
     for (const group of belts)
       group.position.set(
         -shift * group.userData.sign,
