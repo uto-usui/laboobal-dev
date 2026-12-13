@@ -1,0 +1,12 @@
+8e761e6624b8f54536409135d1636da63b32486a90d4897f84e121d144f6fb4c  core/src/mpfb/data/3dobjs/base.obj
+9f4a773e74ce5ba08415b4f30070338e9f75bae5971b5075b10cd6b9caa58473  core/src/mpfb/data/rigs/standard/weights.game_engine.json
+0928ed8b9f08f60afb9884cf9e9f33a939ed3a85d7f136de9ccc88a76981d6d7  core/src/mpfb/data/targets/macrodetails/asian-male-young.target.gz
+ffe69537e53148edff2776204ba48cf3bf1f3cbc72966592c8a562ab80b07333  core/src/mpfb/data/targets/macrodetails/caucasian-male-young.target.gz
+d1c0a768f42219e9630f08805939510efbe2a390b451fa52cc575205bc761d7e  core/src/mpfb/data/targets/macrodetails/universal-male-young-minmuscle-averageweight.target.gz
+057eea7c5535c325493b9107228052b03c78fac1bcb24905313fae6351179cb8  core/src/mpfb/data/targets/head/head-oval.target.gz
+68764b6ec7c923597beaaf643f71c41f00c93639d9bb522c169c279db2ad299e  core/src/mpfb/data/targets/chin/chin-width-incr.target.gz
+1f4196d330b418d576e9400a754cb99d7e60b069ee8fdef645713f84db984e0c  core/src/mpfb/data/targets/chin/chin-height-decr.target.gz
+ea5b7b9404daa1f6b8ea14a11a0e8ae6a082e98d0d65f63cc2150057a168e396  core/src/mpfb/data/targets/head/head-age-incr.target.gz
+2f28800baa299547c42c257d1c926172542a1e69b46a3d3e6aa0aded0e9b40f6  Neutral_FW.bvh
+71aead2e3246bdb47a5b839cb3e60e0574e9a1a046c071cc147e2922a35f259f  Neutral_ID.bvh
+11e5f654daae97e3cc80432a7a89965749337b32571cad6ad71a1d1e6e8ff746  Neutral_TR1.bvh

@@ -79,3 +79,9 @@ WASD か矢印キーで歩き、Shift を押しながら走る。ドラッグで
 - 北側の売り場と通路: https://www.youtube.com/watch?v=pRcjWGZAD_8&t=387s
 - 南側の惣菜の売り場と通路: https://www.youtube.com/watch?v=pRcjWGZAD_8&t=770s
 - 東の横通路と階段の上の案内: https://www.youtube.com/watch?v=J3cT56uzwEw&t=1350s
+
+### 骨付きの乗客の試作
+
+白い長袖シャツの乗客を[単体で確認できます](../../../scripts/mitaka-passenger/README.md)。体と顔には [MPFB のコア素材](https://static.makehumancommunity.org/mpfb/faq/can_i_sell_models.html)（CC0）を使いました。
+
+歩行モーションには [The 100STYLE Dataset](https://www.ianxmason.com/100style/)（Ian Mason、Sebastian Starke、Taku Komura、[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)）を使用しました。[配布元](https://zenodo.org/records/8127870) の BVH から歩行、静止、旋回の区間を切り出し、人物の骨格に合わせました。歩行と静止は移動を取り除いて glTF に変換し、旋回は胸と首の角度を取り出しました。移動距離と足の接地は駅側で調整します。[素材の出所と変更点](people/passenger.md) に使用区間と許諾を載せています。
