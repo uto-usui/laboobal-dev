@@ -54,13 +54,18 @@ export function service(track: number, time: number) {
   return { x, z, island, row, phase, dwell, open, trip, speed: ramp / 17 }
 }
 
-export function traffic(scene: T.Scene) {
+export function traffic(scene: T.Scene, env: T.IUniform) {
   const show = departures(scene)
   const local = trainModel(true),
     rapid = trainModel(false),
     express = trainModel(false, true)
   const tracks = seconds.map((_, i) => {
     const train = (i < 2 ? local : i % 2 ? express : rapid).clone()
+    for (const child of train.children) {
+      const material = (child as T.Mesh<T.BufferGeometry, T.ShaderMaterial>)
+        .material
+      material.uniforms.bridgeMap = env
+    }
     scene.add(train)
     return {
       train,

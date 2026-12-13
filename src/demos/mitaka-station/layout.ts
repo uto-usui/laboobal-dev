@@ -49,6 +49,7 @@ export interface Block {
     | 'drinks'
     | 'bins'
     | 'fire'
+    | 'support'
 }
 export const blocks: Block[] = []
 function block(
@@ -92,6 +93,7 @@ for (const z of islands) {
   block('drinks', 52.5, z, 1.22, 0.91, 0, 1.84)
   block('bins', 53.96, z, 1.38, 0.61, 0, 1.08)
   block('fire', 51.36, z, 0.43, 0.42, 0, 1.58)
+  block('support', 0.92, z, 1.85, 2.21, 0, 5.52)
   block('lift', 23, z, 2, 2.4, 0, height + 3.2)
   // 支柱の間にベンチと自販機が入るよう、ホームの端ではなく駅の中心から割り付ける。
   const lastColumn = Math.floor((halfLength(z) - 4) / 8) * 8

@@ -85,6 +85,7 @@ export function captureSurroundings(
   const locations: [string, number, number, number][] = [
     ['insideMap', -19, 7.56, -4.8],
     ['outsideMap', -54, 1.6, 3],
+    ['bridgeMap', -10, 1.67, -3.45],
   ]
   const maps = locations.map(([slot, x, y, z]) => {
     const target = new T.WebGLCubeRenderTarget(256, {

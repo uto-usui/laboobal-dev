@@ -4,6 +4,7 @@ import { patinaGLSL, residue, trafficWear } from './patina'
 import { captureSurroundings, reflection, sunDepth } from './reflection'
 import { probeOrigin, probeSize } from './irradiance'
 import { scuffs, surface, surfaceGLSL } from './surface'
+import { shadeGLSL } from './bridge'
 import { meter, lensGLSL } from './lens'
 import { blocks, height, ramps, run } from './layout'
 
@@ -86,6 +87,7 @@ export function architecture() {
       travelMap: { value: trafficWear() },
       insideMap: { value: null },
       outsideMap: { value: null },
+      bridgeMap: { value: null },
       baked: { value: 1 },
       fieldOrigin: { value: probeOrigin },
       fieldSize: { value: probeSize },
@@ -121,6 +123,7 @@ export function architecture() {
       ${surfaceGLSL}
       ${hash}
       ${patinaGLSL}
+      ${shadeGLSL}
       float lane(float x,float period){return abs(mod(x+period*.5,period)-period*.5);}
       float soft(float x,float width){return exp2(-x*x/(width*width));}
       float tiles(vec2 point,float size){
@@ -274,6 +277,16 @@ export function architecture() {
           vec3 bounced=tint*bounce*(hall?(stone?.69:1.21):(stone?.62:.92));
           color=mix(color,color*(hall?.68:.74)+bounced,baked);
         }
+        if(!emits&&!hall){
+          float soffit=covered(p);
+          float shade=concourseShadow(p);
+          color*=shade;
+          float opening=soft(p.x-33.,4.8)+soft(p.x+43.,6.);
+          float shoulder=soft(lane(p.z,19.)-3.3,1.18);
+          color+=tint*vec3(.78,.85,.99)*shoulder*soffit*(.22+.19*soft(lane(p.x,7.),1.85));
+          color+=tint*vec3(.72,.78,.81)*soft(p.x,4.8)*soft(lane(p.z,19.),3.45)*.34;
+          color+=tint*vec3(.87,.72,.55)*opening*.30;
+        }
         if(stone){
           float mark=1.-texture2D(scuffMap,plane/8.65).r;
           float gum=smoothstep(.05,.52,marks.r);
@@ -284,6 +297,14 @@ export function architecture() {
           color=mix(color,vec3(.029,.022,.019)*(.64+micro.a),.81*gum);
           if(hall&&p.x<-26.)color*=.61+.39*smoothstep(1.45,1.51,abs(p.x+27.97));
         }
+        if(hall&&p.x>7.33&&p.x<18.57&&abs(abs(p.z)-10.5)<4.49&&p.y<9.){
+          float depth=p.x-7.33;
+          color*=mix(.78,.22,smoothstep(.32,2.92,depth));
+          float local=soft(lane(p.x,3.),.72)*soft(abs(abs(p.z)-10.5)-1.32,.72);
+          color+=tint*warm*local*.38;
+          if(tint.r>.85&&tint.g>.42&&p.y>8.1&&n.y<-.7)color=warm*3.6;
+        }
+        if(hall&&p.y>11.48&&abs(p.z+5.)<5.&&p.x>7.2)color*=.17;
         if(!emits&&abs(n.y)<.5){
           float h=hall?p.y-6.:p.y;
           float toe=(1.-smoothstep(.0,.46,h))*(.53+.53*wear.a);
@@ -304,9 +325,13 @@ export function architecture() {
           vec3 strip=ivory*soft(lane(R.z*6.+p.z,3.47),.1+polish*.57)*smoothstep(-.04,.35,R.y);
           vec3 sheen=env*(.43+.26*edge)+strip*.46;
           vec3 grad=mix(vec3(.042,.032,.025),vec3(.18,.205,.236),smoothstep(-.09,.19,R.y));
-          color=color*.29+sheen*.75+grad*(.75+.63*edge);
+          color=color*.29+(sheen*.75+grad*(.75+.63*edge))*concourseShadow(p);
           color*=.96+.32*(brushed-.5)+.19*(wear.b-.5);
           color+=vec3(.18*scratch+.09*bevel);
+          if(abs(p.y-7.09)<.079&&extent.y>.11&&extent.y<.15){
+            float lamp=soft(R.y-.56,.127)+.41*soft(R.y-.18,.052);
+            color+=ivory*lamp*(.46+.37*sin(p.x*1.24+p.z*.53))+.22*env;
+          }
         }
         if(abs(n.y)>.92&&stone==false&&tint.r>.41&&p.y<6.05){
           float scraped=smoothstep(.54,.695,dust.b+micro.b*.12);

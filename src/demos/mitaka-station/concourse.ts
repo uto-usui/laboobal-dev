@@ -1,3 +1,4 @@
+import { interior } from './interiors'
 import type { Box } from './boxes'
 import {
   blocks,
@@ -102,10 +103,12 @@ function shop(b: Block, box: Box, sign: Sign) {
   const cafe = b.z > 0
   const x = b.x - b.w / 2
   const color = cafe ? 0x794533 : 0x314957
-  box(b.x, floor + 2.25, b.z, b.w - 0.1, 4.5, b.d - 0.1, color)
+  interior(b, box)
   box(x, floor + 3.7, b.z, 0.32, 1.6, b.d, color)
   box(x, floor + 2.92, b.z, 0.42, 0.08, b.d, brass)
-  box(x, floor + 0.4, b.z, 0.36, 0.8, b.d, 0x856345)
+  for (const s of [-1, 1])
+    box(x, floor + 0.4, b.z + 3 * s, 0.36, 0.8, 3, 0x856345)
+  box(x, floor + 0.08, b.z, 0.23, 0.133, 2.9, 0x584537)
   sign(cafe ? 'coffee' : 'book', 0, x - 0.17, floor + 3.55, b.z, 4.5, 1, -1)
   for (const s of [-1, 1]) {
     const front = b.z + (s * b.d) / 2
@@ -138,7 +141,8 @@ function shop(b: Block, box: Box, sign: Sign) {
   }
   for (let i = 0; i < b.d; i++) {
     const z = b.z + i - (b.d - 1) / 2
-    box(x - 0.016, floor + 1.82, z, 0.095, 2, 0.96, cafe ? 0xf3bd81 : 0x795a44)
+    if (Math.abs(z - b.z) < 1.5) continue
+    if (!cafe) box(x + 0.063, floor + 1.82, z, 0.081, 2, 0.98, 0x503a29)
     box(x - 0.13, floor + 1.82, z - 0.49, 0.15, 2.15, 0.055, dark)
     if (cafe) {
       box(x - 0.1, floor + 1.1, z, 0.21, 0.62, 0.99, 0x613931)
@@ -214,6 +218,7 @@ export function concourse(box: Box, sign: Sign) {
       b.kind === 'fire'
     )
       continue
+    if (b.kind === 'support') continue
     if (b.kind === 'gate') gates(b, box, sign)
     else if (b.kind === 'shop' && x > 0) shop(b, box, sign)
     else if (b.kind === 'upper') {
@@ -391,7 +396,16 @@ function ceiling(box: Box, sign: Sign) {
     for (let i = 0; i <= 28; i++) box(i - 21, 12.47, z, 0.05, 4.2, 0.38, steel)
   }
   for (const x of [-21, 7]) {
-    box(x, 12.45, -5, 0.22, 4.15, 10, 0xb5c5c9)
+    box(x + (x > 0 ? 4 : -4), 12.45, -5, 0.22, 4.15, 10, 0x342e2c)
+    box(x + (x > 0 ? 2 : -2), 14.56, -5, 4.1, 0.1, 10, 0x4b4438)
+    if (x > 0) {
+      for (let i = -4; i <= 4; i++) {
+        box(8.3, 12.42, -5 + i, 0.17, 4.1, 0.075, 0x312d2a)
+        box(9.13, 13.81, -5 + i, 0.22, 0.07, 0.22, 0xffce7b, 0, 0, 'post')
+        box(7.11, 12.04, -5 + i, 0.053, 1.55, 0.055, 0x69675e)
+      }
+      box(7.1, 12.79, -5, 0.088, 0.054, 9.98, 0xaeb2ae)
+    }
     box(x, 11.3, -5, 0.3, 0.54, 10, 0xe4d5bb)
   }
   for (const x of [-21, -14, -7, 0, 7]) {

@@ -63,8 +63,8 @@ export function createSigns(scene: T.Scene) {
   function draw(id: string, z: number) {
     const l = line(z)
     rect(0, 0, w, h, ink)
-    if (id === 'season' || id === 'poster') {
-      const night = id === 'poster' ? z < 3 : z < 0
+    if (id === 'season') {
+      const night = z < 0
       const gradient = ctx.createLinearGradient(0, 0, 0, h)
       gradient.addColorStop(0, night ? '#113056' : '#cd5933')
       gradient.addColorStop(1, night ? '#74abb5' : '#efb06f')
@@ -72,8 +72,8 @@ export function createSigns(scene: T.Scene) {
       ctx.fillRect(0, 0, w, h)
       ctx.fillStyle = '#ffedba'
       ctx.beginPath()
-      ctx.ellipse(445, 60, id === 'season' ? 138 : 82, 25, 0, 0, Math.PI * 2)
-      if (id === 'season' || z === 1 || z === 4) ctx.fill()
+      ctx.ellipse(445, 60, 138, 25, 0, 0, Math.PI * 2)
+      ctx.fill()
       for (let i = 0; i < 3; i++) {
         ctx.fillStyle = ['#b89483', '#4f7381', '#122f41'][i]
         ctx.beginPath()

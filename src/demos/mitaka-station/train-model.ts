@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { shadeGLSL } from './bridge'
 
 type Point = [number, number, number]
 const sides = [-1, 1]
@@ -162,6 +163,8 @@ function surface(map: T.Texture, glass: boolean) {
     `,
     fragmentShader: `
       uniform sampler2D board;
+      uniform samplerCube bridgeMap;
+      ${shadeGLSL}
       varying vec4 finish;
       varying vec3 p,car;
       varying vec2 uvBoard;
@@ -179,7 +182,8 @@ function surface(map: T.Texture, glass: boolean) {
         vec3 r=reflect(-v,n);
         float dist=length(cameraPosition-p);
         float edge=pow(1.-clamp(dot(n,v),0.,1.),4.);
-        float openSky=smoothstep(26.,45.,abs(p.x));
+        float bridge=covered(p);
+        float openSky=1.-bridge;
         float sun=max(0.,dot(n,normalize(vec3(-1.,.24,-.15))))*openSky;
         vec3 fill=vec3(.51,.63,.83)*(.57+.34*n.y+.12*n.z)+vec3(1.,.89,.73)*.22;
         fill+=vec3(1.,.62,.29)*(.17*openSky+1.25*sun);
@@ -212,8 +216,11 @@ function surface(map: T.Texture, glass: boolean) {
           sky*=1.-.52*band(post,.27);
           sky+=vec3(.25,.34,.38)*reflection;
           sky*=1.-.34*band(abs(h)-.098,.018);
+          vec3 reflected=textureLod(bridgeMap,vec3(r.x,r.y+.015*sin(car.x*8.),abs(r.z)),mat==4.?1.38:2.38).rgb;
+          float windowVariation=grain(vec2(floor(car.x/2.25),floor(p.z)));
+          sky=mix(sky,reflected*.69+vec3(.64,.62,.52)*stripe*.55+vec3(.01),bridge*.95);
           if(mat==4.){
-            opacity=.68+.25*edge;
+            opacity=clamp(.67+.21*edge+.18*bridge+.16*windowVariation,.53,.965);
             color=finish.rgb*.32+sky*(.104+.28*edge);
             if(along<1.3){
               float wires=band(h+.03*r.z,.003)+band(h-.056+.03*r.z,.004);
@@ -251,6 +258,12 @@ function surface(map: T.Texture, glass: boolean) {
           if(along>1.32 && mat==0. && finish.r>.8)
             color+=vec3(.092,.054,.018)*band(p.y-.43,.032);
           color+=vec3(.73,.8,.86)*edge*.035;
+        }
+        if(mat==4.)color*=mix(1.,.53,bridge);
+        else if(mat==2.)color*=mix(1.,.63,bridge);
+        else if(mat!=3.&&mat<5.){
+          color*=mix(1.,concourseShadow(p),.89);
+          color+=vec3(.054,.05,.042)*bridge*band(p.y-1.7,.68);
         }
         float fog=1.-exp(-dist*dist*.000034);
         color=mix(color,mix(vec3(.32,.394,.535),vec3(.811,.433,.218),smoothstep(.4,1.,v.x)),fog);

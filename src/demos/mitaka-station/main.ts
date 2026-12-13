@@ -46,7 +46,7 @@ function start(renderer: T.WebGLRenderer) {
   const camera = new T.PerspectiveCamera(55, 1, 0.045, 365)
   const render = lighting(renderer, scene, camera, material, software)
   const updateCamera = follow(camera)
-  const updateTrains = traffic(scene)
+  const updateTrains = traffic(scene, material.uniforms.bridgeMap)
   const waiting: Obstacle[] = []
   const updateCrowd = crowd(scene, waiting)
   const updateHud = hud(stage, () => {

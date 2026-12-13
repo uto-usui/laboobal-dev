@@ -1,9 +1,12 @@
+import { glassFronts } from './interiors'
+import { posters } from './posters'
 import * as T from 'three'
 import { boxes, stationParts } from './boxes'
 import { hall, height, ramps, run } from './layout'
 import { concourse } from './concourse'
 import { fittings } from './fittings'
 import { lettering } from './lettering'
+import { bridge } from './bridge'
 import { structure } from './structure'
 import { fixtures } from './fixtures'
 import { platforms } from './platforms'
@@ -14,12 +17,15 @@ export function station(scene: T.Scene) {
   const batch = boxes(scene, parts)
   const { box } = batch
   const signs = createSigns(scene)
+  const poster = posters(scene)
+  glassFronts(scene, parts.material.uniforms.insideMap)
   concourse(box, signs.sign)
   const below = new T.Group()
   scene.add(below)
   const ground = boxes(below, parts, true)
   platforms(ground.box, signs.sign)
   structure(box)
+  bridge(ground.box)
   ground.finish()
   fixtures(box, signs.sign)
   const labels = lettering(scene)
@@ -78,8 +84,8 @@ export function station(scene: T.Scene) {
           height + 1.09,
           z,
           inset,
-          0.095,
-          0.156,
+          0.14,
+          0.176,
           0xaeb2ae,
         )
       }
@@ -89,8 +95,7 @@ export function station(scene: T.Scene) {
             const x = r.top + r.sign * (1 + 2 * i)
             const z = r.z + side * (r.width / 2 + 0.055)
             box(x, height + 0.54, z, 1.96, 0.96, 0.04, steel)
-            signs.sign(
-              'poster',
+            poster(
               side > 0 ? 5 - i : i,
               x,
               height + 0.54,
@@ -104,7 +109,7 @@ export function station(scene: T.Scene) {
       }
       const end = r.top + r.sign * inset
       box(end, height + 0.53, r.z, 0.14, 1.06, r.width, trim)
-      box(end, height + 1.09, r.z, 0.16, 0.095, r.width, 0xaeb2ae)
+      box(end, height + 1.09, r.z, 0.172, 0.14, r.width, 0xaeb2ae)
     }
     const steps = 36
     const group = new T.Group()
