@@ -10,8 +10,31 @@ VARIANTS = {
     "f-standard": {"slot": "shape", "sex": "f", "age": "adult", "height": 1.60},
     "m-slim": {"slot": "shape", "sex": "m", "age": "adult", "height": 1.75},
     "m-large": {"slot": "shape", "sex": "m", "age": "adult", "height": 1.81},
-    "f-older": {"slot": "shape", "sex": "f", "age": "older", "height": 1.54},
-    "m-older": {"slot": "shape", "sex": "m", "age": "older", "height": 1.64},
+    # 再生時の局所 X 回転（rad）。背と首を前に倒す分だけ頭を起こし、視線を保つ。
+    "f-older": {
+        "slot": "shape",
+        "sex": "f",
+        "age": "older",
+        "height": 1.54,
+        "posture": {
+            "spine_02": 0.060,
+            "spine_03": 0.073,
+            "neck_01": 0.028,
+            "head": -0.161,
+        },
+    },
+    "m-older": {
+        "slot": "shape",
+        "sex": "m",
+        "age": "older",
+        "height": 1.64,
+        "posture": {
+            "spine_02": 0.029,
+            "spine_03": 0.043,
+            "neck_01": 0.078,
+            "head": -0.150,
+        },
+    },
 }
 
 
@@ -31,6 +54,7 @@ class _Profile(NamedTuple):
     bust_y: int
     back: int
     drop: int
+    upper_back: int = 0
 
 
 _PROFILES = {
@@ -57,12 +81,12 @@ _PROFILES = {
     "f-older": _Profile(
         calf=1, thigh=4, hip=8, waist=5, rib=-3,
         shoulder=-4, arm=-4, seat=6, belly=18,
-        bust=26, bust_y=1168, back=10, drop=10,
+        bust=26, bust_y=1168, back=10, drop=10, upper_back=9,
     ),
     "m-older": _Profile(
         calf=-7, thigh=-5, hip=0, waist=8, rib=0,
         shoulder=-2, arm=-7, seat=-4, belly=31,
-        bust=0, bust_y=0, back=12, drop=8,
+        bust=0, bust_y=0, back=12, drop=8, upper_back=12,
     ),
 }
 
@@ -105,6 +129,9 @@ def deform(points, key):
     rear = _ramp(-z, 0, 92)
     depth = (p.waist * waist * (1 - chest) + p.rib * chest) * (z - 16) / 100
     depth -= rear * (p.seat * (1 - waist) + p.back * chest)
+    if p.upper_back:
+        # 肩甲骨の高さで背中を最も膨らませ、襟と腰に向けて薄くする。
+        depth -= rear * p.upper_back * np.exp(-(((y - 1250) / 104) ** 2))
     abdomen = np.exp(-(((y - 1020) / 113) ** 2)) * front
     depth += p.belly * abdomen
     if p.bust:
