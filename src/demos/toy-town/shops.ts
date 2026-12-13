@@ -171,7 +171,7 @@ export function shop(m: Models, b: House, district: number, cafe: boolean) {
     place('tube', color, 0, 0.46, 0, 2 * w + 0.08, 0.92, 2 * w + 0.08)
     place('tube', cream, 0, 0.94, 0, 2 * w + 0.34, 0.11, 2 * w + 0.34)
   } else {
-    place('bevel', wall, 0, h / 2, 0, 2 * w, h, d * 2)
+    place(b.joined ? 'box' : 'bevel', wall, 0, h / 2, 0, 2 * w, h, d * 2)
     place('box', color, 0, 0.16, 0, 2 * w + 0.04, 0.32, 2 * d + 0.04)
     place('box', glass, -w + 0.85, 1.06, d, 1.03, 2.12, 0.11)
     place('box', color, -w + 0.85, 0.68, d + 0.06, 0.82, 1.24, 0.09)
@@ -190,18 +190,22 @@ export function shop(m: Models, b: House, district: number, cafe: boolean) {
           for (const s of [-1, 1])
             place('box', color, x + s * 0.53, y, d + 0.03, 0.14, 1.21, 0.07)
       }
-      for (const z of [-0.73, 0.73]) {
-        place('box', glass, w, y, z, 0.09, 1.18, 0.84)
-        place('box', cream, w + 0.06, y - 0.62, z, 0.19, 0.11, 1.06)
-      }
+      if (!b.joined)
+        for (const z of [-0.73, 0.73]) {
+          place('box', glass, w, y, z, 0.09, 1.18, 0.84)
+          place('box', cream, w + 0.06, y - 0.62, z, 0.19, 0.11, 1.06)
+        }
     }
     for (const s of [-1, 1]) {
       place('box', glass, s * w * 0.49, 1.54, -d, 0.86, 1.04, 0.1)
       place('box', cream, s * w * 0.49, 1.01, -d - 0.06, 1, 0.1, 0.16)
-      place('box', glass, -w, 1.51, s * 0.78, 0.11, 1.21, 0.79)
+      if (!b.joined) place('box', glass, -w, 1.51, s * 0.78, 0.11, 1.21, 0.79)
     }
-    if (cafe || form === 3) awning(m, 0, d, 2.51, (2 * w - 0.28) / 9, color)
-    if (form === 5) {
+    if (b.quaySide)
+      place('box', color, 0, h * 0.55, d + 0.14, 2 * w, 0.16, 0.51)
+    if (cafe || form === 3 || b.marketFront)
+      awning(m, 0, d, 2.51, (2 * w - 0.28) / 9, color)
+    if (form === 5 && w >= 1.9) {
       place('bevel', color, 0.4, 1.17, d + 0.11, w * 1.3, 2.31, 0.17)
       for (const s of [-1, 1]) {
         place(

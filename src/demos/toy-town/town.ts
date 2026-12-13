@@ -1,9 +1,10 @@
 import { Vector2 } from 'three'
 import { Ball } from './ball'
 import { type Block, plan } from './district'
-import { half, shore, size } from './lanes'
+import { half, waterfront, size } from './lanes'
 import { distance, gap } from './fixtures'
 import { strike, tumble } from './toys'
+import { animateResidents } from './residents'
 import { visit } from './neighbors'
 import type { Play } from './sound'
 
@@ -92,27 +93,35 @@ export class Town {
   }
 
   move(p: Vector2, r: number, feet = 0) {
+    const water = waterfront(
+      this.origin.x * size + p.x,
+      this.origin.y * size + p.y,
+    )
+    if (
+      Math.abs(water.offset) < 5 + r &&
+      (!water.bridge || Math.abs(water.dz) > water.width - r)
+    ) {
+      if (water.bridge && Math.abs(water.offset) < 5)
+        p.y -= water.dz - Math.sign(water.dz) * (water.width - r)
+      else p.x += Math.sign(water.offset) * (5 + r) - water.offset
+    }
     for (const b of this.blocks) {
-      if (Math.abs(p.x - b.x) > half + 1 || Math.abs(p.y - b.z) > half + 1)
+      if (Math.abs(p.x - b.x) > half + 6 || Math.abs(p.y - b.z) > half + 6)
         continue
-      const localZ = p.y - b.z
-      if (
-        b.canal &&
-        Math.abs(localZ) <= half &&
-        Math.abs(localZ - b.middle) > 1.68 - r
-      ) {
-        const bank = b.x + shore(b, localZ)
-        const side = p.x - bank
-        if (Math.abs(side) < 3.96 + r) {
-          if (Math.abs(side) < 3.87)
-            p.y = b.z + b.middle + Math.sign(localZ - b.middle) * (1.68 - r)
-          else p.x = bank + Math.sign(side) * (3.96 + r)
-        }
-      }
       for (const s of b.fixtures) {
         if (feet >= s.top - 0.001) continue
         const delta = gap(s, p.x - b.x, p.y - b.z)
         this.push(p, delta.x, delta.z, r + s.r)
+      }
+      for (const person of b.population) {
+        if (person.role === 'boat' || person.role === 'rest' || feet > 1.6)
+          continue
+        this.push(
+          p,
+          p.x - b.x - person.x,
+          p.y - b.z - person.z,
+          r + (person.role === 'cart' ? 0.58 : 0.29),
+        )
       }
       const a = b.animal
       if (a && feet < (a.dog ? 1.42 : 0.79) && a.flight < 0.71)
@@ -126,17 +135,27 @@ export class Town {
   }
 
   floor(p: Vector2, feet: number) {
-    let height = 0
+    const water = waterfront(
+      p.x + this.origin.x * size,
+      p.y + this.origin.y * size,
+    )
+    let height =
+      water.bridge &&
+      Math.abs(water.offset) < 10.5 &&
+      Math.abs(water.dz) < water.width
+        ? 0.06
+        : 0
     for (const b of this.blocks) {
       const x = p.x - b.x,
         z = p.y - b.z
-      if (Math.abs(x) > half + 1 || Math.abs(z) > half + 1) continue
-      if (
-        b.canal &&
-        Math.abs(x - b.bridge) < 4.9 &&
-        Math.abs(z - b.middle) < 1.74
-      )
-        height = Math.max(height, 0.18)
+      if (Math.abs(x) > half + 6 || Math.abs(z) > half + 6) continue
+      for (const t of b.toys)
+        if (
+          t.kind === 'parcel' &&
+          feet >= 0.87 &&
+          Math.hypot(t.x - x, t.z - z) < 0.68
+        )
+          height = Math.max(height, 0.88)
       for (const s of b.fixtures)
         if (s.top <= feet + 0.001 && distance(s, x, z) < 0.38)
           height = Math.max(height, s.top)
@@ -163,9 +182,6 @@ export class Town {
     for (const b of this.blocks) {
       const x = p.x - b.x,
         z = p.y - b.z
-      const u = x - b.px,
-        v = z - b.pz
-      const d = Math.hypot(u, v)
       for (const tree of b.trees) {
         const hit = Math.hypot(x - tree.x, z - tree.z) < 0.64
         if (hit && !tree.hit && !reduced) tree.shake = 1
@@ -175,27 +191,31 @@ export class Town {
           this.moving = true
         }
       }
-      if (b.garden) {
+      for (const park of b.parks) {
+        const u = x - park.px,
+          v = z - park.pz
+        const d = Math.hypot(u, v)
+
         const active = d < 3.35
-        if (active && !b.active) {
-          this.play(b.kind === 'fountain' ? 'splash' : 'bell')
-          b.spin = 5
-          b.burst = reduced ? 0 : 2.4
+        if (active && !park.active) {
+          this.play(park.kind === 'fountain' ? 'splash' : 'bell')
+          park.spin = 5
+          park.burst = reduced ? 0 : 2.4
         }
-        b.active = active
-        if (b.kind === 'fountain') {
-          b.burst = Math.max(0, b.burst - dt)
-          if (b.burst) this.moving = true
-          b.jet += ((active ? 1 : 0) - b.jet) * (1 - Math.exp(-8 * dt))
-          if (Math.abs(b.jet - Number(active)) > 0.002) this.moving = true
-        } else if (b.spin > 0.01) {
-          const angle = b.spin * dt
+        park.active = active
+        if (park.kind === 'fountain') {
+          park.burst = Math.max(0, park.burst - dt)
+          if (park.burst) this.moving = true
+          park.jet += ((active ? 1 : 0) - park.jet) * (1 - Math.exp(-8 * dt))
+          if (Math.abs(park.jet - Number(active)) > 0.002) this.moving = true
+        } else if (park.spin > 0.01) {
+          const angle = park.spin * dt
           if (Math.abs(feet - 0.57) < 0.01 && d < 2.3) {
-            p.x = b.x + b.px + u * Math.cos(angle) + v * Math.sin(angle)
-            p.y = b.z + b.pz + v * Math.cos(angle) - u * Math.sin(angle)
+            p.x = b.x + park.px + u * Math.cos(angle) + v * Math.sin(angle)
+            p.y = b.z + park.pz + v * Math.cos(angle) - u * Math.sin(angle)
           }
-          b.turn += angle
-          b.spin *= Math.exp(-1.4 * dt)
+          park.turn += angle
+          park.spin *= Math.exp(-1.4 * dt)
           this.moving = true
         }
       }
@@ -228,6 +248,7 @@ export class Town {
     if (!reduced) this.time += dt
     let changed = false
     for (const b of this.blocks) {
+      if (animateResidents(b, p, dt, reduced)) changed = true
       if (
         !b.animal ||
         Math.hypot(b.x + b.animal.homeX - p.x, b.z + b.animal.homeZ - p.y) > 23

@@ -46,14 +46,20 @@ function run(renderer: T.WebGLRenderer) {
     light.target,
   )
   const art = models(scene)
+  const hero = models(scene, true)
   const player = new Walker()
   const town = new Town()
   const audio = effects(document.querySelector<HTMLButtonElement>('.audio')!)
   player.play = town.play = audio.play
-  const input = controls(canvas, audio.unlock, () => {
-    player.jump()
-    dirty = true
-  })
+  const input = controls(
+    canvas,
+    audio.unlock,
+    () => {
+      player.jump()
+      dirty = true
+    },
+    () => player.release(),
+  )
   const p = player.position
   if (import.meta.env.DEV && location.search.includes('walk-inspect')) {
     const q = new URLSearchParams(location.search)
@@ -64,6 +70,7 @@ function run(renderer: T.WebGLRenderer) {
     }
   }
   const focus = p.clone()
+  const lead = new T.Vector2()
   const look = new T.Vector3()
   const motion = new T.Vector2()
   town.rebase(p, focus)
@@ -73,7 +80,7 @@ function run(renderer: T.WebGLRenderer) {
   let settling = 0
   let ready = false
   onReducedMotion((value) => {
-    reduced = value
+    reduced = player.reduced = value
     dirty = true
   })
   onResize(canvas, ({ width, height }) => {
@@ -107,11 +114,7 @@ function run(renderer: T.WebGLRenderer) {
     dirty = false
     settling -= dt
     const velocity = player.velocity
-    velocity.lerp(
-      goal,
-      reduced ? 1 : 1 - Math.exp(-dt * (goal.lengthSq() ? 14 : 21)),
-    )
-    if (velocity.lengthSq() < 0.0001) velocity.set(0, 0)
+    player.steer(goal, dt)
     motion.copy(p)
     const steps = Math.max(1, Math.ceil(dt * 60))
     for (let i = 0; i < steps; i++) {
@@ -127,8 +130,11 @@ function run(renderer: T.WebGLRenderer) {
     motion.subVectors(p, motion)
     player.pose(dt, motion, reduced)
     town.rebase(p, focus)
-    focus.lerp(p, reduced ? 1 : 1 - Math.exp(-dt * 8))
-    look.set(focus.x, 1.24, focus.y)
+    focus.lerp(p, reduced ? 1 : 1 - Math.exp(-dt * 12))
+    if (reduced) lead.set(0, 0)
+    else
+      lead.lerp(motion.multiplyScalar(0.21 / (dt || 1)), 1 - Math.exp(-dt * 9))
+    look.set(focus.x + lead.x, 1.24, focus.y + lead.y)
     camera.position
       .setFromSphericalCoords(55, Math.PI / 2 - elevation, heading)
       .add(look)
@@ -151,10 +157,12 @@ function run(renderer: T.WebGLRenderer) {
         depth < camera.bottom - 23
       )
         continue
-      drawBlock(art, block, p, dt, reduced, town.time)
+      drawBlock(art, block, p, reduced, town.time)
     }
     for (const ball of town.balls) ball.draw(art)
-    player.draw(art)
+    hero.start()
+    player.draw(hero)
+    hero.finish()
     art.finish()
     renderer.render(scene, camera)
   })
@@ -167,16 +175,15 @@ function run(renderer: T.WebGLRenderer) {
         origin: town.origin.toArray(),
         height: player.height,
         landed: player.landed,
-        lanes: town.blocks.map((b) => ({
-          i: b.i,
-          j: b.j,
-          road: b.lanes[0].points,
-          water: b.canal,
-          kind: b.kind,
-          features: [b.post, b.ball, b.animal?.species, b.beach, b.showFeature],
-          homes: b.houses.map((h) => [h.form, h.roof, h.trim]),
-        })),
-        blocks: town.blocks.map((b) => [b.x, b.z, b.kind, b.jet, b.turn]),
+        angle: player.angle,
+        step: player.stride,
+        speed: player.speed,
+        squash: player.squash,
+        focus: [look.x, look.z],
+        population: town.blocks.flatMap((b) =>
+          b.population.map((a) => [a.role, b.x + a.x, b.z + a.z]),
+        ),
+        blocks: town.blocks.map((b) => [b.x, b.z, b.parks]),
         toys: town.blocks.flatMap((b) =>
           b.toys.map((t) => [t.kind, b.x + t.x, b.z + t.z, t.angle]),
         ),

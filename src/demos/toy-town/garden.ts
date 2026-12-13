@@ -1,17 +1,13 @@
-import type { Vector2 } from 'three'
 import type { Models } from './models'
 import type { Block, Tree } from './district'
 
-export function tree(m: Models, b: Block, p: Vector2, t: Tree) {
+export function tree(m: Models, b: Block, t: Tree) {
   const x = b.x + t.x,
     z = b.z + t.z
-  const depth = (x - p.x) * 0.447 + (z - p.y) * 0.894
-  const side = Math.abs((x - p.x) * 0.894 - (z - p.y) * 0.447)
   const sway = Math.sin(t.shake * 11) * t.shake * 0.21
   const height = t.h * (t.kind === 1 ? 1.29 : 1)
   const width = t.kind === 0 ? 2.56 : t.kind === 1 ? 1.57 : 3.43
   const length = t.kind === 1 ? height * 0.8 : t.kind === 0 ? 2.63 : 1.68
-  const hidden = side < width / 2 + 0.38 && depth > 0 && depth < height + 0.35
   m.at(x, 0, z)
   m.contact(0, 0, 1.96, 1.64, 0.025)
   m.place(
@@ -25,7 +21,7 @@ export function tree(m: Models, b: Block, p: Vector2, t: Tree) {
     0.33,
   )
   m.place(
-    hidden ? 'canopy' : 'leaf',
+    'leaf',
     [0x6eb764, 0x318867, 0x419774][t.kind],
     sway,
     height - length / 2,
@@ -152,16 +148,14 @@ function spinner({ place }: Models) {
   }
 }
 
-export function park(m: Models, b: Block) {
-  const x = b.x + b.px,
-    z = b.z + b.pz
+export function park(m: Models, b: Block, area: Block['parks'][number]) {
+  const x = b.x + area.px,
+    z = b.z + area.pz
   m.at(x, 0, z)
-  m.place('tube', 0xffe1b2, 0, -0.011, 0, 8.64, 0.042, 8.64)
-  m.at(x, 0, z - 3.11)
-  m.contact(0, 0, 2.68, 1.11, 0.029)
-  bench(m)
-  m.at(x, 0, z, b.turn)
+  if (area.kind === 'fountain')
+    m.place('tube', 0xffe1b2, 0, -0.011, 0, 6.8, 0.042, 6.8)
+  m.at(x, 0, z, area.turn)
   m.contact(0, 0, 4.83, 4.83, 0.024)
-  if (b.kind === 'fountain') fountain(m, b.jet, b.burst)
+  if (area.kind === 'fountain') fountain(m, area.jet, area.burst)
   else spinner(m)
 }

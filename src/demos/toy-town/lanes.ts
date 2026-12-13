@@ -1,166 +1,542 @@
-import { clamp, lerp } from '../../shared/math'
-
-export const size = 36
-export const half = size / 2
-
-export function seed(i: number, j: number, salt = 0) {
-  let n =
-    Math.imul(i, 0x49ab97) ^
-    Math.imul(j, 0x294167) ^
-    Math.imul(salt + 53, 0x16a5f)
-  n = Math.imul(n ^ (n >>> 16), 0x45d9f3b)
-  return (n ^ (n >>> 16)) >>> 0
+// すべての座標は街全体で共通。原点を移す前に道と敷地を決める。
+export type Point = { x: number; z: number }
+export type Polygon = Point[]
+export const pt = (x: number, z: number) => ({ x, z })
+export const shift = (a: Point, e: Point, s: number) =>
+  pt(a.x + s * e.x, a.z + s * e.z)
+export const dot = (a: Point, b: Point) => a.x * b.x + a.z * b.z
+export const delta = (a: Point, b: Point) => pt(b.x - a.x, b.z - a.z)
+export const length = (a: Point, b: Point) => Math.hypot(b.x - a.x, b.z - a.z)
+export const mix = (a: Point, b: Point, t: number) => shift(a, delta(a, b), t)
+export function basis(a: Point, b: Point) {
+  const len = length(a, b),
+    u = pt((b.x - a.x) / len, (b.z - a.z) / len),
+    v = pt(-u.z, u.x)
+  return {
+    u,
+    v,
+    len,
+    angle: -Math.atan2(u.z, u.x),
+    at: (x: number, z: number) => shift(shift(a, u, x), v, z),
+  }
+}
+const mod = (n: number, k: number) => ((n % k) + k) % k
+function hash(i: number, j: number, s = 0) {
+  let h =
+    Math.imul(i, 73856093) ^ Math.imul(j, 19349663) ^ Math.imul(s + 41, 836129)
+  h = Math.imul(h ^ (h >>> 16), 0x45d9f3b)
+  return (h ^ (h >>> 16)) >>> 0
+}
+const score = (i: number, j: number, s: number) => hash(i, j, s) / 4294967296
+export function clip(poly: Polygon, n: Point, offset: number) {
+  const out: Polygon = []
+  for (let k = 0; k < poly.length; k++) {
+    const p = poly[k],
+      q = poly[(k + 1) % poly.length]
+    const a = dot(p, n) - offset,
+      b = dot(q, n) - offset
+    if (a >= 0) out.push(p)
+    if (Math.sign(a) * Math.sign(b) < 0) out.push(mix(p, q, a / (a - b)))
+  }
+  return out
+}
+function inset(poly: Polygon, margins: number[]) {
+  return poly.reduce((out, p, k) => {
+    const { v } = basis(p, poly[(k + 1) % poly.length])
+    return clip(out, v, dot(v, p) + margins[k])
+  }, poly)
+}
+export function contains(poly: Polygon, p: Point, clearance = 0) {
+  return poly.every(
+    (a, k) =>
+      dot(delta(a, p), basis(a, poly[(k + 1) % poly.length]).v) >=
+      clearance - 1e-6,
+  )
+}
+export function rect(p: Point, angle: number, w: number, d: number) {
+  const u = pt(Math.cos(angle), -Math.sin(angle)),
+    v = pt(-u.z, u.x)
+  return [
+    [-1, -1],
+    [1, -1],
+    [1, 1],
+    [-1, 1],
+  ].map(([x, z]) => shift(shift(p, u, w * x), v, d * z))
 }
 
-export const unit = (i: number, j: number, salt: number) =>
-  seed(i, j, salt) / 4294967296
-const bend = (t: number) => t * t * (3 - 2 * t)
-const mod = (x: number, k: number) => ((x % k) + k) % k
-
-// 往路でも復路でも同じ候補を選べるよう、未生成の隣町も含めて優先順位を比べる。
-export function selected(
-  i: number,
-  j: number,
-  salt: number,
-  gap: number,
-  chance: number,
-) {
-  const priority = (a: number, b: number) => {
-    if (!a && !b) return 0
-    if (salt === 128 && b % 8 === 0 && (a - 5) % 12 === 0) return 0.000000001
-    return unit(a, b, salt)
+// 岸と丘の中心線を世界座標で評価。水際は岸、斜面では高さの等しい帯をたどる。
+export const size = 36
+export const half = size / 2
+export const period = 246
+const columns = [0, 44, 65, 120, 184]
+const rows = [0, 25, 52, 76, 108]
+const col = (i: number) => Math.floor(i / 5) * period + columns[mod(i, 5)]
+const row = (j: number) => Math.floor(j / 5) * 132 + rows[mod(j, 5)]
+export const canal = (i: number) => mod(i, 5) === 1
+export const bankOffset = (z: number) =>
+  8 * Math.sin(z / 48) + 2.8 * Math.sin(z / 22)
+export const ridge = (x: number) =>
+  12 * Math.max(0, 1 - Math.abs(mod(x, period) - 120) / 55)
+export function terrain(x: number, z: number) {
+  const rx = mod(x - 54.5 + period / 2, period) - period / 2
+  const slope = ridge(x) / 12
+  return {
+    water: Math.abs(rx - bankOffset(z)) - 5,
+    hill: slope * (1 + Math.sin((z - ridge(mod(x, period))) / 49)) * 0.5,
   }
-  const rank = priority(i, j)
-  if (rank >= chance) return false
-  for (let x = -Math.floor(gap); x <= gap; x++)
-    for (let z = -Math.floor(gap); z <= gap; z++) {
-      if (x * x + z * z > gap * gap) continue
-      if (priority(i + x, j + z) < rank) return false
+}
+export function node(i: number, j: number) {
+  const x = col(i),
+    z = row(j)
+  const coast = canal(i) || canal(i - 1)
+  const uphill = mod(i, 5) === 3
+  return pt(coast ? x + bankOffset(z) : x, uphill ? z + ridge(x) : z)
+}
+
+export type Rank = 'main' | 'street' | 'lane' | 'quay'
+const breadth = { main: 4, street: 2.95, lane: 1.85, quay: 3.45 }
+const walk = { main: 2.15, street: 1.85, lane: 1.26, quay: 2.2 }
+export type Road = {
+  a: Point
+  b: Point
+  rank: Rank
+  w: number
+  bridge: boolean
+}
+type District = { id: string; poly: Polygon; outer: Polygon; hill: boolean }
+type Lot = {
+  block: string
+  poly: Polygon
+  front: Point[]
+  use: 'home' | 'park' | 'play' | 'market'
+  corner: boolean
+}
+export type Building = {
+  joined: boolean
+  marketFront: boolean
+  quaySide: boolean
+  p: Point
+  poly: Polygon
+  angle: number
+  front: Point
+  width: number
+  depth: number
+  height: number
+  n: number
+  form: number
+  roof: number
+  trim: number
+  cafe: boolean
+}
+export type Item = { kind: string; p: Point; r: number; angle: number }
+export type Area = { kind: string; poly: Polygon }
+export type Plan = {
+  i: number
+  j: number
+  roads: Road[]
+  blocks: District[]
+  lots: Lot[]
+  houses: Building[]
+  items: Item[]
+  areas: Area[]
+}
+
+// 目印の候補の位置と順位だけを近所と比較する。周囲の建物は生成しない。
+function winner(i: number, j: number, salt: number, radius: number) {
+  const here = node(i, j)
+  const rank = (x: number, z: number) =>
+    x === 0 && z === 0 ? 0 : score(x, z, salt)
+  const a = rank(i, j)
+  for (let x = i - 4; x <= i + 4; x++)
+    for (let z = j - 6; z <= j + 6; z++) {
+      if (rank(x, z) < a && length(here, node(x, z)) < radius) return false
     }
   return true
 }
 
-export type Point = { x: number; z: number }
-export type Lane = { points: Point[]; width: number }
-
-const east = (i: number, j: number) => (unit(i, j, 2) - 0.5) * 14
-const north = (i: number, j: number) => (unit(i, j, 5) - 0.5) * 16
-const bank = (i: number, j: number) => (unit(i, j, 9) - 0.5) * 6
-
-export function layout(i: number, j: number) {
-  const first = !i && !j
-  const canal = mod(i - 1, 6) === 0
-  const n = seed(i, j)
-  const crossing = mod(Math.floor(i / 6) + j, 3)
-  const eastBand = Math.floor((i + 1) / 3)
-  const northBand = Math.floor((j + 1) / 3)
-  // 東西・南北のどちらへ歩いても、隣の地区では建物の密度が変わる。
-  const district = mod(
-    2 * eastBand + 3 * northBand + 4 + (seed(eastBand, northBand, 33) % 2),
-    5,
-  )
-  const middle = first ? -2.9 : unit(i, j, 4) * 10 - 5
-  const west = east(i, j),
-    right = east(i + 1, j)
-  const x1 = north(i, j),
-    x2 = north(i, j + 1)
-  const u = canal ? -9 : first ? 1.8 : unit(i, j, 6) * 18 - 9
-  const v = canal ? 9 : first ? -1.3 : unit(i, j, 7) * 18 - 9
-  const bankA = bank(i, j),
-    bankB = bank(i, j + 1)
-  const bridge = lerp(bankA, bankB, bend((middle + half) / size))
-  // 橋の両側は水平にし、水路にかかる部分に曲がり角を作らない。
-  const span = canal ? 8 : first ? 6 : 1
-  const row = (x: number) =>
-    lerp(
-      middle,
-      x < 0 ? west : right,
-      bend(clamp((Math.abs(x) - span) / (half - span), 0, 1)),
-    )
-  const lanes: Lane[] = []
-  function lane(steps: number, width: number, point: (t: number) => Point) {
-    lanes.push({
-      width,
-      points: Array.from({ length: steps + 1 }, (_, k) => point(k / steps)),
-    })
-  }
-  lane(18, 3.25, (t) => ({ x: t * size - half, z: row(t * size - half) }))
-  for (const s of [-1, 1]) {
-    const start = s === -1 ? x1 : x2,
-      end = s === -1 ? u : v
-    if (canal) {
-      // 水路は街区を縦に貫く。南北の散歩道も岸の曲線を共有する。
-      lane(12, 1.96, (t) => ({
-        x: lerp(bankA, bankB, bend(t)) + s * 6.1,
-        z: t * size - half,
-      }))
-    } else
-      lane(9, 1.95 + (seed(i, j + (s === 1 ? 1 : 0), 54) % 4) * 0.26, (t) => ({
-        x: lerp(start, end, bend(t)),
-        z: lerp(s * half, row(end), t),
-      }))
-  }
-  if (!canal && n % 3 === 1) {
-    const start = lanes[1].points[4]
-    lane(5, 1.6, (t) => ({
-      x: start.x + t * (start.x < 0 ? 9 : -9),
-      z: start.z - 2 * bend(t),
-    }))
-  }
-  return {
+export function generate(i: number, j: number): Plan {
+  const out: Plan = {
     i,
     j,
-    first,
-    canal,
-    crossing,
-    n,
-    district,
-    middle,
-    bridge,
-    bankA,
-    bankB,
-    lanes,
+    roads: [],
+    blocks: [],
+    lots: [],
+    houses: [],
+    items: [],
+    areas: [],
   }
-}
-export type Layout = ReturnType<typeof layout>
-
-export function shore(b: Layout, z: number) {
-  return lerp(b.bankA, b.bankB, bend(clamp((z + half) / size, 0, 1)))
-}
-
-export function closest(b: Layout, x: number, z: number) {
-  let space = Infinity,
-    angle = 0
-  for (const path of b.lanes) {
-    for (let k = 1; k < path.points.length; k++) {
-      const a = path.points[k - 1],
-        c = path.points[k]
-      const dx = c.x - a.x,
-        dz = c.z - a.z
-      const t = clamp(
-        ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz),
-        0,
-        1,
+  const tl = node(i, j),
+    tr = node(i + 1, j),
+    br = node(i + 1, j + 1),
+    bl = node(i, j + 1)
+  const waterfront = canal(i)
+  const uphill = terrain((tl.x + br.x) / 2, (tl.z + br.z) / 2).hill > 0
+  const oldTown = mod(i, 5) === 4
+  const marketRow = oldTown && mod(j, 4) === 1
+  const rank = (k: number): Rank => (mod(k, 3) === 0 ? 'main' : 'street')
+  const west: Rank = waterfront || canal(i - 1) ? 'quay' : 'street'
+  const east: Rank = canal(i + 1) ? 'quay' : 'street'
+  const road = (a: Point, b: Point, rank: Rank, bridge = false) => {
+    out.roads.push({ a, b, rank, w: breadth[rank], bridge })
+  }
+  const item = (kind: string, p: Point, r: number, angle = 0) => {
+    if (out.items.every((o) => length(o.p, p) > r + o.r + 0.03))
+      out.items.push({ kind, p, r, angle })
+  }
+  road(tl, bl, west)
+  if (!waterfront || mod(j, 3) !== 1) road(tl, tr, rank(j), waterfront)
+  if (waterfront) {
+    const across = basis(tl, tr),
+      along = basis(tl, bl)
+    const water = [
+      shift(tl, across.u, 5.5),
+      shift(tr, across.u, -5.5),
+      shift(br, across.u, -5.5),
+      shift(bl, across.u, 5.5),
+    ]
+    out.areas.push({ kind: 'water', poly: water })
+    for (const s of [0, 1]) {
+      const f = s ? basis(tr, br) : along
+      const sign = s ? 1 : -1
+      for (let y = 6.5; y < f.len - 5; y += 6.5)
+        item('bollard', f.at(y, sign * 4.64), 0.18)
+      if ((j + s) % 2 === 0)
+        item(
+          'bench',
+          f.at(f.len * 0.54, sign * 3.39),
+          0.89,
+          f.angle + (s ? 0 : Math.PI),
+        )
+    }
+    return out
+  }
+  // 岸と平行な一列分を先に取り、残りを旧市街の路地や丘の庭付き宅地に割る。
+  const cuts: number[] = marketRow
+    ? [0, 0.295, 0.705, 1]
+    : oldTown
+      ? mod(j, 2) === 0
+        ? [0, 0.25, 0.51, 0.76, 1]
+        : [0, 0.32, 0.66, 1]
+      : uphill
+        ? west === 'quay'
+          ? [0, 0.25, 0.64, 1]
+          : [0, 0.5, 1]
+        : [0, 0.38, 0.69, 1]
+  const slices = cuts.length - 1
+  const cross = (a: Point, b: Point, k: number) => {
+    if (west === 'quay' && k === 1) return mix(a, b, 13.5 / (b.x - a.x))
+    if (east === 'quay' && k === slices - 1)
+      return mix(a, b, 1 - 13.5 / (b.x - a.x))
+    // 岸の位置が変わっても内陸の路地は曲げない。
+    if (k > 0 && k < slices && (west === 'quay' || east === 'quay')) {
+      const x = west === 'quay' ? b.x - 17.5 : a.x + 14.5
+      return mix(a, b, (x - a.x) / (b.x - a.x))
+    }
+    return mix(a, b, cuts[k])
+  }
+  for (let k = 0; k < slices; k++) {
+    const outer = [
+      cross(tl, tr, k),
+      cross(tl, tr, k + 1),
+      cross(bl, br, k + 1),
+      cross(bl, br, k),
+    ]
+    const sides: Rank[] = [
+      rank(j),
+      k === slices - 1 ? east : 'lane',
+      rank(j + 1),
+      k === 0 ? west : 'lane',
+    ]
+    // 路地は交差先の道路の縁で切り、相手の舗装を横切らない。
+    if (k) {
+      const f = basis(outer[0], outer[3])
+      const entry = (a: Point, b: Point, edge: Rank) =>
+        (breadth[edge] * 0.5) / Math.abs(dot(f.u, basis(a, b).v))
+      road(
+        f.at(entry(tl, tr, sides[0]), 0),
+        f.at(f.len - entry(bl, br, sides[2]), 0),
+        'lane',
       )
-      const gap =
-        Math.hypot(x - a.x - t * dx, z - a.z - t * dz) - path.width / 2
-      if (gap < space) {
-        space = gap
-        angle = -Math.atan2(dz, dx)
+    }
+    const poly = inset(
+      outer,
+      sides.map((t) => breadth[t] / 2 + walk[t]),
+    )
+    const id = [i, j, k].join('/')
+    out.blocks.push({ id, outer, poly, hill: uphill })
+    // 広場を先に予約し、建物と同じ土地を二重に使わない。
+    const quaySide = sides[1] === 'quay' || sides[3] === 'quay'
+    const plaza = !quaySide && !marketRow && k === 0 && winner(i, j + 1, 24, 84)
+    const play =
+      !quaySide && !marketRow && k === 0 && !plaza && winner(i, j, 19, 112)
+    const market = marketRow && k === 1
+    if (plaza || play || market) {
+      const park = plaza ? 'park' : play ? 'play' : 'market'
+      out.lots.push({
+        block: id,
+        poly,
+        front: [poly[0], poly[1]],
+        use: park,
+        corner: true,
+      })
+      const along = plaza ? basis(poly[3], poly[2]) : basis(poly[0], poly[1])
+      const dir = plaza ? -1 : 1
+      if (plaza) {
+        const fx = !i && j === -1 ? 3.94 : 5
+        const p = along.at(fx, dir * 4.05)
+        item('fountain', p, 2.13)
+        item('bench', along.at(fx, dir * 7.74), 1.12, along.angle)
+        for (const x of [1.33, along.len - 1.45])
+          for (
+            let t = !i && j === -1 ? 8.4 : 2.8;
+            t < length(poly[0], poly[3]) - 1.8;
+            t += 5.6
+          ) {
+            const q = along.at(x, dir * t)
+            if (
+              contains(poly, q, 1.17) &&
+              out.items.every((o) => length(q, o.p) > o.r + 1.35)
+            )
+              item('tree', q, 0.91)
+          }
+      } else if (play) {
+        item('mat', along.at(3, 2.65), 1)
+        item('ball', along.at(5.1, 1.46), 0.42)
+        item('carousel', along.at(6.2, 6.35), 1.96)
+        const low = along.at(4.1, 10.65)
+        if (contains(poly, low, 2)) item('deck', low, 1.63, along.angle)
+        for (let n = 0; n < 3; n++) {
+          const p = along.at(2.25 + n * 0.73, 6)
+          if (contains(poly, p, 0.33)) item('pin', p, 0.27)
+        }
+      } else {
+        for (const x of [4.4, along.len - 4.4])
+          for (const z of [3.6, 10.8]) {
+            const p = along.at(x, z)
+            if (contains(poly, p, 2.56)) item('stall', p, 2.55, along.angle)
+          }
+        for (let n = 0; n < 2; n++)
+          item('parcel', along.at(1.05 + n * 1.1, 6.55), 0.48, along.angle)
+        for (let n = 0; n < 3; n++)
+          item(
+            'cone',
+            along.at(along.len - 1.21, 5.49 + n * 1.1),
+            0.34,
+            along.angle,
+          )
+      }
+    } else {
+      // 宅地の背割り線を共通にし、両面を別々に間口で割る。
+      const marketFront = marketRow && !market
+      const across = quaySide || marketFront
+      const border = across ? [poly[1], poly[2], poly[3], poly[0]] : poly
+      const midLeft = mix(border[0], border[3], 0.5),
+        midRight = mix(border[1], border[2], 0.5)
+      const single = quaySide || marketFront
+      const onRight = quaySide ? sides[1] === 'quay' : k === 0
+      for (const side of single ? [onRight ? 0 : 1] : [0, 1]) {
+        const [p, q, r, s] = side
+          ? [
+              border[3],
+              border[2],
+              single ? border[1] : midRight,
+              single ? border[0] : midLeft,
+            ]
+          : [
+              border[0],
+              border[1],
+              single ? border[2] : midRight,
+              single ? border[3] : midLeft,
+            ]
+        const f = basis(p, q),
+          dir = side ? -1 : 1
+        const count = Math.max(
+          1,
+          quaySide
+            ? Math.floor(f.len / 4.52)
+            : Math.round(f.len / (uphill ? 9.35 : marketFront ? 5.33 : 5.16)),
+        )
+        const margins = Array.from({ length: count + 1 }, (_, n) => {
+          if (!n || n === count) return n / count
+          const variation = Math.min(0.51, (f.len / count - 3.92) / 2)
+          return (
+            n / count +
+            ((score(i * 101 + k * 7 + n, j * 2 + side, 20) - 0.5) *
+              2 *
+              Math.max(0, variation)) /
+              f.len
+          )
+        })
+        const back = basis(s, r)
+        const split = (n: number) => {
+          const t = margins[n]
+          if (!n || n === count) return mix(s, r, t)
+          // 分筆線は表通りに垂直。端の区画だけが角地の斜辺を引き受ける。
+          return back.at(
+            (t * f.len - dot(delta(p, s), f.u)) / dot(back.u, f.u),
+            0,
+          )
+        }
+        for (let n = 0; n < count; n++) {
+          const a = mix(p, q, margins[n]),
+            b = mix(p, q, margins[n + 1])
+          const lot = side
+            ? [a, split(n), split(n + 1), b]
+            : [a, b, split(n + 1), split(n)]
+          const cafe =
+            i === -1 &&
+            j === -1 &&
+            k === slices - 1 &&
+            side === 1 &&
+            n === count - 1
+          out.lots.push({
+            block: id,
+            poly: lot,
+            front: [a, b],
+            use: 'home',
+            corner: n === 0 || n === count - 1,
+          })
+          const frontage = length(a, b)
+          const seed = hash(i * 64 + k * 12 + n, j * 2 + side)
+          const joined = quaySide || marketFront || oldTown
+          const setback = cafe ? 3.17 : quaySide ? 0.98 : uphill ? 2.05 : 0.96
+          const rear = (point: Point) =>
+            dot(delta(point, s), back.v) / (dir * dot(f.v, back.v))
+          let depth = Math.min(
+            (quaySide ? 2.06 : uphill ? 1.78 : 1.61) + (seed % 11) * 0.074,
+            (Math.min(rear(a), rear(b)) - setback - 0.24) / 2,
+          )
+          const angle = f.angle + (side ? 0 : Math.PI)
+          const nominal = (f.len * (margins[n] + margins[n + 1])) / 2
+          // 角地の斜辺に当たるときは、隣家との境を保ち、道路側の端だけを引く。
+          const edge = (point: Point, inner: Point, minimum: boolean) => {
+            const vec = delta(point, inner)
+            const drift = (dot(vec, f.u) / dot(vec, f.v)) * dir
+            return (
+              dot(delta(p, point), f.u) +
+              drift * (setback + (drift > 0 === minimum ? depth * 2 : 0))
+            )
+          }
+          const leftEdge = () =>
+            Math.max(f.len * margins[n], edge(a, split(n), true))
+          const rightEdge = () =>
+            Math.min(f.len * margins[n + 1], edge(b, split(n + 1), false))
+          // 岸の角の敷地は奥を浅くして、道路に面する壁の並びを切らない。
+          while (joined && depth > 1.32 && rightEdge() - leftEdge() < 3.18)
+            depth -= 0.1
+          const left = leftEdge()
+          const right = rightEdge()
+          const center = f.at((left + right) / 2, dir * (setback + depth))
+          const width = joined
+            ? (right - left) / 2
+            : Math.min((right - left) / 2 - 0.46, uphill ? 3.18 : 3.05)
+          if (width < 1.4 || depth < 1.12) continue
+          const shape = rect(center, angle, width, depth)
+          if (!shape.every((q) => contains(lot, q))) continue
+          const reference = f.at(nominal, dir * (setback + depth))
+          const band = Math.floor((across ? reference.z : reference.x) / 3.72)
+          const line = (across ? i : j) * 2 + side
+          const style = mod(band, 8) + mod(line, 3) * 8
+          const height = cafe
+            ? 3.1
+            : (quaySide ? 4.9 : uphill ? 2.98 : marketFront ? 3.6 : 3.13) +
+              ((hash(i * 12 + n, j * 43 + k, side + 121) >>> 17) % 8) * 0.25
+          out.houses.push({
+            joined,
+            marketFront,
+            quaySide,
+            p: center,
+            poly: shape,
+            front: f.at((left + right) / 2, 0),
+            width,
+            depth,
+            height,
+            angle,
+            n: seed,
+            form: cafe ? 0 : [0, 1, 2, 3, 5, 6][style % 6],
+            roof: cafe ? 0 : Math.floor(style / 6),
+            trim:
+              mod(Math.floor(band / 8), 4) +
+              4 * mod(Math.floor(line / 3), 4) +
+              16 * (seed % 2),
+            cafe,
+          })
+          if (cafe) {
+            item('parasol', f.at(f.len - frontage * 0.55, -1.55), 1.13, angle)
+            item('post', f.at(f.len - 0.96, walk[sides[2]] - 0.47), 0.43, angle)
+          }
+        }
       }
     }
+    // 並木は通りの奥側の歩道だけに置き、交差点から引く。
+    if (
+      !quaySide &&
+      !marketRow &&
+      !plaza &&
+      !play &&
+      k === 0 &&
+      winner(i - 3, j, 34, 68)
+    ) {
+      const bound = basis(poly[0], poly[1])
+      const p = bound.at(bound.len / 2, 0.48)
+      if (contains(poly, p, 0.37)) item('wall', p, 0.35, bound.angle)
+    }
+    if (uphill && !quaySide && !plaza && !play && !market) {
+      const edge = basis(poly[3], poly[2])
+      const p = edge.at(edge.len / 2, -0.95)
+      if (contains(poly, p, 0.5)) item('step', p, 0.45, edge.angle)
+    }
+    const front = basis(poly[3], poly[2])
+    if (
+      !quaySide &&
+      !plaza &&
+      !play &&
+      !market &&
+      k === 0 &&
+      winner(i + 1, j + 1, 35, 64)
+    )
+      item('sign', front.at(1.19, walk[sides[2]] - 0.6), 0.23, front.angle)
+    for (let d = 3; d < front.len - 2.6; d += 6.3) {
+      if (i === -1 && j === -1 && k === slices - 1 && d > front.len - 6.9)
+        continue
+      const p = front.at(d, walk[sides[2]] - 0.72)
+      item('tree', p, 0.52)
+    }
   }
-  return { space, angle }
+  return out
 }
 
-// 5×5 の候補点は最大 0.9 ずつずらす。同じ輪郭と屋根になる最短距離は 4×7.2−1.8。
-export function houseCode(x: number, z: number) {
-  const base = mod(x, 4) + 4 * mod(z, 4)
-  const band = mod(Math.floor(x / 4), 4) + 4 * mod(Math.floor(z / 4), 4)
-  const silhouette = base < 8 && seed(x, z, 31) % 2 ? base + 16 : base
-  return {
-    form: silhouette % 6,
-    roof: Math.floor(silhouette / 6),
-    trim: band + (seed(x, z, 71) % 2) * 16,
+// 水際は平面図と同じ二つの節点を直線でつなぐ。橋の下では水の判定を使わない。
+export function waterfront(x: number, z: number) {
+  const i = 5 * Math.floor((x + 68.5) / period) + 1
+  const base = 5 * Math.floor(z / 132)
+  let j = base
+  while (row(j + 1) <= z) j++
+  const a = row(j),
+    b = row(j + 1)
+  const center =
+    col(i) +
+    10.5 +
+    bankOffset(a) +
+    ((bankOffset(b) - bankOffset(a)) * (z - a)) / (b - a)
+  const near = z - a < b - z ? j : j + 1
+  const bridge = mod(near, 3) !== 1
+  const width = mod(near, 3) === 0 ? 2 : 1.475
+  return { offset: x - center, bridge, width, dz: z - row(near) }
+}
+
+export function nearby(i: number, j: number) {
+  const x = i * size,
+    z = j * size
+  const plans: Plan[] = []
+  const col0 = Math.floor(x / period) * 5
+  const row0 = Math.floor(z / 132) * 5
+  for (let a = col0 - 2; a <= col0 + 6; a++) {
+    if (col(a) > x + half + 14 || col(a + 1) < x - half - 14) continue
+    for (let b = row0 - 3; b <= row0 + 6; b++) {
+      if (row(b) > z + half + 14 || row(b + 1) < z - half - 14) continue
+      plans.push(generate(a, b))
+    }
   }
+  return plans
 }

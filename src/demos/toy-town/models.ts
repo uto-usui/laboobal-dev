@@ -51,7 +51,7 @@ const shapes = {
   point: new T.ConeGeometry(0.5, 1, 12),
   box: new T.BoxGeometry(),
   egg: new T.SphereGeometry(0.5, 12, 8),
-  canopy: new T.DodecahedronGeometry(0.5, 0),
+
   leaf: new T.DodecahedronGeometry(0.5, 0),
   tube: new T.CylinderGeometry(0.5, 0.5, 1, 12),
   panel: new T.SphereGeometry(0.5, 3, 10, 0, Math.PI / 3),
@@ -60,7 +60,7 @@ const shapes = {
 }
 type Shape = keyof typeof shapes
 
-export function models(scene: T.Scene) {
+export function models(scene: T.Scene, hero = false) {
   const surface = new T.MeshLambertMaterial()
   const tinted = new T.MeshLambertMaterial({ vertexColors: true })
   const shade = new T.MeshBasicMaterial({
@@ -69,10 +69,16 @@ export function models(scene: T.Scene) {
     opacity: 0.41,
     depthWrite: false,
   })
+  const outlines = new Map<Shape, T.InstancedMesh>()
+  const ink = new T.MeshBasicMaterial({
+    color: 0x613653,
+    depthFunc: T.GreaterDepth,
+    depthWrite: false,
+  })
   const batches = new Map<Shape, T.InstancedMesh>()
   for (const [name, geometry] of Object.entries(shapes)) {
     const shadow = name === 'shade'
-    const faded = name === 'canopy'
+    if (hero && !['shade', 'tube', 'box', 'egg'].includes(name)) continue
     const gradient = name === 'bevel' || name === 'leaf' || name === 'tube'
     if (gradient) {
       // 下端だけわずかに青い陰を含ませ、同じ色の面が重なっても輪郭を読めるようにする。
@@ -86,26 +92,26 @@ export function models(scene: T.Scene) {
     }
     const mesh = new T.InstancedMesh(
       geometry,
-      faded
-        ? new T.MeshLambertMaterial({
-            opacity: 0.21,
-            transparent: true,
-            depthWrite: false,
-          })
-        : shadow
-          ? shade
-          : gradient
-            ? tinted
-            : surface,
-      name === 'box' ? 4400 : 1200,
+      shadow ? shade : gradient ? tinted : surface,
+      hero ? 64 : name === 'box' ? 4400 : 1400,
     )
     mesh.frustumCulled = false
-    mesh.castShadow = !shadow && !faded
+    mesh.castShadow = !shadow
     mesh.receiveShadow = !shadow
     mesh.count = 0
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
     batches.set(name as Shape, mesh)
     scene.add(mesh)
+    if (hero && !shadow) {
+      // 街の奥行きが確定した後、人が隠れた画素だけを先に塗り、見えている部分を通常の色で上書きする。
+      const outline = new T.InstancedMesh(geometry, ink, 64)
+      outline.instanceMatrix = mesh.instanceMatrix
+      outline.frustumCulled = false
+      outline.renderOrder = 1
+      mesh.renderOrder = 2
+      scene.add(outline)
+      outlines.set(name as Shape, outline)
+    }
   }
   const part = new T.Object3D()
   const tint = new T.Color()
@@ -147,10 +153,54 @@ export function models(scene: T.Scene) {
   function contact(x: number, z: number, w: number, d: number, y = 0.012) {
     place('shade', 0x514060, x, y, z, w * 1.5, 1, d * 1.5)
   }
+  // 地面の多角形を同じ頂点バッファに扇状に分けて詰める。
+  let used = 0
+  const ground = new T.BufferGeometry()
+  const pos = new T.BufferAttribute(new Float32Array(hero ? 0 : 4096 * 3), 3)
+  const colors = new T.BufferAttribute(new Float32Array(hero ? 0 : 4096 * 3), 3)
+  if (!hero) {
+    ground.setAttribute('position', pos)
+    ground.setAttribute('color', colors)
+    const normal = new T.BufferAttribute(new Float32Array(pos.count * 3), 3)
+    for (let i = 0; i < normal.count; i++) normal.setY(i, 1)
+    ground.setAttribute('normal', normal)
+    const floor = new T.Mesh(
+      ground,
+      new T.MeshLambertMaterial({ vertexColors: true }),
+    )
+    floor.frustumCulled = false
+    floor.receiveShadow = true
+    scene.add(floor)
+  }
+  function patch(
+    poly: { x: number; z: number }[],
+    x: number,
+    z: number,
+    y: number,
+    color: number,
+  ) {
+    tint.setHex(color)
+    for (let k = 2; k < poly.length; k++)
+      for (const idx of [0, k, k - 1]) {
+        const p = poly[idx]
+        pos.setXYZ(used, x + p.x, y, z + p.z)
+        colors.setXYZ(used++, tint.r, tint.g, tint.b)
+      }
+  }
   function start() {
+    used = 0
     for (const mesh of batches.values()) mesh.count = 0
   }
   function finish() {
+    for (const [name, mesh] of outlines) mesh.count = batches.get(name)!.count
+    if (used > pos.count) throw new Error('Too many ground vertices')
+    ground.setDrawRange(0, used)
+    for (const attr of [pos, colors])
+      if (used) {
+        attr.clearUpdateRanges()
+        attr.addUpdateRange(0, used * 3)
+        attr.needsUpdate = true
+      }
     for (const mesh of batches.values()) {
       if (!mesh.count) continue
       if (mesh.count > mesh.instanceMatrix.count)
@@ -162,6 +212,6 @@ export function models(scene: T.Scene) {
       }
     }
   }
-  return { at, stretch, rotate, place, contact, start, finish }
+  return { patch, at, stretch, rotate, place, contact, start, finish }
 }
 export type Models = ReturnType<typeof models>

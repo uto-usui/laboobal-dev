@@ -1,6 +1,15 @@
 import { expect, test } from '@playwright/test'
 import { Vector2 } from 'three'
-import { size, layout } from '../src/demos/toy-town/lanes'
+import {
+  size,
+  generate,
+  contains,
+  node,
+  basis,
+  delta,
+  dot,
+  length,
+} from '../src/demos/toy-town/lanes'
 import { plan } from '../src/demos/toy-town/district'
 import { Walker } from '../src/demos/toy-town/walker'
 import { Town } from '../src/demos/toy-town/town'
@@ -41,10 +50,10 @@ test('toy-town は遠くから引き返すと同じ街に戻る', () => {
 
 test('toy-town でカフェの壁に当たったボールが跳ね返って止まる', () => {
   const town = new Town()
-  const player = new Vector2(-5.56, -3.8)
+  const player = new Vector2(-4.66, -5.14)
   town.rebase(player, player.clone())
   const ball = town.balls.find((b) => b.enabled)!
-  ball.reset(-5.56, -4.6)
+  ball.reset(-4.66, -5.94)
   ball.update(1 / 60, town, player)
   expect(ball.velocity.y).toBeLessThan(0)
   expect(ball.height).toBeGreaterThan(0)
@@ -63,7 +72,7 @@ test('toy-town のジャンプは着地まで連続で出せず、低いベン�
   town.rebase(p, p.clone())
   const cues: string[] = []
   player.play = (cue) => cues.push(cue)
-  p.set(6.25, -10.69)
+  p.set(7.98, -11.26)
   player.jump()
   for (let i = 0; i < 70; i++) {
     if (i === 12) player.jump()
@@ -78,7 +87,7 @@ test('toy-town のジャンプは着地まで連続で出せず、低いベン�
 
 test('toy-town ではマットを離れるまで再び跳ねず、標識は揺れて元に戻る', () => {
   const town = new Town()
-  const p = new Vector2(-2.9, 2.74)
+  const p = new Vector2(6.325, 6.8)
   town.rebase(p, p.clone())
   town.update(p, 0, 1 / 60, false)
   expect(town.launch).toBe(true)
@@ -86,10 +95,9 @@ test('toy-town ではマットを離れるまで再び跳ねず、標識は揺�
   town.update(p, 2, 1 / 60, false)
   town.update(p, 0, 1 / 60, false)
   expect(town.launch).toBe(false)
-  const sign = town.blocks
-    .find((b) => b.first)!
-    .toys.find((t) => t.kind === 'sign')!
-  p.set(-2.08, -2.64)
+  const block = town.blocks.find((b) => b.toys.some((t) => t.kind === 'sign'))!
+  const sign = block.toys.find((t) => t.kind === 'sign')!
+  p.set(block.x + sign.x + 0.5, block.z + sign.z)
   town.update(p, 0, 1 / 60, false)
   expect(sign.angle).toBeGreaterThan(0)
   p.set(0, 0)
@@ -115,30 +123,74 @@ test('toy-town の犬と鳥は動きを減らすとその場で止まる', () =>
   }
 })
 
-test('toy-town は境界で道と両岸の位置がつながる', () => {
-  let error = 0
-  for (let x = -10; x <= 10; x++)
-    for (let z = -8; z <= 8; z++) {
-      const b = layout(x, z)
-      const east = layout(x + 1, z),
-        south = layout(x, z + 1)
-      const delta = Math.abs(
-        b.lanes[0].points.at(-1)!.z - east.lanes[0].points[0].z,
-      )
-      error = Math.max(error, delta)
-      if (b.canal) {
-        for (const k of [1, 2])
-          error = Math.max(
-            error,
-            Math.abs(b.lanes[k].points.at(-1)!.x - south.lanes[k].points[0].x),
-          )
-      } else
-        error = Math.max(
-          error,
-          Math.abs(b.lanes[2].points[0].x - south.lanes[1].points[0].x),
+test('toy-town の間口は道に沿い、建物と備品は車道にはみ出さない', () => {
+  let wrong = 0
+  for (let i = -8; i <= 8; i++)
+    for (let j = -6; j <= 6; j++) {
+      const area = generate(i, j)
+      for (const house of area.houses) {
+        const lot = area.lots.find((l) =>
+          house.poly.every((p) => contains(l.poly, p)),
         )
+        if (!lot) {
+          wrong++
+          continue
+        }
+        const side = basis(lot.front[0], lot.front[1])
+        if (Math.abs(dot(delta(house.p, house.front), side.u)) > 0.0001) wrong++
+      }
+      for (const o of area.items)
+        for (const road of area.roads) {
+          const f = basis(road.a, road.b)
+          const u = Math.max(0, Math.min(f.len, dot(delta(road.a, o.p), f.u)))
+          if (
+            length(f.at(u, 0), o.p) <
+            road.w / 2 + (o.kind === 'tree' ? 0.21 : o.r) - 0.001
+          )
+            wrong++
+        }
     }
-  expect(error).toBeLessThan(0.00001)
+  expect(wrong).toBe(0)
+})
+
+test('toy-town は路地を含めて道がつながり、作る順番で配置が変わらない', () => {
+  const graph = new Map<string, Set<string>>()
+  const connect = (x: string, y: string) => {
+    const links = graph.get(x) ?? new Set<string>()
+    links.add(y)
+    graph.set(x, links)
+  }
+  const names = new Map<string, string>()
+  for (let i = -6; i <= 6; i++)
+    for (let j = -5; j <= 5; j++) {
+      const b = generate(i, j)
+      names.set(`${i},${j}`, JSON.stringify(b))
+      for (const road of b.roads) {
+        const a = JSON.stringify(road.a),
+          z = JSON.stringify(road.b)
+        connect(a, z)
+        connect(z, a)
+        if (road.rank === 'lane') {
+          for (const [end, row] of [
+            [a, j],
+            [z, j + 1],
+          ] as const) {
+            const start = JSON.stringify(node(i, row))
+            connect(end, start)
+            connect(start, end)
+          }
+        }
+      }
+    }
+  const reached = new Set([JSON.stringify(node(0, 0))])
+  for (const id of reached)
+    for (const other of graph.get(id)!) reached.add(other)
+  expect(reached.size).toBe(graph.size)
+  let changes = 0
+  for (let j = 5; j >= -5; j--)
+    for (let i = 6; i >= -6; i--)
+      if (JSON.stringify(generate(i, j)) !== names.get(`${i},${j}`)) changes++
+  expect(changes).toBe(0)
 })
 
 test('toy-town は隣り合う地区をまたいでも同じ家や遊び道具を近くに並べない', () => {
@@ -160,12 +212,47 @@ test('toy-town は隣り合う地区をまたいでも同じ家や遊び道具�
       if (b.ball) check('ball', x + b.xBall, z + b.zBall, 100)
       if (b.animal?.dog)
         check('dog', x + b.animal.homeX, z + b.animal.homeZ, 60)
-      if (b.showFeature)
-        check(b.kind, x + b.px, z + b.pz, b.kind === 'tower' ? 220 : 60)
+      for (const p of b.parks) check(p.kind, x + p.px, z + p.pz, 60)
       for (const h of b.houses) {
-        const key = `house-${h.form}-${h.roof}`
-        check(key, x + h.x, z + h.z, 24)
-        check(`${key}-${h.trim}`, x + h.x, z + h.z, 90)
+        const key = [
+          h.cafe
+            ? 'cafe'
+            : h.quaySide
+              ? 'quay'
+              : h.marketFront
+                ? 'market'
+                : 'house',
+          h.form,
+          h.roof,
+        ].join('-')
+        check(key, x + h.p.x, z + h.p.z, 24)
+        check(`${key}-${h.trim}`, x + h.p.x, z + h.p.z, 90)
       }
     }
+})
+
+test('toy-town は押した長さで跳ぶ高さが変わり、着地直前と縁から落ちた直後の入力を拾う', () => {
+  const leap = (hold: number) => {
+    const w = new Walker()
+    w.jump()
+    let peak = 0
+    for (let i = 0; i < 70; i++) {
+      if (i === hold) w.release()
+      w.fall(1 / 60, 0)
+      peak = Math.max(peak, w.height)
+    }
+    return peak
+  }
+  expect(leap(2)).toBeLessThan(leap(22))
+  const w = new Walker()
+  w.height = 0.9
+  w.fall(0.03, 0)
+  w.jump()
+  expect(w.rise).toBeGreaterThan(0)
+  w.height = 0.11
+  w.rise = -4
+  w.jump()
+  expect(w.rise).toBeLessThan(0)
+  for (let i = 0; i < 4; i++) w.fall(1 / 60, 0)
+  expect(w.rise).toBeGreaterThan(0)
 })

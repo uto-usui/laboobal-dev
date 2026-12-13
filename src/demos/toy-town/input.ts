@@ -8,6 +8,7 @@ export function controls(
   canvas: HTMLCanvasElement,
   unlock: () => void,
   jump: () => void,
+  releaseJump: () => void,
 ) {
   touchGate(canvas)
   const keys = new Set<string>()
@@ -23,6 +24,7 @@ export function controls(
   }
   function reset() {
     keys.clear()
+    releaseJump()
     release()
   }
   onRunningChange((running) => {
@@ -54,13 +56,17 @@ export function controls(
   jumpButton.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return
     e.preventDefault()
+    jumpButton.setPointerCapture(e.pointerId)
     unlock()
     jump()
   })
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'])
+    jumpButton.addEventListener(type, releaseJump)
   jumpButton.addEventListener('click', (e) => {
     if (!e.detail) {
       unlock()
       jump()
+      releaseJump()
     }
     canvas.focus({ preventScroll: true })
   })
@@ -85,7 +91,10 @@ export function controls(
     if (!e.repeat) unlock()
     keys.add(code)
   })
-  window.addEventListener('keyup', (e) => keys.delete(keyCode(e)))
+  window.addEventListener('keyup', (e) => {
+    if (e.code === 'Space' || e.key === ' ') releaseJump()
+    keys.delete(keyCode(e))
+  })
   const held = (arrow: string, key: string) =>
     Number(keys.has(`Arrow${arrow}`) || keys.has(`Key${key}`))
   const direction = new Vector2()
