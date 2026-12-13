@@ -7,6 +7,7 @@ import {
   height,
   inside,
   islands,
+  nearestIsland,
   ramps,
   run,
   westStair,
@@ -14,7 +15,7 @@ import {
 import type { Walker, Obstacle } from './movement'
 import { boardingDoors, ride } from './exchange'
 import { service } from './traffic'
-import { clothing } from './cloth'
+import { clothing, walker } from './cloth'
 import { piece } from './people'
 
 type Point = [x: number, z: number, y?: number]
@@ -28,6 +29,7 @@ interface Passenger {
   phase: number
   direction: number
   speed: number
+  offset?: number
   phone: boolean
   stop?: { track: number; exchange: ReturnType<typeof ride> }
 }
@@ -441,13 +443,8 @@ export function crowd(scene: T.Scene, waiting: Obstacle[]) {
     })
     return { z, pair }
   })
-  return (
-    dt: number,
-    time: number,
-    player: Walker,
-    camera: T.PerspectiveCamera,
-    lower: boolean,
-  ) => {
+  return (dt: number, time: number, player: Walker, lower: boolean) => {
+    walker.set(player.x, player.y, player.z)
     shapes.start()
     waiting.length = 0
     const timetable = Array.from({ length: 6 }, (_, i) => service(i + 1, time))
@@ -469,42 +466,47 @@ export function crowd(scene: T.Scene, waiting: Obstacle[]) {
         continue
       if (player.y === 0 && p.y === height) continue
       let { x, z } = p
+      const dx = Math.cos(p.direction),
+        dz = -Math.sin(p.direction)
       const distance = Math.hypot(player.x - x, player.z - z, player.y - p.y)
-      if (!p.stop && p.speed && distance < 1.45 && x > -26) {
-        const off = clamp((1.45 - distance) * 0.9, 0, 0.84)
-        const dx = Math.cos(p.direction),
-          dz = -Math.sin(p.direction)
-        const k = (x - player.x) * dx + (z - player.z) * dz > 0 ? off : -off
-        const nx = x + dx * k,
-          nz = z + dz * k
-        const onLevel = p.y === height || p.y === 0
+      const edge = Math.abs(z - nearestIsland(z))
+      // 車内と扉では乗降の経路を守る。ホームに出たら、荷物の幅も含めて片側へよける。
+      const free = p.y > 0 || edge < halfWidth - 0.46
+      let target = 0
+      if (free && p.speed && distance < 1.9 && (p.y !== height || x > -26)) {
+        const side = (x - player.x) * dx + (z - player.z) * dz
+        const sign =
+          Math.abs(p.offset ?? 0) > 0.13
+            ? Math.sign(p.offset!)
+            : side >= 0
+              ? 1
+              : -1
+        const approach = clamp((1.9 - distance) / 1.13, 0, 1)
+        const offset = sign * clamp(0.9 - side * sign, 0, 1.04) * approach
+        const nx = x + dx * offset,
+          nz = z + dz * offset
         const ramp = ramps.find(
           (r) =>
             Math.abs(z - r.z) < r.width / 2 &&
             Math.abs(x - (r.top + (r.sign * run) / 2)) < run / 2,
         )
         if (
-          (onLevel || (ramp && Math.abs(nz - ramp.z) < 1.6)) &&
-          Math.abs(nz) < 19 + halfWidth - 0.55 &&
+          (p.y === height ||
+            p.y === 0 ||
+            (ramp && Math.abs(nz - ramp.z) < 1.6)) &&
+          (p.y !== 0 || Math.abs(nz - nearestIsland(z)) < halfWidth - 0.45) &&
           !blocks.some(
             (b) =>
               inside(b, nx, nz, 0.35) &&
               b.bottom <= p.y &&
               b.bottom + b.h > p.y,
           )
-        ) {
-          x = nx
-          z = nz
-        }
+        )
+          target = offset
       }
-      if (
-        Math.hypot(
-          camera.position.x - x,
-          camera.position.y - p.y - 1.2,
-          camera.position.z - z,
-        ) < 1.55
-      )
-        continue
+      p.offset = free && dt ? damp(p.offset ?? 0, target, 12, dt) : target
+      x += dx * p.offset
+      z += dz * p.offset
       shapes.draw(p, i, time, x, z)
     }
     shapes.finish()

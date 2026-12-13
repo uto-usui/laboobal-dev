@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { sunUniforms } from './render'
 import { surface } from './surface'
 import { height } from './layout'
 import facesUrl from './people/faces.webp?url'
@@ -11,7 +12,7 @@ faces.colorSpace = T.SRGBColorSpace
 faces.flipY = false
 
 const varyings = /* glsl */ `
-  varying vec3 localPoint;
+  varying vec3 localPoint, worldPoint;
   varying vec2 coord;
   varying vec4 fabric;
   ${Object.entries(kinds)
@@ -138,6 +139,45 @@ const dress = /* glsl */ `
   fabric=vec4(kind,rough,portrait,look);
 `
 
+// カメラから主人公を見た範囲だけを抜く。薄い部分でも前後の部品を描画順に依存させない。
+const sight = /* glsl */ `
+  #ifdef USE_INSTANCING
+    vec3 ray=worldPoint-cameraPosition;
+    vec3 target=walker+vec3(0.,.91,0.)-cameraPosition;
+    float t=dot(ray.xz,target.xz)/max(.001,dot(target.xz,target.xz));
+    vec3 delta=(ray-target*t)/max(.08,t);
+    float radius=length(vec2(length(delta.xz),max(0.,abs(delta.y)-.59)));
+    float cover=(1.-smoothstep(.29,.66,radius))*(1.-smoothstep(.76,1.,t));
+    float noise=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+    if(noise<max(cover*.93,1.-smoothstep(.16,.64,length(ray)))) discard;
+  #endif
+`
+
+const sunlight = /* glsl */ `
+  float lit(vec3 p){
+    vec3 q=(sunMatrix*vec4(p,1.)).xyz*.5+.5;
+    float light=0.;
+    for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){
+      light+=step(q.z-.00059,texture2D(sunShadow,q.xy+vec2(float(i)/3072.,float(j)/2048.)).r);
+    }
+    return light/9.;
+  }
+`
+
+const exposure = /* glsl */ `
+  if(worldPoint.y<5.){
+    vec3 N=inverseTransformDirection(normal,viewMatrix);
+    float direct=lit(worldPoint+N*.045);
+    // 低い西日で自身の影が東へ伸びるため、足元から少し西側で照り返しを拾う。
+    float floorLight=lit(vec3(worldPoint.x-.56,.078,worldPoint.z));
+    float incidence=max(0.,dot(N,normalize(vec3(-1.,.17,.14))));
+    vec3 amber=vec3(1.,.65,.34);
+    outgoingLight*=.72+amber*(floorLight*.91+direct*.28);
+    outgoingLight+=diffuseColor.rgb*amber*direct*(incidence*2.37+.09);
+  }
+  #include <opaque_fragment>
+`
+
 const texture = /* glsl */ `
   #include <color_fragment>
   float kind=round(fabric.x);
@@ -199,20 +239,35 @@ const texture = /* glsl */ `
   }
 `
 
+export const walker = new T.Vector3()
+
 export function clothing() {
   const mat = new T.MeshStandardMaterial({ vertexColors: true })
   mat.onBeforeCompile = (program) => {
+    Object.assign(program.uniforms, sunUniforms, { walker: { value: walker } })
     program.uniforms.weave = { value: weave }
     program.uniforms.portraits = { value: faces }
     program.vertexShader =
       varyings +
       'attribute vec3 detail;\n' +
-      program.vertexShader.replace('#include <begin_vertex>', dress)
+      program.vertexShader.replace('#include <begin_vertex>', dress).replace(
+        '#include <project_vertex>',
+        `
+        vec4 point=vec4(transformed,1.);
+        #ifdef USE_INSTANCING
+          point=instanceMatrix*point;
+        #endif
+        worldPoint=(modelMatrix*point).xyz;
+        #include <project_vertex>
+      `,
+      )
     program.fragmentShader =
       varyings +
-      'uniform sampler2D weave, portraits;\n' +
+      'uniform sampler2D weave, portraits, sunShadow; uniform mat4 sunMatrix; uniform vec3 walker;\n' +
+      sunlight +
       program.fragmentShader
-        .replace('#include <color_fragment>', texture)
+        .replace('#include <color_fragment>', sight + texture)
+        .replace('#include <opaque_fragment>', exposure)
         .replace(
           '#include <roughnessmap_fragment>',
           `

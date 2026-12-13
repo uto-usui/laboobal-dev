@@ -158,7 +158,7 @@ function start(renderer: T.WebGLRenderer) {
       )
     below.visible = lower
     const { passing, chime, door } = updateTrains(time, p, lower)
-    updateCrowd(reduced ? 0 : dt, time, p, camera, lower)
+    updateCrowd(reduced ? 0 : dt, time, p, lower)
     updateHud(
       p,
       -camera.rotation.y - Math.PI / 2,

@@ -64,6 +64,11 @@ function floorShade(upper: boolean) {
 
 export const feet = [new T.Vector3(), new T.Vector3()]
 
+export const sunUniforms = {
+  sunShadow: { value: null as T.DepthTexture | null },
+  sunMatrix: { value: new T.Matrix4() },
+}
+
 const hash = /* glsl */ `
 float grain(vec2 p) {
  vec3 p3 = fract(vec3(p.xyx)*.1031);
@@ -78,8 +83,7 @@ export function architecture() {
     uniforms: {
       feet: { value: feet },
       mirror: { value: null },
-      sunShadow: { value: null },
-      sunMatrix: { value: new T.Matrix4() },
+      ...sunUniforms,
       viewport: { value: new T.Vector2() },
       surfaceMap: { value: surface() },
       scuffMap: { value: scuffs() },
