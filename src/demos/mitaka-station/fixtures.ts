@@ -1,79 +1,11 @@
 import type { Box } from './boxes'
 import { blocks, halfLength, height, islands } from './layout'
 import type { Sign } from './signs'
+import { vending } from './vending'
 
 const alloy = 0xaeb2ae
 const enamel = 0xd1cdc1
 const rubber = 0x28292b
-
-function vending(box: Box, x: number, y: number, z: number) {
-  box(x, y + 0.92, z, 1.21, 1.84, 0.77, 0xdcdcd8, 0, 0, 'round')
-  box(x, y + 0.075, z, 1.15, 0.15, 0.8, rubber)
-  box(x, y + 0.42, z, 0.87, 0.21, 0.82, rubber)
-  box(x, y + 0.41, z, 0.78, 0.14, 0.83, 0x484b4e)
-  box(x, y + 1.35, z, 1.12, 0.8, 0.795, 0x99a4ab)
-  box(x + 0.44, y + 0.78, z, 0.19, 0.23, 0.9, 0x2c3136)
-  box(x + 0.44, y + 0.82, z, 0.13, 0.02, 0.92, 0x79dbbe)
-  box(x - 0.17, y + 0.77, z, 0.68, 0.21, 0.79, 0x356474)
-  for (const s of [-1, 1]) {
-    box(x, y + 1.768, z + s * 0.415, 1.1, 0.022, 0.087, 0xfffbed)
-    for (const k of [-1, 1])
-      box(x + k * 0.553, y + 1.36, z + s * 0.426, 0.034, 0.83, 0.144, alloy)
-  }
-  const labels = [0x4188aa, 0x699443, 0xc0472e, 0x9b7640, 0x235082, 0xecebdc]
-  for (let j = 0; j < 3; j++) {
-    const h = y + 1.06 + 0.26 * j
-    box(x, h - 0.09, z, 1.12, 0.072, 0.86, alloy)
-    for (let i = 0; i < 10; i++) {
-      const at = x - 0.47 + i * 0.104
-      for (const s of [-1, 1]) {
-        const face = z + s * 0.429
-        const color = labels[(j * 3 + Math.floor(i / 2)) % 6]
-        const bottle = (i + j) % 3 !== 0
-        box(
-          at,
-          h + 0.008,
-          face,
-          0.065,
-          bottle ? 0.155 : 0.127,
-          0.065,
-          bottle ? 0xc7d4d4 : alloy,
-          0,
-          0,
-          'post',
-        )
-        box(at, h + 0.008, face, 0.068, 0.085, 0.068, color, 0, 0, 'post')
-        box(at, h + 0.021, face + s * 0.033, 0.036, 0.022, 0.006, 0xe5ddbf)
-        if (bottle)
-          box(
-            at,
-            h + 0.099,
-            face,
-            0.036,
-            0.034,
-            0.036,
-            i % 2 ? 0xece9d8 : color,
-            0,
-            0,
-            'post',
-          )
-        box(
-          at,
-          h - 0.095,
-          z + s * 0.439,
-          0.047,
-          0.024,
-          0.015,
-          0x356174,
-          0,
-          0,
-          'round',
-        )
-        box(at, h - 0.092, z + s * 0.45, 0.022, 0.006, 0.003, 0x5cffe9)
-      }
-    }
-  }
-}
 
 function bench(box: Box, x: number, z: number) {
   for (const side of [-1, 1]) {
@@ -145,9 +77,10 @@ function bench(box: Box, x: number, z: number) {
 }
 
 export function fixtures(box: Box, sign: Sign) {
-  for (const { x, z, kind, bottom } of blocks) {
+  for (const b of blocks) {
+    const { x, z, kind, bottom } = b
     if (kind === 'bench') bench(box, x, z)
-    if (kind === 'drinks') vending(box, x, bottom, z)
+    if (kind === 'drinks') vending(box, b)
     if (kind === 'column' && bottom === 0) {
       box(x, 0.45, z, 0.52, 0.9, 0.61, 0x947b68, 0, 0, 'post')
       for (const side of [-1, 1]) {

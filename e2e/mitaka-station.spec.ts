@@ -379,3 +379,24 @@ test('mitaka-station の東西の階段で靴底を踏面の中央に置く', ()
       expect(error).toBeLessThan(0.001)
     }
 })
+
+test('mitaka-station の改札から化粧室へ抜けられ、自販機と回収箱の前で止まる', () => {
+  const entry = { x: -23, y: height, z: -5 }
+  move(entry, 0, -20)
+  expect(entry.z).toBeLessThan(-20)
+  expect(entry.z).toBeGreaterThan(-20.6)
+  const machines = blocks.filter(
+    (b) => b.kind === 'drinks' && b.bottom === height,
+  )
+  expect(machines).toHaveLength(2)
+  for (const machine of machines) {
+    const sign = Math.sign(machine.z)
+    for (const x of [machine.x, machine.x - machine.w / 2 + 0.14]) {
+      const p = { x, y: height, z: machine.z - 1.89 * sign }
+      move(p, 0, 3 * sign)
+      const gap = (machine.z - p.z) * sign - machine.d / 2
+      expect(gap).toBeGreaterThanOrEqual(radius - 0.001)
+      expect(gap).toBeLessThan(radius + 0.061)
+    }
+  }
+})

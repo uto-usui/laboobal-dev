@@ -64,3 +64,7 @@ WASD か矢印キーで歩き、Shift を押しながら走る。ドラッグで
 - 北側の通路にある出口と化粧室の案内: https://www.youtube.com/watch?v=J3cT56uzwEw&t=1391s
 - 精算機からそば店、化粧室、主改札への見通し: https://www.youtube.com/watch?v=pRcjWGZAD_8&t=1246s
 - 化粧室とそば店の入口: https://ekimen.seesaa.net/article/464027906.html
+- 体格の基準に使った産総研の人体寸法データベース（1997–98年）: https://www.airc.aist.go.jp/dhrt/97-98_Statistics.pdf
+- 化粧室の手前にある自販機: https://www.youtube.com/watch?v=pRcjWGZAD_8&t=1247s
+- 主改札の南側にある自販機と回収箱: https://www.youtube.com/watch?v=J3cT56uzwEw&t=1475s
+- 1・2番線の自販機の正面: https://www.youtube.com/watch?v=pRcjWGZAD_8&t=983s

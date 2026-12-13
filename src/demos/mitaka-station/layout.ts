@@ -76,13 +76,11 @@ for (const side of [-1, 1]) {
   block('shop', 13, 10.5 * side, 11, 9)
   block('column', -11, 9.5 * side, 0.8, 0.8)
 }
-block('drinks', -18, -24.2, 1.22, 0.91, height, 1.84)
-block('drinks', -16.7, -24.2, 1.22, 0.91, height, 1.84)
-block('bins', -15.23, -24.24, 1.38, 0.61, height, 1.08)
+block('drinks', -20.9, -19.4, 1.22, 0.91, height, 1.84)
+// 南は機体の右側の回収箱を含む。正面から見て右が西になる。
+block('drinks', -17.21, 24.2, 1.64, 0.91, height, 1.84)
 block('fire', -11.62, -9.5, 0.43, 0.42, height, 1.58)
 block('fire', -11.62, 9.5, 0.43, 0.42, height, 1.58)
-block('drinks', 20.28, 24.24, 1.22, 0.91, height, 1.84)
-block('bins', 18.81, 24.24, 1.38, 0.61, height, 1.08)
 block('upper', 11.24, -3.93, 9.52, 3.45)
 block('wall', 0, -25, 4, 0.4)
 block('amenity', -24.7, -22.8, 6, 4.4)
