@@ -38,9 +38,17 @@ export function drawBlock(
     if (Math.abs(b.x + t.x - p.x) < 23 && Math.abs(b.z + t.z - p.y) < 24)
       tree(m, b, t)
   }
-  for (const item of b.items) landmark(m, item, b.x + item.p.x, b.z + item.p.z)
+  for (const item of b.items) {
+    m.detailLayer(
+      item.kind === 'lamp' || item.kind === 'post' || item.kind === 'bollard',
+    )
+    landmark(m, item, b.x + item.p.x, b.z + item.p.z)
+  }
+  m.detailLayer(false)
   for (const area of b.parks) park(m, b, area)
+  m.detailLayer(true)
   for (const toy of b.toys) drawToy(m, b, toy)
   drawNeighbor(m, b, time, reduced)
   drawResidents(m, b)
+  m.detailLayer(false)
 }

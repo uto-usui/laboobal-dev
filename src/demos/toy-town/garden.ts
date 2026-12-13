@@ -10,6 +10,7 @@ export function tree(m: Models, b: Block, t: Tree) {
   const length = t.kind === 1 ? height * 0.8 : t.kind === 0 ? 2.63 : 1.68
   m.at(x, 0, z)
   m.contact(0, 0, 1.96, 1.64, 0.025)
+  m.detailLayer(true)
   m.place(
     'tube',
     0x915c40,
@@ -20,6 +21,7 @@ export function tree(m: Models, b: Block, t: Tree) {
     height - length / 2,
     0.33,
   )
+  m.detailLayer(false)
   m.place(
     'leaf',
     [0x6eb764, 0x318867, 0x419774][t.kind],

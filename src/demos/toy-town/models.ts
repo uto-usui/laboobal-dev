@@ -95,6 +95,11 @@ export function models(scene: T.Scene, hero = false) {
     depthWrite: false,
   })
   const batches = new Map<Shape, T.InstancedMesh>()
+  const foreground = new Map<Shape, T.InstancedMesh>()
+  let details = false
+  function detailLayer(enabled: boolean) {
+    details = enabled
+  }
   for (const [name, geometry] of Object.entries(shapes)) {
     const shadow = name === 'shade'
     if (hero && !['shade', 'tube', 'box', 'egg'].includes(name)) continue
@@ -132,6 +137,27 @@ export function models(scene: T.Scene, hero = false) {
       outlines.set(name as Shape, outline)
     }
   }
+  // 街灯や住人をシルエットの後に描けば、重なる位置は本来の奥行きで決まる。
+  // 部品の形と材質は通常の描画と共有し、使った形ごとに一つだけ持つ。
+  function detailBatch(shape: Shape) {
+    let mesh = foreground.get(shape)
+    if (!mesh) {
+      const source = batches.get(shape)!
+      mesh = new T.InstancedMesh(
+        source.geometry,
+        source.material,
+        source.instanceMatrix.count,
+      )
+      mesh.frustumCulled = false
+      mesh.castShadow = mesh.receiveShadow = true
+      mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
+      mesh.count = 0
+      mesh.renderOrder = 3
+      foreground.set(shape, mesh)
+      scene.add(mesh)
+    }
+    return mesh
+  }
   const part = new T.Object3D()
   const tint = new T.Color()
   const root = new T.Matrix4()
@@ -160,7 +186,8 @@ export function models(scene: T.Scene, hero = false) {
     ry = 0,
     rz = 0,
   ) {
-    const mesh = batches.get(shape)!
+    const mesh =
+      details && shape !== 'shade' ? detailBatch(shape) : batches.get(shape)!
     const index = mesh.count++
     part.position.set(x, y, z)
     part.scale.set(w, h, d)
@@ -252,7 +279,9 @@ export function models(scene: T.Scene, hero = false) {
   }
   function start() {
     used = 0
+    details = false
     for (const mesh of batches.values()) mesh.count = 0
+    for (const mesh of foreground.values()) mesh.count = 0
   }
   function finish() {
     for (const [name, mesh] of outlines) mesh.count = batches.get(name)!.count
@@ -264,18 +293,21 @@ export function models(scene: T.Scene, hero = false) {
         attr.addUpdateRange(0, used * 3)
         attr.needsUpdate = true
       }
-    for (const mesh of batches.values()) {
-      if (!mesh.count) continue
-      if (mesh.count > mesh.instanceMatrix.count)
-        throw new Error('Too many town parts')
-      for (const attribute of [mesh.instanceMatrix, mesh.instanceColor!]) {
-        attribute.clearUpdateRanges()
-        attribute.addUpdateRange(0, mesh.count * attribute.itemSize)
-        attribute.needsUpdate = true
-      }
+    for (const mesh of batches.values()) upload(mesh)
+    for (const mesh of foreground.values()) upload(mesh)
+  }
+  function upload(mesh: T.InstancedMesh) {
+    if (!mesh.count) return
+    if (mesh.count > mesh.instanceMatrix.count)
+      throw new Error('Too many town parts')
+    for (const attribute of [mesh.instanceMatrix, mesh.instanceColor!]) {
+      attribute.clearUpdateRanges()
+      attribute.addUpdateRange(0, mesh.count * attribute.itemSize)
+      attribute.needsUpdate = true
     }
   }
   return {
+    detailLayer,
     frame,
     lift,
     skirt,

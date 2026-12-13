@@ -232,7 +232,11 @@ export function generate(i: number, j: number): Plan {
       const sign = s ? 1 : -1
       for (let y = 6.5; y < f.len - 5; y += 6.5)
         item('bollard', f.at(y, sign * 4.64), 0.18)
-      if (s === mod(j, 2)) item('lamp', f.at(3.69, sign * 3.99), 0.21)
+      if (s === mod(j, 2)) {
+        // 手前の岸では橋を渡る人の頭に灯りが重ならないよう、川沿いに引く。
+        const westBridge = !s && mod(j, 3) !== 1
+        item('lamp', f.at(westBridge ? 6.42 : 3.69, sign * 3.99), 0.21)
+      }
       if (s !== mod(j, 2)) item('lamp', f.at(f.len - 3.32, sign * 4.05), 0.21)
       item('tree', f.at(s ? 6.68 : f.len - 6.79, sign * 2.86), 0.52)
       if (s === mod(j, 2))
