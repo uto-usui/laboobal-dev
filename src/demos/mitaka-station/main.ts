@@ -11,7 +11,7 @@ import { hud } from './hud'
 import { follow } from './camera'
 import { beltShift, beltSpeed, height, ramps } from './layout'
 import { move, type Walker, type Obstacle } from './movement'
-import { actors } from './people/actor'
+import { actors, type ActorFactory } from './people/actor'
 import { loadStationPassengers as loadPassenger } from './people/station-passengers'
 import { feet, lighting } from './render'
 import { station } from './station'
@@ -66,8 +66,6 @@ async function start(
     pitch = 0.12,
     vx = 0,
     vz = 0
-  // 人物の転送中にも初期位置の駅を描く。時計と移動は操作できるようになってから始める。
-  let started = false
   onResize(stage, ({ width, height }) => {
     if (!width || !height) return
     camera.aspect = width / height
@@ -77,31 +75,22 @@ async function start(
       Math.min(pixelRatio(), Math.sqrt(maxPixels / (width * height))),
     )
     renderer.setSize(width, height, false)
-    if (!started) {
-      updateCamera(p, yaw, pitch, 0, true)
-      below.visible = !software
-      updateTrains(0, p, below.visible)
-      render(true)
-    }
     dirty = true
   })
-  const library = await ready
-  if (!library) return
-  started = true
   let time = 0
   autoplayLoop((dt) => {
     time += dt
     updateBelts(time)
   })
   const waiting: Obstacle[] = []
-  const create = actors(library, material, software)
-  const updateCrowd = crowd(scene, waiting, camera, create)
+  let updateCrowd: ReturnType<typeof crowd> | undefined
+  let player: ReturnType<ActorFactory> | undefined
+  // まだ姿がない間も移動方向とカメラを更新する。靴の影は人物を追加してから描く。
+  let heading = Math.PI / 2 - yaw
+  for (const foot of feet) foot.set(0, -100, 0)
   const updateHud = hud(stage, () => {
     dirty = true
   })
-  const player = create()
-  scene.add(player.root)
-  player.root.rotation.y = Math.PI / 2 - 0.065
   let reduced = false
   const keys = new Set<string>()
   let drag: PointerEvent | undefined
@@ -166,23 +155,19 @@ async function start(
     if (Math.hypot(vx, vz) > 0.001) move(p, vx * dt, vz * dt, waiting)
     const travel = Math.hypot(p.x - x, p.z - z)
     if (!reduced && p.ramp?.belt) move(p, -p.ramp.sign * beltSpeed * dt, 0)
-    const actor = player.root
     if (travel > 0.0001) {
-      const turn = Math.atan2(p.x - x, p.z - z) - actor.rotation.y
-      actor.rotation.y += damp(
-        0,
-        Math.atan2(Math.sin(turn), Math.cos(turn)),
-        18,
-        dt,
-      )
+      const turn = Math.atan2(p.x - x, p.z - z) - heading
+      heading += damp(0, Math.atan2(Math.sin(turn), Math.cos(turn)), 18, dt)
     }
     const distance = updateCamera(p, yaw, pitch, dt, reduced)
     const footing = p.ramp?.belt
       ? { ...p.ramp, shift: beltShift(time) }
       : p.ramp
-    player.update(p.x, p.y, p.z, actor.rotation.y, dt, footing, travel)
-    player.show(distance, clamp((distance - 0.42) / 1.14, 0, 1))
-    player.feet.forEach((foot, i) => foot.getWorldPosition(feet[i]))
+    if (player) {
+      player.update(p.x, p.y, p.z, heading, dt, footing, travel)
+      player.show(distance, clamp((distance - 0.42) / 1.14, 0, 1))
+      player.feet.forEach((foot, i) => foot.getWorldPosition(feet[i]))
+    }
     // 3階で開口から離れたとき、足元のホームや車両は床に隠れている。
     const lower =
       !software ||
@@ -193,7 +178,7 @@ async function start(
       )
     below.visible = lower
     const { passing, chime, door } = updateTrains(time, p, lower)
-    updateCrowd(
+    updateCrowd?.(
       reduced ? 0 : dt,
       time,
       p,
@@ -214,4 +199,12 @@ async function start(
     render(reduced)
     dirty = false
   })
+
+  const library = await ready
+  if (!library) return
+  const create = actors(library, material, software)
+  updateCrowd = crowd(scene, waiting, camera, create)
+  player = create()
+  scene.add(player.root)
+  dirty = true
 }

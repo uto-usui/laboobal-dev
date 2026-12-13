@@ -47,8 +47,9 @@
   }
   .loading {
     position: absolute;
-    left: var(--inset);
+    right: var(--inset);
     bottom: var(--inset);
+    pointer-events: none;
     margin: 0;
     padding: 0.55em 1em;
     background: #102024d9;
@@ -56,11 +57,8 @@
     color: #fff;
     text-align: center;
     font:
-      14px system-ui,
+      clamp(11px, 1.2cqw, 14px) system-ui,
       sans-serif;
-  }
-  .loading ~ .hud {
-    visibility: hidden;
   }
   .view {
     display: block;
