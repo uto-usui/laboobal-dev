@@ -4,6 +4,7 @@ import { patinaGLSL, residue, trafficWear } from './patina'
 import { captureSurroundings, reflection, sunDepth } from './reflection'
 import { probeOrigin, probeSize } from './irradiance'
 import { scuffs, surface, surfaceGLSL } from './surface'
+import { meter, lensGLSL } from './lens'
 import { blocks, height, ramps, run } from './layout'
 
 // 柱や壁からの距離は不変なので、床の陰を上から一度だけ描いておく。
@@ -420,7 +421,14 @@ export function lighting(
     type,
     depthTexture: new T.DepthTexture(1, 1),
   })
-  const bloom = new T.WebGLRenderTarget(1, 1, { type, depthBuffer: false })
+  const bloom = new T.WebGLRenderTarget(1, 1, {
+    type,
+    depthBuffer: false,
+    generateMipmaps: true,
+    minFilter: T.LinearMipmapLinearFilter,
+  })
+  const measure = meter(renderer, frame.texture, type)
+  const exposure: { value: T.Texture | null } = { value: null }
   const texel = new T.Vector2()
   const previous = new T.Matrix4()
   const current = new T.Matrix4()
@@ -432,6 +440,7 @@ export function lighting(
       new T.ShaderMaterial({
         uniforms: {
           picture: { value: frame.texture },
+          exposure,
           glow: { value: bloom.texture },
           depthMap: { value: frame.depthTexture },
           texel: { value: texel },
@@ -454,7 +463,9 @@ export function lighting(
       vec3 result=vec3(0.);
       for(int i=0;i<4;i++){
         vec2 offset=vec2(float(i%2),float(i/2))-.5;
-        result+=max(vec3(0.),texture2D(picture,vUv+offset*2.*texel).rgb-.65);
+        vec3 light=texture2D(picture,vUv+offset*2.*texel).rgb;
+        float l=dot(light,vec3(.2126,.7152,.0722));
+        result+=light*smoothstep(.71,1.56,l)*.73;
       }
       gl_FragColor=vec4(result*.25,1.);
     }`)
@@ -463,6 +474,7 @@ export function lighting(
     float depthAt(vec2 uv){
       return .045/(1.-texture2D(depthMap,uv).r*(1.-.045/365.));
     }
+    ${lensGLSL}
     float occlusion(float distanceToEye){
       float amount=0.;
       float r=clamp(62./distanceToEye,2.,28.);
@@ -483,23 +495,18 @@ export function lighting(
       vec3 e=texture2D(picture,vUv-vec2(.55,-.55)*texel).rgb;
       c=mix(c,.25*(a+b+d+e),.6*smoothstep(.04,.38,length(a-b)+length(d-e)));
       vec3 bloom=vec3(0.);
-      for(int i=0;i<8;i++){
-        float a=6.283185*float(i)/8.;
+      for(int i=0;i<4;i++){
+        float a=1.570796*float(i)+.785398;
         vec2 v=vec2(sin(a),cos(a))*texel;
-        bloom+=texture2D(glow,vUv+v*4.).rgb+.5*texture2D(glow,vUv+v*10.).rgb;
+        bloom+=textureLod(glow,vUv+v*3.,.7).rgb+
+          .66*textureLod(glow,vUv+v*10.,1.8).rgb+
+          .42*textureLod(glow,vUv+v*24.,3.25).rgb;
       }
       float dist=depthAt(vUv);
       // 前の視点に投影した位置の差を使う。文字を追えるように、にじみは数画素に留める。
       vec4 prev=previousFrame*vec4(vUv*2.-1.,texture2D(depthMap,vUv).r*2.-1.,1.);
       vec2 shift=clamp(.15*(prev.xy/max(.01,prev.w)+1.-vUv*2.),-4.*texel,4.*texel);
-      float coc=smoothstep(22.,113.,dist)*.96+1.65*(1.-smoothstep(.25,1.6,dist));
-      vec3 film=vec3(0.);
-      for(int i=0;i<4;i++){
-        float a=float(i)*1.5708+.65;
-        vec2 offset=vec2(sin(a),cos(a))*texel*coc+shift*(float(i)-1.5)*.42;
-        film+=texture2D(picture,vUv+offset).rgb;
-      }
-      c=mix(c,film*.25,.62);
+      c=focus(dist,shift,c);
       if(sunPosition.z>0.){
         vec2 toward=sunPosition.xy-vUv;
         float glow=0.;
@@ -510,15 +517,11 @@ export function lighting(
         c+=vec3(.98,.54,.21)*.011*glow*exp(-4.8*length(toward))*sunPosition.z;
       }
       c*=occlusion(dist);
-      c+=bloom*.012;
+      c+=bloom*vec3(.015,.013,.012);
       vec2 center=vUv-.5;
       float radial=dot(center,center);
       c.r+=.13*(texture2D(picture,vUv+texel*center*1.34).r-texture2D(picture,vUv).r);
-      c*=.91-.64*radial;
-      c=mix(vec3(dot(c,vec3(.21,.72,.07))),c,.91);
-      c=max(vec3(0.),c-.007);
-      c=(c*(2.12*c+.109))/(c*(2.25*c+.72)+.179);
-      c+=vec3(.002,.003,.006);
+      c=filmColor(c,radial);
       gl_FragColor=vec4(c,1.);
       #include <colorspace_fragment>
       gl_FragColor.rgb+=(grain(gl_FragCoord.xy)-.5)*.012;
@@ -553,6 +556,7 @@ export function lighting(
         ? Math.max(0, camera.matrixWorld.elements[8])
         : 0
     sunPosition.set(0.5 + sunPosition.x * 0.5, 0.5 + sunPosition.y * 0.5, light)
+    exposure.value = measure(reduced || software)
     renderer.setRenderTarget(bloom)
     renderer.render(extract.scene, extract.camera)
     renderer.setRenderTarget(null)
