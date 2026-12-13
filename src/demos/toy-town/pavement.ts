@@ -1,6 +1,7 @@
 import type { Models } from './models'
 import {
   basis,
+  contains,
   half,
   inset,
   length,
@@ -34,9 +35,13 @@ const roadY = -0.17
 const curb = 0xffe9c5
 
 // 歩道の角を二次曲線で落とす。角度の違う岸の道にも同じ処理を使う。
-function round(poly: Polygon, r: number) {
+function round(poly: Polygon, r: number, square?: boolean[]) {
   const out: Polygon = []
   for (let k = 0; k < poly.length; k++) {
+    if (square?.[k]) {
+      out.push(poly[k])
+      continue
+    }
     const p = poly[k],
       left = poly[(k + poly.length - 1) % poly.length],
       right = poly[(k + 1) % poly.length]
@@ -85,12 +90,25 @@ export function groundFor(areas: Plan[], originX: number, originZ: number) {
       if (!owns(mix(poly[0], poly[2], 0.5))) continue
       const garden = site.use === 'yard'
       const plaza = site.use === 'market'
-      if (garden || site.use === 'park' || site.use === 'play')
-        patch(
-          round(poly, garden ? 0.55 : 0.87),
-          garden ? 0xafd377 : 0xb5d581,
-          0.017,
+      if (garden) {
+        // 同じ街区の庭が接する頂点は、別の描画区画に分かれていても削らない。
+        // 向かいの間口がずれると頂点が辺の途中に来るため、辺上も含めて調べる。
+        const block = area.blocks.find((b) => b.id === site.block)!
+        const square = site.poly.map(
+          (p) =>
+            contains(block.poly, p, 0.0001) ||
+            area.lots.some(
+              (other) =>
+                other !== site &&
+                other.block === site.block &&
+                other.use === 'yard' &&
+                contains(other.poly, p),
+            ),
         )
+        patch(round(poly, 0.55, square), 0xafd377, 0.017)
+      } else if (site.use === 'park' || site.use === 'play') {
+        patch(round(poly, 0.87), 0xb5d581, 0.017)
+      }
       if (plaza) {
         patch(round(poly, 0.51), 0xe0b98f, 0.016)
         const a = basis(poly[0], poly[1])

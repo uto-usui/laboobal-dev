@@ -12,6 +12,7 @@ import {
   dot,
   length,
 } from '../src/demos/toy-town/lanes'
+import { groundFor } from '../src/demos/toy-town/pavement'
 import { plan } from '../src/demos/toy-town/district'
 import { Walker } from '../src/demos/toy-town/walker'
 import { Passage, Room } from '../src/demos/toy-town/rooms'
@@ -604,4 +605,39 @@ test('toy-town は調べた相手の会話だけを読み、閉じたあとま�
   await expect(words).toHaveAttribute('aria-label', /.+/)
   await page.keyboard.press('Enter')
   await expect(dialog).not.toBeVisible()
+})
+
+test('toy-town で庭が接する境目の芝を削らず、道側の独立した角は丸める', () => {
+  let joins = 0
+  let corners = 0
+  for (let i = -8; i <= 8; i++)
+    for (let j = -6; j <= 6; j++) {
+      const area = generate(i, j)
+      const yards = area.lots.filter((l) => l.use === 'yard')
+      for (const yard of yards) {
+        const [a, , b] = yard.poly
+        const x = (a.x + b.x) / 2,
+          z = (a.z + b.z) / 2
+        const lawn = groundFor([area], x, z).surfaces.find(
+          (s) => s.color === 0xafd377 && contains(s.poly, { x: 0, z: 0 }),
+        )!
+        for (const p of yard.poly) {
+          const shared = yards.some(
+            (other) => other !== yard && contains(other.poly, p),
+          )
+          const rounded = !lawn.poly.some(
+            (q) => Math.hypot(q.x + x - p.x, q.z + z - p.z) < 1e-6,
+          )
+          if (shared) {
+            if (rounded) throw new Error(`庭の境目に隙間 ${p.x}, ${p.z}`)
+            joins++
+          } else if (yard.front.includes(p)) {
+            if (!rounded) throw new Error(`道路側の角が丸くない ${p.x}, ${p.z}`)
+            corners++
+          }
+        }
+      }
+    }
+  expect(joins).toBeGreaterThan(100)
+  expect(corners).toBeGreaterThan(100)
 })
