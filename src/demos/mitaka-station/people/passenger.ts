@@ -6,8 +6,8 @@ import { gait, stride } from '../gait'
 import type { Ramp } from '../layout'
 import url from './passenger.glb?url'
 import motion from './passenger.json'
+import type { Grip, Posture } from './outfit'
 
-const build = { width: 1, scale: 1, depth: 1, shoulder: 0.169, neck: 0 }
 const up = new T.Vector3(0, 1, 0)
 const rad = Math.PI / 180
 type Foot = ReturnType<typeof gait>['legs'][number]
@@ -128,32 +128,60 @@ const skinLight = T.ShaderChunk.lights_physical_pars_fragment.replace(
    reflectedLight.directDiffuse += softLight * diffuseBRDF`,
 )
 
+interface Dress {
+  scale: number
+  grip?: Grip
+  posture?: Posture
+  strap?: 'both' | 'r'
+  coat?: boolean
+  attach(root: T.Object3D): void
+}
+
 export async function loadPassenger() {
+  const rig = await loadPassengerRig()
+  return { create: (seed = 0) => rig.create(seed), dispose: rig.dispose }
+}
+
+export async function loadPassengerRig() {
   const gltf = await new GLTFLoader().loadAsync(url)
   const meshes = new Set<T.BufferGeometry>(),
     materials = new Set<T.Material>(),
     textures = new Set<T.Texture>()
-  gltf.scene.traverse((obj) => {
-    if (!(obj instanceof T.SkinnedMesh)) return
-    meshes.add(obj.geometry)
-    const mat = obj.material as T.MeshStandardMaterial
-    materials.add(mat)
-    for (const value of Object.values(mat))
-      if (value instanceof T.Texture) textures.add(value)
-    if (mat.name === 'HairCards') {
-      const hair = new T.MeshPhysicalMaterial()
-      T.MeshStandardMaterial.prototype.copy.call(hair, mat)
-      hair.anisotropy = 0.81
-      hair.anisotropyRotation = Math.PI / 2
-      hair.alphaTest = mat.alphaTest
-      hair.depthWrite = true
-      hair.transparent = false
-      obj.material = hair
-      materials.add(hair)
+  function register(scene: T.Group) {
+    scene.traverse((obj) => {
+      if (!(obj instanceof T.SkinnedMesh)) return
+      meshes.add(obj.geometry)
+      const mat = obj.material as T.MeshStandardMaterial
+      materials.add(mat)
+      for (const value of Object.values(mat))
+        if (value instanceof T.Texture) textures.add(value)
+      if (mat.name === 'HairCards') {
+        const hair = new T.MeshPhysicalMaterial()
+        T.MeshStandardMaterial.prototype.copy.call(hair, mat)
+        hair.anisotropy = 0.81
+        hair.anisotropyRotation = Math.PI / 2
+        hair.alphaTest = mat.alphaTest
+        hair.depthWrite = true
+        hair.transparent = false
+        obj.material = hair
+        materials.add(hair)
+      }
+    })
+  }
+  register(gltf.scene)
+  function create(seed = 0, dress?: Dress) {
+    const scale = dress?.scale ?? 1
+    const build = {
+      width: scale,
+      depth: scale,
+      scale,
+      shoulder: 0.169,
+      neck: 0,
     }
-  })
-  function create(seed = 0) {
     const root = clone(gltf.scene)
+    dress?.attach(root)
+    root.scale.setScalar(scale)
+    const folds = new Map<string, Array<(v: number) => void>>()
     const find = (name: string) => root.getObjectByName(name) as T.Bone
     const pelvis = find('pelvis'),
       chest = find('spine_03'),
@@ -175,6 +203,16 @@ export async function loadPassenger() {
           )
         }
       }
+      if (obj.morphTargetInfluences && obj.morphTargetDictionary) {
+        const values = obj.morphTargetInfluences
+        for (const [name, index] of Object.entries(obj.morphTargetDictionary)) {
+          const setters = folds.get(name) ?? []
+          setters.push((v) => {
+            values[index as number] = v
+          })
+          folds.set(name, setters)
+        }
+      }
       instances.add(obj.material)
       skeletons.add(obj.skeleton)
       obj.frustumCulled = false
@@ -188,15 +226,64 @@ export async function loadPassenger() {
     }
     const idle = action('ID'),
       walk = action('FW')
-    const shirt = root.getObjectByName('Shirt') as T.SkinnedMesh
-    const pants = root.getObjectByName('Slacks') as T.SkinnedMesh
+    const deltas = new Map<T.Bone, T.Quaternion>()
+    function rotate(name: string, x: number, y = 0, z = 0) {
+      const bone = find(name)
+      if (!bone) throw new Error(`Unknown joint: ${name}`)
+      const rotation = deltas.get(bone) ?? new T.Quaternion()
+      deltas.set(
+        bone,
+        rotation.multiply(
+          new T.Quaternion().setFromEuler(new T.Euler(x, y, z)),
+        ),
+      )
+    }
+    for (const [name, pitch] of Object.entries(dress?.posture ?? {}))
+      rotate(name, pitch)
+    if (dress?.coat) {
+      // 裾が手に重ならないよう、コートのときだけ手を左右に約 3 cm 離す。
+      rotate('upperarm_l', 0, 0, 0.057)
+      rotate('upperarm_r', 0, 0, -0.057)
+    }
+    if (dress?.strap) {
+      // 肩紐が脇を抜けるだけ肘を外に逃がし、手首は胴の近くに戻す。
+      for (const side of dress.strap === 'both' ? ['l', 'r'] : ['r']) {
+        const sign = side === 'l' ? 1 : -1
+        rotate(`upperarm_${side}`, 0, 0, 0.122 * sign)
+        rotate(`lowerarm_${side}`, 0, 0, -0.173 * sign)
+      }
+    }
+    const grip = dress?.grip
+    if (grip) {
+      for (const k of ['upperarm', 'lowerarm', 'hand'] as const)
+        rotate(`${k}_${grip.side}`, ...grip[k])
+      // 持ち手を握る4指だけを曲げ、親指は取っ手の外側に残す。
+      for (const finger of ['index', 'middle', 'ring', 'pinky']) {
+        for (const [i, z] of [-0.69, -1.04, -0.45].entries()) {
+          rotate(
+            `${finger}_0${i + 1}_${grip.side}`,
+            0,
+            0,
+            grip.side === 'l' ? z : -z,
+          )
+        }
+      }
+    }
+    const joints = ['r', 'l'].map((side) => ({
+      elbow: find(`lowerarm_${side}`),
+      kneeFolds: folds.get(`Knee_${side}`) ?? [],
+      elbowFolds: folds.get(`Elbow_${side}`) ?? [],
+    }))
     const corrected = [
-      pelvis,
-      chest,
-      neck,
-      ...['l', 'r'].flatMap((side) =>
-        ['thigh', 'calf', 'foot'].map((k) => find(`${k}_${side}`)),
-      ),
+      ...new Set([
+        ...deltas.keys(),
+        pelvis,
+        chest,
+        neck,
+        ...['l', 'r'].flatMap((side) =>
+          ['thigh', 'calf', 'foot'].map((k) => find(`${k}_${side}`)),
+        ),
+      ]),
     ]
     const beforeIK = corrected.map((b) => ({
       rotation: b.quaternion.clone(),
@@ -252,29 +339,34 @@ export async function loadPassenger() {
         beforeIK[i].rotation.copy(bone.quaternion)
         beforeIK[i].position.copy(bone.position)
       })
+      for (const [bone, delta] of deltas) bone.quaternion.multiply(delta)
       pelvis.position.x += state.sway
       const follow = turn * state.amount
       chest.rotateY(rad * motion.turn.chest[0] * follow)
       chest.rotateZ(rad * motion.turn.chest[2] * follow)
       neck.rotateY(rad * motion.turn.neck[0] * follow)
+      // gait の姿勢はモデルの単位。接地アンカー用の移動量も同じ単位に戻す。
       const dy = Math.min(
         0,
         ...legs.map((limb, i) =>
-          limb.prepare(state.legs[i], pelvis, x, z, yaw, reset, !!ramp),
+          limb.prepare(
+            state.legs[i],
+            pelvis,
+            x / scale,
+            z / scale,
+            yaw,
+            reset,
+            !!ramp,
+          ),
         ),
       )
       pelvis.position.y += dy
       for (const [i, limb] of legs.entries()) {
         const bend = limb.solve(pelvis, dy)
-        if (pants.morphTargetInfluences)
-          pants.morphTargetInfluences[i ? 0 : 1] = clamp(bend / 1.2, 0, 1)
-        const elbow = find(i ? 'lowerarm_l' : 'lowerarm_r')
-        if (shirt.morphTargetInfluences)
-          shirt.morphTargetInfluences[i ? 0 : 1] = clamp(
-            0.32 + Math.abs(elbow.quaternion.x) * 2,
-            0,
-            1,
-          )
+        const joint = joints[i]
+        for (const set of joint.kneeFolds) set(clamp(bend / 1.2, 0, 1))
+        for (const set of joint.elbowFolds)
+          set(clamp(0.32 + Math.abs(joint.elbow.quaternion.x) * 2, 0, 1))
       }
       root.updateMatrixWorld(true)
     }
@@ -294,6 +386,7 @@ export async function loadPassenger() {
   }
   return {
     create,
+    register,
     dispose() {
       for (const g of meshes) g.dispose()
       for (const m of materials) m.dispose()

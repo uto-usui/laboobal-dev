@@ -1,0 +1,169 @@
+import * as T from 'three'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { loadPassengerRig } from './passenger'
+import { catalog, slots, type Outfit, type Part, type Slot } from './outfit'
+import { bodyShape } from './shape'
+
+function baseSlot(name: string): Slot {
+  switch (name) {
+    case 'HairCards':
+      return 'hair'
+    case 'Shirt':
+    case 'Collar':
+    case 'Pearl':
+    case 'Buttonholes':
+      return 'top'
+    case 'Buckle':
+    case 'Slacks':
+    case 'Belt':
+      return 'bottom'
+    case 'Oxfords':
+    case 'Soles':
+    case 'Laces':
+      return 'shoes'
+    default:
+      return 'face'
+  }
+}
+
+async function get(url: URL) {
+  const result = await fetch(url)
+  if (!result.ok) throw new Error(`${result.status} ${url.pathname}`)
+  return result
+}
+
+// GLB 内の骨番号が違っても、頂点に記録した順番でこの人の骨を参照させる。
+function attachPart(root: T.Object3D, scene: T.Group) {
+  const bindings = new Map<T.Skeleton, T.Skeleton>()
+  scene.traverse((source) => {
+    if (!(source instanceof T.SkinnedMesh)) return
+    const mesh = source.clone()
+    let skeleton = bindings.get(source.skeleton)
+    if (!skeleton) {
+      const bones = source.skeleton.bones.map((bone: T.Bone) => {
+        const target = root.getObjectByName(bone.name)
+        if (!(target instanceof T.Bone))
+          throw new Error(`Missing joint ${bone.name}`)
+        return target
+      })
+      skeleton = new T.Skeleton(bones, source.skeleton.boneInverses)
+      bindings.set(source.skeleton, skeleton)
+    }
+    mesh.bind(skeleton, source.bindMatrix)
+    root.add(mesh)
+  })
+}
+
+export async function loadWardrobe(index: URL) {
+  const parts = catalog((await (await get(index)).json()) as Part[])
+  const rig = await loadPassengerRig()
+  const loader = new GLTFLoader()
+  const scenes = new Map<string, T.Group>()
+  const shapes = new Map<string, ReturnType<typeof bodyShape>>()
+  const pending = new Map<string, Promise<void>>()
+  let disposed = false
+  async function load(part: Part, file: string) {
+    if (part.slot === 'shape') {
+      if (!part.grid) throw new Error(`Missing grid: ${part.id}`)
+      const data = await (await get(new URL(file, index))).arrayBuffer()
+      if (!disposed)
+        shapes.set(file, bodyShape(part.grid, new Float32Array(data)))
+    } else {
+      const { scene } = await loader.loadAsync(new URL(file, index).href)
+      rig.register(scene)
+      scenes.set(file, scene)
+    }
+  }
+  // 使う組み合わせが決まった時点で読み込む。描画ループ内では通信しない。
+  async function prepare(outfits: Outfit[]) {
+    if (disposed) throw new Error('Wardrobe disposed')
+    const requests = new Set<Promise<void>>()
+    for (const outfit of outfits)
+      for (const slot of slots) {
+        const part = outfit[slot],
+          file = part.file
+        if (!file) continue
+        if (!pending.has(file))
+          pending.set(
+            file,
+            load(part, file).catch((error) => {
+              pending.delete(file)
+              throw error
+            }),
+          )
+        requests.add(pending.get(file)!)
+      }
+    await Promise.all(requests)
+  }
+  function create(outfit: Outfit, seed = 0) {
+    if (disposed) throw new Error('Wardrobe disposed')
+    const scale = (outfit.shape.height ?? 1.7) / 1.7
+    const shape = outfit.shape.file ? shapes.get(outfit.shape.file) : undefined
+    for (const slot of slots) {
+      const file = outfit[slot].file
+      if (file && !(slot === 'shape' ? shape : scenes.has(file)))
+        throw new Error(`Call prepare before creating ${file}`)
+    }
+    const person = rig.create(seed, {
+      scale,
+      grip: outfit.bag.grip,
+      posture: outfit.shape.posture,
+      coat: outfit.top.category === 'coat',
+      strap:
+        outfit.bag.id === 'bag/backpack'
+          ? 'both'
+          : outfit.bag.id === 'bag/shoulder'
+            ? 'r'
+            : undefined,
+      attach(root) {
+        const remove: T.SkinnedMesh[] = []
+        root.traverse((obj) => {
+          if (obj instanceof T.SkinnedMesh && outfit[baseSlot(obj.name)].file)
+            remove.push(obj)
+        })
+        for (const obj of remove) obj.removeFromParent()
+        for (const slot of slots) {
+          const file = outfit[slot].file
+          if (slot !== 'shape' && file) attachPart(root, scenes.get(file)!)
+        }
+        // 顔部品の Skin が手も含む。半袖・ブラウスの腕も同じ画像と肌色を使う。
+        const skin =
+          root.getObjectByProperty('name', 'Skin') ??
+          root.getObjectByName(`${outfit.face.id.replace('/', '__')}__Skin`)
+        if (skin instanceof T.SkinnedMesh) {
+          root.traverse((obj) => {
+            if (obj instanceof T.SkinnedMesh && obj.name.endsWith('__Forearms'))
+              obj.material = skin.material
+          })
+        }
+        if (shape)
+          root.traverse((obj) => {
+            if (obj instanceof T.SkinnedMesh)
+              obj.geometry = shape.apply(obj.geometry)
+          })
+      },
+    })
+    // 各人の材質が複製されるのは rig.create の中。色を決めるのはその後。
+    const tint = new Set(outfit.top.tint)
+    const color = new T.Color(outfit.color)
+    person.root.traverse((obj) => {
+      if (obj instanceof T.SkinnedMesh && tint.has(obj.material.name))
+        obj.material.color.multiply(color)
+    })
+    return person
+  }
+  return {
+    parts,
+    prepare,
+    create,
+    async dispose() {
+      disposed = true
+      await Promise.allSettled(pending.values())
+      for (const field of shapes.values()) field.dispose()
+      rig.dispose()
+      shapes.clear()
+      scenes.clear()
+      pending.clear()
+    },
+  }
+}
