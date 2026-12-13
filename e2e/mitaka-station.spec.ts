@@ -431,6 +431,41 @@ test('mitaka-station の歩行と走行で靴を着いた位置から滑らせ�
     }
 })
 
+test('mitaka-station で左右に切り返して後退するときは、前の進路に片足を残さない', () => {
+  const body = { scale: 1, width: 1, depth: 1, shoulder: 0.169, neck: 0 }
+  for (const fps of [20, 30, 60]) {
+    const pose = gait()
+    let x = 0,
+      z = 0,
+      vx = 0,
+      vz = 0,
+      yaw = Math.PI / 2,
+      reach = 0
+    const dt = 1 / fps
+    for (const [dx, dz, ticks] of [
+      [0, 1, 19],
+      [0, -1, 23],
+      [0, 1, 13],
+      [0, -1, 14],
+      [-1, 0, 48],
+    ]) {
+      for (let frame = 0; frame < Math.round((fps * ticks) / 60); frame++) {
+        vx += (dx * 1.7 - vx) * (1 - Math.exp(-16 * dt))
+        vz += (dz * 1.7 - vz) * (1 - Math.exp(-16 * dt))
+        x += vx * dt
+        z += vz * dt
+        const turn = Math.atan2(vx, vz) - yaw
+        yaw +=
+          Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-18 * dt))
+        stride(pose, body, x, height, z, yaw, dt)
+        for (const foot of pose.legs) reach = Math.max(reach, Math.abs(foot.x))
+      }
+    }
+    expect(reach).toBeLessThan(0.21)
+    expect(pose.pivot).toBe(0)
+  }
+})
+
 test('mitaka-station の東西の階段で靴底を踏面の中央に置く', () => {
   const body = {
     scale: 0.92,

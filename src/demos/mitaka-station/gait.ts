@@ -33,6 +33,8 @@ export function gait(seed = 0) {
   return {
     x: NaN,
     z: NaN,
+    heading: NaN,
+    pivot: 0,
     stairs: false,
     phase: seed % 1,
     speed: 0,
@@ -131,7 +133,10 @@ function floorFoot(
   const c = Math.cos(pitch),
     s = Math.sin(pitch)
   const lift =
-    rise * (0.051 + 0.233 * running) * (1 + 0.39 * Math.cos(Math.PI * swing))
+    rise *
+    (1 - 0.55 * pose.pivot) *
+    (0.051 + 0.233 * running) *
+    (1 + 0.39 * Math.cos(Math.PI * swing))
   const footYaw = angle(foot.facing - yaw) * (1 - u)
   const shift = 0.078 * s + pivot * (1 - c)
   foot.x = lerp(0.093 * foot.side, localX + shift * Math.sin(footYaw), amount)
@@ -171,6 +176,13 @@ export function stride(
   const distance = travel ?? (reset ? 0 : delta)
   pose.x = x
   pose.z = z
+  // 急に切り返すと、以前の着地点が反対の腰の外まで回り込む。
+  // 小さく一歩踏み直し、向きが落ち着くにつれて元の歩幅に戻す。
+  const turn = Math.abs(angle(yaw - pose.heading))
+  pose.heading = yaw
+  const pivot =
+    !reset && dt > 0 && !ramp ? ease(clamp((turn / dt - 2.5) / 3, 0, 1)) : 0
+  pose.pivot = reset || ramp ? 0 : Math.max(pivot, pose.pivot - dt * 3.8)
   const speed = dt ? distance / dt : initialSpeed
   pose.speed = reset || !dt ? initialSpeed : damp(pose.speed, speed, 18, dt)
   const scale = body.scale
@@ -180,6 +192,7 @@ export function stride(
   // 日常歩行の平均 1.30 m/s で一歩 65.55 cm。速歩から走行に移ると接地時間を短くする。
   const step =
     scale *
+    (1 - 0.46 * pose.pivot) *
     lerp(
       clamp(0.6555 + (pace - 1.3) * 0.18, 0.45, 0.76),
       clamp(0.96 + (pace - 2.85) * 0.255, 0.88, 1.46),
@@ -220,7 +233,7 @@ export function stride(
         yaw,
         step,
         contact,
-        reset || pose.stairs,
+        reset || pose.stairs || pivot > 0,
       )
     }
     foot.hipX = pose.sway + foot.side * 0.094 * Math.cos(pose.twist)

@@ -53,6 +53,7 @@ function leg(find: (name: string) => T.Bone, side: string) {
     reset: boolean,
     stairs: boolean,
     stopped: boolean,
+    turning: boolean,
   ) {
     hip
       .copy(thigh.position)
@@ -66,12 +67,13 @@ function leg(find: (name: string) => T.Bone, side: string) {
     const pitch = f.pitch
     // ごく短い前進の繰り返しでは、同じ足が何度も支持脚になる。
     // 停止後の一歩で前の支点を引きずらない。切り返しでつま先が後ろを向いた場合も踏み直す。
+    // 急な方向転換中は足首を約17度ひねったところで次の支点に移す。
     if (
       !f.planted ||
       reset ||
       stairs ||
       stopped ||
-      Math.cos(facing - yaw) < 0.26
+      Math.cos(facing - yaw) < (turning ? Math.cos(17 * rad) : 0.26)
     )
       locked = false
     // 発進と停止で gait が両足を静止位置に寄せる間も、支持脚の支点は床に残す。
@@ -429,6 +431,7 @@ export async function loadPassengerRig() {
           reset,
           !!ramp,
           !state.amount,
+          state.pivot > 0,
         )
       }
       if (
