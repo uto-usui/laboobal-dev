@@ -1,0 +1,307 @@
+import * as T from 'three'
+import { createFullscreenScene, FULLSCREEN_VERTEX } from '../../shared/gl'
+import { blocks, height, ramps, run } from './layout'
+
+// 柱や壁からの距離は不変なので、床の陰を上から一度だけ描いておく。
+function floorShade(upper: boolean) {
+  const canvas = document.createElement('canvas')
+  canvas.width = upper ? 1024 : 2048
+  canvas.height = upper ? 1024 : 512
+  const ctx = canvas.getContext('2d')!
+  const size = upper ? 64 : 256
+  const scale = canvas.width / size
+  ctx.setTransform(scale, 0, 0, scale, canvas.width / 2, canvas.height / 2)
+  ctx.fillStyle = 'white'
+  ctx.fillRect(-size / 2, -32, size, 64)
+  ctx.fillStyle = 'black'
+  const shadow = (x: number, z: number, w: number, d: number) => {
+    for (const [spread, opacity] of [
+      [1.5, 0.08],
+      [0.8, 0.14],
+      [0.35, 0.22],
+      [0.12, 0.32],
+    ]) {
+      ctx.globalAlpha = opacity * 0.87
+      ctx.shadowColor = 'black'
+      ctx.shadowBlur = spread * scale
+      ctx.fillRect(
+        x - w / 2 - spread * 0.34,
+        z - d / 2 - spread * 0.34,
+        w + spread * 0.68,
+        d + spread * 0.68,
+      )
+      ctx.fillRect(x - w / 2, z - d / 2, w, d)
+    }
+  }
+  for (const b of blocks) {
+    if (b.kind === 'gate' && upper) {
+      const west = b.w < b.d
+      const n = Math.round(Math.max(b.d, b.w) / 1.2)
+      for (let i = 0; i <= n; i++)
+        shadow(
+          b.x + (west ? 0 : b.w * (i / n - 0.5)),
+          b.z + (west ? b.d * (i / n - 0.5) : 0),
+          west ? b.w : 0.3,
+          west ? 0.3 : b.d,
+        )
+    } else if (
+      b.bottom <= (upper ? height : 0) &&
+      b.bottom + b.h > (upper ? height : 0)
+    )
+      shadow(b.x, b.z, b.w, b.d)
+  }
+  for (const r of ramps) shadow(r.top + (r.sign * run) / 2, r.z, run, r.width)
+  const texture = new T.CanvasTexture(canvas)
+  texture.flipY = false
+  return texture
+}
+
+export const feet = [new T.Vector3(), new T.Vector3()]
+
+const hash = /* glsl */ `
+float grain(vec2 p) {
+ vec3 p3 = fract(vec3(p.xyx)*.1031);
+ p3 += dot(p3,p3.yzx+33.33);
+ return fract((p3.x+p3.y)*p3.z);
+}
+`
+
+// 駅舎と街並みの部材。光源を一つずつ増やさず、照明の列と屋根の範囲を使って照度を求める。
+export function architecture() {
+  return new T.ShaderMaterial({
+    uniforms: {
+      feet: { value: feet },
+      hallShade: { value: floorShade(true) },
+      platformShade: { value: floorShade(false) },
+    },
+    vertexShader: /* glsl */ `
+      varying vec3 p, n, tint;
+      void main(){
+        mat4 world=modelMatrix*instanceMatrix;
+        p=(world*vec4(position,1.)).xyz;
+        n=normalize(mat3(world)*normal);
+        tint=instanceColor;
+        gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      varying vec3 p, n, tint;
+      uniform sampler2D hallShade, platformShade;
+      uniform vec3 feet[2];
+      ${hash}
+      float lane(float x,float period){return abs(mod(x+period*.5,period)-period*.5);}
+      float soft(float x,float width){return exp2(-x*x/(width*width));}
+      float tiles(vec2 point,float size){
+        vec2 q=point/size;
+        vec2 d=abs(fract(q+.5)-.5);
+        vec2 w=max(fwidth(q),vec2(.001));
+        vec2 a=(1.-smoothstep(vec2(.002),w+.002,d))*min(vec2(1.),.009/w);
+        return 1.-max(a.x,a.y)*.52-.115*grain(floor(q));
+      }
+      void main(){
+        vec3 toEye=cameraPosition-p;
+        float dist=length(toEye);
+        vec3 view=toEye/max(.001,dist);
+        float fade=1.-smoothstep(12.,57.,dist);
+        vec3 warm=vec3(1.,.692,.39);
+        vec3 cool=vec3(.47,.64,.87);
+        vec3 ivory=vec3(1.,.894,.726);
+        vec3 color;
+        bool hall=p.y>5.92 && abs(p.z)<26. && p.x<26.1 && p.x>-39.;
+        float edge=pow(1.-max(0.,dot(n,view)),4.);
+        if(hall){
+          float y=p.y-6.;
+          float strip=lane(p.z-2.5,5.);
+          float light=soft(strip,1.6)+soft(lane(p.z+.58,5.),1.2)*soft(lane(p.x,5.),2.2);
+          float shop=soft(p.x-7.3,3.4)*soft(abs(p.z)-10.5,5.5);
+          float a=clamp(y*.8,0.,1.);
+          vec3 fill=cool*(.29+.17*n.y+.12*n.z)+ivory*(.16+.25*light+.14*a);
+          fill+=warm*shop*(.45+.9*a);
+          color=tint*fill;
+          if(p.y>10.25 && p.x>-21.2 && p.x<7.2 && p.z>-10.22 && p.z<.22){
+            color=tint*(.62+.22*n.x+.3*n.y);
+            if(tint.b>.53 && y>5.95)color+=cool*.72;
+          }
+          if(n.y>.99 && abs(y)<.004){
+            float shade=texture2D(hallShade,p.xz/64.+.5).r;
+            vec2 q=p.xz/.74;
+            float scratch=grain(floor(p.xz*128.))-.5;
+            float tile=tiles(p.xz,.74);
+            // 反射方向と天井の交点。石の表面の小さな凹凸で映り込みがにじむ。
+            vec2 hit=p.xz-view.xz*4.2/max(.07,view.y);
+            hit+=.07*(grain(floor(q))-.5)+scratch*.065;
+            float wash=soft(lane(hit.y-2.5,5.),.32);
+            float panel=soft(lane(hit.y+.58,5.),.5)*(1.-smoothstep(1.58,2.25,lane(hit.x,5.)));
+            float gloss=(.037+edge*.225)*(1.-smoothstep(21.,38.,abs(hit.x)))*(1.-smoothstep(22.,30.,abs(hit.y)));
+            float central=(1.-smoothstep(4.6,5.3,abs(hit.y+5.)))*(1.-smoothstep(13.5,14.5,abs(hit.x+7.)));
+            gloss*=1.-central*.91;
+            color*=.53*tile*(.93+.21*scratch);
+            color+=cool*central*soft(lane(hit.y,5.),1.2)*.09;
+            color+=ivory*(wash+panel)*gloss+cool*edge*.1;
+            color+=warm*soft(abs(hit.y+5.)-2.5,.9)*central*.044;
+            color*=1.-.24*smoothstep(1.,18.,dist);
+            color+=warm*(.35+.1*sin(p.z*4.))*shop;
+            color*=shade*shade;
+          }else if(abs(n.y)<.1){
+            color*=.3+.7*smoothstep(0.,1.,y);
+            color+=edge*.052*cool;
+            if(tint.r>.65 && y>1.2 && y<4.){
+              float horizontal=abs(n.z)>.5?p.x:p.z;
+              color*=.74*tiles(vec2(horizontal,y),1.25);
+            }
+            if(p.x>7.1 && p.x<7.55 && y<2.84 && abs(p.z)>6. && y>1.42)
+              color+=tint*warm*.87;
+          }
+          if(y>4.04 && n.y<-.9 && tint.r>.85 && tint.b>.59) color=ivory*2.4;
+          if(tint.b>.63 && tint.g>.56 && tint.r<.28) color=tint*2.;
+          if(y<.05 && tint.r>.7 && tint.b<.14)color=tint*ivory*(.79+.25*light);
+        }else{
+          float across=lane(p.z,19.);
+          float exposure=smoothstep(2.3,5.8,across);
+          float openEnd=1.-smoothstep(-122.,-74.,p.x);
+          float sky=max(exposure,openEnd);
+          float sunlit=max(openEnd,smoothstep(3.7,5.4,across)*.7);
+          vec3 sun=normalize(vec3(-1.,.17,-.14));
+          float side=max(0.,dot(n,sun));
+          float sunward=max(0.,dot(-view,sun));
+          float roof=1.-smoothstep(30.,40.,abs(p.x));
+          float outside=smoothstep(26.,31.,abs(p.z));
+          vec3 light=cool*(.29+.26*n.y+sky*.38+.13*n.z)+ivory*(.14+.18*soft(across-3.25,1.3));
+          light+=warm*(side*2.8+.4)*max(outside,sunlit)*(1.-.7*roof);
+          color=tint*light+edge*.034*cool;
+          if(abs(p.y)<.004 && n.y>.99){
+            float shade=texture2D(platformShade,p.xz/vec2(256.,64.)+.5).r;
+            color*=tiles(p.xz,.95)*shade;
+            color+=warm*pow(sunward,15.)*(.04+sky*.24)*shade;
+          }
+          if(p.y>4. && n.y<-.95 && tint.r>.86)color=ivory*3.;
+          if(outside>.1 && tint.r>.9) color=warm*1.8;
+          if(p.y<-.12)color*=.56;
+          if(p.y<5.9)color+=warm*pow(sunward,46.)*(.13+.66*openEnd)*smoothstep(1.,24.,dist);
+        }
+        if(n.y>.85){
+          for(int i=0;i<2;i++){
+            vec3 gap=feet[i]-p;
+            float ds=dot(gap.xz,gap.xz);
+            color*=1.-(.68*exp(-ds*48.)+.27*exp(-ds*3.8))*soft(gap.y-.08,.33);
+          }
+        }
+        color*=1.+fade*(grain(floor((p.xy+p.z*vec2(.3,.7))*156.))-.5)*.042;
+        float fog=1.-exp(-dist*dist*(hall?.000036:.00016));
+        gl_FragColor=vec4(mix(color,mix(vec3(.51,.62,.73),vec3(1.12,.66,.33),smoothstep(.4,1.,view.x)),fog),1.);
+      }
+    `,
+  })
+}
+
+function sky(scene: T.Scene) {
+  const dome = new T.Mesh(
+    new T.SphereGeometry(180, 32, 16),
+    new T.ShaderMaterial({
+      side: T.BackSide,
+      depthWrite: false,
+      vertexShader: `
+      varying vec3 direction;
+      void main(){
+        direction=position;
+        gl_Position=projectionMatrix*viewMatrix*vec4(position+cameraPosition,1.);
+      }`,
+      fragmentShader: `
+      varying vec3 direction;
+      void main(){
+        vec3 ray=normalize(direction);
+        vec3 sun=normalize(vec3(-1.,.034,-.034));
+        float d=length(ray-sun);
+        vec3 sky=mix(vec3(1.78,.94,.62),vec3(.16,.35,.63),smoothstep(.0,.56,ray.y));
+        sky+=vec3(1.,.52,.18)*(.14/max(.024,d)+9.*(1.-smoothstep(.013,.015,d)));
+        gl_FragColor=vec4(sky,1.);
+      }`,
+    }),
+  )
+  dome.frustumCulled = false
+  dome.renderOrder = 10
+  scene.add(dome)
+}
+
+export function lighting(
+  renderer: T.WebGLRenderer,
+  scene: T.Scene,
+  camera: T.PerspectiveCamera,
+) {
+  sky(scene)
+  scene.fog = new T.FogExp2(0xe8bd9a, 0.012)
+  scene.add(new T.HemisphereLight(0xfff1dc, 0x8297b7, 1.7))
+  const rim = new T.DirectionalLight(0xffcd87, 2.5)
+  rim.position.set(-4, 3, -3)
+  scene.add(rim)
+  const key = new T.DirectionalLight(0xbadfff, 2.4)
+  key.position.set(4, 3, 1.5)
+  scene.add(key)
+  const hdr = renderer.extensions.has('EXT_color_buffer_float')
+  const type = hdr ? T.HalfFloatType : T.UnsignedByteType
+  const frame = new T.WebGLRenderTarget(1, 1, { type })
+  const bloom = new T.WebGLRenderTarget(1, 1, { type, depthBuffer: false })
+  const texel = new T.Vector2()
+  const pass = (code: string) =>
+    createFullscreenScene(
+      new T.ShaderMaterial({
+        uniforms: {
+          picture: { value: frame.texture },
+          glow: { value: bloom.texture },
+          texel: { value: texel },
+        },
+        vertexShader: FULLSCREEN_VERTEX,
+        fragmentShader: `
+      varying vec2 vUv;
+      uniform sampler2D picture,glow;
+      uniform vec2 texel;
+      ${code}
+    `,
+      }),
+    )
+  const extract = pass(`
+    void main(){
+      vec3 result=vec3(0.);
+      for(int i=0;i<4;i++){
+        vec2 offset=vec2(float(i%2),float(i/2))-.5;
+        result+=max(vec3(0.),texture2D(picture,vUv+offset*2.*texel).rgb-.65);
+      }
+      gl_FragColor=vec4(result*.25,1.);
+    }`)
+  const finish = pass(`
+    ${hash}
+    void main(){
+      vec3 c=texture2D(picture,vUv).rgb;
+      vec3 a=texture2D(picture,vUv+vec2(.55,.55)*texel).rgb;
+      vec3 b=texture2D(picture,vUv-vec2(.55,.55)*texel).rgb;
+      vec3 d=texture2D(picture,vUv+vec2(.55,-.55)*texel).rgb;
+      vec3 e=texture2D(picture,vUv-vec2(.55,-.55)*texel).rgb;
+      c=mix(c,.25*(a+b+d+e),.6*smoothstep(.04,.38,length(a-b)+length(d-e)));
+      vec3 bloom=vec3(0.);
+      for(int i=0;i<8;i++){
+        float a=6.283185*float(i)/8.;
+        vec2 v=vec2(sin(a),cos(a))*texel;
+        bloom+=texture2D(glow,vUv+v*4.).rgb+.5*texture2D(glow,vUv+v*10.).rgb;
+      }
+      c+=bloom*.018;
+      c*=1.015-.78*dot(vUv-.5,vUv-.5);
+      c=max(vec3(0.),c-.007);
+      c=(c*(2.2*c+.15))/(c*(2.15*c+.78)+.185);
+      c+=vec3(.003,.006,.013);
+      gl_FragColor=vec4(c,1.);
+      #include <colorspace_fragment>
+      gl_FragColor.rgb+=(grain(gl_FragCoord.xy)-.5)*.012;
+    }`)
+  return () => {
+    const { width, height } = renderer.domElement
+    frame.setSize(width, height)
+    bloom.setSize(Math.ceil(width / 4), Math.ceil(height / 4))
+    texel.set(1 / width, 1 / height)
+    renderer.setRenderTarget(frame)
+    renderer.render(scene, camera)
+    renderer.setRenderTarget(bloom)
+    renderer.render(extract.scene, extract.camera)
+    renderer.setRenderTarget(null)
+    renderer.render(finish.scene, finish.camera)
+  }
+}

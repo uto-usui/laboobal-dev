@@ -1,5 +1,8 @@
 import { expect, test } from '@playwright/test'
+import { PerspectiveCamera } from 'three'
+import { follow } from '../src/demos/mitaka-station/camera'
 import {
+  eastStair,
   halfWidth,
   height,
   islands,
@@ -68,4 +71,29 @@ test('mitaka-station の階段とエスカレーターは両端からだけ出�
     expect(side.ramp).toBeUndefined()
     expect(side.z - r.z).toBeGreaterThanOrEqual(r.width / 2 + radius)
   }
+})
+
+test('mitaka-station のホーム端で内側を向いても肩越しの距離を保つ', () => {
+  const camera = new PerspectiveCamera()
+  const look = follow(camera)
+  for (const side of [-1, 1]) {
+    const edge = { x: -60, y: 0, z: side * (halfWidth - radius) }
+    expect(look(edge, (-side * Math.PI) / 2, 0.12, 1 / 60, false)).toBeCloseTo(
+      3,
+    )
+  }
+})
+
+test('mitaka-station で動きを減らすと階段の入口で俯角が変わらない', () => {
+  const camera = new PerspectiveCamera()
+  const look = follow(camera)
+  const p: Walker = { x: eastStair - 0.01, y: height, z: 0 }
+  look(p, 0, 0.12, 1 / 60, true)
+  const before = camera.position.y - p.y
+  const pitch = camera.rotation.x
+  move(p, 0.03, 0)
+  expect(p.ramp).toBeDefined()
+  look(p, 0, 0.12, 1 / 60, true)
+  expect(camera.position.y - p.y).toBeCloseTo(before, 5)
+  expect(camera.rotation.x).toBeCloseTo(pitch, 5)
 })

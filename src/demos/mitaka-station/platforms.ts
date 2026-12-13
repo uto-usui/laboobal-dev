@@ -39,6 +39,21 @@ export function platforms(box: Box, sign: Sign) {
         box(mid, 4.25, z + k * 3.2, end - start, 0.2, 0.19, rim)
         box(mid, 4.1, z + k * 3.2, end - start, 0.08, 0.16, 0xfff5dc)
       }
+      for (const k of [-1, 1]) {
+        for (const delta of [1.35, 1.47, 1.61, 4.5]) {
+          box(
+            mid,
+            4.08,
+            z + delta * k,
+            end - start,
+            0.05,
+            0.065,
+            delta > 1.5 ? steel : 0x918477,
+          )
+        }
+        for (let x = start + 2; x < end; x += 2)
+          box(x * side, 4.01, z + k * 1.47, 0.065, 0.06, 0.56, rim)
+      }
       for (let x = start + 1; x < end; x += 4) {
         box(x * side, 4.3, z, 0.18, 0.25, 10.8, steel)
         box(x * side, 4.16, z, 0.27, 0.044, 10.8, rim)

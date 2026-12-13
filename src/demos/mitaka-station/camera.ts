@@ -7,7 +7,6 @@ import {
   hall,
   height,
   inside,
-  nearestIsland,
   ramps,
   run,
 } from './layout'
@@ -24,7 +23,6 @@ function obstructed(x: number, y: number, z: number) {
       return true
   }
   if ((x > 38.4 || x < -35.9) && y > 4.0) return true
-  if (y < 4 && Math.abs(z - nearestIsland(z)) > 5.6) return true
   for (const r of ramps) {
     const s = along(r, x)
     if (s < 0 || s > run || Math.abs(z - r.z) > r.width / 2 + 0.06) continue
@@ -54,7 +52,7 @@ export function follow(camera: PerspectiveCamera) {
     const dx = Math.cos(yaw)
     const dz = Math.sin(yaw)
     const targetSlope = p.ramp ? dx * p.ramp.sign * 0.32 : 0
-    slope = reduce ? targetSlope : damp(slope, targetSlope, 6, dt)
+    slope = reduce ? 0 : damp(slope, targetSlope, 6, dt)
     const angle = clamp(pitch + slope, -0.45, 0.92)
     const side = Math.min(0.45, camera.aspect * 0.4)
     const back = Math.cos(angle) * 3
@@ -62,7 +60,7 @@ export function follow(camera: PerspectiveCamera) {
     const vz = -dz * back + dx * side
     const vy = 3 * Math.sin(angle)
     const base = p.y + 1.24
-    let limit = p.ramp ? 2.75 : 3
+    let limit = p.ramp && !reduce ? 2.75 : 3
     for (let i = 1; i <= 36; i++) {
       if (
         obstructed(

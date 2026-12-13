@@ -15,5 +15,5 @@ export default defineDemo({
   description:
     '肩越しの視点で三鷹駅の改札内を歩き、階段を下りてホームをめぐる。',
   tags: ['3d', 'drag'],
-  tech: ['three'],
+  tech: ['three', 'glsl'],
 })

@@ -69,6 +69,25 @@ export function station(scene: T.Scene) {
           steel,
         )
       }
+      if (!r.belt) {
+        for (const side of [-1, 1]) {
+          for (let i = 0; i < 6; i++) {
+            const x = r.top + r.sign * (1 + 2 * i)
+            const z = r.z + side * (r.width / 2 + 0.055)
+            box(x, height + 0.54, z, 1.96, 0.96, 0.04, steel)
+            signs.sign(
+              'poster',
+              side > 0 ? 5 - i : i,
+              x,
+              height + 0.54,
+              z + side * 0.024,
+              1.84,
+              0.85,
+              side > 0 ? 0 : 2,
+            )
+          }
+        }
+      }
       const end = r.top + r.sign * inset
       box(end, height + 0.53, r.z, 0.14, 1.06, r.width, trim)
       box(end, height + 1.09, r.z, 0.16, 0.06, r.width, steel)

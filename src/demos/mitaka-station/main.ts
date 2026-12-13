@@ -9,13 +9,14 @@ import { follow } from './camera'
 import { height } from './layout'
 import { move, type Walker } from './movement'
 import { character } from './people'
+import { lighting } from './render'
 import { station } from './station'
 
 const stage = document.querySelector<HTMLElement>('.mitaka')!
 const canvas = stage.querySelector('canvas')!
 let dirty = true
 const gl = createGlStage(canvas, {
-  antialias: true,
+  antialias: false,
   onRestore: () => {
     dirty = true
   },
@@ -24,12 +25,6 @@ if (gl) start(gl)
 
 function start(renderer: T.WebGLRenderer) {
   const scene = new T.Scene()
-  scene.background = new T.Color(0xffe3c5)
-  scene.fog = new T.FogExp2(0xffe3c5, 0.012)
-  scene.add(new T.HemisphereLight(0xe2efff, 0xb4a699, 2))
-  const light = new T.DirectionalLight(0xffdca6, 2.1)
-  light.position.set(-5, 6, -3)
-  scene.add(light)
   const updateBelts = station(scene)
   let time = 0
   autoplayLoop((dt) => {
@@ -37,6 +32,7 @@ function start(renderer: T.WebGLRenderer) {
     updateBelts(time)
   })
   const camera = new T.PerspectiveCamera(55, 1, 0.045, 220)
+  const render = lighting(renderer, scene, camera)
   const updateCamera = follow(camera)
   const player = character()
   scene.add(player.root)
@@ -44,7 +40,6 @@ function start(renderer: T.WebGLRenderer) {
   const p: Walker = { x: -23, y: height, z: -5 }
   let yaw = 0.065,
     pitch = 0.12,
-    phase = 0,
     vx = 0,
     vz = 0
   let reduced = false
@@ -131,12 +126,11 @@ function start(renderer: T.WebGLRenderer) {
         18,
         dt,
       )
-      phase += travel * 4.4
     }
     actor.position.set(p.x, p.y, p.z)
-    player.pose(phase, Math.min(0.7, (travel / Math.max(0.001, dt)) * 0.24))
-    actor.visible = updateCamera(p, yaw, pitch, dt, reduced) > 0.55
-    renderer.render(scene, camera)
+    const distance = updateCamera(p, yaw, pitch, dt, reduced)
+    player.pose(p, travel, dt, reduced, distance)
+    render()
     dirty = false
   })
 }
