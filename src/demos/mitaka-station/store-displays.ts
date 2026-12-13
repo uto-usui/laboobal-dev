@@ -289,41 +289,6 @@ export function deliDisplay({ add, picture }: Face) {
   picture(-0.181, 1.633, -0.367, 1.07, 0.34, deliPoster)
 }
 
-function leaves(
-  { add }: Face,
-  x: number,
-  y: number,
-  z: number,
-  span: number,
-  tilt: number,
-) {
-  const rand = stock(Math.round(771 * x + y * 100))
-  add(x, y, z, span, 0.01, 0.013, 0x642721, 'wood', 'slab', 0, tilt)
-  for (let j = 0; j < 31; j++) {
-    const along = span * (rand() - 0.5)
-    const size = 0.071 + rand() * 0.071
-    add(
-      x + along * Math.cos(tilt),
-      y + along * Math.sin(tilt) + rand() * 0.079 - 0.027,
-      z + rand() * 0.094,
-      size,
-      size,
-      size,
-      [0xba2d17, 0xab2514, 0xe46026, 0x92241e, 0xffae36][j % 5],
-      'paint',
-      'maple',
-      rand() * 1.86 - 0.93,
-      rand() * 6.28,
-      rand() * 2.6 - 1.3,
-    )
-  }
-}
-
-export function mapleTrim(f: Face) {
-  leaves(f, 0, 2.231, -0.291, 0.77, 0.01)
-  for (const s of [-1, 1]) leaves(f, s * 0.49, 2.079, -0.299, 0.36, -1.26 * s)
-}
-
 // 米八の入口脇の台。奥側の竿から縦札が下がり、脚がのぞく高さまで布が垂れる。
 export function takeaway(f: Face) {
   const { add } = f
@@ -441,6 +406,7 @@ export function takeaway(f: Face) {
       },
       0.74,
     )
-    leaves(f, x, 1.501, -0.128, 0.428, x * 0.35)
+    for (const side of [-1, 1])
+      add(x + side * 0.071, 1.519, -0.14, 0.018, 0.03, 0.036, steel)
   }
 }

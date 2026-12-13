@@ -52,25 +52,6 @@ const shapes = {
     cloth.computeVertexNormals()
     return cloth
   },
-  maple: () => {
-    const outline = new T.Shape()
-    outline.moveTo(0, -0.32)
-    for (const side of [-1, 1]) {
-      const points = [
-        [0.39, -0.41],
-        [0.19, -0.22],
-        [0.51, 0.03],
-        [0.19, -0.053],
-        [0.36, 0.36],
-        [0.071, 0.066],
-      ]
-      for (const [x, y] of side === 1 ? points.reverse() : points)
-        outline.lineTo(side * x, y)
-      if (side === -1) outline.lineTo(0, 0.53)
-    }
-    outline.closePath()
-    return new T.ExtrudeGeometry(outline, { depth: 0.012, bevelEnabled: false })
-  },
   globe: () => new T.SphereGeometry(0.5, 12, 8),
   ring: () => new T.TorusGeometry(0.34, 0.16, 8, 18).rotateX(Math.PI / 2),
   drum: () => new T.CylinderGeometry(0.5, 0.5, 1, 16),

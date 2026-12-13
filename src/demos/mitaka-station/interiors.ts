@@ -1,9 +1,4 @@
-import {
-  marketDisplay,
-  deliDisplay,
-  takeaway,
-  mapleTrim,
-} from './store-displays'
+import { marketDisplay, deliDisplay, takeaway } from './store-displays'
 import { boxedMeals, islandTop } from './merchandise'
 import type * as T from 'three'
 import type { Box } from './boxes'
@@ -485,7 +480,6 @@ function southRow(face: Front) {
   const salad = face(9.102, 6, north)
   const rice = face(12.792, 6, north)
   takeaway(face(mealTable.x, mealTable.z, north))
-  mapleTrim(rice)
   const poultry = face(16.111, 6, north)
   const sushi = face(19.146, 6, north)
   const end = face(20.6, 8.7, east)
