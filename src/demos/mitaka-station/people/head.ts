@@ -9,9 +9,11 @@ export function face(m: Model, hero = false) {
   m.loft(
     skin,
     [
-      [-0.117, 0.06, 0.053, -0.019],
-      [-0.05, 0.052, 0.052, -0.015],
-      [0.022, 0.05, 0.053, -0.01],
+      [-0.129, 0.059, 0.053, -0.019],
+      [-0.078, 0.055, 0.051, -0.015],
+      [-0.05, 0.047, 0.047, -0.013],
+      [-0.023, 0.044, 0.046, -0.01],
+      [0.022, 0.045, 0.049, -0.01],
       [0.09, 0.053, 0.056, -0.012],
     ],
     1,
@@ -164,51 +166,53 @@ export function face(m: Model, hero = false) {
   }
 }
 
-// 額からこめかみ、耳の上、襟足へ続く毛先から、つむじへ向かって束をたどる。
+// 刈り上げは地肌に描き、その上にかかる長い毛だけに厚みを持たせる。
 function strand(a: number, t: number, extra = 0) {
   const side = Math.sin(a),
     front = Math.cos(a)
-  const part = bell(a + 0.46, 0.21)
   const fringe = Math.max(front, 0)
+  const part = bell(a + 0.51, 0.172)
   const wave =
-    Math.sin(15 * a + 0.7) + 0.52 * Math.sin(29 * a) + 0.38 * Math.sin(47 * a)
+    Math.sin(13 * a + 0.7) + 0.62 * Math.sin(27 * a) + 0.4 * Math.sin(43 * a)
   const end =
-    0.044 +
-    0.061 * Math.abs(side) ** 5 +
-    0.113 * fringe ** 1.25 -
-    0.024 * fringe * side +
-    0.019 * part -
-    0.016 * bell(Math.abs(a) - 1.26, 0.145) +
-    0.01 * bell(Math.abs(a) - 1.62, 0.24) +
-    0.003 * wave -
+    0.083 +
+    0.051 * side ** 2 +
+    0.077 * fringe ** 4 -
+    0.023 * fringe * side +
+    0.023 * part -
+    0.015 * bell(Math.abs(a) - 1.24, 0.18) +
+    0.005 * wave -
     extra
-  const angle = Math.asin((end - 0.13) / 0.113) * (1 - t) + (Math.PI / 2) * t
+  const angle = Math.asin((end - 0.13) / 0.108) * (1 - t) + (Math.PI / 2) * t
   const lift = Math.sin(Math.PI * t)
-  // 分け目の両側から違う向きに流し、耳の後ろに回り込ませる。
+  // 頭頂から分け目に向かう毛と、額の上で左右へ分かれる毛の流れをつなぐ。
   const sweep =
     a -
-    0.52 * fringe * Math.tanh((a + 0.46) * 2.1) * lift +
-    0.17 * side * lift +
-    0.12 * t
+    0.63 * fringe * Math.tanh((a + 0.51) * 2.2) * lift +
+    0.2 * side * lift +
+    0.12 * t +
+    0.019 * wave * (1 - t) ** 2
   const r =
     Math.cos(angle) *
-    (1 + 0.016 * wave + 0.012 * Math.sin(8 * a + 4 * t) - 0.026 * part)
-  const y = 0.13 + 0.113 * Math.sin(angle)
-  const taper = bell(Math.min(y - 0.136, 0), 0.16)
-  const x =
-    0.089 * r * Math.sin(sweep) * taper - 0.01 * t * t + 0.004 * fringe * lift
+    (1 + 0.022 * wave * lift + 0.014 * Math.sin(8 * a + 4 * t) - 0.027 * part)
+  const y = 0.13 + 0.108 * Math.sin(angle)
+  const width = 0.075 + 0.006 * lift + 0.005 * fringe
+  const depth = 0.093 + 0.012 * lift + 0.014 * fringe
+  const x = width * r * Math.sin(sweep) - 0.004 * t * t + 0.003 * fringe * lift
   const z =
-    0.116 * r * Math.cos(sweep) -
-    0.005 -
-    0.012 * t +
-    0.008 * (1 - t) ** 3 * Math.max(-front, 0) +
-    0.004 * fringe * lift
+    depth * r * Math.cos(sweep) - 0.003 - 0.011 * t + 0.005 * fringe * lift
   return {
     x,
-    y: y - 0.006 * part * lift - 0.003 * wave * lift,
+    y:
+      y +
+      lift *
+        (0.005 * side -
+          0.008 * part -
+          0.003 * wave +
+          0.003 * Math.sin(5 * a + 1)),
     z,
     shade:
-      (0.88 + 0.095 * wave - 0.35 * part) * (0.66 + 0.34 * Math.min(1, t * 6)),
+      (0.86 + 0.11 * wave - 0.33 * part) * (0.76 + 0.24 * Math.min(1, t * 5)),
   }
 }
 
@@ -221,32 +225,68 @@ export function hair(m: Model, hero = false) {
     const a = angle - Math.PI
     const u = Math.max(0, (t * (steps + 1) - 1) / steps)
     const lock = strand(a, u)
-    const tuck = t === 0 ? 0.78 : 1
+    const tuck = t === 0 ? 0.88 : 1
     p.x = lock.x * tuck
-    p.y = lock.y + (t === 0 ? 0.007 : 0)
+    p.y = lock.y + (t === 0 ? 0.008 : 0)
     p.z = lock.z * tuck
     p.u = angle / (2 * Math.PI)
     p.v = u
     p.shade = lock.shade * tuck
   })
-  // 額に沿う毛先の長さをずらし、根元は上の面の下に潜らせる。
-  const count = hero ? 58 : 18
+  // 分け目に近い束ほど高く立ち上げ、額を斜めに横切るように重ねる。
+  // 横から見たときの輪郭も束ごとに変わるよう、頭頂の外までふくらませる。
+  for (let i = 0; i < 11; i++) {
+    const a = -1.17 + 0.218 * i
+    const offset = Math.sin(i * 7.159)
+    const rows: Ring[] = []
+    const steps = hero ? 13 : 7
+    for (let j = 0; j <= steps; j++) {
+      const t = j / steps
+      const curve = Math.sin(Math.PI * t)
+      const point = strand(
+        a - 0.21 * curve + 0.12 * offset * (1 - t),
+        0.045 + 0.89 * t,
+        0.01 + 0.012 * offset,
+      )
+      const width = (0.012 + 0.003 * offset) * curve + 0.0002
+      const rise =
+        curve * (0.005 + 0.004 * offset + 0.005 * bell(a + 0.51, 0.28))
+      rows.push([
+        point.y + rise - 0.009 * t ** 5,
+        width,
+        0.54 * width,
+        point.z + rise - 0.003,
+        point.x + 0.009 * curve,
+      ])
+    }
+    m.loft(color, rows, 1, hero ? 8 : 5, (p, angle, t) => {
+      p.u = 0.5 + (a + 0.115 * Math.sin(angle)) / (2 * Math.PI)
+      p.v = t
+      p.shade *= 0.93 + 0.1 * offset
+    })
+  }
+  // 額と襟足の毛先の長さをずらし、根元は上の面の下に潜らせる。
+  const count = hero ? 78 : 30
   for (let i = 0; i < count; i++) {
-    const a = (i / (count - 1) - 0.5) * 2.68
+    const a = (i / count - 0.5) * Math.PI * 2
     const variation = Math.sin(i * 74.377)
-    const width = (hero ? 0.0037 : 0.006) * (0.94 + 0.31 * variation)
+    const width = (hero ? 0.0034 : 0.0055) * (0.94 + 0.31 * variation)
     const lock: Ring[] = []
-    const n = hero ? 12 : 6
+    const n = hero ? 10 : 5
     for (let j = 0; j <= n; j++) {
       const t = j / n
       const point = strand(
-        a + 0.102 * variation * (1 - t) ** 2,
+        a + 0.087 * variation * (1 - t) ** 2,
         t * 0.59,
-        0.009 + 0.007 * variation,
+        (Math.abs(a) < 1.34 ? 0.014 : 0.008) + 0.007 * variation,
       )
       const w = width * (0.06 + Math.sin(Math.PI * t) ** 0.78)
-      const rise = 1 + 0.019 * Math.sin(t * 4) - 0.05 * t * t
-      lock.push([point.y, w, 0.51 * w, point.z * rise, point.x * rise])
+      const rise =
+        1.005 +
+        0.026 * Math.sin(t * 4) -
+        0.062 * t * t -
+        0.035 * Math.max(-Math.cos(a), 0) * (1 - t)
+      lock.push([point.y, w, 0.57 * w, point.z * rise, point.x * rise])
     }
     m.loft(color, lock, 1, hero ? 7 : 5, (p, angle, t) => {
       p.u = (a + Math.PI + 0.04 * Math.sin(angle)) / (2 * Math.PI)
@@ -262,25 +302,28 @@ export function longerHair(m: Model) {
   m.loft(0xffffff, rows, 1, 48, (p, a, t) => {
     // 耳の前に細い房を残し、後ろは首を囲むように落とす。
     const angle =
-      Math.PI - (Math.PI - 1.11 + 0.09 * Math.sin(t * 6)) * Math.cos(a)
+      Math.PI - (Math.PI - 1.11 + 0.057 * Math.sin(t * 6)) * Math.cos(a)
     const curl = Math.sin(13 * angle + 3 * t) + 0.42 * Math.sin(21 * angle)
     const back = Math.max(0, -Math.cos(angle))
     const radius =
-      0.88 + 0.105 * Math.sin(a) + 0.019 * curl + 0.038 * Math.sin(t * 5.7)
+      0.85 +
+      0.117 * Math.sin(a) +
+      0.023 * curl +
+      0.065 * Math.sin(t * 5.2 + 0.2)
     // 後頭部の丸みに重ね、根元をつむじの下に隠す。
-    const y = 0.184 * t - (0.085 + 0.021 * back + 0.009 * curl) * (1 - t)
+    const y = 0.222 * t - (0.094 + 0.028 * back + 0.006 * curl) * (1 - t)
     const taper = Math.sqrt(1 - (Math.max(0, y - 0.12) / 0.104) ** 2)
     p.x =
       0.094 * radius * Math.sin(angle) * taper -
       0.008 * t ** 4 +
       0.002 * Math.sin(t * 8)
     p.z =
-      0.116 * radius * Math.cos(angle) * taper -
+      0.119 * radius * Math.cos(angle) * taper -
       0.013 -
-      0.025 * (1 - t) ** 2 * back
+      0.04 * (1 - t) ** 2 * back
     p.y = y
     p.shade *= 0.94 + 0.11 * curl
     p.u = 0.5 + angle / (2 * Math.PI)
-    p.v = 0.89 * t - 0.46
+    p.v = 0.89 * t - 0.41
   })
 }

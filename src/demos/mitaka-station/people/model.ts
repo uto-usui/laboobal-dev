@@ -192,22 +192,22 @@ export class Model {
       const x = this.positions[i],
         y = this.positions[i + 1],
         z = this.positions[i + 2]
-      const waist = Math.exp(-(((y - 0.158) / 0.104) ** 2))
+      const waist = Math.exp(-(((y - 0.145) / 0.129) ** 2))
       const shoulder = T.MathUtils.smoothstep(y, 0.35, 0.51)
-      const chest = Math.exp(-(((y - 0.325) / 0.09) ** 2))
+      const chest = Math.exp(-(((y - 0.342) / 0.145) ** 2))
       const side = T.MathUtils.smoothstep(Math.abs(x), 0.045, 0.19)
       this.positions[i] *=
-        0.94 -
-        0.035 * waist -
-        0.043 * chest +
-        0.065 * (1 - T.MathUtils.smoothstep(y, -0.03, 0.095))
+        0.89 -
+        0.081 * waist -
+        0.062 * chest +
+        0.03 * (1 - T.MathUtils.smoothstep(y, -0.03, 0.095))
       // みぞおちから腰にかけて背中を反らし、肩先は胸よりも薄く、低くする。
-      this.positions[i + 1] -= 0.015 * shoulder * side
+      this.positions[i + 1] -= 0.028 * shoulder * side
       this.positions[i + 2] =
-        z * (0.86 - 0.055 * waist - 0.17 * side * shoulder) +
-        0.017 * waist -
-        0.014 * shoulder +
-        0.009 * chest * (1 - side)
+        z * (0.865 - 0.065 * waist - 0.16 * side * shoulder + 0.091 * chest) +
+        0.016 * waist -
+        0.016 * shoulder +
+        0.004 * chest * (1 - side)
     }
   }
 

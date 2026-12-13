@@ -33,13 +33,18 @@ export function proportions(i: number) {
   const girth = chest + dc * build
   const neck =
     i < 0
-      ? 0
-      : 0.01 * deviation() + 0.004 * tall - 0.004 * build - (older ? 0.008 : 0)
+      ? 0.013
+      : 0.019 +
+        0.007 * deviation() +
+        0.004 * tall -
+        0.004 * build -
+        (older ? 0.005 : 0)
   // 腰から顎までの長さが主人公と乗客で違う。首を伸ばした分も基準身長に含める。
   const scale = (height + dh * tall) / ((i < 0 ? 1692 : 1660) + neck * 1000)
-  // 胸囲の差は主に前後に、肩峰幅の差は左右に配分する。肩関節は肩峰の約 2 cm 内側。
-  const width = (0.72 * span) / 397 + (0.28 * girth) / 842
+  // 胸囲の差は主に前後に、肩峰幅の差は左右に配分する。袖の中心を肩峰より内側に置く。
+  const width =
+    (0.84 * span) / 397 + (0.16 * girth) / 842 - (female ? 0.043 : 0)
   const depth = 1 + (girth - 842) / 730 - 0.4 * (width - 1)
-  const shoulder = (span / 2000 - 0.021) / width
+  const shoulder = (span / 2000 - (female ? 0.037 : 0.029)) / width
   return { scale, width, depth, shoulder, neck }
 }

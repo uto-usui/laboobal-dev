@@ -55,7 +55,9 @@ const dress = /* glsl */ `
     vColor.rgb=mix(color,vColor.rgb,detail.z);
     if((kind==k_skin&&position.y>-.2)||kind==k_glasses||kind==k_face||kind==k_hair||kind==k_longHair){
       // 体格の差を頭の幅にそのまま掛けると頭だけが太る。
-      transformed.xz*=mix(vec2(1.),vec2(.56+.44*h)/size,.94)*(longCut?.957:1.);
+      transformed.xz*=mix(vec2(1.),vec2(.27+.73*h)/size,.77)*(longCut?.923:.971);
+      // 耳を隠す長さの髪では、耳の先が毛束を突き抜けないよう頭に寄せる。
+      if(longCut&&kind==k_skin)transformed.x*=1.-.21*smoothstep(.059,.073,abs(position.x));
     }
     if(kind==k_skin||kind==k_face) vColor.rgb=mix(vColor.rgb,vec3(.67,.36,.24),.38*(1.-smoothstep(.16,.18,position.y)));
     if(kind==k_hair||kind==k_longHair){
@@ -65,8 +67,8 @@ const dress = /* glsl */ `
         float tip=clamp((.125-position.y)/.225,0.,1.);
         if(mod(id,3.)!=2.){
           transformed.y+=.093*tip;
-          transformed.z+=.029*tip*tip;
-          transformed.x*=1.+.056*sin(tip*3.14);
+          transformed.z+=.033*tip*tip;
+          transformed.x*=1.+.042*sin(tip*3.14)-.12*tip*tip;
         }
       }else{
         float fringe=smoothstep(.023,.09,position.z)*(1.-smoothstep(.145,.211,position.y));
@@ -75,8 +77,8 @@ const dress = /* glsl */ `
         float side=smoothstep(.04,.084,abs(position.x));
         if(!longCut && (cut==0.||cut==3.||(portrait==2.&&cut!=5.))){
           // 短い刈り上げは耳を出し、前髪を額から持ち上げる。
-          transformed.y+=fringe*(.022+.32*position.x)+.017*nape+.008*side;
-          transformed.xz*=1.-.03*side;
+          transformed.y+=fringe*(.018+.31*position.x)+.011*nape+.002*side;
+          transformed.xz*=1.-.016*side;
           transformed.z-=.004*fringe;
           transformed.y-=.002*crown;
           if(cut==0.||cut==3.)transformed.y+=.009*fringe;
@@ -85,11 +87,11 @@ const dress = /* glsl */ `
           // まっすぐ下ろす前髪。
           transformed.y+=fringe*(-.013+.46*position.x)+.003*crown;
           transformed.x+=.006*crown;
-          transformed.xz*=1.035;
+          transformed.xz*=1.019;
         }else if(cut==2.||cut==5.){
           // 長い側をこめかみへ流す。
-          transformed.y+=.006*crown-.009*nape+fringe*(.012-.08*position.x);
-          transformed.x-=.006*crown;
+          transformed.y+=.007*crown-.007*nape+fringe*(.012-.08*position.x);
+          transformed.x-=.001*crown;
           transformed.x+=fringe*.005;
         }
         if(longCut) {
@@ -99,9 +101,9 @@ const dress = /* glsl */ `
           // つむじ側の毛を耳の後ろで下へ流し、長い毛束の根元を覆う。
           float back=1.-smoothstep(.002,.047,position.z);
           float overlap=back*(1.-smoothstep(.055,.208,position.y));
-          transformed.y-=.046*overlap;
+          transformed.y-=.052*overlap;
           vColor.rgb*=1.+.38*overlap;
-          transformed.xz*=1.-.08*back*(1.-smoothstep(.062,.125,position.y));
+          transformed.xz*=1.+.028*back;
         }
       }
     }
@@ -120,12 +122,11 @@ const dress = /* glsl */ `
       bool lower=gl_InstanceID%2==1;
       float side=(gl_InstanceID%4<2)?-1.:1.;
       if(lower){
-        transformed.xz*=.9-.15*smoothstep(.08,.28,-position.y);
+        transformed.xz*=.95-.12*smoothstep(.08,.28,-position.y);
         transformed.y=max(position.y,-.284);
       }else{
-        transformed.xz*=.9;
-        transformed.x-=side*.025*smoothstep(-.04,.06,position.y);
-        transformed.y-=.004*smoothstep(.0,.06,position.y);
+        transformed.xz*=longCut?.93:1.;
+        transformed.x-=side*.038*smoothstep(-.024,.046,position.y);
       }
     }
     if(kind==k_skin&&position.y<-.2&&gl_InstanceID%2==0)transformed.x+=.031*smoothstep(.31,.4,-position.y);
@@ -140,17 +141,20 @@ const dress = /* glsl */ `
         transformed.z*=1.+(style==0.?.40:.13)*hem;
         float waist=1.-smoothstep(.025,.175,abs(position.y-.16));
         float fullness=clamp(size.y-size.x,-.19,.24);
-        transformed.x*=1.+waist*(.55*fullness-(longCut?.035:0.));
+        transformed.x*=1.+waist*(.33*fullness-(longCut?.064:0.));
         transformed.z+=waist*.092*fullness;
-        transformed.x*=1.+.06*hem;
+        transformed.x*=1.+.015*hem;
       }
       if(nylon){
         look=1.;
         rough=.49;
         float loft=1.-pow(abs(cos(position.y*39.+.43*position.x)),6.);
-        transformed.xz*=1.+.081*loft;
+        transformed.xz*=1.+.061*loft;
         vColor.rgb*=.67+.43*loft;
       }
+    }
+    if(kind==k_shirt||kind==k_tie||kind==k_lapel){
+      transformed.z-=.014*(1.-smoothstep(.235,.342,position.y));
     }
     if(kind==k_shirt||kind==k_collar){
       vColor.rgb*=style==3.?vec3(.71,.82,.93):vec3(.93,.94,.9);
@@ -160,6 +164,7 @@ const dress = /* glsl */ `
       if(mod(id,3.)==1.)vColor.rgb*=vec3(.12,.19,.28);
     }
     if(kind==k_skirt){
+      transformed.x*=.9;
       transformed.z*=1.+.54*smoothstep(0.,.3,-position.y);
       vColor.rgb=mix(vColor.rgb,vec3(.024,.028,.04),.78);
     }
@@ -226,6 +231,14 @@ const texture = /* glsl */ `
       vec2 atlas=.5*(vec2(mod(id,2.),floor(id/2.))+clamp(st,.02,.98));
       vec3 pigment=texture2D(portraits,atlas).rgb;
       diffuseColor.rgb=mix(diffuseColor.rgb,pigment*(.77+.35*diffuseColor.r),mask);
+      // 耳の上は地肌を透かし、こめかみに細いもみあげを残す。顔の投影範囲は避ける。
+      float z=localPoint.z;
+      float slope=smoothstep(-.079,-.009,z);
+      float temple=1.-smoothstep(.029,.055+.041*smoothstep(.119,.164,localPoint.y),z);
+      float edge=.041+.068*slope-.025*exp(-pow(abs(z-.027)*136.,2.));
+      float crop=temple*smoothstep(edge-.009,edge+.031,localPoint.y+grain*.013+mottle*.012);
+      vec3 stubble=id==2.?vec3(.097,.086,.081):vec3(.022,.016,.014);
+      diffuseColor.rgb=mix(diffuseColor.rgb,stubble*(.84+grain*.78),crop*(1.-mask));
       rough-=.14*exp(-abs(localPoint.y-.104)*110.)*mask;
     }
     diffuseColor.rgb*=1.+grain*.16+mottle*.21;
