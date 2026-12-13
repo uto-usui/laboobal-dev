@@ -125,6 +125,23 @@ async function start(
   })
   window.addEventListener('keyup', (e) => keys.delete(e.code))
   touchGate(stage)
+  if (software && window.self !== window.top) {
+    // 記事の慣性スクロール中に重い描画を始めると、親ページのスクロールまで止まる。
+    // 別ドメインの親でも、デモが画面に入っている割合の変化は検知できる。
+    const scrolling = () => {
+      nextDraw = performance.now() + 260
+    }
+    stage.addEventListener('pointercancel', scrolling)
+    let previous: number | undefined
+    new IntersectionObserver(
+      ([entry]) => {
+        if (previous !== undefined && previous !== entry.intersectionRatio)
+          scrolling()
+        previous = entry.intersectionRatio
+      },
+      { threshold: Array.from({ length: 21 }, (_, i) => i / 20) },
+    ).observe(stage)
+  }
   stage.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || drag || e.target !== canvas) return
     stage.setPointerCapture(e.pointerId)
@@ -205,7 +222,7 @@ async function start(
     if (software) {
       const now = performance.now()
       if (presented) {
-        nextDraw = now + 85
+        nextDraw = Math.max(nextDraw, now + 85)
         presented = false
       }
       if (now < nextDraw) {
