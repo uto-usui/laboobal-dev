@@ -1,0 +1,7 @@
+{
+  "slot": "top",
+  "category": "suit",
+  "tint": ["Shell"],
+  "id": "top/suit",
+  "file": "top/suit.glb"
+}

@@ -102,6 +102,11 @@ function shuffle(seed: number) {
 }
 
 function matches(a: Part, b: Part) {
+  // このセットでは女性の顔とボブ・ひとつ結びを組み合わせる。
+  if (a.slot === 'hair' && b.slot === 'face') {
+    const tied = a.id === 'hair/bob' || a.id === 'hair/ponytail'
+    if ((b.sex === 'f') !== tied) return false
+  }
   if (a.exclude?.includes(b.id) || b.exclude?.includes(a.id)) return false
   if (a.sex && b.sex && a.sex !== b.sex) return false
   if (a.age && b.age && a.age !== b.age) return false
@@ -147,6 +152,14 @@ export function assemble(
     const rank = (p: Part) => {
       let penalty = 0
       if (previous?.[slot].id === p.id) penalty += 2
+      if (
+        slot === 'shape' &&
+        previous?.shape.age === 'older' &&
+        p.age === 'older'
+      )
+        penalty += 3
+      if (slot === 'shape' && forced.top === 'top/blouse' && p.sex === 'm')
+        penalty += 4
       if (slot === 'shape' && p.age === 'older' && category === 'blazer')
         penalty += 4
       if (
@@ -161,7 +174,8 @@ export function assemble(
           (current.top.category === 'suit' || current.top.category === 'blazer')
         )
           penalty += 4
-        if (p.id === 'bottom/skirt' && current.shape.sex === 'm') penalty += 4
+        if (p.id.startsWith('bottom/skirt') && current.shape.sex === 'm')
+          penalty += 4
       }
       if (
         slot === 'shoes' &&

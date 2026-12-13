@@ -109,6 +109,8 @@ function leg(find: (name: string) => T.Bone, side: string) {
       boot.set(pitch, locked ? facing - yaw : f.yaw, 0, 'YXZ'),
     )
     toe.rotation.x = -Math.max(0, pitch)
+  }
+  function hipLimit() {
     const span =
       (a + b - 0.002) ** 2 - (hip.x - target.x) ** 2 - (hip.z - target.z) ** 2
     return target.y + Math.sqrt(Math.max(0.01, span)) - hip.y
@@ -137,7 +139,27 @@ function leg(find: (name: string) => T.Bone, side: string) {
     foot.quaternion.copy(shin).invert().multiply(orient)
     return 2 * Math.acos(Math.min(1, Math.abs(calf.quaternion.w)))
   }
-  return { prepare, solve, foot }
+  return { prepare, solve, foot, boot, target, hipLimit }
+}
+
+// 直線では左右の足首が 128 mm 離れる。曲がるときは接地した側の靴の軸で
+// 幅を測り直し、すれ違う間だけ振り出す側の足を外へ回す。
+function passSupport(
+  swing: ReturnType<typeof leg>,
+  support: ReturnType<typeof leg>,
+  side: number,
+) {
+  const a = support.boot.y
+  const dx = swing.target.x - support.target.x
+  const dz = swing.target.z - support.target.z
+  const cross = side * (dx * Math.cos(a) - dz * Math.sin(a))
+  const along = dx * Math.sin(a) + dz * Math.cos(a)
+  const weight = 1 - T.MathUtils.smoothstep(Math.abs(along), 0.19, 0.47)
+  const toe = side * Math.sin(swing.boot.y - a)
+  const clearance = 0.118 + Math.max(-0.171 * toe, 0.04 * toe)
+  const offset = Math.max(0, clearance - cross) * weight
+  swing.target.x += side * offset * Math.cos(a)
+  swing.target.z -= side * offset * Math.sin(a)
 }
 
 // 側光が額をかすめるとき、拡散反射だけを明暗の境でなだらかにつなぐ。
@@ -271,8 +293,8 @@ export async function loadPassengerRig() {
       // 肩紐が脇を抜けるだけ肘を外に逃がし、手首は胴の近くに戻す。
       for (const side of dress.strap === 'both' ? ['l', 'r'] : ['r']) {
         const sign = side === 'l' ? 1 : -1
-        rotate(`upperarm_${side}`, 0, 0, 0.122 * sign)
-        rotate(`lowerarm_${side}`, 0, 0, -0.173 * sign)
+        rotate(`upperarm_${side}`, 0, 0, 0.208 * sign)
+        rotate(`lowerarm_${side}`, 0, 0, -0.293 * sign)
       }
     }
     const grip = dress?.grip
@@ -368,21 +390,27 @@ export async function loadPassengerRig() {
       chest.rotateZ(rad * motion.turn.chest[2] * follow)
       neck.rotateY(rad * motion.turn.neck[0] * follow)
       // gait の姿勢はモデルの単位。接地アンカー用の移動量も同じ単位に戻す。
-      const dy = Math.min(
-        0,
-        ...legs.map((limb, i) =>
-          limb.prepare(
-            state.legs[i],
-            pelvis,
-            x / scale,
-            z / scale,
-            yaw,
-            reset,
-            !!ramp,
-            !state.amount,
-          ),
-        ),
-      )
+      for (const [i, limb] of legs.entries()) {
+        limb.prepare(
+          state.legs[i],
+          pelvis,
+          x / scale,
+          z / scale,
+          yaw,
+          reset,
+          !!ramp,
+          !state.amount,
+        )
+      }
+      if (
+        !ramp &&
+        state.amount &&
+        state.legs[0].planted !== state.legs[1].planted
+      ) {
+        const swing = state.legs[0].planted ? 1 : 0
+        passSupport(legs[swing], legs[1 - swing], state.legs[swing].side)
+      }
+      const dy = Math.min(0, legs[0].hipLimit(), legs[1].hipLimit())
       pelvis.position.y += dy
       for (const [i, limb] of legs.entries()) {
         const bend = limb.solve(pelvis, dy)

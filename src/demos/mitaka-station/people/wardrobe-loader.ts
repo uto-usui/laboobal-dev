@@ -54,8 +54,20 @@ function attachPart(root: T.Object3D, scene: T.Group) {
   })
 }
 
-export async function loadWardrobe(index: URL) {
-  const parts = catalog((await (await get(index)).json()) as Part[])
+export async function loadWardrobe(
+  index: URL | Part[],
+  resolve?: (path: string) => URL,
+) {
+  const parts = catalog(
+    index instanceof URL
+      ? ((await (await get(index)).json()) as Part[])
+      : index,
+  )
+  function resource(file: string) {
+    if (index instanceof URL) return new URL(file, index)
+    if (!resolve) throw new Error('Missing asset resolver')
+    return resolve(file)
+  }
   const rig = await loadPassengerRig()
   const loader = new GLTFLoader()
   const scenes = new Map<string, T.Group>()
@@ -65,11 +77,11 @@ export async function loadWardrobe(index: URL) {
   async function load(part: Part, file: string) {
     if (part.slot === 'shape') {
       if (!part.grid) throw new Error(`Missing grid: ${part.id}`)
-      const data = await (await get(new URL(file, index))).arrayBuffer()
+      const data = await (await get(resource(file))).arrayBuffer()
       if (!disposed)
         shapes.set(file, bodyShape(part.grid, new Float32Array(data)))
     } else {
-      const { scene } = await loader.loadAsync(new URL(file, index).href)
+      const { scene } = await loader.loadAsync(resource(file).href)
       rig.register(scene)
       scenes.set(file, scene)
     }
@@ -153,6 +165,7 @@ export async function loadWardrobe(index: URL) {
     return person
   }
   return {
+    base: () => rig.create(),
     parts,
     prepare,
     create,

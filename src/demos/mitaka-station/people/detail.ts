@@ -15,7 +15,8 @@ export function detail(
   const position = source.attributes.position
   const index = source.index.array
   const triangles: number[] = []
-  if (mesh.name === 'HairCards') {
+  const name = mesh.name.split('__').at(-1)
+  if (name === 'HairCards') {
     // 短髪は細い帯の集まり。途中で切らず、束ごとの間隔を広げる。
     const uv = source.attributes.uv
     let strand = 0
@@ -24,12 +25,11 @@ export function detail(
         b = index[i + 1],
         c = index[i + 2]
       if (Math.max(uv.getY(a), uv.getY(b), uv.getY(c)) > 0.98) strand++
-      if (strand % 4 === 0)
+      if (strand % [1, 4, 7, 14][level] === 0)
         for (let k = 0; k < 6; k++) triangles.push(index[i + k])
     }
   } else {
-    const cell =
-      [0, 0.005, 0.016, 0.033][level] * (mesh.name === 'Skin' ? 0.7 : 1)
+    const cell = [0, 0.005, 0.016, 0.033][level] * (name === 'Skin' ? 0.7 : 1)
     const groups = new Map<number, number>()
     const ids = new Uint32Array(position.count)
     for (let i = 0; i < position.count; i++) {

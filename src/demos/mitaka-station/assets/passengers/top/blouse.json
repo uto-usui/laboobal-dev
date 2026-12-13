@@ -1,0 +1,7 @@
+{
+  "slot": "top",
+  "category": "shirt",
+  "tint": ["Shell"],
+  "id": "top/blouse",
+  "file": "top/blouse.glb"
+}

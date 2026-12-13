@@ -55,7 +55,33 @@ export function bodyShape(grid: Grid, values: Float32Array) {
       }
     }
     if (result) {
-      result.computeVertexNormals()
+      // 元の面の法線を保つ。縮退した縫い代の面から再計算すると長さ 0 の法線になる。
+      const normals = source.getAttribute('normal')
+      const changed = result.getAttribute('normal')
+      const tangent = new T.Vector3(),
+        bitangent = new T.Vector3(),
+        n = new T.Vector3()
+      const axis = new T.Vector3()
+      for (let i = 0; i < position.count; i++) {
+        point.fromBufferAttribute(position, i)
+        moved.fromBufferAttribute(result.attributes.position, i)
+        if (point.distanceToSquared(moved) < 1e-14) continue
+        n.fromBufferAttribute(normals, i)
+        axis.set(0, 1, 0)
+        if (Math.abs(n.y) > 0.85) axis.set(1, 0, 0)
+        tangent.crossVectors(axis, n).normalize()
+        bitangent.crossVectors(n, tangent)
+        for (const edge of [tangent, bitangent]) {
+          edge.multiplyScalar(0.001).add(point)
+          deform(edge)
+          edge.sub(moved)
+        }
+        n.crossVectors(tangent, bitangent)
+        if (n.lengthSq() > 1e-16) {
+          n.normalize()
+          changed.setXYZ(i, n.x, n.y, n.z)
+        }
+      }
       result.computeBoundingSphere()
       result.computeBoundingBox()
     }

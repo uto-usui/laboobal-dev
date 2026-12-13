@@ -10,11 +10,16 @@ import {
 import { loadWardrobe } from '../../src/demos/mitaka-station/people/wardrobe-loader'
 
 const query = new URLSearchParams(location.search)
-const directory = query.get('source') ?? 'parts'
-if (!/^[a-z0-9_-]+$/.test(directory))
+const directory = query.get('source')
+if (directory && !/^[a-z0-9_-]+$/.test(directory))
   throw new Error('Invalid source directory')
 const library = await loadWardrobe(
-  new URL(`/.work/${directory}/index.json`, location.href),
+  new URL(
+    directory
+      ? `/.work/${directory}/index.json`
+      : '/src/demos/mitaka-station/assets/passengers/index.json',
+    location.href,
+  ),
 )
 const renderer = new T.WebGLRenderer({
   antialias: true,
@@ -53,7 +58,19 @@ function select(value) {
 }
 
 function advance(person, mode, time, dt) {
-  if (mode === 'stairs' || mode === 'up') {
+  if (mode === 'quarter') {
+    const angle = 1.57 * T.MathUtils.clamp(time - 1, 0, 1)
+    person.update(
+      0.828 * (1 - Math.cos(angle)) + Math.max(0, time - 2) * 1.3,
+      0,
+      Math.min(time, 1) * 1.3 + 0.828 * Math.sin(angle),
+      angle,
+      dt,
+      undefined,
+      undefined,
+      1.3,
+    )
+  } else if (mode === 'stairs' || mode === 'up') {
     const stair = ramps.find((r) => r.sign === 1 && r.z === 0 && !r.belt)
     const direction = mode === 'up' ? -1 : 1
     const distance = (direction === 1 ? 2 : run - 2) + direction * time * 0.82
@@ -99,7 +116,10 @@ async function pose(entry, mode = 'idle', time = 0, angle = 0, focus = 'full') {
   const target = person.root.position.clone()
   const scale = person.root.scale.x
   let half = 1.05
-  if (focus === 'face') {
+  if (focus === 'feet') {
+    target.y += 0.145 * scale
+    half = 0.28
+  } else if (focus === 'face') {
     target.y += 1.56 * scale
     half = 0.19
   } else if (focus === 'hand') {

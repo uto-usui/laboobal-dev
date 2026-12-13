@@ -1,0 +1,7 @@
+{
+  "slot": "top",
+  "category": "coat",
+  "tint": ["Shell"],
+  "id": "top/coat",
+  "file": "top/coat.glb"
+}
