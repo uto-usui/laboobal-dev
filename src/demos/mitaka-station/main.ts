@@ -58,7 +58,9 @@ async function start(
     /SwiftShader|llvmpipe|software rasterizer/i.test(
       context.getParameter(info.UNMASKED_RENDERER_WEBGL),
     )
-  const maxPixels = software ? 200000 : 3200000
+  const maxPixels = software ? 125000 : 3200000
+  let presented = false
+  let nextDraw = 0
   const { updateBelts, below, material } = station(scene)
   const camera = new T.PerspectiveCamera(55, 1, 0.045, 365)
   const render = lighting(renderer, scene, camera, material, software)
@@ -199,6 +201,19 @@ async function start(
       chime,
       door,
     )
+    // ソフトウェア描画では前のコマを表示した直後に、入力とスクロールを扱う時間を確保する。
+    if (software) {
+      const now = performance.now()
+      if (presented) {
+        nextDraw = now + 85
+        presented = false
+      }
+      if (now < nextDraw) {
+        dirty = true
+        return
+      }
+      presented = true
+    }
     render(reduced)
     dirty = false
   })

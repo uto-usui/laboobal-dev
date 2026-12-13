@@ -51,7 +51,11 @@ export function reflection(
 }
 
 // 西日から見える最初の面までの深度。屋根、柱、車体の影を同じ座標で判定する。
-export function sunDepth(renderer: T.WebGLRenderer, scene: T.Scene) {
+export function sunDepth(
+  renderer: T.WebGLRenderer,
+  scene: T.Scene,
+  software = false,
+) {
   const light = new T.OrthographicCamera(-60, 60, 37, -37, 1, 470)
   light.position.set(-230, 39, 32)
   light.lookAt(0, 0, 0)
@@ -60,8 +64,10 @@ export function sunDepth(renderer: T.WebGLRenderer, scene: T.Scene) {
     light.projectionMatrix,
     light.matrixWorldInverse,
   )
-  const target = new T.WebGLRenderTarget(3072, 2048, {
-    depthTexture: new T.DepthTexture(3072, 2048),
+  const w = software ? 768 : 3072,
+    h = software ? 512 : 2048
+  const target = new T.WebGLRenderTarget(w, h, {
+    depthTexture: new T.DepthTexture(w, h),
   })
   const depth = new T.MeshBasicMaterial({ colorWrite: false })
   function draw() {

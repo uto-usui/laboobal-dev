@@ -528,7 +528,7 @@ export function lighting(
   material: T.ShaderMaterial,
   software: boolean,
 ) {
-  const depth = sunDepth(renderer, scene)
+  const depth = sunDepth(renderer, scene, software)
   const common = material.uniforms
   const near = software ? undefined : closeShadow(renderer, scene)
   const center = new T.Vector3()
