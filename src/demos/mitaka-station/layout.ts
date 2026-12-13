@@ -1,4 +1,4 @@
-import { storeBlocks } from './store-layout'
+import { mealTable, storeBlocks } from './store-layout'
 
 // 東が +x、南が +z。1階のホームを高さ0とする。単位は m。
 export const height = 6
@@ -10,6 +10,9 @@ export const westStair = -8
 export const eastStair = 7
 export const run = 12
 export const radius = 0.32
+export const beltSpeed = 0.55
+// 左右の足が元の順番に戻る2段で一周。ベルトの形だけは1段で繰り返す。
+export const beltShift = (time: number) => (time * beltSpeed) % ((2 * run) / 36)
 
 export interface Ramp {
   top: number
@@ -18,6 +21,7 @@ export interface Ramp {
   width: number
   // ホームから上がる向きが -1。階段は 0。
   belt: number
+  shift?: number
 }
 export const ramps: Ramp[] = []
 for (const z of islands) {
@@ -29,6 +33,9 @@ for (const z of islands) {
 }
 ramps.push({ top: -23, sign: -1, z: 19, width: 2, belt: -1 })
 
+// 3・4番線の東階段は途中から売り場の下にもぐる。歩く距離は他の階段と同じ。
+export const openingLength = (r: Ramp) =>
+  r.top === eastStair && r.z === 0 ? 6 : run
 export const along = (r: Ramp, x: number) => (x - r.top) * r.sign
 export const elevation = (s: number) => height * (1 - s / run)
 export const nearestIsland = (z: number) => islands[Math.round(z / 19) + 1]
@@ -50,6 +57,7 @@ export interface Block {
     | 'upper'
     | 'bench'
     | 'drinks'
+    | 'rack'
     | 'bins'
     | 'fire'
     | 'support'
@@ -72,15 +80,20 @@ block('gate', 0, 25, 3.6, 1.8, height, 1)
 for (const side of [-1, 1]) {
   block('wall', -28, 16 * side, 0.4, 18)
   block('wall', 13.9, 25 * side, 24.2, 0.4)
-  block('wall', -14.9, 25 * side, 26.2, 0.4)
+  if (side < 0) block('wall', -14.9, -25, 26.2, 0.4)
   block('wall', hall.east, 9.5 * side, 0.4, 17)
   block('wall', hall.east, 22.5 * side, 0.4, 5)
   block('column', -11, 9.5 * side, 0.8, 0.8)
 }
+// アトレ口の西隣は窓。壁と同じ位置で歩行を止め、向こうに客席を描く。
+block('wall', -19.45, 25, 17.1, 0.4)
+block('amenity', -6.35, 25, 9.1, 0.4)
 for (const { x, z, w, d } of storeBlocks) block('shop', x, z, w, d)
+block('shop', mealTable.x, mealTable.z, mealTable.w, mealTable.d, height, 1.54)
 block('drinks', -20.9, -19.4, 1.22, 0.91, height, 1.84)
 // 南は機体の右側の回収箱を含む。正面から見て右が西になる。
 block('drinks', -17.21, 24.2, 1.64, 0.91, height, 1.84)
+block('rack', -16.11, 24.17, 0.49, 0.48, height, 1.16)
 block('fire', -11.62, -9.5, 0.43, 0.42, height, 1.58)
 block('fire', -11.62, 9.5, 0.43, 0.42, height, 1.58)
 block('upper', 11.24, -3.93, 9.52, 3.45)

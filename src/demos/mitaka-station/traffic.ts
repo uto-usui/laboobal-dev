@@ -1,6 +1,7 @@
 import type * as T from 'three'
 import { headlights, trainModel, slideDoors } from './train-model'
 import { clamp } from '../../shared/math'
+import { liftDisplays } from './lift-displays'
 import { departures } from './departures'
 import { halfWidth, islands, height } from './layout'
 import type { Walker } from './movement'
@@ -56,6 +57,8 @@ export function service(track: number, time: number) {
 
 export function traffic(scene: T.Scene, env: T.IUniform) {
   const show = departures(scene)
+  const updateLifts = liftDisplays(scene)
+  const until: number[] = []
   const local = trainModel(true),
     rapid = trainModel(false),
     express = trainModel(false, true)
@@ -85,6 +88,7 @@ export function traffic(scene: T.Scene, env: T.IUniform) {
         track,
         time,
       )
+      until[i] = phase > 0 ? period - phase : -phase
       item.train.position.set(x, 0, z)
       item.train.visible = lower && Math.abs(x - p.x) < 335
       const east = track < 3 ? phase > -dwell * 0.5 : track >= 5
@@ -116,7 +120,9 @@ export function traffic(scene: T.Scene, env: T.IUniform) {
     })
     if (Math.floor(time) !== previous) {
       previous = Math.floor(time)
-      show(rows, Math.floor((time + clockStart) / 60))
+      const minute = Math.floor((time + clockStart) / 60)
+      show(rows, minute)
+      updateLifts(rows, until, minute)
     }
     return { passing, chime, door }
   }

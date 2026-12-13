@@ -14,15 +14,19 @@ export const market = [
   rect(19.16, 20.4, -21.16, -16.84),
   rect(7.15, 20.4, -24.76, -21.16),
 ]
-// 4・3番線の階段の南北の縁は z=±2。北の縁とキンパのケースの間にも通路を取る。
-export const kiosk = rect(16.1, 20.4, -8.4, -3.5)
+// 小島は4階行きの裏で折れ、南面が3・4番線の階段の先まで回り込む。
+export const kiosk = rect(16.1, 20.4, -8.4, -2.16)
+export const rollsShop = rect(13.15, 20.4, -2.16, 2)
 // 広場側の売場は、1・2番線の階段脇まで続く。北面の各店の作業台は奥行き約5m。
 export const deli = rect(7.15, 20.6, 6, 16.84)
+// 米八の平台は売場から離れ、客が通る側まで張り出す。
+export const mealTable = rect(12.68, 14.32, 4.98, 5.43)
 export const eastShops = [-10.25, 5.3]
 export const storeBlocks = [
   bakery,
   ...market,
   kiosk,
+  rollsShop,
   deli,
   ...eastShops.flatMap((z) => [
     rect(23.15, 23.49, z - 2.29, z + 2.29),

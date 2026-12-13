@@ -36,6 +36,11 @@ function leg(find: (name: string) => T.Bone, side: string) {
     relative = new T.Quaternion(),
     orient = new T.Quaternion()
   const anchor = new T.Vector3()
+  const boot = new T.Euler()
+  const shin = new T.Quaternion()
+  const restThigh = calf.position.clone().normalize()
+  const restCalf = foot.position.clone().normalize()
+  const axis = new T.Vector3()
   let locked = false,
     facing = 0
   function prepare(
@@ -46,6 +51,7 @@ function leg(find: (name: string) => T.Bone, side: string) {
     yaw: number,
     reset: boolean,
     stairs: boolean,
+    stopped: boolean,
   ) {
     hip
       .copy(thigh.position)
@@ -57,13 +63,22 @@ function leg(find: (name: string) => T.Bone, side: string) {
       .applyQuaternion(pelvis.quaternion)
     target.set(f.x, f.y, f.z)
     const pitch = f.pitch
-    if (!f.planted || reset || stairs) locked = false
+    // ごく短い前進の繰り返しでは、同じ足が何度も支持脚になる。
+    // 停止後の一歩で前の支点を引きずらない。切り返しでつま先が後ろを向いた場合も踏み直す。
+    if (
+      !f.planted ||
+      reset ||
+      stairs ||
+      stopped ||
+      Math.cos(facing - yaw) < 0.26
+    )
+      locked = false
     // 発進と停止で gait が両足を静止位置に寄せる間も、支持脚の支点は床に残す。
-    if (f.planted && !stairs) {
+    if (f.planted && !stairs && !stopped) {
       const pivot = pitch < 0 ? -0.064 : 0.12
       const forward = 0.078 * Math.sin(pitch) + pivot * (1 - Math.cos(pitch))
       if (!locked) {
-        facing = yaw + f.yaw
+        facing = Math.cos(f.yaw) < 0.26 ? yaw : yaw + f.yaw
         anchor.copy(target).applyAxisAngle(up, yaw)
         anchor.x += x - forward * Math.sin(facing)
         anchor.z += z - forward * Math.cos(facing)
@@ -77,8 +92,21 @@ function leg(find: (name: string) => T.Bone, side: string) {
         )
         .applyAxisAngle(up, -yaw)
     }
+    if (!stairs) {
+      // 方向転換で前の着地点へ脚が届かないときは、腰を床まで下げずに靴を浮かせて引き寄せる。
+      const length = Math.hypot(target.x - hip.x, target.z - hip.z)
+      const reach = Math.sqrt(
+        Math.max(0.01, (a + b - 0.003) ** 2 - (hip.y - target.y - 0.072) ** 2),
+      )
+      if (length > reach) {
+        const lift = Math.min(1, (length - reach) * 8)
+        locked = false
+        target.lerp(hip, 1 - (reach * (1 - 0.17 * lift)) / length)
+        target.y = f.y + 0.063 * lift
+      }
+    }
     orient.setFromEuler(
-      new T.Euler(pitch, locked ? facing - yaw : f.yaw, 0, 'YXZ'),
+      boot.set(pitch, locked ? facing - yaw : f.yaw, 0, 'YXZ'),
     )
     toe.rotation.x = -Math.max(0, pitch)
     const span =
@@ -101,16 +129,10 @@ function leg(find: (name: string) => T.Bone, side: string) {
     pole
       .multiplyScalar(Math.sqrt(Math.max(0, a * a - along * along)))
       .addScaledVector(direction, along)
-    relative.setFromUnitVectors(
-      calf.position.clone().normalize(),
-      pole.clone().normalize(),
-    )
+    relative.setFromUnitVectors(restThigh, axis.copy(pole).normalize())
     thigh.quaternion.copy(pelvis.quaternion).invert().multiply(relative)
     direction.multiplyScalar(d).sub(pole).normalize()
-    const shin = new T.Quaternion().setFromUnitVectors(
-      foot.position.clone().normalize(),
-      direction,
-    )
+    shin.setFromUnitVectors(restCalf, direction)
     calf.quaternion.copy(relative).invert().multiply(shin)
     foot.quaternion.copy(shin).invert().multiply(orient)
     return 2 * Math.acos(Math.min(1, Math.abs(calf.quaternion.w)))
@@ -357,6 +379,7 @@ export async function loadPassengerRig() {
             yaw,
             reset,
             !!ramp,
+            !state.amount,
           ),
         ),
       )

@@ -63,6 +63,121 @@ function bridgeSide(box: Box, s: number) {
       'pipe',
     )
   }
+  // 排水管や配線は柱ごとに同じ形にせず、数区画ごとの端子箱へまとめて引く。
+  const face = at - s * 1.13
+  for (const [x, w, h] of [
+    [-38.3, 1.47, 1.32],
+    [-28.48, 0.813, 0.68],
+    [-18.65, 1.32, 1.08],
+    [-3.8, 0.91, 0.93],
+    [5.82, 1.86, 0.92],
+    [20.73, 1.16, 1.39],
+    [31.25, 0.67, 1.01],
+  ]) {
+    const y = 2.656 + 0.187 * Math.cos(x)
+    box(x, y, face, w, h, 0.293, 0x6c6c67)
+    box(x, y, face - s * 0.16, w - 0.06, h - 0.085, 0.053, 0x939487)
+    box(x, y + h * 0.5, face - s * 0.035, w + 0.115, 0.057, 0.445, 0xb3ac9f)
+    for (let j = 0; j < 5; j++)
+      box(
+        x,
+        y - h * 0.268 + j * 0.048,
+        face - s * 0.191,
+        w * 0.65,
+        0.021,
+        0.022,
+        0x3a3834,
+      )
+    for (const side of [-1, 1]) {
+      box(
+        x + side * (w * 0.5 - 0.07),
+        y + 0.174,
+        face - s * 0.206,
+        0.044,
+        0.137,
+        0.046,
+        rubber,
+      )
+      const pipeX = x + side * w * 0.248
+      const top = y - h * 0.5
+      const bottom = 0.162 + side * 0.092
+      box(
+        pipeX,
+        (top + bottom) * 0.5,
+        face,
+        0.081,
+        top - bottom + 0.048,
+        0.081,
+        duct,
+        0,
+        0,
+        'post',
+      )
+      box(pipeX, top - 0.066, face, 0.102, 0.132, 0.102, rubber, 0, 0, 'post')
+      box(
+        pipeX,
+        bottom,
+        face + s * 0.39,
+        0.086,
+        0.086,
+        0.84,
+        duct,
+        0,
+        0,
+        'pipe',
+      )
+      for (const level of [bottom + 0.19, 1.45]) {
+        box(pipeX, level, face, 0.121, 0.055, 0.121, beam)
+        box(pipeX, level, face + s * 0.396, 0.068, 0.045, 0.775, beam)
+      }
+    }
+    if (w > 1) {
+      cable(
+        box,
+        [
+          [x, y + 0.35, face],
+          [x - 0.24, 3.68, face],
+          [x - 1.2, 3.81, face],
+          [x - 2.13, 3.33, face + s * 0.14],
+        ],
+        0.061,
+        rubber,
+      )
+      const a = x + w * 0.5 + 0.37
+      box(a, 2.51, face, 0.161, 5.13, 0.161, 0x81877c, 0, 0, 'post')
+      for (const level of [0.23, 1.43, 2.25, 3.85, 4.52])
+        box(a, level, face, 0.206, 0.069, 0.206, 0x393735, 0, 0, 'post')
+    }
+  }
+  for (const x of [-34.8, -12.43, 12.84, 24.33]) {
+    const width = 2.8 + Math.sin(x)
+    for (const k of [-1, 1]) {
+      box(x + k * width * 0.5, 2.15, face + s * 0.183, 0.121, 0.67, 0.153, beam)
+      box(
+        x + k * width * 0.5,
+        2.37,
+        face + s * 0.438,
+        0.086,
+        0.119,
+        0.612,
+        duct,
+      )
+    }
+    for (let i = 0; i < 3; i++) {
+      const h = 2.086 + 0.131 * i
+      cable(
+        box,
+        [
+          [x - width * 0.5, h, face + 0.18 * s],
+          [x - 0.81, h - 0.053, face],
+          [x + 0.32, h - 0.226 - 0.003 * x, face],
+          [x + width * 0.5, h, face + 0.13 * s],
+        ],
+        0.047 - i * 0.009,
+        rubber,
+      )
+    }
+  }
   for (const k of [-1, 1]) {
     const x = k > 0 ? end : start
     box(x + k * 5.4, 1.11, at, 11, 4.32, 0.38, 0x6e6c66)
@@ -179,6 +294,80 @@ function junction(box: Box, z: number, k: number) {
   }
 }
 
+// 線路上の梁の下に配線棚を通す。端の折り返しと吊り金具だけを太くする。
+function underside(box: Box, z: number, w: number) {
+  const length = end - start
+  const mid = (end + start) * 0.5
+  for (const side of [-1, 1]) {
+    const at = z + side * w * 0.29
+    box(mid, 4.514, at, length, 0.046, 0.448, 0x625e53)
+    for (const k of [-1, 1])
+      box(mid, 4.568, at + k * 0.224, length, 0.123, 0.049, 0x827e72)
+    for (let j = 0; j < 3; j++)
+      box(
+        mid,
+        4.602,
+        at + 0.098 * (j - 1),
+        length,
+        0.077,
+        0.072,
+        j === 1 ? duct : rubber,
+        0,
+        0,
+        'pipe',
+      )
+    for (let i = 0; i < 16; i++) {
+      const x = start + 5 * i
+      const d = side * (i % 2 ? 0.196 : -0.196)
+      for (let j = 0; j < 3; j++) {
+        const u = x + 0.22 + 1.617 * j
+        box(u, 4.452, at, 0.074, 0.077, 0.643, 0x9a968a)
+        for (const k of [-1, 1])
+          box(u, 4.869, at + 0.29 * k, 0.028, 0.878, 0.033, 0x938d81)
+      }
+      if (i % 3 === 1) {
+        if (side > 0) box(x + 1.78, 4.848, z, 0.74, 0.528, 1.16, 0x797969)
+        if (side > 0) box(x + 1.78, 4.568, z, 0.813, 0.057, 1.22, 0x9c9a92)
+        box(
+          x + 1.78,
+          4.709,
+          z + side * w * 0.224,
+          0.119,
+          0.083,
+          w * 0.446,
+          0x4b4841,
+        )
+      }
+      box(x + 2.32, 5.047, at + d, 4.18, 0.181, 0.31, 0x69675b)
+      box(x + 2.32, 4.941, at + d, 4.18, 0.044, 0.4, 0x858475)
+      // 梁の接合板と短いリブ。継ぎ目の段差を斜めからも読めるようにする。
+      for (const k of [-1, 1]) {
+        box(x + k * 0.218, 4.959, at, 0.041, 0.355, 0.427, 0x716c61)
+        box(x + k * 0.26, 4.964, at, 0.12, 0.361, 0.043, 0x777166)
+      }
+    }
+  }
+  for (let i = 0; i < 16; i++) {
+    const x = start + 5 * i
+    for (const k of [-1, 1]) {
+      box(x + 2.5, 5.115, z + k * 0.436, 4.61, 0.043, 0.042, 0x383634)
+      box(x + 2.5, 4.895, z + k * 0.477, 4.55, 0.037, 0.033, rubber)
+    }
+    if (i % 4 === 1)
+      cable(
+        box,
+        [
+          [x, 4.72, z - 0.1],
+          [x + 1.8, 4.481, z],
+          [x + 3.42, 4.54, z + 0.016],
+          [x + 5, 4.725, z + 0.12],
+        ],
+        0.044,
+        rubber,
+      )
+  }
+}
+
 export function bridge(box: Box) {
   // 線路上は張り出しを続け、階段やエスカレーターの上は開けておく。
   for (const [z, w] of [
@@ -187,6 +376,7 @@ export function bridge(box: Box) {
     [9.5, 8.4],
     [26.9, 5.8],
   ]) {
+    underside(box, z, w)
     box(-3, 5.56, z, end - start, 0.67, w, concrete)
     box(-3, 5.19, z, end - start, 0.112, w, 0x59564f)
     for (let x = start; x <= end; x += 5) {

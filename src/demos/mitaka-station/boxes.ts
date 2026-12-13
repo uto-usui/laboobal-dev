@@ -3,9 +3,18 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { architecture } from './render'
 import { bake } from './irradiance'
 
+export const handrailSteel = 0xb4afa2
 const metalColors = new Set([
-  0x4c606e, 0x738591, 0x9b9c97, 0xbfc4c1, 0x899aa0, 0x435462, 0xb2b6ae,
-  0xaeb2ae, 0x869ba7,
+  handrailSteel,
+  0x4c606e,
+  0x738591,
+  0x9b9c97,
+  0xbfc4c1,
+  0x899aa0,
+  0x435462,
+  0xb2b6ae,
+  0xaeb2ae,
+  0x869ba7,
 ])
 export function stationParts() {
   const material = architecture()
@@ -103,7 +112,14 @@ export function boxes(
       shape.setAttribute('finish', new T.InstancedBufferAttribute(finish, 2))
       const tint = new T.Color()
       items.forEach(({ matrix, color }, i) => {
-        finish[i * 2] = profile >= 5 ? 0.96 : metalColors.has(color) ? 0.81 : 0
+        finish[i * 2] =
+          profile >= 5
+            ? 0.96
+            : color === handrailSteel
+              ? 0.875
+              : metalColors.has(color)
+                ? 0.81
+                : 0
         finish[i * 2 + 1] = metalColors.has(color)
           ? 0.31
           : color === 0xaaa6a0

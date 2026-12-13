@@ -59,22 +59,28 @@ function stair(
   facing: number,
   y: number,
   body: Build,
+  shift: number,
+  amount: number,
 ) {
   const cycle = (step + (foot.side < 0 ? 0 : 1)) % 2
   const swing = Math.max(0, cycle - 1)
   const start = step - cycle + 0.5
+  // 停止時は振り出す脚も支持脚と同じ段へ下ろす。
   const u = ease(swing)
-  const level = (at: number) => clamp(height * (1 - at / 36), 0, height)
-  foot.z = ((((start + 2 * u - step) * run) / 36) * facing) / body.depth - 0.052
+  const support = Math.floor(step) + 0.5
+  const level = (at: number) =>
+    clamp(height * (1 - at / 36 + shift / run), 0, height)
+  const center = lerp(support, start + 2 * u, amount)
+  foot.z = ((((center - step) * run) / 36) * facing) / body.depth - 0.052
   foot.y =
     0.078 +
-    (lerp(level(start), level(start + 2), u) +
-      0.178 * Math.sin(Math.PI * swing) -
+    (lerp(level(support), lerp(level(start), level(start + 2), u), amount) +
+      0.178 * Math.sin(Math.PI * swing) * amount -
       y) /
       body.scale
   foot.x = foot.side * 0.079
   foot.pitch = foot.yaw = 0
-  foot.planted = cycle < 1
+  foot.planted = cycle < 1 || !amount
 }
 
 // 床についた足は駅の座標で覚える。歩幅が変わったり、斜めによけたりしても、
@@ -180,8 +186,9 @@ export function stride(
       pose.run,
     )
   const contact = lerp(0.57, 0.289, pose.run)
-  const stairs = ramp && !ramp.belt ? ramp : undefined
-  const at = stairs ? clamp((along(stairs, x) * 36) / run, 0, 36) : 0
+  const stairs = ramp
+  const shift = stairs?.shift ?? 0
+  const at = stairs ? ((along(stairs, x) + shift) * 36) / run : 0
   const facing = stairs ? stairs.sign * Math.sign(Math.sin(yaw)) : 1
   if (stairs) pose.phase = ((facing * at + 36) % 2) / 2
   else pose.phase = (pose.phase + distance / (2 * step)) % 1
@@ -202,7 +209,7 @@ export function stride(
         pose.run * (0.042 * bounce - 0.044) -
         (stairs ? 0.025 : 0))
   for (const foot of pose.legs) {
-    if (stairs) stair(foot, at, facing, y, body)
+    if (stairs) stair(foot, at, facing, y, body, shift, pose.amount)
     else {
       floorFoot(
         foot,
@@ -213,16 +220,8 @@ export function stride(
         yaw,
         step,
         contact,
-        reset || pose.stairs || !!ramp?.belt,
+        reset || pose.stairs,
       )
-      if (ramp?.belt)
-        foot.y -=
-          (ramp.sign *
-            (foot.x * body.width * Math.cos(yaw) +
-              foot.z * body.depth * Math.sin(yaw)) *
-            height) /
-          run /
-          scale
     }
     foot.hipX = pose.sway + foot.side * 0.094 * Math.cos(pose.twist)
     foot.hipZ = -foot.side * 0.094 * Math.sin(pose.twist)

@@ -11,6 +11,47 @@ export const gold = 0xc59848
 
 const shapes = {
   slab: () => new T.BoxGeometry(),
+  // 底にマチがあり、口をつぶして封をした菓子袋。
+  pouch: () => {
+    const pack = new T.CylinderGeometry(0.5, 0.5, 1, 10, 6)
+    const a = pack.attributes.position
+    for (let i = 0; i < a.count; i++) {
+      const y = a.getY(i),
+        x = a.getX(i),
+        z = a.getZ(i)
+      const fold = Math.max(0, (y - 0.12) / 0.38)
+      a.setXYZ(
+        i,
+        x * (0.94 + 0.14 * fold),
+        y,
+        z * (1 - 0.935 * fold) * (0.98 + 0.17 * Math.cos(15 * y + 4 * x)),
+      )
+    }
+    pack.computeVertexNormals()
+    return pack
+  },
+  // 台の縁で留めた布は、裾に近づくほど折り目が深くなる。
+  drape: () => {
+    const cloth = new T.BoxGeometry(1, 1, 0.08, 96, 6)
+    const a = cloth.attributes.position
+    for (let i = 0; i < a.count; i++) {
+      const x = a.getX(i),
+        y = a.getY(i),
+        drop = 0.5 - y
+      const fold =
+        Math.sin(x * 63 + drop * 0.43) +
+        0.62 * Math.sin(x * 39) +
+        0.38 * Math.cos(x * 117)
+      a.setXYZ(
+        i,
+        x,
+        y + drop * (0.052 * Math.sin(x * 13) + 0.016 * fold),
+        a.getZ(i) + drop * (0.46 + fold * 0.32),
+      )
+    }
+    cloth.computeVertexNormals()
+    return cloth
+  },
   globe: () => new T.SphereGeometry(0.5, 12, 8),
   ring: () => new T.TorusGeometry(0.34, 0.16, 8, 18).rotateX(Math.PI / 2),
   drum: () => new T.CylinderGeometry(0.5, 0.5, 1, 16),
@@ -25,9 +66,10 @@ const surfaceIndex = {
   metal: 2,
   light: 3,
   food: 4,
+  wrap: 5,
   frost: 1,
 }
-type Part = { matrix: T.Matrix4; color: number; finish: number }
+type Part = { matrix: T.Matrix4; color: number; finish: number; recess: number }
 
 // 細い縁やトレーの中身まで形ごとにまとめて描く。
 export function shopParts(scene: T.Scene, cube: T.IUniform) {
@@ -45,9 +87,10 @@ export function shopParts(scene: T.Scene, cube: T.IUniform) {
       d: number,
       pitch = 0,
       roll = 0,
+      spin = 0,
     ) {
       part.position.set(x + c * u + s * v, height + y, z - s * u + c * v)
-      part.rotation.set(pitch, yaw, roll, 'YXZ')
+      part.rotation.set(pitch, yaw + spin, roll, 'YXZ')
       part.scale.set(w, h, d)
       part.updateMatrix()
     }
@@ -63,8 +106,9 @@ export function shopParts(scene: T.Scene, cube: T.IUniform) {
       shape: Shape = 'slab',
       pitch = 0,
       roll = 0,
+      spin = 0,
     ) {
-      place(u, y, v, w, h, d, pitch, roll)
+      place(u, y, v, w, h, d, pitch, roll, spin)
       let group = groups.get(shape)
       if (!group) {
         group = []
@@ -74,6 +118,7 @@ export function shopParts(scene: T.Scene, cube: T.IUniform) {
         matrix: part.matrix.clone(),
         color,
         finish: surfaceIndex[finish],
+        recess: Math.max(0, -v),
       })
     }
     function glass(
@@ -130,13 +175,21 @@ export function shopParts(scene: T.Scene, cube: T.IUniform) {
           1,
         ),
       )
+      // 店ごとに異なる間口の向きから、軒を基準に奥行きを求めておく。
+      geometry.setAttribute(
+        'recess',
+        new T.InstancedBufferAttribute(
+          new Float32Array(items.map((i) => i.recess)),
+          1,
+        ),
+      )
       const material = new T.ShaderMaterial({
         uniforms: { room: cube },
         transparent: glass,
         depthWrite: !glass,
         vertexShader: `
-          attribute float surface;
-          flat varying float kind;
+          attribute float surface,recess;
+          flat varying float kind,distanceInside;
           varying vec3 p,n,tint;
           varying vec2 st;
           void main(){
@@ -145,13 +198,14 @@ export function shopParts(scene: T.Scene, cube: T.IUniform) {
             n=normalize(m*(normal/scale2));
             p=(instanceMatrix*vec4(position,1.)).xyz;
             kind=surface;
+            distanceInside=recess;
             tint=instanceColor;
             st=uv;
             gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
           }`,
         fragmentShader: `
           uniform samplerCube room;
-          flat varying float kind;
+          flat varying float kind,distanceInside;
           varying vec3 p,n,tint;
           varying vec2 st;
           float hash(vec2 v){return fract(52.982*fract(dot(v,vec2(.06711,.00584))));}
@@ -175,12 +229,15 @@ export function shopParts(scene: T.Scene, cube: T.IUniform) {
               float h=p.y-6.;
               float a=p.x+p.z;
               float fleck=hash(floor(vec2(a,p.y)*530.))-.5;
-              float spots=.5+.5*cos(a*5.4);
+              float spots=pow(.5+.5*cos(a*5.4),3.);
+              float inside=smoothstep(.29,3.95,distanceInside);
+              float counter=exp(-3.4*abs(h-1.04))*smoothstep(.13,.52,distanceInside);
               float pool=spots*smoothstep(1.25,2.55,h);
               float light=.68+.29*N.y+.086*N.z-.064*N.x+.43*pool;
               light+=.31*smoothstep(.51,.68,h)*(1.-smoothstep(1.1,1.45,h));
               light*=.62+.38*smoothstep(.0,.45,h);
-              vec3 c=tint*light*vec3(1.14,1.,.83);
+              vec3 c=tint*light*vec3(1.11,.955,.78);
+              c+=tint*vec3(.56,.34,.15)*(pool*.65+counter);
               if(kind==1.){
                 float grain=sin(420.*p.y+sin(a*3.+11.*p.y)*3.+sin(a*11.));
                 c*=.97+.082*grain+.06*sin(90.*p.y+a)+fleck*.105;
@@ -189,11 +246,24 @@ export function shopParts(scene: T.Scene, cube: T.IUniform) {
                 float line=pow(.5+.5*cos(16.*r.y+2.*r.x),6.);
                 c=tint*(.25+env*.56+line*.53+edge*.41+fleck*.12);
               }else if(kind==3.){
-                c=tint*6.8;
+                c=tint*vec3(5.4,4.42,3.21);
               }else if(kind==4.){
-                c*=1.54+.49*fleck;
+                c*=1.21+.52*fleck+.23*spots;
                 c+=vec3(.41,.31,.18)*pow(max(0.,dot(r,normalize(vec3(-.3,.88,.2)))),16.);
               }
+              if(kind==5.){
+                float seal=step(.456,abs(st.y-.5));
+                float weight=fract(dot(tint,vec3(41.1,27.54,52.8)));
+                float label=1.-smoothstep(.042+.152*weight,.059+.152*weight,abs(st.y-.4-weight*.27));
+                if(weight<.31)label*=1.-smoothstep(.23,.3,abs(st.x-.5));
+                float motif=step(.33,cos(37.*st.x+4.*sin(8.*st.y)));
+                c*=.81+.13*motif+.29*seal+.18*fleck;
+                vec3 paper=mix(vec3(.86,.62,.33),vec3(.96,.91,.82),weight);
+                c=mix(c,paper*light,.88*label);
+                c*=1.-.69*label*step(.43,sin(st.x*83.))*step(.72,sin(st.y*62.));
+                c+=vec3(.33,.24,.13)*pow(max(0.,r.y),12.);
+              }
+              c*=mix(1.,kind==3.?.48:.29,inside);
               gl_FragColor=vec4(c*(1.+.036*fleck),1.);
             `
             }

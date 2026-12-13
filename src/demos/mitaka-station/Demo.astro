@@ -3,6 +3,7 @@
     class="view"
     aria-label="三鷹駅を歩く。WASD か矢印で移動、Shift で走る。ドラッグで見回す。"
   ></canvas>
+  <p class="loading" role="status" hidden>乗客を読み込んでいます…</p>
   <div class="hud" data-capture-hide>
     <div class="place" role="status"></div>
     <aside aria-label="現在地">
@@ -43,6 +44,16 @@
     touch-action: pan-y;
     user-select: none;
     --inset: clamp(16px, 2.25cqw, 42px);
+  }
+  .loading {
+    position: absolute;
+    top: 50%;
+    width: 100%;
+    color: #fff;
+    text-align: center;
+    font:
+      14px system-ui,
+      sans-serif;
   }
   .view {
     display: block;

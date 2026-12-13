@@ -252,7 +252,7 @@ function tea(c: CanvasRenderingContext2D) {
   }
 }
 
-function lower(c: CanvasRenderingContext2D) {
+function lower(c: CanvasRenderingContext2D, platform: boolean) {
   const g = c.createLinearGradient(0, 0, 0, 800)
   g.addColorStop(0, '#ecece9')
   g.addColorStop(0.55, '#d8dbd9')
@@ -285,6 +285,14 @@ function lower(c: CanvasRenderingContext2D) {
   c.fillRect(47, 29, 513, 314)
   c.fillStyle = '#ebe4d3'
   c.fillRect(52, 34, 503, 304)
+  if (!platform) {
+    // 3階は掲示枠の色だけを残し、別の場所で撮られた商品の広告を載せない。
+    for (let i = 0; i < 3; i++) {
+      c.fillStyle = ['#c8c6c1', '#dedcd7', '#babeba'][i]
+      c.fillRect(66 + 159 * i, 48, 146, 272)
+    }
+    return
+  }
   c.save()
   c.beginPath()
   c.rect(60, 40, 181, 289)
@@ -309,9 +317,8 @@ function panel(w: number, h: number, draw: Paint, brightness = 0.62) {
   return new T.Mesh(new T.PlaneGeometry(), material)
 }
 
-function display() {
-  const group = new T.Group()
-  function mount(
+function panelsOn(group: T.Group) {
+  return function mount(
     mesh: T.Mesh,
     x: number,
     y: number,
@@ -325,7 +332,20 @@ function display() {
     mesh.rotation.y = (turn * Math.PI) / 2
     group.add(mesh)
   }
-  mount(panel(1200, 800, lower), 0, 0.505, 0.373, 1.18, 0.788)
+}
+
+function cabinet(platform: boolean) {
+  const group = new T.Group()
+  const mount = panelsOn(group)
+  mount(
+    panel(1200, 800, (c) => lower(c, platform)),
+    0,
+    0.505,
+    0.373,
+    1.18,
+    0.788,
+  )
+  if (!platform) return group
   const ad = panel(400, 1100, tea, 0.45)
   for (const s of [-1, 1])
     mount(ad.clone(), s * 0.599, 1.01, -0.097, 0.507, 1.405, s)
@@ -343,6 +363,12 @@ function display() {
     0.84,
     0.083,
   )
+  return group
+}
+
+function display() {
+  const group = new T.Group()
+  const mount = panelsOn(group)
   mount(
     panel(
       128,
@@ -623,10 +649,12 @@ function binFace() {
 
 export function drinkDisplays(scene: T.Scene) {
   const machine = display()
+  const panels = [cabinet(false), cabinet(true)]
   const bin = binFace()
   return (b: Block) => {
     const pos = vendingPosition(b)
     const model = machine.clone()
+    model.add(panels[Number(b.bottom === 0)].clone())
     if (pos.bin) model.add(bin.clone())
     model.position.set(pos.x, b.bottom, b.z)
     if (pos.side < 0) model.rotation.y = Math.PI

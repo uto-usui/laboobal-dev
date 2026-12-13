@@ -1,8 +1,10 @@
+import { upperLanding } from './amenities'
+import { liftGlass } from './lift-displays'
 import { stores } from './interiors'
 import { posters } from './posters'
 import * as T from 'three'
 import { boxes, stationParts } from './boxes'
-import { hall, height, ramps, run } from './layout'
+import { beltShift, hall, height, ramps, run, openingLength } from './layout'
 import { concourse } from './concourse'
 import { fittings } from './fittings'
 import { lettering } from './lettering'
@@ -18,8 +20,10 @@ export function station(scene: T.Scene) {
   const { box } = batch
   const signs = createSigns(scene)
   const poster = posters(scene)
+  liftGlass(scene, parts.material.uniforms.insideMap)
   stores(scene, box, signs.sign, parts.material.uniforms.insideMap)
   concourse(box, signs.sign)
+  upperLanding(scene, box, signs.sign)
   const below = new T.Group()
   scene.add(below)
   const ground = boxes(below, parts, true)
@@ -40,7 +44,7 @@ export function station(scene: T.Scene) {
     ...new Set([
       hall.west,
       hall.east,
-      ...ramps.flatMap((r) => [r.top, r.top + r.sign * run]),
+      ...ramps.flatMap((r) => [r.top, r.top + r.sign * openingLength(r)]),
     ]),
   ]
     .filter((x) => x >= hall.west && x <= hall.east)
@@ -53,7 +57,7 @@ export function station(scene: T.Scene) {
     const floor = (end: number) =>
       box(x, height - 0.2, (start + end) / 2, width, 0.4, end - start, stone)
     for (const r of openings) {
-      if ((x - r.top) * r.sign > 0 && (x - r.top) * r.sign < run) {
+      if ((x - r.top) * r.sign > 0 && (x - r.top) * r.sign < openingLength(r)) {
         floor(r.z - r.width / 2)
         start = r.z + r.width / 2
       }
@@ -64,7 +68,7 @@ export function station(scene: T.Scene) {
   box(0, height - 0.2, 28, 6, 0.4, 6, stone)
   for (const r of ramps) {
     const inset = Math.min(
-      run,
+      openingLength(r),
       r.sign < 0 ? r.top - hall.west : hall.east - r.top,
     )
     if (inset > 0) {
@@ -94,7 +98,7 @@ export function station(scene: T.Scene) {
       }
       if (!r.belt) {
         for (const side of [-1, 1]) {
-          for (let i = 0; i < 6; i++) {
+          for (let i = 0; i < inset / 2; i++) {
             const x = r.top + r.sign * (1 + 2 * i)
             const z = r.z + side * (r.width / 2 + 0.055)
             box(x, height + 0.54, z, 1.96, 0.96, 0.04, steel)
@@ -170,27 +174,30 @@ export function station(scene: T.Scene) {
           0x899aa0,
           -r.sign * Math.atan(height / run),
         )
+        box(
+          mid,
+          height / 2 + 1,
+          z,
+          Math.hypot(height, run),
+          0.09,
+          0.1,
+          steel,
+          -r.sign * Math.atan(height / run),
+        )
       }
-      box(
-        mid,
-        height / 2 + 1,
-        z,
-        Math.hypot(height, run),
-        0.09,
-        0.1,
-        steel,
-        -r.sign * Math.atan(height / run),
-      )
       for (let i = 0; i <= 8; i++) {
         const s = i / 8
         box(
           r.top + run * r.sign * s,
-          height * (1 - s) + 0.45,
+          height * (1 - s) + 0.423,
           z,
-          0.08,
-          1.1,
-          0.08,
+          0.053,
+          0.91,
+          0.053,
           steel,
+          0,
+          0,
+          'post',
         )
       }
     }
@@ -199,7 +206,7 @@ export function station(scene: T.Scene) {
   signs.finish()
   parts.material.uniforms.probes.value = parts.grid.solve()
   const updateBelts = (time: number) => {
-    const shift = (time * 0.55) % (run / 36)
+    const shift = beltShift(time) % (run / 36)
     for (const group of belts)
       group.position.set(
         -shift * group.userData.sign,

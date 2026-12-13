@@ -1,4 +1,4 @@
-import { northEnd, southEnd, upperEntrance } from './amenities'
+import { northEnd, upperEntrance } from './amenities'
 import type { Box } from './boxes'
 import {
   blocks,
@@ -104,6 +104,7 @@ export function concourse(box: Box, sign: Sign) {
     const { x, z, w, d, bottom, h } = b
     if (
       b.kind === 'drinks' ||
+      b.kind === 'rack' ||
       b.kind === 'bench' ||
       b.kind === 'bins' ||
       b.kind === 'fire'
@@ -115,9 +116,137 @@ export function concourse(box: Box, sign: Sign) {
     else if (b.kind === 'upper') upperEntrance(box, sign)
     else if (b.kind === 'lift') {
       box(x, h / 2, z, w, h, d, steel)
+      if (z <= 0) {
+        // 横通路を北へ進むと、エレベーターの側面に発車標、下に掲示枠が見える。
+        const front = z + d / 2
+        box(x, floor + 1.56, front + 0.014, w, 3.12, 0.024, 0xb0b7ae)
+        for (const k of [-1, 1]) {
+          box(
+            x + k * 0.959,
+            floor + 1.565,
+            front + 0.029,
+            0.081,
+            3.13,
+            0.064,
+            steel,
+          )
+          box(
+            x + k * 0.677,
+            floor + 3.27,
+            front + 0.051,
+            0.026,
+            2.17,
+            0.051,
+            dark,
+          )
+          box(
+            x + k * 0.417,
+            floor + 1.653,
+            front + 0.054,
+            0.828,
+            1.039,
+            0.043,
+            steel,
+          )
+          box(
+            x + k * 0.417,
+            floor + 1.653,
+            front + 0.079,
+            0.773,
+            0.976,
+            0.02,
+            0xf4f1da,
+          )
+          for (let i = 0; i < 4; i++) {
+            const at = x + k * (0.109 + i * 0.206)
+            box(
+              at,
+              floor + 0.994,
+              front + 0.109,
+              0.181,
+              0.231,
+              0.048,
+              i % 2 ? 0xd7da83 : 0xe9e2d0,
+            )
+            box(
+              at,
+              floor + 1.062,
+              front + 0.135,
+              0.134,
+              0.016,
+              0.006,
+              i % 2 ? 0x716854 : 0x496a48,
+            )
+            for (let j = 0; j < 3; j++)
+              box(
+                at,
+                floor + 1.029 - 0.018 * j,
+                front + 0.135,
+                0.113,
+                0.009,
+                0.006,
+                0x887867,
+              )
+            box(at, floor + 0.92, front + 0.152, 0.197, 0.094, 0.047, steel)
+          }
+        }
+        box(x, floor + 0.07, front + 0.035, w, 0.14, 0.089, dark)
+        box(x, floor + 2.53, front + 0.058, 1.789, 0.689, 0.074, 0x28252c)
+        if (z === 0) {
+          box(
+            21.63,
+            floor + 2.94,
+            1.293,
+            0.561,
+            0.15,
+            0.561,
+            0x56362a,
+            0,
+            Math.PI / 2,
+            'post',
+          )
+          box(21.63, floor + 3.73, 1.304, 0.028, 1.075, 0.038, dark)
+        }
+      }
       for (const base of [0, floor]) {
         for (const side of [-1, 1]) {
           const front = x + side * (w / 2 + 0.025)
+          if (base === floor && side === 1 && z >= 0) {
+            for (const k of [-1, 1]) {
+              box(
+                front,
+                base + 1.59,
+                z + 1.157 * k,
+                0.111,
+                3.16,
+                0.075,
+                0x9c876f,
+              )
+              box(
+                front,
+                base + 1.59 + 1.492 * k,
+                z,
+                0.115,
+                0.102,
+                2.28,
+                0x9c876f,
+              )
+            }
+            box(front + 0.048, base + 2.354, z, 0.068, 0.454, 2.268, 0x544136)
+            sign('es-glass', z, front + 0.09, base + 2.354, z, 2.238, 0.412, 1)
+            if (!z)
+              sign(
+                'lockers',
+                0,
+                front + 0.08,
+                base + 2.031,
+                z - 0.96,
+                0.335,
+                0.151,
+                1,
+              )
+            continue
+          }
           box(front, base + 1.2, z, 0.08, 2.4, 1.73, navy)
           for (const k of [-1, 1])
             box(
@@ -194,7 +323,6 @@ export function concourse(box: Box, sign: Sign) {
   }
   ceiling(box, sign)
   northEnd(box, sign)
-  southEnd(box)
   box(-23.51, floor + 0.012, -12.85, 0.317, 0.024, 15.72, amber)
   for (const delta of [-0.108, -0.036, 0.036, 0.108])
     box(-23.51 + delta, floor + 0.027, -12.85, 0.02, 0.008, 15.72, 0xe1bc56)
@@ -266,6 +394,7 @@ export function concourse(box: Box, sign: Sign) {
   }
   board(-8.25, 4.68, 3.76, 0.596, 'junction', -1, 0, 9.13)
   board(-24.1, -7.73, 1.82, 0.46, 'wc-arrow', 1)
+  board(21.87, 6.05, 2.53, 0.442, 'cross-passage', 0)
   for (const z of [-10.19, 4.06]) {
     board(
       6.91,
@@ -289,6 +418,46 @@ export function concourse(box: Box, sign: Sign) {
       8.84,
       z < 0 ? 'north-corner' : undefined,
     )
+  }
+  // 広場の縦の誘導線から北の店先を通り、東で各ホームのエレベーターへ分かれる。
+  // 茶色の石張りより上に敷き、角と分岐だけを点状ブロックにする。
+  const crossX = 21.34,
+    aisleZ = -10.23
+  function guide(x: number, z: number, length: number, across: boolean) {
+    const n = Math.ceil(length / 0.32)
+    const pitch = length / n
+    for (let j = 0; j < n; j++) {
+      const s = pitch * (j + 0.5 - n / 2)
+      box(
+        x + (across ? s : 0),
+        floor + 0.012,
+        z + (across ? 0 : s),
+        across ? pitch - 0.004 : 0.325,
+        0.018,
+        across ? 0.325 : pitch - 0.004,
+        amber,
+      )
+    }
+    for (const side of [-0.108, -0.036, 0.036, 0.108])
+      box(
+        x + (across ? 0 : side),
+        floor + 0.024,
+        z + (across ? side : 0),
+        across ? length : 0.021,
+        0.006,
+        across ? 0.021 : length,
+        0xe9be4b,
+      )
+  }
+  guide((crossX - 1) / 2, aisleZ, crossX + 1, true)
+  guide(crossX, 0, 38, false)
+  for (const z of islands) guide(crossX + 0.246, z, 0.492, true)
+  for (const [x, z] of [
+    [-1, aisleZ],
+    [crossX, aisleZ],
+    ...islands.map((z) => [crossX, z]),
+  ]) {
+    box(x, floor + 0.031, z, 0.622, 0.018, 0.622, 0xf3b437)
   }
   for (const z of [-5, 5]) {
     box(-25.5, floor + 0.008, z, 4, 0.016, 0.32, amber)
@@ -314,7 +483,10 @@ export function concourse(box: Box, sign: Sign) {
 function ceiling(box: Box, sign: Sign) {
   for (const [x, z, w, d] of [
     [-24.5, -5, 7, 10],
-    [16.5, -5, 19, 10],
+    // 4階の踊り場の手前は床も照明も通さない。
+    [11.5, -8, 9, 4],
+    [11.5, -0.93, 9, 1.86],
+    [21, -5, 10, 10],
     [-1, -17.5, 54, 15],
     [-1, 12.5, 54, 25],
   ]) {
@@ -325,6 +497,7 @@ function ceiling(box: Box, sign: Sign) {
       const lane = z - d / 2 + j
       box(x, 10.37, lane, w, 0.26, 0.48, 0x354552)
       box(x, 10.21, lane, w, 0.08, 0.22, 0xf8efd3)
+      if (j + 2.12 > d) continue
       for (let i = 2; i < w; i += 5) {
         box(x - w / 2 + i, 10.33, lane + 1.92, 3.6, 0.19, 0.38, 0x48505b)
         box(x - w / 2 + i, 10.22, lane + 1.92, 3.49, 0.04, 0.28, 0xffffeb)
@@ -341,10 +514,15 @@ function ceiling(box: Box, sign: Sign) {
     for (let i = 0; i <= 28; i++) box(i - 21, 12.47, z, 0.05, 4.2, 0.38, steel)
   }
   for (const x of [-21, 7]) {
-    box(x + (x > 0 ? 4 : -4), 12.45, -5, 0.22, 4.15, 10, 0x342e2c)
+    if (x < 0) box(x - 4, 12.45, -5, 0.22, 4.15, 10, 0x342e2c)
+    else {
+      box(11, 12.45, -8, 0.22, 4.15, 4, 0x674734)
+      box(11, 12.45, -0.93, 0.22, 4.15, 1.86, 0x674734)
+    }
     box(x + (x > 0 ? 2 : -2), 14.56, -5, 4.1, 0.1, 10, 0x4b4438)
     if (x > 0) {
       for (let i = -4; i <= 4; i++) {
+        if (i >= -1 && i <= 3) continue
         box(8.3, 12.42, -5 + i, 0.17, 4.1, 0.075, 0x312d2a)
         box(9.13, 13.81, -5 + i, 0.22, 0.07, 0.22, 0xffce7b, 0, 0, 'post')
         box(7.11, 12.04, -5 + i, 0.053, 1.55, 0.055, 0x69675e)

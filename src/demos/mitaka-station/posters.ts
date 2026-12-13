@@ -38,11 +38,11 @@ export function posters(scene: T.Scene) {
       ctx.fillText(text, x, y, width)
     }
     const backgrounds = [
-      ['#0079ba', '#81dbe4'],
+      ['#126b57', '#bae188'],
       ['#f9a228', '#e25225'],
       ['#152029', '#955f39'],
       ['#141e42', '#aa6a65'],
-      ['#bbd6d1', '#e6deb7'],
+      ['#357392', '#d9e8d0'],
       ['#405741', '#112620'],
     ]
     const gradient = ctx.createLinearGradient(0, 0, 0, h)
@@ -101,7 +101,7 @@ export function posters(scene: T.Scene) {
       ctx.fill()
       ctx.fillStyle = '#f4efdf'
       ctx.fillRect(-r * 0.39, -tall * 0.48, r * 0.78, 13)
-      ctx.fillStyle = style ? '#b62821' : '#005c8c'
+      ctx.fillStyle = style ? '#b62821' : '#116048'
       ctx.fillRect(-r * 0.42, -tall * 0.17, r * 0.84, tall * 0.36)
       title(style ? 'みかん' : '檸檬', 0, 0, 30, '#fffdea', r * 0.72)
       for (let i = 0; i < 180; i++)
@@ -112,6 +112,22 @@ export function posters(scene: T.Scene) {
           '#ffffff6f',
         )
       ctx.restore()
+      if (style === 0) {
+        for (let i = 0; i < 34; i++) {
+          ctx.fillStyle = i % 3 ? '#ffe0e7d9' : '#fffafae3'
+          ctx.beginPath()
+          ctx.ellipse(
+            rand() * w,
+            rand() * h,
+            3 + rand() * 5,
+            7 + rand() * 6,
+            rand() * Math.PI,
+            0,
+            2 * Math.PI,
+          )
+          ctx.fill()
+        }
+      }
     } else if (style === 2) {
       circle(x, y, r, '#cfb092')
       circle(x, y, r * 0.93, '#fff3db')
@@ -140,16 +156,68 @@ export function posters(scene: T.Scene) {
         for (let j = top + 6; j < h; j += 8)
           if (rand() < 0.47) ctx.fillRect(i + 3, j, 11, 3)
       }
+    } else if (style === 4) {
+      // 奥の山は空に近い色にし、手前には新緑と山桜が混じる斜面を描く。
+      for (const [i, color] of [
+        '#9fbabd',
+        '#659699',
+        '#477971',
+        '#29584b',
+      ].entries()) {
+        ctx.fillStyle = color
+        ctx.beginPath()
+        ctx.moveTo(0, h)
+        for (let j = 0; j <= w; j += 3) {
+          const ridge =
+            0.48 +
+            i * 0.119 +
+            Math.sin(j * 0.015 + i * 1.38) * 0.075 +
+            Math.cos(j * 0.038 + i) * 0.023
+          ctx.lineTo(j, h * ridge + rand() * 6)
+        }
+        ctx.lineTo(w, h)
+        ctx.fill()
+      }
+      for (let i = 0; i < 68; i++) {
+        const u = w * rand(),
+          v = h * (0.94 - (0.35 * u) / w + 0.27 * rand())
+        const petals =
+          i % 4 === 0
+            ? ['#f1abb3', '#ffd6dc', '#ffecee']
+            : ['#629346', '#96b54d', '#c0d764']
+        for (let j = 0; j < 34; j++) {
+          const a = rand() * 6.28,
+            radius = rand() * 29
+          circle(
+            u + radius * Math.sin(a),
+            v + radius * 0.63 * Math.cos(a),
+            3 + rand() * 7,
+            `${petals[j % 3]}ba`,
+          )
+        }
+      }
+      for (let i = 0; i < 85; i++) {
+        const u = rand(),
+          v = 0.075 + u * 0.31 + 0.083 * Math.sin(8 * u)
+        const px = w * (1 - u * 0.46) + rand() * 55,
+          py = h * v - 44 * rand()
+        const size = 1.9 + rand() * 6
+        for (let j = 0; j < 5; j++)
+          circle(
+            px + size * Math.cos(j * 1.257),
+            py + size * Math.sin(j * 1.257),
+            size * 0.79,
+            i % 3 ? '#ffd7e4e1' : '#fff4ef',
+          )
+        circle(px, py, size * 0.34, '#cb6475')
+      }
     } else {
       for (let i = 0; i < 27; i++) {
         const x = rand() * w
-        ctx.fillStyle = style === 5 ? '#192d20' : '#666951'
+        ctx.fillStyle = '#192d20'
         ctx.fillRect(x, 0, rand() * 8 + 1, h)
       }
-      const leaf =
-        style === 4
-          ? ['#a62414', '#e06519', '#efca59', '#973312']
-          : ['#70905b', '#32533a', '#538455', '#c4ce78']
+      const leaf = ['#70905b', '#32533a', '#538455', '#c4ce78']
       for (let i = 0; i < 3000; i++) {
         const size = 2 + rand() ** 3 * 18
         circle(
@@ -161,11 +229,11 @@ export function posters(scene: T.Scene) {
       }
     }
     const label = [
-      'しぼりたての夏',
+      '春のレモン',
       'ひとくちの太陽',
       '珈琲の時間',
       '星空を見に',
-      '秋を歩く',
+      '春を歩く',
       '森の休日',
     ][style]
     const cx = portrait ? w / 2 : w * 0.27
@@ -188,7 +256,7 @@ export function posters(scene: T.Scene) {
       'ORANGE',
       'COFFEE',
       'NIGHT SKY',
-      'AUTUMN',
+      'SPRING',
       'WEEKEND',
     ][style]
     title(en, cx, cy + 51, 23, '#fff8e4', w * 0.68)
@@ -200,7 +268,7 @@ export function posters(scene: T.Scene) {
         '果汁飲料',
         'カフェ',
         '天体観望会',
-        '高尾の紅葉',
+        '高尾の山桜',
         '武蔵野散歩',
       ][style],
       w * 0.5,
@@ -248,6 +316,7 @@ export function posters(scene: T.Scene) {
   }
   for (const side of [-1, 1]) {
     for (const [i, x] of [-15, -10, -5, 6, 11, 16].entries()) {
+      if (side > 0 && (x === -5 || x === -10)) continue
       add(
         (i + (side + 1) * 2) % 6,
         x,

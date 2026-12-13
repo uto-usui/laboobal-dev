@@ -70,7 +70,7 @@ export function vending(box: Box, b: Block) {
     part(shelfX + s * 0.473, 1.32, 0.38, 0.013, 0.83, 0.033, paint)
     part(s * 0.593, 1.01, -0.097, 0.01, 1.43, 0.529, steel)
   }
-  part(shelfX, 1.789, 0.392, 0.866, 0.102, 0.033, black)
+  if (b.bottom === 0) part(shelfX, 1.789, 0.392, 0.866, 0.102, 0.033, black)
   for (let j = 0; j < 3; j++) {
     const y = shelfY + j * pitch
     part(shelfX, y, 0.335, 0.924, 0.057, 0.126, paint)
@@ -127,4 +127,70 @@ export function vending(box: Box, b: Block) {
     disc(0.814, y, 0.387, d, 0.007, rubber)
     disc(0.814, y + 0.006, 0.391, d - 0.019, 0.003, 0x070910)
   }
+}
+
+// 南壁の自販機の左にあるラック。上段は斜めの受け、下段には縦に仕切りがある。
+export function leafletRack(box: Box, b: Block) {
+  const { x, z, bottom } = b
+  box(x, bottom + 0.052, z, 0.481, 0.085, 0.423, steel)
+  box(x, bottom + 0.555, z + 0.196, 0.476, 1.069, 0.041, paint)
+  box(x, bottom + 0.866, z - 0.068, 0.451, 0.331, 0.034, 0x584d43, 0.0, -0.43)
+  for (const side of [-1, 1]) {
+    box(x + side * 0.231, bottom + 0.475, z, 0.027, 0.912, 0.422, paint)
+    box(
+      x + side * 0.232,
+      bottom + 0.961,
+      z,
+      0.029,
+      0.401,
+      0.183,
+      paint,
+      0,
+      0.39,
+    )
+  }
+  for (let i = 0; i < 9; i++) {
+    const at = x - 0.19 + 0.0475 * i
+    box(at, bottom + 0.391, z - 0.188, 0.012, 0.665, 0.023, paint)
+    if (i >= 4)
+      box(
+        at + 0.014,
+        bottom + 0.351,
+        z - 0.111,
+        0.034,
+        0.45 + 0.072 * (i % 2),
+        0.101,
+        0xd9d3ca,
+      )
+  }
+  for (const y of [0.119, 0.652, 0.726])
+    box(x, bottom + y, z - 0.204, 0.472, 0.018, 0.024, steel)
+  for (const k of [-1, 1])
+    for (let i = 0; i < 3; i++) {
+      const at = x + k * 0.105,
+        top = bottom + 0.787 + 0.097 * i
+      box(
+        at,
+        top,
+        z - 0.149 + 0.045 * i,
+        0.187,
+        0.185,
+        0.023,
+        [0x677b92, 0xa36c68, 0x425f72][(i + k + 2) % 3],
+        0,
+        0.41,
+      )
+      box(
+        at,
+        top + 0.031,
+        z - 0.154 + 0.045 * i,
+        0.134,
+        0.017,
+        0.022,
+        0xf7ead4,
+        0,
+        0.41,
+      )
+      box(at, top - 0.041, z - 0.19 + 0.045 * i, 0.208, 0.032, 0.044, steel)
+    }
 }

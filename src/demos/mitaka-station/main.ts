@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { loop, onResize, pixelRatio } from '../../shared/dom'
+import { loop, onResize, pixelRatio, showFallback } from '../../shared/dom'
 import { createGlStage } from '../../shared/gl'
 import { clamp, damp } from '../../shared/math'
 import { autoplayLoop, onReducedMotion } from '../../shared/motion'
@@ -9,10 +9,11 @@ import { crowd } from './crowd'
 import { traffic } from './traffic'
 import { hud } from './hud'
 import { follow } from './camera'
-import { height, ramps } from './layout'
+import { beltShift, beltSpeed, height, ramps } from './layout'
 import { move, type Walker, type Obstacle } from './movement'
-import { character } from './people'
-import { lighting } from './render'
+import { actors } from './people/actor'
+import { loadPassenger } from './people/passenger'
+import { feet, lighting } from './render'
 import { station } from './station'
 
 const stage = document.querySelector<HTMLElement>('.mitaka')!
@@ -24,9 +25,29 @@ const gl = createGlStage(canvas, {
     dirty = true
   },
 })
-if (gl) start(gl)
+if (gl) {
+  const loading = stage.querySelector<HTMLElement>('.loading')!
+  const timer = window.setTimeout(() => {
+    loading.hidden = false
+  }, 400)
+  loadPassenger()
+    .then(
+      (library) => start(gl, library),
+      () =>
+        showFallback(
+          '人物のデータを読み込めませんでした。ページを再読み込みしてください。',
+        ),
+    )
+    .finally(() => {
+      clearTimeout(timer)
+      loading.remove()
+    })
+}
 
-function start(renderer: T.WebGLRenderer) {
+function start(
+  renderer: T.WebGLRenderer,
+  library: Awaited<ReturnType<typeof loadPassenger>>,
+) {
   const scene = new T.Scene()
   // ソフトウェア描画では反射用の2回目の描画が操作を数秒止めてしまう。
   const context = renderer.getContext()
@@ -48,11 +69,12 @@ function start(renderer: T.WebGLRenderer) {
   const updateCamera = follow(camera)
   const updateTrains = traffic(scene, material.uniforms.bridgeMap)
   const waiting: Obstacle[] = []
-  const updateCrowd = crowd(scene, waiting, camera)
+  const create = actors(library, material, software)
+  const updateCrowd = crowd(scene, waiting, camera, create)
   const updateHud = hud(stage, () => {
     dirty = true
   })
-  const player = character()
+  const player = create()
   scene.add(player.root)
   player.root.rotation.y = Math.PI / 2 - 0.065
   const p: Walker = { x: -23, y: height, z: -5 }
@@ -134,7 +156,7 @@ function start(renderer: T.WebGLRenderer) {
     const { x, z } = p
     if (Math.hypot(vx, vz) > 0.001) move(p, vx * dt, vz * dt, waiting)
     const travel = Math.hypot(p.x - x, p.z - z)
-    if (!reduced && p.ramp?.belt) move(p, -p.ramp.sign * 0.55 * dt, 0)
+    if (!reduced && p.ramp?.belt) move(p, -p.ramp.sign * beltSpeed * dt, 0)
     const actor = player.root
     if (travel > 0.0001) {
       const turn = Math.atan2(p.x - x, p.z - z) - actor.rotation.y
@@ -145,9 +167,13 @@ function start(renderer: T.WebGLRenderer) {
         dt,
       )
     }
-    actor.position.set(p.x, p.y, p.z)
     const distance = updateCamera(p, yaw, pitch, dt, reduced)
-    player.pose(p, travel, dt, reduced, distance)
+    const footing = p.ramp?.belt
+      ? { ...p.ramp, shift: beltShift(time) }
+      : p.ramp
+    player.update(p.x, p.y, p.z, actor.rotation.y, dt, footing, travel)
+    player.show(distance, clamp((distance - 0.42) / 1.14, 0, 1))
+    player.feet.forEach((foot, i) => foot.getWorldPosition(feet[i]))
     // 3階で開口から離れたとき、足元のホームや車両は床に隠れている。
     const lower =
       !software ||

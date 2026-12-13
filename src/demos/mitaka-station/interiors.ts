@@ -1,9 +1,19 @@
+import { marketDisplay, deliDisplay, takeaway } from './store-displays'
+import { boxedMeals, islandTop } from './merchandise'
 import type * as T from 'three'
 import type { Box } from './boxes'
 import { height } from './layout'
 import type { Sign } from './signs'
 import { counter, shelves } from './store-cases'
-import { bakery, market, deli, kiosk, eastShops } from './store-layout'
+import {
+  bakery,
+  market,
+  deli,
+  kiosk,
+  rollsShop,
+  mealTable,
+  eastShops,
+} from './store-layout'
 import {
   type Face,
   shopParts,
@@ -200,25 +210,15 @@ function supermarket(face: Front) {
   side.add(0.521, 0.45, -0.69, bridge.d, 0.9, 0.69, 0xbb8859, 'wood')
   open.add(0, 1.25, -4.564, main.w, 2.5, 0.11, ivory)
   shelves(open, main.w - 0.12, -4.21, true)
-  for (const x of [14.94, 16.5, 18.67]) {
-    const island = face(x, -13.73, south)
-    for (const z of [0, -1.39])
-      shelves(island, 1.26, z, false, Math.floor(x * 3))
-    for (let i = 0; i < 4; i++) {
-      const u = (i - 1.5) * 0.31
-      island.add(u, 1.332, 0, 0.284, 0.063, 0.431, 0xb5884f, 'wood')
-      for (let j = 0; j < 5; j++)
-        island.add(
-          u + 0.099 * Math.cos(j * 2.36),
-          1.41 + 0.011 * j,
-          0.12 * Math.sin(j * 2.36),
-          0.132,
-          0.154,
-          0.114,
-          i % 2 ? 0xe2ba81 : 0xe9ddbe,
-          'food',
-          'globe',
-        )
+  for (const [variant, x] of [14.94, 16.5, 18.67].entries()) {
+    const top = 0.3 + (2 + variant) * 0.336
+    const island = face(x, [-13.27, -13.88, -13.53][variant], south)
+    shelves(island, 1.26, -1.39, false, variant)
+    if (variant === 2) deliDisplay(island)
+    else {
+      shelves(island, 1.26, 0, false, variant)
+      islandTop(island, top, variant)
+      if (variant === 0) marketDisplay(island, top)
     }
     island.add(0, 0.137, 0.14, 1.46, 0.274, 0.701, 0xaf8354, 'wood')
     island.add(0, 0.071, 0.462, 1.445, 0.053, 0.06, 0xffc06b, 'light')
@@ -246,39 +246,53 @@ function supermarket(face: Front) {
 
 function central(face: Front) {
   const donut = face(kiosk.x, -8.4, north)
-  const rolls = face(kiosk.x, -3.5, south)
-  const side = face(20.4, kiosk.z, east)
+  const rolls = face(rollsShop.x, 2, south)
+  const side = face(20.4, -3.2, east)
   const rear = face(16.1, kiosk.z, west)
   eave(donut, kiosk.w, 'donut', 0.26)
-  eave(rolls, kiosk.w, 'gimbap', -0.26)
+  eave(rolls, rollsShop.w, 'gimbap', -0.45)
   eave(rear, kiosk.d)
   rear.add(0, 1.25, -0.084, kiosk.d, 2.5, 0.157, steel)
-  for (const f of [donut, rolls]) {
-    lights(f, kiosk.w, -0.64)
+  const returnWall = face(13.15, rollsShop.z, west)
+  eave(returnWall, rollsShop.d)
+  returnWall.add(0, 1.25, -0.07, rollsShop.d, 2.5, 0.14, ivory)
+  for (const [f, w] of [
+    [donut, kiosk.w],
+    [rolls, rollsShop.w],
+  ] as const) {
+    lights(f, w, -0.64)
     for (const s of [-1, 1])
-      f.add(s * 2.01, 1.25, -0.14, 0.28, 2.5, 0.28, steel)
-    f.add(0, 1.25, -2.424, kiosk.w - 0.12, 2.5, 0.048, 0xeceae2)
+      f.add(s * (w / 2 - 0.14), 1.25, -0.14, 0.28, 2.5, 0.28, steel)
   }
-  kitchen(face(17.36, -8.4, north), 2.14, 2.39)
-  kitchen(face(17.36, -3.5, south), 2.14, 2.39, true)
+  kitchen(face(17.36, -8.4, north), 2.14, 4.18)
+  kitchen(face(15.83, 2, south), 5.29, 4.1, true)
+  // 隣の菓子店の背板はキンパ売場側からは木目の間仕切りに見える。
+  const divider = face(18.481, -0.391, west)
+  divider.add(0, 1.25, -0.012, 3.44, 2.5, 0.032, 0xa7794f, 'wood')
+  for (let i = -5; i <= 5; i++)
+    divider.add(i * 0.318, 1.25, 0.019, 0.034, 2.5, 0.055, dark, 'wood')
+  for (const y of [0.944, 1.707, 2.42])
+    divider.add(0, y, 0.019, 3.437, 0.036, 0.058, dark, 'wood')
   counter(donut, 'donut', 0.397, 2.887)
-  counter(rolls, 'roll', -0.397, 2.887)
+  counter(rolls, 'roll', -0.429, 5.87)
   till(donut, 1.503, -0.508, 1.409)
-  till(rolls, -1.55, -0.508, 1.409)
+  till(rolls, -2.72, -0.508, 1.409)
+  for (const v of [-1.71, -2.98]) lights(rolls, 5.28, v)
   for (const i of [-1, 1]) {
-    const f = face(20.4, kiosk.z + i * 1.225, east)
-    eave(f, kiosk.d / 2, i === -1 ? 'koto' : 'mar')
-    lights(f, kiosk.d / 2, -0.32)
-    counter(f, i === -1 ? 'sweets' : 'tart', -i * 0.088, 2.018)
+    const f = face(20.4, -3.2 + i * 2.6, east)
+    // 南半分は青緑の什器だけが写真で分かる。上の軒は無地にする。
+    eave(f, 5.2, i === -1 ? 'koto' : undefined)
+    lights(f, 5.2, -0.32)
+    counter(f, i === -1 ? 'sweets' : 'tart', -i * 0.343, 3.99)
     // 北面と南面のケースの奥で折り返し、東側の作業スペースを取る。
-    const back = face(20.4, kiosk.z + i * 0.771, east)
-    back.add(0, 1.25, -1.87, 1.49, 2.5, 0.064, i === -1 ? ivory : 0x579e8a)
+    const back = face(20.4, -3.2 + i * 2.02, east)
+    back.add(0, 1.25, -1.87, 4.21, 2.5, 0.064, i === -1 ? ivory : 0x579e8a)
     till(f, i * 0.759, -0.479, 1.393)
-    back.add(0, 2.27, -1.648, 1.48, 0.262, 0.347, ivory)
-    back.add(0, 2.123, -1.609, 1.41, 0.016, 0.069, 0xffedd1, 'light')
+    back.add(0, 2.27, -1.648, 4.18, 0.262, 0.347, ivory)
+    back.add(0, 2.123, -1.609, 4.14, 0.016, 0.069, 0xffedd1, 'light')
     if (i === 1) {
       for (let k = 0; k < 2; k++) {
-        back.add(0, 1.3 + k * 0.34, -1.682, 1.48, 0.035, 0.285, ivory)
+        back.add(0, 1.3 + k * 0.34, -1.682, 4.18, 0.035, 0.285, ivory)
         for (let j = 0; j < 5; j++) {
           back.add(
             (j - 2) * 0.285,
@@ -465,6 +479,7 @@ function southRow(face: Front) {
   wall.add(0, 3.45, -0.13, deli.w, 1.9, 0.19, 0xd5c6af)
   const salad = face(9.102, 6, north)
   const rice = face(12.792, 6, north)
+  takeaway(face(mealTable.x, mealTable.z, north))
   const poultry = face(16.111, 6, north)
   const sushi = face(19.146, 6, north)
   const end = face(20.6, 8.7, east)
@@ -486,21 +501,22 @@ function southRow(face: Front) {
       const workWidth = kind === 'salad' ? 2.074 : w - 0.28
       f.add(0, 0.51, -2.998, workWidth, 1.02, 0.801, steel)
       f.add(0, 1.04, -2.998, workWidth + 0.06, 0.068, 0.886, ivory)
-      for (let i = 0; i < 4; i++) {
-        const x = (i - 1.5) * 0.54
-        for (let j = 0; j < (i % 3) + 2; j++) {
-          f.add(
-            x,
-            1.115 + j * 0.059,
-            -3,
-            0.35,
-            0.054,
-            0.294,
-            kind === 'salad' ? steel : dark,
-          )
-          f.add(x, 1.146 + j * 0.059, -3, 0.365, 0.012, 0.301, ivory)
+      if (kind === 'salad')
+        for (let i = 0; i < 4; i++) {
+          const x = (i - 1.5) * 0.54
+          for (let j = 0; j < (i % 3) + 2; j++) {
+            f.add(
+              x,
+              1.115 + j * 0.059,
+              -3,
+              0.35,
+              0.054,
+              0.294,
+              kind === 'salad' ? steel : dark,
+            )
+            f.add(x, 1.146 + j * 0.059, -3, 0.365, 0.012, 0.301, ivory)
+          }
         }
-      }
     }
     if (kind !== 'salad')
       f.add(w / 2 - 0.039, 1.25, -3.13, 0.07, 2.5, 4.14, steel)
@@ -509,31 +525,7 @@ function southRow(face: Front) {
       lintel(f, w, kind === 'bento' ? '米八' : '鶏三和', true)
       f.add(0, 1.846, -0.421, w - 0.12, 0.024, 0.047, 0xffcf82, 'light')
       f.add(0, 0.949, -0.666, w - 0.186, 0.041, 0.336, 0x783f27, 'wood')
-      for (let i = 0; i < 7; i++) {
-        const x = (i - 3) * 0.397
-        for (let j = 0; j <= i % 3; j++) {
-          const y = 0.998 + 0.068 * j
-          f.add(
-            x,
-            y,
-            -0.656,
-            0.358,
-            0.064,
-            0.25,
-            kind === 'bento' ? 0x482318 : 0xb59565,
-          )
-          f.add(x, y + 0.033, -0.656, 0.367, 0.013, 0.267, 0xffecc0)
-          f.add(
-            x,
-            y + 0.003,
-            -0.653,
-            0.096,
-            0.077,
-            0.283,
-            i % 2 ? 0xf5d59f : 0xe3b370,
-          )
-        }
-      }
+      boxedMeals(f, kind === 'chicken')
       for (let i = -1; i <= 1; i++) {
         f.add(
           i * 1.011,
@@ -598,7 +590,7 @@ export function stores(
 ) {
   const { face, finish } = shopParts(scene, cube)
   paving(scene)
-  for (const b of [bakery, ...market, kiosk, deli]) {
+  for (const b of [bakery, ...market, kiosk, rollsShop, deli]) {
     box(b.x, height + 3.461, b.z, b.w - 0.36, 1.88, b.d - 0.36, 0x574336)
     box(b.x, height + 3.14, b.z, b.w - 0.14, 0.021, b.d - 0.14, 0xffefd3)
     face(b.x, b.z, south).add(0, 2.519, 0, b.w - 0.02, 0.044, b.d - 0.02, ivory)
@@ -608,5 +600,160 @@ export function stores(
   central(face)
   eastShops.forEach((z, i) => eastWall(face, z, i === 0))
   southRow(face)
+  cafeWindows(face)
   finish()
+}
+
+// アトレ口の外の客席はガラス越しに見える部分だけを作る。u の正方向が西。
+function cafeWindows(face: Front) {
+  const { add, glass, picture } = face(-1.8, 24.8, north)
+  const wood = 0x95683e,
+    stain = 0x402820
+  add(2.75, -0.02, -2.94, 13.42, 0.052, 6.34, 0xc7a676, 'wood')
+  add(2.76, 3.48, -2.9, 13.42, 0.184, 6.39, 0xf4d9b3)
+  add(2.76, 1.73, -6, 13.42, 3.46, 0.22, 0xd0ae86)
+  add(2.76, 3.99, -0.13, 13.42, 1.025, 0.23, 0xe5d2af)
+  for (const x of [-3.83, 9.17]) {
+    add(x, 1.75, -3.05, 0.206, 3.5, 6.1, 0x9f754b, 'wood')
+    for (let j = 0; j < 9; j++)
+      add(x * 0.946, 1.72, -0.4 - 0.65 * j, 0.105, 3.44, 0.075, stain, 'wood')
+  }
+  // 3枚の窓を淡い木の角柱と濃い縦桟で区切る。
+  for (let i = 0; i <= 3; i++) {
+    const u = 0.27 + i * 2.85
+    add(u, 1.739, -0.123, 0.49, 3.42, 0.304, 0xc99a60, 'wood')
+    for (let j = -2; j <= 2; j++)
+      add(u + j * 0.108, 1.739, 0.036, 0.024, 3.38, 0.03, stain, 'wood')
+    if (i === 3) continue
+    const mid = u + 1.425
+    for (const y of [0.12, 1.085, 2.19, 3.318]) {
+      add(mid, y, -0.043, 2.37, 0.062, 0.071, 0xc9b398, 'metal')
+    }
+    glass(mid, 1.737, -0.058, 2.36, 3.17)
+    add(mid, 0.096, -0.04, 2.38, 0.186, 0.16, steel)
+    for (const k of [-1, 1]) {
+      const x = mid + 1.154 * k
+      add(x, 1.731, -0.061, 0.052, 3.26, 0.094, stain)
+      add(x, 1.731, -0.002, 0.014, 3.26, 0.026, steel)
+    }
+  }
+  for (const u of [-2.5, -1.08, 0.88, 2.64, 4.83, 6.68, 8.15]) {
+    for (const v of [-0.69, -2.82, -4.99]) {
+      add(u, 3.38, v, 0.208, 0.048, 0.208, 0x483526, 'metal', 'drum')
+      add(u, 3.355, v, 0.137, 0.027, 0.137, 0xffe8ba, 'light', 'drum')
+    }
+  }
+  for (const y of [0.4, 0.86, 1.29, 1.8, 2.34]) {
+    add(3.55, y, -5.7, 9.68, 0.06, 0.554, wood, 'wood')
+    add(3.55, y - 0.057, -5.52, 9.53, 0.046, 0.053, 0xffc980, 'light')
+    for (let j = 0; j < 21; j++) {
+      const section = Math.floor(j / 4 + y * 4)
+      if ((section + j) % 6 === 0) continue
+      const h = 0.17 + 0.08 * Math.cos(section * 3.127) + 0.035 * (j % 3)
+      add(
+        -0.63 + 0.426 * j,
+        y + 0.03 + h / 2,
+        -5.688,
+        0.169 + 0.015 * (j % 3),
+        h,
+        0.169,
+        [0x632d1d, 0xe6be92, 0x90714e, 0x445b3c][section % 4],
+        'wood',
+      )
+    }
+  }
+  for (const [i, u] of [1.57, 3.62, 5.75, 7.76].entries()) {
+    for (const v of [-1.01, -3.22]) {
+      add(u, 0.745, v, 0.87, 0.062, 0.87, 0xc09056, 'wood', 'drum')
+      add(u, 0.38, v, 0.091, 0.735, 0.091, dark, 'metal', 'drum')
+      add(u, 0.043, v, 0.421, 0.06, 0.421, dark, 'metal', 'drum')
+      if (i % 2 === 1) {
+        add(
+          u - 0.159,
+          0.857,
+          v + 0.07,
+          0.088,
+          0.162,
+          0.088,
+          0xfff0cd,
+          'paint',
+          'drum',
+        )
+        add(
+          u - 0.159,
+          0.947,
+          v + 0.07,
+          0.097,
+          0.016,
+          0.097,
+          0x382416,
+          'paint',
+          'drum',
+        )
+      }
+      for (const s of [-1, 1]) {
+        const cx = u + s * (0.59 + 0.068 * Math.cos(i * 4 + v)),
+          cz = v + 0.138 * Math.sin(i * 3 + s)
+        add(cx, 0.452, cz, 0.476, 0.081, 0.472, 0x55392f, 'wood')
+        for (const a of [-1, 1])
+          for (const b of [-1, 1]) {
+            const back = a === s
+            add(
+              cx + 0.188 * a,
+              back ? 0.48 : 0.21,
+              cz + 0.19 * b,
+              0.036,
+              back ? 0.96 : 0.42,
+              0.036,
+              wood,
+              'wood',
+            )
+          }
+        for (const y of [0.68, 0.835])
+          add(cx + 0.19 * s, y, cz, 0.054, 0.106, 0.454, wood, 'wood')
+      }
+    }
+  }
+  // 改札の横は縦長の電照案内。内容が時期で変わるので行の位置と色を描く。
+  add(0.275, 1.453, 0.108, 0.624, 1.588, 0.135, 0x2b262a)
+  picture(
+    0.275,
+    1.453,
+    0.182,
+    0.543,
+    1.48,
+    (c) => {
+      c.fillStyle = '#f5f3ef'
+      c.fillRect(0, 0, 0.543, 1.48)
+      for (let j = 0; j < 11; j++) {
+        c.fillStyle = j % 4 === 0 ? '#924b53' : '#7e806a'
+        c.fillRect(0.038, 0.072 + j * 0.119, 0.467, 0.024)
+        for (let k = 0; k < 3; k++)
+          c.fillRect(
+            0.048,
+            0.116 + 0.018 * k + j * 0.119,
+            0.25 + 0.141 * Math.abs(Math.sin(j + k)),
+            0.006,
+          )
+      }
+    },
+    1.35,
+  )
+  for (let i = -2; i <= 2; i++) {
+    add(0.275 + i * 0.117, 0.536, 0.144, 0.102, 0.207, 0.051, 0x8dab5e)
+    add(0.275 + i * 0.117, 0.494, 0.199, 0.121, 0.116, 0.067, stain)
+  }
+  for (let i = 0; i < 51; i++) {
+    add(
+      -3.7 + 0.075 * i,
+      3.54 + 0.053 * Math.sin(5 * i),
+      0.001,
+      0.126,
+      0.209,
+      0.178,
+      i % 3 === 1 ? 0x69824c : 0x405a31,
+      'paint',
+      'globe',
+    )
+  }
 }

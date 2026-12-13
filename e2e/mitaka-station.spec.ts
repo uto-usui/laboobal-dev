@@ -10,11 +10,14 @@ import {
 import { PerspectiveCamera } from 'three'
 import { follow } from '../src/demos/mitaka-station/camera'
 import {
+  beltShift,
+  beltSpeed,
   blocks,
   eastStair,
   halfWidth,
   height,
   islands,
+  openingLength,
   radius,
   ramps,
   run,
@@ -238,7 +241,7 @@ test('mitaka-station の降車客は階段を上がり、次の列車が停ま�
   }
 })
 
-test('mitaka-station の1番線で降車客が階段へ曲がってもリュックに重ならない', () => {
+test('mitaka-station の1番線で降車客が階段へ曲がっても主人公に重ならない', () => {
   const player = { x: 21.08, y: 0, z: 21.3 }
   for (const i of [6, 7]) {
     const route = ride(1, 19, boardingDoors(1)[i], 0, i)
@@ -380,6 +383,42 @@ test('mitaka-station の東西の階段で靴底を踏面の中央に置く', ()
     }
 })
 
+test('mitaka-station の上りエスカレーターで立ち止まると両足が同じ段に乗る', () => {
+  const body = { scale: 1, width: 1, depth: 1, shoulder: 0.169, neck: 0 }
+  for (const ramp of ramps.filter((r) => r.belt)) {
+    const pose = gait()
+    const direction = -ramp.sign
+    for (let frame = 0; frame < 240; frame++) {
+      const t = frame / 60
+      const along = 10.42 - t * beltSpeed
+      const x = ramp.top + along * ramp.sign
+      const y = height * (1 - along / run)
+      const shift = beltShift(t)
+      stride(
+        pose,
+        body,
+        x,
+        y,
+        ramp.z,
+        (direction * Math.PI) / 2,
+        1 / 60,
+        { ...ramp, shift },
+        0,
+      )
+      for (const foot of pose.legs) {
+        expect(foot.planted).toBe(true)
+        // 起点から10.42mなら、乗り始めたのは32段目。
+        const tread = (31.5 * run) / 36 - t * beltSpeed
+        expect(x + direction * (foot.z + 0.052)).toBeCloseTo(
+          ramp.top + ramp.sign * tread,
+          5,
+        )
+        expect(y + foot.y - 0.078).toBeCloseTo(height * (1 - tread / run), 5)
+      }
+    }
+  }
+})
+
 test('mitaka-station の改札から化粧室へ抜けられ、自販機と回収箱の前で止まる', () => {
   const entry = { x: -23, y: height, z: -5 }
   move(entry, 0, -20)
@@ -410,12 +449,50 @@ test('mitaka-station の広場から北と南の売場を通り、東の横通�
   move(p, -22.34, 0)
   expect(p.x).toBeCloseTo(-1)
   expect(p.y).toBe(height)
-  // 3・4番線の階段と小島のカウンターの間を東から抜ける。
-  const aisle: Walker = { x: 21.34, y: height, z: -2.75 }
-  move(aisle, -4.65, 0)
-  expect(aisle.x).toBeCloseTo(16.69)
-  move(aisle, 0, -2)
-  expect(aisle.z).toBeGreaterThan(-3.5 + radius - 0.001)
-  expect(aisle.z).toBeLessThan(-3)
-  expect(aisle.ramp).toBeUndefined()
+  // 南の通路の両側で、カウンターまで歩いても階段には下りない。
+  for (const x of [13.75, 16.1, 18.3]) {
+    for (const side of [-1, 1]) {
+      const aisle: Walker = { x, y: height, z: 4 }
+      move(aisle, 0, side * 3)
+      expect(aisle.y).toBe(height)
+      expect(aisle.ramp).toBeUndefined()
+      // 柱や壁への判定は最大6cmずつ進める。最後の1刻み分は手前で止まる。
+      // 米八の平台の前だけ、常設カウンターより約1m手前に止まる。
+      const edge = side === 1 && x === 13.75 ? 4.98 : 4 + side * 2
+      const clearance = (edge - aisle.z) * side
+      expect(clearance).toBeGreaterThanOrEqual(radius - 0.001)
+      expect(clearance).toBeLessThanOrEqual(radius + 0.061)
+    }
+  }
+})
+
+test('mitaka-station の南通路と売り場の下を通る階段で床が重ならない', () => {
+  const stair = ramps.find((r) => r.z === 0 && r.top === eastStair)!
+  const opening = openingLength(stair)
+  expect((height * opening) / run - 0.4).toBeGreaterThan(2.4)
+  const x = stair.top + opening
+  const front = blocks.find(
+    (b) => b.kind === 'shop' && Math.abs(b.z + b.d / 2 - 2) < 0.01,
+  )!
+  expect(front.x - front.w / 2).toBeGreaterThan(x)
+  expect(front.x - front.w / 2 - x).toBeLessThan(0.4)
+  const p: Walker = { x: 6.7, y: height, z: 0 }
+  move(p, 9, 0)
+  expect(p.ramp).toBe(stair)
+  expect(p.y).toBeLessThan(2)
+  move(p, 4, 0)
+  expect(p.y).toBe(0)
+})
+
+test('mitaka-station のアトレ口の窓と南のラックを通り抜けない', () => {
+  const rack = blocks.find((b) => b.kind === 'rack')!
+  // 中央から近づくと隣の自販機の角に先に当たるため、ラックの左半分を狙う。
+  const p = { x: rack.x + rack.w / 4, y: height, z: 22 }
+  move(p, 0, 4)
+  expect(p.z).toBeLessThanOrEqual(rack.z - rack.d / 2 - radius + 0.001)
+  expect(p.z).toBeGreaterThan(rack.z - rack.d / 2 - radius - 0.061)
+  const cafe = { x: -4, y: height, z: 22 }
+  move(cafe, 0, 4)
+  expect(cafe.z).toBeLessThanOrEqual(24.8 - radius + 0.001)
+  expect(cafe.z).toBeGreaterThan(24.4)
 })
