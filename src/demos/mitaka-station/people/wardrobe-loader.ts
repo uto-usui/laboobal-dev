@@ -1,5 +1,4 @@
 import * as T from 'three'
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { loadPassengerRig } from './passenger'
 import { catalog, slots, type Outfit, type Part, type Slot } from './outfit'
 import { bodyShape } from './shape'
@@ -69,7 +68,6 @@ export async function loadWardrobe(
     return resolve(file)
   }
   const rig = await loadPassengerRig()
-  const loader = new GLTFLoader()
   const scenes = new Map<string, T.Group>()
   const shapes = new Map<string, ReturnType<typeof bodyShape>>()
   const pending = new Map<string, Promise<void>>()
@@ -77,11 +75,17 @@ export async function loadWardrobe(
   async function load(part: Part, file: string) {
     if (part.slot === 'shape') {
       if (!part.grid) throw new Error(`Missing grid: ${part.id}`)
-      const data = await (await get(resource(file))).arrayBuffer()
+      const response = await get(resource(file))
+      // Blender の確認画面は未圧縮の格子も読む。
+      const data = !part.grid.compression
+        ? await response.arrayBuffer()
+        : await new Response(
+            response.body!.pipeThrough(new DecompressionStream('gzip')),
+          ).arrayBuffer()
       if (!disposed)
         shapes.set(file, bodyShape(part.grid, new Float32Array(data)))
     } else {
-      const { scene } = await loader.loadAsync(resource(file).href)
+      const { scene } = await rig.loader.loadAsync(resource(file).href)
       rig.register(scene)
       scenes.set(file, scene)
     }

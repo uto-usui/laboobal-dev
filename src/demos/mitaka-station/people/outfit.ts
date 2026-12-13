@@ -26,6 +26,7 @@ export interface Grip {
   hand: Triple
 }
 export interface Grid {
+  compression?: 'gzip'
   lower: Triple
   upper: Triple
   count: Triple

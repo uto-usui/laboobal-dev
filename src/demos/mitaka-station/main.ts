@@ -1,3 +1,4 @@
+import { configurePassengerTextures } from './people/decoder'
 import * as T from 'three'
 import { loop, onResize, pixelRatio, showFallback } from '../../shared/dom'
 import { createGlStage } from '../../shared/gl'
@@ -26,6 +27,7 @@ const gl = createGlStage(canvas, {
   },
 })
 if (gl) {
+  configurePassengerTextures(gl)
   const loading = stage.querySelector<HTMLElement>('.loading')!
   const timer = window.setTimeout(() => {
     loading.hidden = false

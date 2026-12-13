@@ -1,3 +1,4 @@
+import { configurePassengerTextures } from '../../src/demos/mitaka-station/people/decoder'
 import * as T from 'three'
 import { height, ramps, run } from '../../src/demos/mitaka-station/layout'
 import {
@@ -13,6 +14,13 @@ const query = new URLSearchParams(location.search)
 const directory = query.get('source')
 if (directory && !/^[a-z0-9_-]+$/.test(directory))
   throw new Error('Invalid source directory')
+const renderer = new T.WebGLRenderer({
+  antialias: true,
+  preserveDrawingBuffer: true,
+})
+configurePassengerTextures(renderer)
+renderer.setSize(innerWidth, innerHeight)
+document.body.append(renderer.domElement)
 const library = await loadWardrobe(
   new URL(
     directory
@@ -21,12 +29,6 @@ const library = await loadWardrobe(
     location.href,
   ),
 )
-const renderer = new T.WebGLRenderer({
-  antialias: true,
-  preserveDrawingBuffer: true,
-})
-renderer.setSize(innerWidth, innerHeight)
-document.body.append(renderer.domElement)
 const scene = new T.Scene()
 scene.background = new T.Color(0xbec4ca)
 scene.add(new T.HemisphereLight(0xfff1dc, 0x8297b7, 1.55))

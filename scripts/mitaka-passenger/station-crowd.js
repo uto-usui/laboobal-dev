@@ -1,3 +1,4 @@
+import { configurePassengerTextures } from '../../src/demos/mitaka-station/people/decoder'
 import * as T from 'three'
 import { follow } from '../../src/demos/mitaka-station/camera'
 import { crowd } from '../../src/demos/mitaka-station/crowd'
@@ -10,11 +11,13 @@ import { feet, lighting } from '../../src/demos/mitaka-station/render'
 import { station } from '../../src/demos/mitaka-station/station'
 import { traffic } from '../../src/demos/mitaka-station/traffic'
 
+performance.setResourceTimingBufferSize(2000)
 const params = new URLSearchParams(location.search)
 const renderer = new T.WebGLRenderer({
   antialias: false,
   preserveDrawingBuffer: true,
 })
+configurePassengerTextures(renderer)
 renderer.setSize(innerWidth, innerHeight)
 document.body.append(renderer.domElement)
 const gl = renderer.getContext()
@@ -86,8 +89,9 @@ const resources = performance
   .getEntriesByType('resource')
   .filter(
     (r) =>
-      /\.(bin|glb)(\?|$)/.test(r.name) &&
-      !new URL(r.name).searchParams.has('url'),
+      /\.(bin|glb|wasm|js)(\?|$)/.test(r.name) &&
+      !new URL(r.name).searchParams.has('url') &&
+      (!r.name.includes('.js') || r.name.includes('basis_transcoder')),
   )
 const timings = {
   width: innerWidth,

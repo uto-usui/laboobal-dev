@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { passengerDecoder } from './decoder'
 import { clone } from 'three/addons/utils/SkeletonUtils.js'
 import { clamp, damp } from '../../../shared/math'
 import { gait, stride } from '../gait'
@@ -188,7 +188,13 @@ export async function loadPassenger() {
 }
 
 export async function loadPassengerRig() {
-  const gltf = await new GLTFLoader().loadAsync(url)
+  const { loader, dispose } = passengerDecoder()
+  const gltf = await loader
+    .loadAsync(new URL(url, document.baseURI).href)
+    .catch((error) => {
+      dispose()
+      throw error
+    })
   const forward = T.AnimationClip.findByName(gltf.animations, 'FW')
   if (!forward) throw new Error('Missing passenger clip FW')
   // 一周期の長さをそろえ、脚の接地は歩行と共通にして上体と指の回転を差し替える。
@@ -461,7 +467,9 @@ export async function loadPassengerRig() {
   return {
     create,
     register,
+    loader,
     dispose() {
+      dispose()
       for (const g of meshes) g.dispose()
       for (const m of materials) m.dispose()
       for (const t of textures) t.dispose()

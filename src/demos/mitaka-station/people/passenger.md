@@ -8,6 +8,7 @@
 - 歩行と走行のモーションには [The 100STYLE Dataset](https://www.ianxmason.com/100style/)（Ian Mason、Sebastian Starke、Taku Komura、[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)）を使用しました。[Zenodo の配布データ](https://zenodo.org/records/8127870) の 100STYLE.zip から下表の区間を切り出し、骨格に合わせて回転を調整しました。水平移動と向きは駅側で決め、上下動と関節の回転を glTF のクリップにしました。接地点は再生後に足を動かして合わせます。モーションや加工したデータを再配布するときは出典、作者、ライセンス、変更点を引き継いでください。
 - 肌の下地には、Codex の画像生成でこの試作用に作った[架空の成人の顔](../../../../scripts/mitaka-passenger/complexion-source.png)を使いました。生成画像の SHA-256 は `1351faead5e61c7c7e5d5e8d3d723502bdff68cff80bf3ebb4c04faf45907262` です。画像の扱いは [OpenAI の利用規約](https://openai.com/policies/terms-of-use/)の出力に関する条項を参照してください。目と眉、髪は画像から除き、頬や鼻の色と肌のきめをモデルに投影しました。実在の人物の写真やゲームのデータはモデルに使っていません。
 - 目、眉、まぶたの縁、短髪、衣服、ベルト、靴はこの試作用に作りました。制作には Blender 5.2.2 LTS を使いました。
+- [配布用の圧縮](../../../../scripts/mitaka-passenger/README.md#配布用の圧縮)には [meshoptimizer](https://github.com/zeux/meshoptimizer)（MIT）と [Basis Universal](https://github.com/BinomialLLC/basis_universal)（Apache 2.0）を使いました。three.js 同梱の MeshoptDecoder、KTX2Loader と Basis の変換プログラムを使って表示します。[ライセンスと著作権表示](../../../../public/mitaka-station/passengers/LICENSES.txt)を同梱しています。
 - 表示には three.js 0.187.0 と同梱の GLTFLoader、SkeletonUtils を使いました。以下に [MIT ライセンス](https://github.com/mrdoob/three.js/blob/r187/LICENSE) を掲載します。
 
 | 入力（60 fps、先頭を 0 とし両端を含む） | 出力                                                                              |
