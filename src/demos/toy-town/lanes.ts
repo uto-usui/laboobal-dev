@@ -40,7 +40,7 @@ export function clip(poly: Polygon, n: Point, offset: number) {
   }
   return out
 }
-function inset(poly: Polygon, margins: number[]) {
+export function inset(poly: Polygon, margins: number[]) {
   return poly.reduce((out, p, k) => {
     const { v } = basis(p, poly[(k + 1) % poly.length])
     return clip(out, v, dot(v, p) + margins[k])
@@ -76,7 +76,7 @@ export const canal = (i: number) => mod(i, 5) === 1
 export const bankOffset = (z: number) =>
   8 * Math.sin(z / 48) + 2.8 * Math.sin(z / 22)
 export const ridge = (x: number) =>
-  12 * Math.max(0, 1 - Math.abs(mod(x, period) - 120) / 55)
+  9 * Math.max(0, 1 - Math.abs(mod(x, period) - 152) / 32)
 export function terrain(x: number, z: number) {
   const rx = mod(x - 54.5 + period / 2, period) - period / 2
   const slope = ridge(x) / 12
@@ -89,12 +89,11 @@ export function node(i: number, j: number) {
   const x = col(i),
     z = row(j)
   const coast = canal(i) || canal(i - 1)
-  const uphill = mod(i, 5) === 3
-  return pt(coast ? x + bankOffset(z) : x, uphill ? z + ridge(x) : z)
+  return pt(coast ? x + bankOffset(z) : x, z)
 }
 
 export type Rank = 'main' | 'street' | 'lane' | 'quay'
-const breadth = { main: 4, street: 2.95, lane: 1.85, quay: 3.45 }
+export const breadth = { main: 4, street: 2.95, lane: 1.85, quay: 3.45 }
 const walk = { main: 2.15, street: 1.85, lane: 1.26, quay: 2.2 }
 export type Road = {
   a: Point
@@ -103,12 +102,18 @@ export type Road = {
   w: number
   bridge: boolean
 }
-type District = { id: string; poly: Polygon; outer: Polygon; hill: boolean }
+type District = {
+  sidewalk: Polygon
+  id: string
+  poly: Polygon
+  outer: Polygon
+  hill: boolean
+}
 type Lot = {
   block: string
   poly: Polygon
   front: Point[]
-  use: 'home' | 'park' | 'play' | 'market'
+  use: 'home' | 'park' | 'play' | 'market' | 'yard'
   corner: boolean
 }
 export type Building = {
@@ -127,8 +132,15 @@ export type Building = {
   roof: number
   trim: number
   cafe: boolean
+  shop: 'cafe' | 'flowers' | 'cycle' | 'fruit' | 'home'
 }
-export type Item = { kind: string; p: Point; r: number; angle: number }
+export type Item = {
+  variant?: number
+  kind: string
+  p: Point
+  r: number
+  angle: number
+}
 export type Area = { kind: string; poly: Polygon }
 export type Plan = {
   i: number
@@ -179,12 +191,18 @@ export function generate(i: number, j: number): Plan {
   const road = (a: Point, b: Point, rank: Rank, bridge = false) => {
     out.roads.push({ a, b, rank, w: breadth[rank], bridge })
   }
-  const item = (kind: string, p: Point, r: number, angle = 0) => {
+  const item = (kind: string, p: Point, r: number, angle = 0, variant = 0) => {
     if (out.items.every((o) => length(o.p, p) > r + o.r + 0.03))
-      out.items.push({ kind, p, r, angle })
+      out.items.push({ kind, p, r, angle, variant })
   }
   road(tl, bl, west)
-  if (!waterfront || mod(j, 3) !== 1) road(tl, tr, rank(j), waterfront)
+  const hillside = mod(i, 5) === 3
+  if (hillside) {
+    const x = (tl.x + tr.x) / 2
+    const crest = pt(x, tl.z + ridge(x))
+    road(tl, crest, rank(j))
+    road(crest, tr, rank(j))
+  } else if (!waterfront || mod(j, 3) !== 1) road(tl, tr, rank(j), waterfront)
   if (waterfront) {
     const across = basis(tl, tr),
       along = basis(tl, bl)
@@ -200,6 +218,11 @@ export function generate(i: number, j: number): Plan {
       const sign = s ? 1 : -1
       for (let y = 6.5; y < f.len - 5; y += 6.5)
         item('bollard', f.at(y, sign * 4.64), 0.18)
+      if (s === mod(j, 2)) item('lamp', f.at(3.69, sign * 3.99), 0.21)
+      if (s !== mod(j, 2)) item('lamp', f.at(f.len - 3.32, sign * 4.05), 0.21)
+      item('tree', f.at(s ? 6.68 : f.len - 6.79, sign * 2.86), 0.52)
+      if (s === mod(j, 2))
+        item('planter', f.at(f.len - 4.61, sign * 3.63), 0.38)
       if ((j + s) % 2 === 0)
         item(
           'bench',
@@ -224,6 +247,7 @@ export function generate(i: number, j: number): Plan {
         : [0, 0.38, 0.69, 1]
   const slices = cuts.length - 1
   const cross = (a: Point, b: Point, k: number) => {
+    if (hillside && k === 1) return pt((a.x + b.x) / 2, a.z + 9)
     if (west === 'quay' && k === 1) return mix(a, b, 13.5 / (b.x - a.x))
     if (east === 'quay' && k === slices - 1)
       return mix(a, b, 1 - 13.5 / (b.x - a.x))
@@ -253,8 +277,8 @@ export function generate(i: number, j: number): Plan {
       const entry = (a: Point, b: Point, edge: Rank) =>
         (breadth[edge] * 0.5) / Math.abs(dot(f.u, basis(a, b).v))
       road(
-        f.at(entry(tl, tr, sides[0]), 0),
-        f.at(f.len - entry(bl, br, sides[2]), 0),
+        f.at(entry(outer[0], outer[1], sides[0]), 0),
+        f.at(f.len - entry(outer[3], outer[2], sides[2]), 0),
         'lane',
       )
     }
@@ -263,7 +287,11 @@ export function generate(i: number, j: number): Plan {
       sides.map((t) => breadth[t] / 2 + walk[t]),
     )
     const id = [i, j, k].join('/')
-    out.blocks.push({ id, outer, poly, hill: uphill })
+    const sidewalk = inset(
+      outer,
+      sides.map((t) => breadth[t] / 2),
+    )
+    out.blocks.push({ id, outer, poly, hill: uphill, sidewalk })
     // 広場を先に予約し、建物と同じ土地を二重に使わない。
     const quaySide = sides[1] === 'quay' || sides[3] === 'quay'
     const plaza = !quaySide && !marketRow && k === 0 && winner(i, j + 1, 24, 84)
@@ -281,6 +309,21 @@ export function generate(i: number, j: number): Plan {
       })
       const along = plaza ? basis(poly[3], poly[2]) : basis(poly[0], poly[1])
       const dir = plaza ? -1 : 1
+      if (market) {
+        item(
+          'bench',
+          along.at(along.len * 0.33, length(poly[0], poly[3]) - 1.46),
+          1.52,
+          along.angle + Math.PI,
+        )
+        item('tree', along.at(1.83, length(poly[0], poly[3]) - 1.73), 0.75)
+        item('tree', along.at(along.len - 1.73, 1.64), 0.72)
+        item('lamp', along.at(1.19, 1.14), 0.21)
+        const rack = along.at(along.len * 0.33, length(poly[0], poly[3]) - 0.43)
+        item('cycle', shift(rack, along.u, 2.34), 0.34, along.angle)
+        const fruit = along.at(along.len / 2 - 2.07, 6.99)
+        item('fruit', fruit, 0.41, along.angle)
+      }
       if (plaza) {
         const fx = !i && j === -1 ? 3.94 : 5
         const p = along.at(fx, dir * 4.05)
@@ -310,11 +353,22 @@ export function generate(i: number, j: number): Plan {
           if (contains(poly, p, 0.33)) item('pin', p, 0.27)
         }
       } else {
-        for (const x of [4.4, along.len - 4.4])
-          for (const z of [3.6, 10.8]) {
-            const p = along.at(x, z)
-            if (contains(poly, p, 2.56)) item('stall', p, 2.55, along.angle)
+        for (const [x, z, variant] of [
+          [along.len / 2 - 4.5, 4.44, 0],
+          [along.len / 2 + 2.35, 4.44, 1],
+          [along.len / 2 + 5.14, 10.98, 2],
+        ]) {
+          const p = along.at(x, z)
+          if (contains(poly, p, 2.56)) {
+            item(
+              'stall',
+              p,
+              2.55,
+              along.angle - (variant === 2 ? Math.PI / 2 : 0),
+              variant,
+            )
           }
+        }
         for (let n = 0; n < 2; n++)
           item('parcel', along.at(1.05 + n * 1.1, 6.55), 0.48, along.angle)
         for (let n = 0; n < 3; n++)
@@ -396,10 +450,59 @@ export function generate(i: number, j: number): Plan {
             use: 'home',
             corner: n === 0 || n === count - 1,
           })
+          const pause = mod(k + side + 2 * i + j, count)
+          const open =
+            !cafe &&
+            ((!quaySide &&
+              !marketFront &&
+              (uphill ? (n + pause) % 2 === 0 : count > 1 && n === pause)) ||
+              (quaySide && count >= 4 && n === count - 1) ||
+              (marketFront && count > 3 && n === 1))
+          if (open) {
+            out.lots.at(-1)!.use = 'yard'
+            const middle = mix(a, b, 0.5)
+            const plant = shift(middle, f.v, dir * 2.74)
+            if (contains(lot, plant, 1.04)) item('tree', plant, 0.74)
+            if (length(a, b) > 4.55) {
+              const corner = shift(shift(a, f.u, 0.8), f.v, dir * 1.22)
+              if (contains(lot, corner, 0.39)) item('planter', corner, 0.37)
+            }
+            const width = length(a, b)
+            if (width > 4.6 && score(i + k, j + n, 431) > 0.32) {
+              const m = shift(middle, f.v, dir * 0.46)
+              if (contains(lot, m, 0.39)) item('wall', m, 0.37, f.angle)
+              const spot = shift(middle, f.v, -dir * 0.51)
+              if (width > 5.5 && score(i * 31 + k, j * 7 + side, 418) > 0.62)
+                item('cycle', spot, 0.35, f.angle)
+            }
+            continue
+          }
           const frontage = length(a, b)
           const seed = hash(i * 64 + k * 12 + n, j * 2 + side)
+          const end = n === 0 || n === count - 1
+          const shop: Building['shop'] = cafe
+            ? 'cafe'
+            : quaySide && n === 0 && mod(j, 3) === 0
+              ? 'cycle'
+              : marketFront && n === 0
+                ? side
+                  ? 'flowers'
+                  : 'fruit'
+                : !uphill && end && seed % 7 === 1 && !marketFront
+                  ? seed % 3
+                    ? 'flowers'
+                    : 'fruit'
+                  : 'home'
           const joined = quaySide || marketFront || oldTown
-          const setback = cafe ? 3.17 : quaySide ? 0.98 : uphill ? 2.05 : 0.96
+          const setback = cafe
+            ? 3.17
+            : uphill && !quaySide
+              ? 2.05
+              : shop !== 'home'
+                ? 1.45
+                : quaySide
+                  ? 1.28
+                  : 0.96
           const rear = (point: Point) =>
             dot(delta(point, s), back.v) / (dir * dot(f.v, back.v))
           let depth = Math.min(
@@ -438,10 +541,22 @@ export function generate(i: number, j: number): Plan {
           const line = (across ? i : j) * 2 + side
           const style = mod(band, 8) + mod(line, 3) * 8
           const height = cafe
-            ? 3.1
-            : (quaySide ? 4.9 : uphill ? 2.98 : marketFront ? 3.6 : 3.13) +
-              ((hash(i * 12 + n, j * 43 + k, side + 121) >>> 17) % 8) * 0.25
+            ? 3.16
+            : quaySide
+              ? n === 0 || n === 2
+                ? 7.43
+                : 5.31
+              : marketFront
+                ? end
+                  ? 5.31
+                  : 3.16
+                : uphill
+                  ? 3.16
+                  : end
+                    ? 5.31
+                    : 3.16
           out.houses.push({
+            shop,
             joined,
             marketFront,
             quaySide,
@@ -461,6 +576,10 @@ export function generate(i: number, j: number): Plan {
               16 * (seed % 2),
             cafe,
           })
+          if (shop !== 'home' && !cafe && frontage > 3.7) {
+            const spot = f.at(nominal, dir * 0.62)
+            if (contains(lot, spot, 0.38)) item(shop, spot, 0.37, angle)
+          }
           if (cafe) {
             item('parasol', f.at(f.len - frontage * 0.55, -1.55), 1.13, angle)
             item('post', f.at(f.len - 0.96, walk[sides[2]] - 0.47), 0.43, angle)
@@ -496,6 +615,11 @@ export function generate(i: number, j: number): Plan {
       winner(i + 1, j + 1, 35, 64)
     )
       item('sign', front.at(1.19, walk[sides[2]] - 0.6), 0.23, front.angle)
+    if (
+      (quaySide || (marketRow && !market) || (i === 0 && j === 0 && k === 1)) &&
+      front.len > 6
+    )
+      item('lamp', front.at(front.len - 1.18, walk[sides[2]] - 0.49), 0.21)
     for (let d = 3; d < front.len - 2.6; d += 6.3) {
       if (i === -1 && j === -1 && k === slices - 1 && d > front.len - 6.9)
         continue

@@ -2,6 +2,7 @@ import type { Models } from './models'
 import type { Item } from './lanes'
 import { postbox, bench } from './garden'
 
+import { lamp, market, pot, bicycle, produce } from './storefront'
 const white = 0xfff3d5
 export function parasol(m: Models, x: number, z: number, c: number) {
   m.at(x, 0, z)
@@ -31,6 +32,7 @@ export function parasol(m: Models, x: number, z: number, c: number) {
 export function landmark(m: Models, b: Item, x: number, z: number) {
   m.at(x, 0, z, b.angle)
   if (b.kind === 'post') postbox(m, x, z)
+  if (b.kind === 'planter') pot(m, 0, 0.019, 0, 0xff8a62, 0.86)
   if (b.kind === 'parasol') parasol(m, x, z, 0xea6048)
   if (b.kind === 'bench') {
     m.contact(0, 0, 2.78, 1.12)
@@ -38,9 +40,12 @@ export function landmark(m: Models, b: Item, x: number, z: number) {
   }
   if (b.kind === 'bollard') {
     m.place('tube', 0x405058, 0, 0.42, 0, 0.33, 0.84, 0.33)
-    m.place('tube', 0xffbc4e, 0, 0.78, 0, 0.34, 0.12, 0.34)
+    m.place('tube', 0xffbc4e, 0, 0.64, 0, 0.346, 0.126, 0.346)
   }
-  if (b.kind === 'wall') m.place('bevel', 0xd1a375, 0, 0.41, 0, 3.6, 0.82, 0.44)
+  if (b.kind === 'wall') {
+    m.place('bevel', 0xd1a375, 0, 0.41, 0, 3.6, 0.82, 0.44)
+    m.place('bevel', white, 0, 0.86, 0, 3.68, 0.12, 0.51)
+  }
   if (b.kind === 'step')
     for (let k = 0; k < 3; k++)
       m.place(
@@ -57,33 +62,16 @@ export function landmark(m: Models, b: Item, x: number, z: number) {
     m.place('box', 0xb17850, 0, 0.63, 0, 2.95, 1.26, 1.91)
     m.place('bevel', 0xce6048, 0, 1.34, 0, 3.08, 0.14, 2.06)
   }
-  if (b.kind === 'stall') {
-    m.place('bevel', 0xb37849, 0, 0.56, 0, 4.2, 1.1, 2.91)
-    for (const s of [-1, 1])
-      m.place('tube', 0x834533, s * 1.88, 1.63, 0, 0.16, 1.96, 0.16)
-    for (let i = -4; i <= 4; i++)
-      m.place(
-        'box',
-        i % 2 ? 0xe15c43 : white,
-        i * 0.52,
-        2.61,
-        0,
-        0.52,
-        0.2,
-        3.28,
-        0.18,
-      )
-    for (let i = -2; i <= 2; i++)
-      for (const s of [-1, 0, 1])
-        m.place(
-          'leaf',
-          [0xfa6848, 0xffb133, 0x90be46][s + 1],
-          i * 0.76,
-          1.23,
-          s * 0.8,
-          0.7,
-          0.72,
-          0.7,
-        )
+  if (b.kind === 'stall') market(m, b.variant ?? 0)
+  if (b.kind === 'lamp') lamp(m)
+  if (b.kind === 'cycle') bicycle(m, 0, 0)
+  if (b.kind === 'fruit') {
+    produce(m, -0.62, 0, 0, 0xf9ab2f)
+    produce(m, 0.62, 0, 0, 0xb4c944)
+  }
+  if (b.kind === 'flowers') {
+    pot(m, -0.82, 0, 0, 0xed7463, 0.87)
+    pot(m, 0, 0, 0, 0xffedcc, 1.13)
+    pot(m, 0.82, 0, 0, 0xf5ae38, 0.83)
   }
 }

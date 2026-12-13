@@ -1,6 +1,7 @@
 import type { Models } from './models'
 import type { House } from './district'
 
+import { sign, shopColors } from './storefront'
 const cream = 0xfff0d0,
   glass = 0x385969
 const walls = [0xffebc7, 0xf6ca9e, 0xffdfa7, 0xf7e6d5]
@@ -78,33 +79,6 @@ function tiles({ place }: Pick<Models, 'place'>, b: House, c: number) {
 
 function roof({ place }: Models, b: House, c: number) {
   const { width: w, height: h, depth: d } = b
-  if (b.form === 4) {
-    place('tube', cream, 0, h - 0.04, 0, 2 * w + 0.37, 0.26, 2 * w + 0.37)
-    if (b.roof === 0)
-      place('point', c, 0, h + 0.52, 0, 2 * w + 0.51, 1.12, 2 * w + 0.51)
-    else if (b.roof === 1)
-      place('egg', c, 0, h + 0.04, 0, 2 * w + 0.16, 2.29, 2 * w + 0.16)
-    else if (b.roof === 2) {
-      place('tube', c, 0, h + 0.26, 0, w * 2 + 0.22, 0.47, w * 2 + 0.22)
-      place('tube', cream, 0, h + 0.63, 0, w * 1.39, 0.31, w * 1.39)
-      place('tube', c, 0, h + 0.82, 0, w * 0.97, 0.21, w * 0.97)
-    } else
-      for (let i = 0; i < 6; i++)
-        place(
-          'panel',
-          i % 2 ? cream : c,
-          0,
-          h + 0.12,
-          0,
-          w * 2 + 0.32,
-          1.89,
-          w * 2 + 0.32,
-          0,
-          (i * Math.PI) / 3,
-        )
-    place('egg', cream, 0, h + 1.05, 0, 0.24, 0.27, 0.24)
-    return
-  }
   if (b.roof < 2) tiles({ place }, b, c)
   else {
     place('slab', cream, 0, h, 0, w * 2 + 0.24, 0.28, d * 2 + 0.26)
@@ -148,94 +122,90 @@ function roof({ place }: Models, b: House, c: number) {
 export function shop(m: Models, b: House, district: number, cafe: boolean) {
   const { place } = m
   const { width: w, depth: d, height: h, form } = b
-  const color = cafe ? 0x388e89 : trim[(b.trim + district) % 4]
+  const color =
+    b.shop !== 'home'
+      ? shopColors[b.shop]
+      : trim[(b.trim + district + (b.n % 3)) % 4]
   const wall = walls[Math.floor(b.trim / 4) % 4]
   const tile = cafe ? 0xd97550 : roofs[(district + (b.n >>> 7)) % 4]
-  if (form === 4) {
-    place('tube', wall, 0, h / 2, 0, w * 2, h, w * 2)
-    for (let k = 0; k < 12; k++) {
-      const a = ((k + 0.5) * Math.PI) / 6
-      place(
-        'box',
-        glass,
-        w * 0.967 * Math.sin(a),
-        1.46,
-        w * 0.967 * Math.cos(a),
-        0.73,
-        1.18,
-        0.11,
-        0,
-        a,
-      )
+  place(b.joined ? 'box' : 'bevel', wall, 0, h / 2, 0, 2 * w, h, d * 2)
+  place('box', color, 0, 0.16, 0, 2 * w + 0.04, 0.32, 2 * d + 0.04)
+  place('box', cream, -w + 0.85, 1.014, d, 1.2, 2.04, 0.1)
+  place('tube', cream, -w + 0.85, 1.98, d, 1.2, 0.12, 1.2, Math.PI / 2)
+  place(
+    'tube',
+    glass,
+    -w + 0.85,
+    1.98,
+    d + 0.073,
+    1.02,
+    0.056,
+    1.02,
+    Math.PI / 2,
+  )
+  place('box', color, -w + 0.85, 1, d + 0.072, 1.02, 1.96, 0.072)
+  place('box', cream, -w + 0.85, 1.98, d + 0.118, 1.13, 0.06, 0.061)
+  place('bevel', cream, -w + 0.85, 0.08, d + 0.19, 1.32, 0.16, 0.51)
+  place('box', glass, -w + 0.85, 1.54, d + 0.117, 0.78, 0.61, 0.03)
+  place('egg', 0xeeb04a, -w + 1.15, 0.92, d + 0.15, 0.11, 0.11, 0.11)
+  const count = w < 2.68 ? 2 : 3
+  const floors = h > 6 ? 3 : h > 4 ? 2 : 1
+  place('box', cream, 0, h - 0.061, 0, 2 * w + 0.07, 0.127, 2 * d + 0.15)
+  for (let row = 0; row < floors; row++) {
+    const y = row === 0 ? 1.38 : 1.87 + 2.11 * row
+    if (row) place('box', cream, 0, y - 0.98, 0, 2 * w, 0.097, 2 * d + 0.09)
+    for (let i = 0; i < count; i++) {
+      if (row === 0 && (i === 0 || b.shop !== 'home')) continue
+      const x = ((i - (count - 1) / 2) * 2 * w) / (count + 0.4)
+      place('box', cream, x, y, d, 1.085, 1.34, 0.105)
+      place('box', glass, x, y, d + 0.069, 0.93, 1.221, 0.079)
+      place('box', cream, x, y + 0.11, d + 0.116, 0.93, 0.059, 0.05)
+      place('box', cream, x, y - 0.64, d + 0.05, 1.05, 0.13, 0.19)
+      if (b.trim % 3 !== 1)
+        place('box', cream, x, y, d + 0.116, 0.062, 1.22, 0.05)
+      if (w > 1.83 && b.trim % 3 !== 1)
+        for (const s of [-1, 1])
+          place('box', color, x + s * 0.662, y, d + 0.034, 0.24, 1.21, 0.07)
     }
-    place('tube', color, 0, 0.46, 0, 2 * w + 0.08, 0.92, 2 * w + 0.08)
-    place('tube', cream, 0, 0.94, 0, 2 * w + 0.34, 0.11, 2 * w + 0.34)
-  } else {
-    place(b.joined ? 'box' : 'bevel', wall, 0, h / 2, 0, 2 * w, h, d * 2)
-    place('box', color, 0, 0.16, 0, 2 * w + 0.04, 0.32, 2 * d + 0.04)
-    place('box', glass, -w + 0.85, 1.06, d, 1.03, 2.12, 0.11)
-    place('box', color, -w + 0.85, 0.68, d + 0.06, 0.82, 1.24, 0.09)
-    place('egg', 0xeeb04a, -w + 1.15, 0.92, d + 0.15, 0.11, 0.11, 0.11)
-    const count = form === 1 ? 2 : 3
-    for (let row = 0; row < (h > 4 ? 2 : 1); row++) {
-      const y = row === 0 ? 1.38 : h - 0.89
-      for (let i = 0; i < count; i++) {
-        if (row === 0 && i === 0) continue
-        const x = ((i - (count - 1) / 2) * (2 * w - 1.47)) / (count - 1)
-        place('box', glass, x, y, d, 0.89, 1.22, 0.09)
-        place('box', cream, x, y - 0.64, d + 0.05, 1.05, 0.13, 0.19)
-        if (b.trim % 3 !== 1)
-          place('box', wall, x, y, d + 0.06, 0.062, 1.22, 0.05)
-        if (b.trim % 3 === 2)
-          for (const s of [-1, 1])
-            place('box', color, x + s * 0.53, y, d + 0.03, 0.14, 1.21, 0.07)
-      }
-      if (!b.joined)
-        for (const z of [-0.73, 0.73]) {
-          place('box', glass, w, y, z, 0.09, 1.18, 0.84)
-          place('box', cream, w + 0.06, y - 0.62, z, 0.19, 0.11, 1.06)
-        }
+    for (const z of [-0.73, 0.73]) {
+      place('box', glass, w, y, z, 0.09, 1.18, 0.84)
+      place('box', cream, w + 0.052, y + 0.15, z, 0.04, 0.049, 0.86)
+      place('box', cream, w + 0.052, y, z, 0.04, 1.18, 0.056)
+      place('box', cream, w + 0.06, y - 0.62, z, 0.19, 0.11, 1.06)
     }
     for (const s of [-1, 1]) {
-      place('box', glass, s * w * 0.49, 1.54, -d, 0.86, 1.04, 0.1)
-      place('box', cream, s * w * 0.49, 1.01, -d - 0.06, 1, 0.1, 0.16)
-      if (!b.joined) place('box', glass, -w, 1.51, s * 0.78, 0.11, 1.21, 0.79)
-    }
-    if (b.quaySide)
-      place('box', color, 0, h * 0.55, d + 0.14, 2 * w, 0.16, 0.51)
-    if (cafe || form === 3 || b.marketFront)
-      awning(m, 0, d, 2.51, (2 * w - 0.28) / 9, color)
-    if (form === 5 && w >= 1.9) {
-      place('bevel', color, 0.4, 1.17, d + 0.11, w * 1.3, 2.31, 0.17)
-      for (const s of [-1, 1]) {
-        place(
-          'box',
-          cream,
-          0.4 + s * 0.63,
-          1.18,
-          d + 0.21,
-          0.105,
-          2.43,
-          0.055,
-          0,
-          0,
-          s * 0.52,
-        )
-        place('box', cream, 0.4 + s * 1.31, 1.16, d + 0.21, 0.117, 2.31, 0.055)
-      }
-    }
-    if (form === 2) {
-      for (const x of [-1.38, 1.38])
-        place('tube', cream, x, 1.25, d + 0.52, 0.19, 2.5, 0.19)
-      place('box', color, 0, 2.57, d + 0.38, 3.72, 0.15, 1.18, 0.17)
-    }
-    if (cafe) {
-      place('box', glass, w + 0.49, 2.47, 1.37, 1.2, 0.105, 0.12)
-      place('tube', cream, w + 0.88, 1.98, 1.37, 0.98, 0.14, 0.98, Math.PI / 2)
-      place('rim', 0x995840, w + 0.88, 1.98, 1.46, 1.05, 1.05, 0.95)
-      place('bevel', 0x995840, w + 0.83, 1.96, 1.47, 0.42, 0.27, 0.08)
-      place('rim', 0x995840, w + 1.05, 1.97, 1.48, 0.22, 0.18, 0.7)
+      const u = s * w * 0.49
+      place('box', cream, u, y, -d, 1.06, 1.28, 0.113)
+      place('box', glass, u, y, -d - 0.06, 0.93, 1.15, 0.091)
+      place('box', cream, u, y + 0.126, -d - 0.11, 0.95, 0.05, 0.05)
+      place('box', cream, u, y, -d - 0.11, 0.05, 1.16, 0.05)
+      place('box', cream, u, y - 0.603, -d - 0.09, 1.09, 0.116, 0.226)
+      place('box', glass, -w, y, s * 0.73, 0.11, 1.19, 0.84)
+      place('box', cream, -w - 0.06, y + 0.11, s * 0.73, 0.05, 0.056, 0.86)
+      place('box', cream, -w - 0.06, y, s * 0.73, 0.05, 1.19, 0.05)
     }
   }
+  if (b.shop !== 'home') {
+    const viewWidth = Math.max(1, 2 * w - 2.07)
+    place('box', color, 0.61, 1.19, d + 0.128, viewWidth + 0.21, 2.24, 0.109)
+    place('box', glass, 0.61, 1.32, d + 0.19, viewWidth, 1.51, 0.058)
+    for (const s of [-1, 1])
+      place(
+        'box',
+        cream,
+        0.61 + viewWidth * s * 0.16,
+        1.32,
+        d + 0.224,
+        0.062,
+        1.53,
+        0.054,
+      )
+    place('box', cream, 0.61, 0.54, d + 0.241, viewWidth + 0.13, 0.115, 0.32)
+    awning(m, 0, d + 0.08, 2.7, (2 * w - 0.16) / 9, color)
+    sign(m, w - 0.31, 2.25, d + 1.2, b.shop)
+  } else if (form === 1 || form === 3) {
+    awning(m, -w + 0.88, d, 2.48, 1.57 / 9, color)
+  }
+  if (b.quaySide) place('box', color, 0, 3.06, d + 0.11, 2 * w, 0.16, 0.39)
   roof(m, b, tile)
 }

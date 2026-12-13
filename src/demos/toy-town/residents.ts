@@ -49,15 +49,26 @@ export function residents(plan: Plan) {
   if (water) {
     const [a, b, c, d] = plan.areas[0].poly
     const f = basis(mix(a, b, 0.5), mix(d, c, 0.5))
-    if (j % 2 === 0)
-      add('boat', f.at(f.len * 0.5, 0), f.angle, f.len * 0.5 - 4.5)
+    if ((j + 1) % 2 === 0 && (j + 1) % 4 === 0)
+      add('boat', f.at(f.len * 0.62, 0), f.angle, Math.min(4, f.len * 0.2))
     if (j % 3 === 0) add('bird', f.at(6.5, 6.66), f.angle)
   }
   for (const o of plan.items) {
     if (o.kind === 'bench' && (!water || j % 2 === 0)) add('rest', o.p, o.angle)
     if (o.kind === 'stall') {
-      add('porter', { x: o.p.x, z: o.p.z + 2.15 }, 0, 1.35)
-      add('shopper', { x: o.p.x + 2.76, z: o.p.z }, Math.PI / 2, 1.56)
+      const face = o.angle
+      const spot = {
+        x: o.p.x + Math.sin(face) * 2.45,
+        z: o.p.z + Math.cos(face) * 2.45,
+      }
+      if (o.variant !== 2)
+        add('porter', spot, face, o.variant === 0 ? 0.49 : 1.19)
+      add(
+        'shopper',
+        { x: o.p.x + 2.87 * Math.cos(face), z: o.p.z - 2.87 * Math.sin(face) },
+        face + Math.PI / 2,
+        1.25,
+      )
     }
     if (o.kind === 'parasol') {
       add('chat', { x: o.p.x - 2.05, z: o.p.z + 0.39 }, 1.4)
@@ -69,7 +80,7 @@ export function residents(plan: Plan) {
     const f = basis(street.a, street.b)
     if (i % 3 === 0)
       add('cart', f.at(f.len * 0.5, 0.56), f.angle, f.len * 0.5 - 2.1)
-    if (i % 3 === 0 && j % 3 === 0) add('dog', f.at(6, -2.51), f.angle)
+    if (i % 3 === 0 && j % 3 === 0) add('dog', f.at(5, -2.62), f.angle)
   }
   if (!water && !plan.blocks[0].hill) {
     const road = plan.roads[1]
@@ -153,7 +164,12 @@ export function drawResidents(m: Models, b: Block) {
     const c = [0x468a89, 0xde8647, 0x4d6895, 0xac6177][a.seed % 4]
     const hair = [0x5c3432, 0x4c4043, 0xba6c32, 0x716966][(a.seed >>> 4) % 4]
     const skin = 0xffbc8a
-    m.at(x, 0, z, a.face)
+    m.at(
+      x,
+      a.role === 'boat' ? -2.24 : a.role === 'cart' ? -0.17 : 0,
+      z,
+      a.face,
+    )
     if (a.role === 'boat') {
       place('egg', 0x367571, 0, 0.2, 0, 2.31, 0.89, 4.41)
       place('egg', 0xffecc9, 0, 0.39, 0, 2.11, 0.72, 4.13)

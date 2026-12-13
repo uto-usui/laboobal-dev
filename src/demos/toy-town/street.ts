@@ -1,6 +1,7 @@
 import type { Vector2 } from 'three'
 import type { Models } from './models'
 import type { Block } from './district'
+import { drawGround } from './pavement'
 import { shop } from './shops'
 import { tree, park } from './garden'
 import { landmark } from './harbor'
@@ -20,8 +21,7 @@ export function drawBlock(
   reduced: boolean,
   time: number,
 ) {
-  for (const surface of b.surfaces)
-    m.patch(surface.poly, b.x, b.z, surface.y, surface.color)
+  drawGround(m, b.ground, b.x, b.z, p.x, p.y)
   for (const home of b.houses) {
     const x = b.x + home.p.x,
       z = b.z + home.p.z
@@ -30,7 +30,10 @@ export function drawBlock(
     m.contact(0, 0, home.width * 3, home.depth * 3)
     shop(m, home, Math.abs(b.i + b.j) % 4, home.cafe)
   }
-  for (const t of b.trees) tree(m, b, t)
+  for (const t of b.trees) {
+    if (Math.abs(b.x + t.x - p.x) < 23 && Math.abs(b.z + t.z - p.y) < 24)
+      tree(m, b, t)
+  }
   for (const item of b.items) landmark(m, item, b.x + item.p.x, b.z + item.p.z)
   for (const area of b.parks) park(m, b, area)
   for (const toy of b.toys) drawToy(m, b, toy)

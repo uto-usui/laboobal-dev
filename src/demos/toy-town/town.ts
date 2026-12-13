@@ -1,7 +1,7 @@
 import { Vector2 } from 'three'
 import { Ball } from './ball'
 import { type Block, plan } from './district'
-import { half, waterfront, size } from './lanes'
+import { half, waterfront, size, contains, pt } from './lanes'
 import { distance, gap } from './fixtures'
 import { strike, tumble } from './toys'
 import { animateResidents } from './residents'
@@ -134,17 +134,19 @@ export class Town {
     }
   }
 
+  level(p: Vector2) {
+    for (const b of this.blocks) {
+      const x = p.x - b.x,
+        z = p.y - b.z
+      if (Math.max(Math.abs(x), Math.abs(z)) > 36) continue
+      for (const surface of b.ground.surfaces)
+        if (surface.edge && contains(surface.poly, pt(x, z))) return 0
+    }
+    return -0.17
+  }
+
   floor(p: Vector2, feet: number) {
-    const water = waterfront(
-      p.x + this.origin.x * size,
-      p.y + this.origin.y * size,
-    )
-    let height =
-      water.bridge &&
-      Math.abs(water.offset) < 10.5 &&
-      Math.abs(water.dz) < water.width
-        ? 0.06
-        : 0
+    let height = 0
     for (const b of this.blocks) {
       const x = p.x - b.x,
         z = p.y - b.z

@@ -124,8 +124,9 @@ export class Walker {
     const step = this.landed ? side * (1 - 2 * phase) * swing : 0.67
     const bounce = this.reduced ? 0 : Math.sin(phase * Math.PI) * 0.083 * swing
     const scale = 1 + clamp(this.squash, -0.15, 0.08)
-    const red = 0xfc3127
-    const blue = 0x2458b9
+    const red = 0xf14338
+    const shorts = 0x76503b
+    const stripe = 0x216450
     const skin = 0xffb677
     const brown = 0x432638
     const cream = 0xfff5de
@@ -150,14 +151,25 @@ export class Walker {
           : 0.045
       place(
         'tube',
-        blue,
+        skin,
         0.16 * s,
-        0.39 + lift / 2,
-        step * s * 0.171,
-        0.24,
-        0.48 + bounce,
-        0.26,
+        0.33 + lift * 0.62,
+        step * s * 0.25,
+        0.185,
+        0.45 + bounce,
+        0.21,
         -step * s * 0.63,
+      )
+      place(
+        'tube',
+        shorts,
+        0.16 * s,
+        0.53 + lift * 0.37,
+        step * s * 0.102,
+        0.29,
+        0.26 + bounce,
+        0.32,
+        -step * s * 0.48,
       )
       place(
         'egg',
@@ -172,11 +184,12 @@ export class Walker {
     }
     at(p.x, this.height + bounce, p.y, angle, scale)
     rotate(this.tilt.setFromAxisAngle(this.axis, this.lean))
-    place('egg', cream, 0, 0.92, 0, 0.74, 0.78, 0.57)
-    place('egg', blue, 0, 0.71, 0, 0.77, 0.59, 0.63)
-    place('egg', 0xffa313, 0, 0.94, -0.33, 0.68, 0.74, 0.38)
+    place('egg', shorts, 0, 0.642, 0, 0.69, 0.33, 0.56)
+    place('tube', cream, 0, 0.96, 0, 0.72, 0.56, 0.58)
+    for (let i = 0; i < 3; i++)
+      place('tube', stripe, 0, 0.766 + i * 0.16, 0, 0.733, 0.069, 0.599)
+    place('egg', 0xe7a433, 0, 0.965, -0.318, 0.59, 0.58, 0.31)
     for (const s of [-1, 1]) {
-      place('box', blue, 0.2 * s, 1, 0.21, 0.105, 0.36, 0.08, -0.28)
       place(
         'egg',
         cream,
@@ -199,14 +212,14 @@ export class Walker {
         0.24,
       )
     }
-    place('egg', brown, 0, 1.53, -0.09, 1.03, 0.98, 0.96)
-    place('egg', skin, 0, 1.5, 0.1, 0.995, 0.886, 0.934)
+    place('egg', brown, 0, 1.53, -0.09, 0.96, 0.95, 0.92)
+    place('egg', skin, 0, 1.5, 0.1, 0.937, 0.92, 0.907)
     for (const s of [-1, 1]) {
-      place('egg', brown, s * 0.184, 1.525, 0.531, 0.075, 0.138, 0.059)
+      place('egg', brown, s * 0.184, 1.525, 0.515, 0.075, 0.138, 0.059)
       place('egg', skin, s * 0.49, 1.47, 0.045, 0.17, 0.21, 0.17)
     }
-    place('egg', red, 0, 1.88, -0.05, 1.14, 0.76, 1.13)
-    place('egg', 0xe6221c, 0, 1.833, 0.364, 1.06, 0.105, 0.76, -0.14)
-    place('egg', cream, 0, 2.26, -0.05, 0.142, 0.09, 0.142)
+    place('egg', red, 0, 1.92, -0.036, 1.072, 0.66, 1.055)
+    place('tube', red, 0, 1.84, 0, 1.12, 0.142, 1.118)
+    place('egg', red, 0, 2.21, -0.04, 0.188, 0.174, 0.188)
   }
 }

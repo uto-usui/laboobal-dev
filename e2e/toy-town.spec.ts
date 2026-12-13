@@ -5,6 +5,8 @@ import {
   generate,
   contains,
   node,
+  rect,
+  waterfront,
   basis,
   delta,
   dot,
@@ -139,16 +141,30 @@ test('toy-town の間口は道に沿い、建物と備品は車道にはみ出�
         const side = basis(lot.front[0], lot.front[1])
         if (Math.abs(dot(delta(house.p, house.front), side.u)) > 0.0001) wrong++
       }
-      for (const o of area.items)
-        for (const road of area.roads) {
-          const f = basis(road.a, road.b)
-          const u = Math.max(0, Math.min(f.len, dot(delta(road.a, o.p), f.u)))
-          if (
-            length(f.at(u, 0), o.p) <
-            road.w / 2 + (o.kind === 'tree' ? 0.21 : o.r) - 0.001
-          )
-            wrong++
+      for (const o of area.items) {
+        // 細長い木箱や花壇は中心点が内側でも端だけが壁に入ることがある。
+        const size: Record<string, [number, number]> = {
+          wall: [1.8, 0.22],
+          step: [1.52, 0.72],
+          bench: [1.47, 0.46],
+          cycle: [1.15, 0.23],
+          fruit: [1.23, 0.5],
+          flowers: [1.17, 0.46],
+          stall: [2.1, 1.56],
+          deck: [1.54, 1.03],
         }
+        const span = size[o.kind]
+        const points = span ? rect(o.p, o.angle, ...span) : [o.p]
+        for (const p of points) {
+          if (area.houses.some((h) => contains(h.poly, p, 0.001))) wrong++
+          for (const road of area.roads) {
+            const f = basis(road.a, road.b)
+            const u = Math.max(0, Math.min(f.len, dot(delta(road.a, p), f.u)))
+            const radius = span ? 0 : o.kind === 'tree' ? 0.21 : o.r
+            if (length(f.at(u, 0), p) < road.w / 2 + radius - 0.001) wrong++
+          }
+        }
+      }
     }
   expect(wrong).toBe(0)
 })
@@ -255,4 +271,36 @@ test('toy-town は押した長さで跳ぶ高さが変わり、着地直前と�
   expect(w.rise).toBeLessThan(0)
   for (let i = 0; i < 4; i++) w.fall(1 / 60, 0)
   expect(w.rise).toBeGreaterThan(0)
+})
+
+test('toy-town の橋は両岸の道と幅と中心をそろえ、橋の途中で水際に引っかからない', () => {
+  let bridges = 0
+  for (let i = -15; i <= 15; i++)
+    for (let j = -12; j <= 12; j++) {
+      const plan = generate(i, j)
+      for (const bridge of plan.roads.filter((r) => r.bridge)) {
+        const left = generate(i - 1, j).roads.find(
+          (t) => t.rank === bridge.rank && t.a.z === t.b.z,
+        )!
+        const right = generate(i + 1, j).roads.find(
+          (t) => t.rank === bridge.rank && t.a.z === t.b.z,
+        )!
+        expect(left.b).toEqual(bridge.a)
+        expect(right.a).toEqual(bridge.b)
+        expect(left.w).toBe(bridge.w)
+        expect(right.w).toBe(bridge.w)
+        for (const z of [-bridge.w / 2 + 0.41, 0, bridge.w / 2 - 0.41]) {
+          for (let x = bridge.a.x; x < bridge.b.x; x += 0.42) {
+            const w = waterfront(x, bridge.a.z + z)
+            if (
+              Math.abs(w.offset) < 5.4 &&
+              (!w.bridge || Math.abs(w.dz) > w.width - 0.39)
+            )
+              throw new Error(`bridge ${i},${j}`)
+          }
+        }
+        bridges++
+      }
+    }
+  expect(bridges).toBeGreaterThan(100)
 })

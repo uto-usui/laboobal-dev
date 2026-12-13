@@ -7,6 +7,7 @@ import { controls } from './input'
 import { models } from './models'
 import { Walker } from './walker'
 import { drawBlock, elevation, heading } from './street'
+import { groundPlane } from './pavement'
 import { Town } from './town'
 
 const canvas = document.querySelector<HTMLCanvasElement>('canvas.stage')!
@@ -23,7 +24,7 @@ function run(renderer: T.WebGLRenderer) {
   const scene = new T.Scene()
   scene.background = new T.Color(0x93a6b9)
   const camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 110)
-  const light = new T.DirectionalLight(0xffefd5, 2.13)
+  const light = new T.DirectionalLight(0xffefd9, 2.12)
   const sun = new T.Vector3(-7, 12, 5)
   light.castShadow = true
   light.shadow.mapSize.set(1024, 1024)
@@ -41,7 +42,7 @@ function run(renderer: T.WebGLRenderer) {
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = T.PCFShadowMap
   scene.add(
-    new T.HemisphereLight(0xe0efff, 0xffcec2, 2.02),
+    new T.HemisphereLight(0xe0eaff, 0xffddbd, 1.84),
     light,
     light.target,
   )
@@ -142,8 +143,7 @@ function run(renderer: T.WebGLRenderer) {
     light.target.position.set(Math.round(p.x), 0, Math.round(p.y))
     light.position.copy(light.target.position).add(sun)
     art.start()
-    art.at(0, 0, 0)
-    art.place('box', 0xffe3b9, 0, -0.26, 0, 100, 0.4, 100)
+    groundPlane(art, town.origin.x, town.origin.y)
     for (const block of town.blocks) {
       // 画面外の街区も、屋根と影が見える距離までは残す。
       const x = block.x - focus.x,
@@ -161,6 +161,7 @@ function run(renderer: T.WebGLRenderer) {
     }
     for (const ball of town.balls) ball.draw(art)
     hero.start()
+    hero.lift(town.level(p))
     player.draw(hero)
     hero.finish()
     art.finish()

@@ -35,7 +35,26 @@ function softShadow() {
 }
 
 // どの形も幅・高さ・奥行きが 1。置くときに仕上がりの大きさを渡す。
+function bridgeArch() {
+  const shape = new T.Shape()
+  shape.moveTo(-0.5, 0)
+  shape.lineTo(-0.5, -1)
+  shape.lineTo(-0.431, -1)
+  shape.bezierCurveTo(-0.406, 0, 0.406, 0, 0.431, -1)
+  shape.lineTo(0.5, -1)
+  shape.lineTo(0.5, 0)
+  shape.closePath()
+  return new T.ExtrudeGeometry(shape, {
+    depth: 1,
+    bevelEnabled: false,
+    curveSegments: 14,
+  }).center()
+}
+
 const shapes = {
+  arch: bridgeArch(),
+  spoke: new T.TorusGeometry(0.47, 0.03, 6, 18),
+
   gable: new T.ExtrudeGeometry(
     new T.Shape([
       new T.Vector2(-0.5, 0),
@@ -116,6 +135,10 @@ export function models(scene: T.Scene, hero = false) {
   const part = new T.Object3D()
   const tint = new T.Color()
   const root = new T.Matrix4()
+  let floorY = 0
+  function lift(y: number) {
+    floorY = y
+  }
   function place(
     shape: Shape,
     color: number,
@@ -139,7 +162,7 @@ export function models(scene: T.Scene, hero = false) {
     mesh.setColorAt(index, tint.setHex(color))
   }
   function at(x: number, y: number, z: number, angle = 0, height = 1) {
-    root.makeRotationY(angle).setPosition(x, y, z)
+    root.makeRotationY(angle).setPosition(x, y + floorY, z)
     root.elements[5] = height
   }
   const turn = new T.Matrix4()
@@ -156,20 +179,25 @@ export function models(scene: T.Scene, hero = false) {
   // 地面の多角形を同じ頂点バッファに扇状に分けて詰める。
   let used = 0
   const ground = new T.BufferGeometry()
-  const pos = new T.BufferAttribute(new Float32Array(hero ? 0 : 4096 * 3), 3)
-  const colors = new T.BufferAttribute(new Float32Array(hero ? 0 : 4096 * 3), 3)
+  const pos = new T.BufferAttribute(new Float32Array(hero ? 0 : 48000 * 3), 3)
+  const colors = new T.BufferAttribute(
+    new Float32Array(hero ? 0 : 48000 * 3),
+    3,
+  )
+  const normal = new T.BufferAttribute(new Float32Array(pos.count * 3), 3)
   if (!hero) {
     ground.setAttribute('position', pos)
     ground.setAttribute('color', colors)
-    const normal = new T.BufferAttribute(new Float32Array(pos.count * 3), 3)
-    for (let i = 0; i < normal.count; i++) normal.setY(i, 1)
     ground.setAttribute('normal', normal)
     const floor = new T.Mesh(
       ground,
-      new T.MeshLambertMaterial({ vertexColors: true }),
+      new T.MeshLambertMaterial({
+        vertexColors: true,
+      }),
     )
     floor.frustumCulled = false
     floor.receiveShadow = true
+
     scene.add(floor)
   }
   function patch(
@@ -184,8 +212,33 @@ export function models(scene: T.Scene, hero = false) {
       for (const idx of [0, k, k - 1]) {
         const p = poly[idx]
         pos.setXYZ(used, x + p.x, y, z + p.z)
+        normal.setXYZ(used, 0, 1, 0)
         colors.setXYZ(used++, tint.r, tint.g, tint.b)
       }
+  }
+  function skirt(
+    poly: { x: number; z: number }[],
+    x: number,
+    z: number,
+    top: number,
+    bottom: number,
+    color: number,
+  ) {
+    tint.setHex(color)
+    for (let k = 0; k < poly.length; k++) {
+      const a = poly[k],
+        b = poly[(k + 1) % poly.length]
+      const dx = b.x - a.x,
+        dz = b.z - a.z,
+        len = Math.hypot(dx, dz)
+      if (len < 1e-6) continue
+      for (const i of [0, 1, 2, 0, 2, 3]) {
+        const p = i === 0 || i === 3 ? a : b
+        pos.setXYZ(used, x + p.x, i < 2 ? top : bottom, z + p.z)
+        normal.setXYZ(used, dz / len, 0, -dx / len)
+        colors.setXYZ(used++, tint.r, tint.g, tint.b)
+      }
+    }
   }
   function start() {
     used = 0
@@ -195,7 +248,7 @@ export function models(scene: T.Scene, hero = false) {
     for (const [name, mesh] of outlines) mesh.count = batches.get(name)!.count
     if (used > pos.count) throw new Error('Too many ground vertices')
     ground.setDrawRange(0, used)
-    for (const attr of [pos, colors])
+    for (const attr of [pos, colors, normal])
       if (used) {
         attr.clearUpdateRanges()
         attr.addUpdateRange(0, used * 3)
@@ -212,6 +265,17 @@ export function models(scene: T.Scene, hero = false) {
       }
     }
   }
-  return { patch, at, stretch, rotate, place, contact, start, finish }
+  return {
+    lift,
+    skirt,
+    patch,
+    at,
+    stretch,
+    rotate,
+    place,
+    contact,
+    start,
+    finish,
+  }
 }
 export type Models = ReturnType<typeof models>
