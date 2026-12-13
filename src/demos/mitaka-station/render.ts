@@ -309,6 +309,34 @@ export function architecture() {
           float wall=soffit*smoothstep(27.75,28.18,abs(p.z))*(1.-smoothstep(29.,30.,abs(p.z)));
           float reveal=.28+.72*soft(lane(p.x+42.,4.9)-2.45,1.46);
           pool+=(tint*vec3(.47,.58,.72)+vec3(.022,.028,.04))*wall*reveal*(.62+.43*n.y-.18*n.x);
+          // 屋根の奥は列車の影のまま、梁の下面だけが隣のホームの照り返しを受ける。
+          float overhead=soffit*smoothstep(4.15,4.46,p.y)*smoothstep(5.18,5.62,lane(p.z,19.));
+          if(overhead>0.){
+            float gap=lane(p.x+43.,5.);
+            float rib=soft(lane(p.x,.244),.025)*fade;
+            float well=smoothstep(.19,.66,gap);
+            float lamp=.49+.51*soft(lane(p.x+.31*p.z,8.),2.51);
+            float reflected=(.39+.66*well)*(.63+.36*lamp)*(.84-.16*n.y+.15*n.z);
+            if(p.y>5.07&&n.y<-.89)reflected*=.9-.25*rib;
+            pool+=overhead*reflected*(vec3(.23,.214,.186)*tint+vec3(.013,.014,.017));
+          }
+          if(wall>0.){
+            // コンクリートの打ち継ぎ、型枠の跡と漏水の筋。配管には壁の模様を載せない。
+            float joint=lane(p.x+42.,4.9);
+            float damp=texture2D(surfaceMap,p.xy*vec2(.094,.013)).a;
+            float drip=smoothstep(.51,.72,damp+.077*(dust.r-.5));
+            float rust=soft(joint-.27,.126)*smoothstep(.52,.83,wear.a);
+            float stain=soft(p.y-1.5,1.37)*(.31*drip+.23*rust);
+            pool*=.84+.25*wear.a+.32*(dust.a-.5);
+            if(abs(p.z)>28.49){
+              vec2 form=vec2(lane(p.x+42.,1.225),lane(p.y,.874));
+              float hole=1.-smoothstep(.027,.038,length(form));
+              float seam=soft(form.y,.015)+soft(form.x,.012);
+              float mortar=grain(floor(vec2((p.x+42.)/2.45,p.y/1.748)));
+              pool*=1.+fade*(.23*(mortar-.5)-stain-.32*seam-.47*hole);
+              pool+=vec3(.042,.021,.005)*rust*fade;
+            }
+          }
           color+=pool;
         }
         if(stone){
