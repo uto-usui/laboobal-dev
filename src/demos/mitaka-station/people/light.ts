@@ -72,14 +72,23 @@ export function westLight(
    float sum=0., total=0.;
    // 比較後に距離で重み付けし、画素の切り替わりを連続にする。
    for(int i=-2;i<=2;i++)for(int j=-2;j<=2;j++){
-     vec2 offset=vec2(i,j);
+     vec2 offset=vec2(i,j)*2.;
      vec2 d=offset-fract(pixel);
-     float weight=max(0.,1.-dot(d,d)*.25);
+     float weight=max(0.,1.-dot(d,d)*.047);
      float depth=texture2D(nearShadow,(floor(pixel)+offset+.5)/size).r;
-     sum+=weight*smoothstep(-.000015,.000015,depth-q.z+.000016);
+     sum+=weight*max(smoothstep(-.000024,.000024,depth-q.z+.000024),smoothstep(.0015,.004,q.z-depth));
      total+=weight;
    }
-   return mix(distant,sum/total,weightNear);
+   // 遠い屋根や梁は、肩や膝を横切る影の縁が広がる。襟から首へ落ちる影は狭く保つ。
+   float roof=0.;
+   vec2 ray=vec2(1.,0.);
+   for(int i=0;i<18;i++){
+     vec2 uv=q.xy+ray*(2.7*sqrt(float(i)+.5))/size;
+     float gap=q.z-texture2D(nearShadow,uv).r;
+     roof+=smoothstep(.0015,.004,gap)/18.;
+     ray=mat2(-.73737,.67549,-.67549,-.73737)*ray;
+   }
+   return mix(distant,(sum/total)*(1.-roof),weightNear);
  }
  ` +
     program.fragmentShader.replace(
@@ -92,8 +101,11 @@ export function westLight(
     float incidence=max(0.,dot(N,normalize(vec3(-1.,.17,.14))));
     // 床の反射は直射より彩度を下げ、顔と衣服に同じ光を当てる。
     vec3 amber=vec3(1.,.79,.61);
-    outgoingLight*=.76+vec3(.69,.61,.55)*floorLight+amber*direct*.21;
-    outgoingLight+=diffuseColor.rgb*amber*direct*(incidence*1.92+.07);
+    outgoingLight*=.735+vec3(.36,.34,.31)*floorLight+amber*direct*.085;
+    outgoingLight+=diffuseColor.rgb*amber*direct*(incidence*1.1+.04);
+    // 露出が暗い屋根下に合ったときも、直射を受ける白い布に折り目を残す。
+    float peak=max(outgoingLight.r,max(outgoingLight.g,outgoingLight.b));
+    outgoingLight/=1.+.45*max(0.,peak-.60);
   }
   #include <opaque_fragment>
  `,
