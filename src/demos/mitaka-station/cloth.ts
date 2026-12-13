@@ -170,9 +170,18 @@ const dress = /* glsl */ `
     }
     if(kind==k_tie&&style==2.)vColor.rgb=vec3(.018,.039,.071);
   #else
+    if(kind==k_coat||kind==k_placket){
+      // 上げた膝の側だけ裾を引き上げ、折れ目が脚に沿うよう前にも逃がす。
+      float raised=mix(kneeLift.x,kneeLift.y,smoothstep(-.066,.066,position.x));
+      float hem=raised*(1.-smoothstep(-.093,.057,position.y))*smoothstep(-.105,.097,position.z);
+      transformed.y+=.089*hem;
+      transformed.z+=.039*hem;
+      transformed.x*=1.+.043*hem;
+    }
     if(kind==k_thigh){
       // 主人公は股関節が大きく曲がっても、太ももの上部を上着の中に残す。
-      float tuck=smoothstep(-.26,-.112,position.y);
+      float tuck=.83*smoothstep(-.248,-.031,position.y);
+      transformed.x*=1.-.225*tuck;
       float bend=atan(modelMatrix[2].y,modelMatrix[1].y)*tuck;
       float sn=sin(bend),cs=cos(bend);
       transformed.yz=mat2(cs,sn,-sn,cs)*position.yz;
@@ -283,15 +292,16 @@ const texture = /* glsl */ `
   }
 `
 
-export function clothing() {
+export function clothing(kneeLift = new T.Vector2()) {
   const mat = new T.MeshStandardMaterial({ vertexColors: true })
   mat.onBeforeCompile = (program) => {
     Object.assign(program.uniforms, sunUniforms)
+    program.uniforms.kneeLift = { value: kneeLift }
     program.uniforms.weave = { value: weave }
     program.uniforms.portraits = { value: faces }
     program.vertexShader =
       varyings +
-      'attribute vec3 detail;\n#ifdef USE_INSTANCING\nattribute vec4 instanceProfile;\n#endif\n#ifdef FADING\nattribute float instanceOpacity;\n#endif\n' +
+      'uniform vec2 kneeLift;\nattribute vec3 detail;\n#ifdef USE_INSTANCING\nattribute vec4 instanceProfile;\n#endif\n#ifdef FADING\nattribute float instanceOpacity;\n#endif\n' +
       program.vertexShader.replace('#include <begin_vertex>', dress).replace(
         '#include <project_vertex>',
         `

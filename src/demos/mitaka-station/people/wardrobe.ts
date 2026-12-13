@@ -363,9 +363,9 @@ export function trouser(m: Model, lower: boolean, hero = false) {
   if (hero && !lower) {
     // 脚を振ったときも、腰に近い断面はコートの裾に収める。
     for (const row of rows) {
-      const tuck = Math.max(0, Math.min(1, (row[0] + 0.24) / 0.16))
-      row[1] *= 1 - 0.26 * tuck
-      row[2] *= 1 - 0.46 * tuck
+      const tuck = Math.max(0, Math.min(1, (row[0] + 0.209) / 0.16))
+      row[1] *= 1 - 0.13 * tuck
+      row[2] *= 1 - 0.24 * tuck
     }
   }
   m.fabric(hero ? denim : white, rows, hero, lower ? 'pants' : 'thigh')

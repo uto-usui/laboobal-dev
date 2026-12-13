@@ -78,7 +78,8 @@ export function character() {
   const root = new T.Group()
   const hips = new T.Group()
   root.add(hips)
-  const mat = clothing()
+  const kneeLift = new T.Vector2()
+  const mat = clothing(kneeLift)
   function joint(
     parent: T.Object3D,
     x: number,
@@ -147,6 +148,7 @@ export function character() {
       { s, hip, knee, foot, shoulder, elbow },
     ] of limbs.entries()) {
       const leg = state.legs[i]
+      kneeLift.setComponent(i, T.MathUtils.smoothstep(-leg.thigh, 0.29, 1.53))
       hip.position.set(leg.hipX, 0, leg.hipZ)
       hip.rotation.set(leg.thigh, 0, leg.roll, 'ZXY')
       knee.rotation.x = leg.shin - leg.thigh
