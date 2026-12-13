@@ -51,6 +51,7 @@ passenger_browser eval 'atStation("platform", 0, 0.72, 1.461)'
 [passenger.ts](../../src/demos/mitaka-station/people/passenger.ts) の読み込みは 1 回です。表示する人ごとに create を呼びます。
 
 ```ts
+configurePassengerTextures(renderer)
 const library = await loadPassenger()
 const person = library.create(0.25)
 scene.add(person.root)
@@ -65,7 +66,7 @@ person.update(x, y, z, yaw, dt, ramp, travel, initialSpeed)
 
 ## GLB を作り直す
 
-[素材と許諾](../../src/demos/mitaka-station/people/passenger.md) を参照してください。Blender 5.2.2 LTS と付属の Python、NumPy を使いました。作業用のディレクトリには MPFB コア、BVH、変形前の GLB と編集用の blend が残ります。リポジトリには入力を照合するハッシュ、生成用のコード、配布する GLB と JSON を入れます。
+[素材と許諾](../../src/demos/mitaka-station/people/passenger.md) を参照してください。Blender 5.2.2 LTS と付属の Python、NumPy を使いました。作業用のディレクトリには MPFB コア、BVH、変形前の GLB と編集用の blend が残ります。基準体は作業用の passenger.glb と passenger.json に書き出します。配布用ファイルへの変換は後述の「部品を書き出す」で行います。
 
 ```sh
 input=.work/passenger
@@ -77,7 +78,7 @@ unzip -j "$input/100STYLE.zip" '100STYLE/Neutral/Neutral_FW.bvh' '100STYLE/Neutr
 (cd "$input" && shasum -a 256 -c ../../scripts/mitaka-passenger/SHA256SUMS)
 blender -b --factory-startup --python-exit-code 1 --python scripts/mitaka-passenger/export.py -- "$input"
 blender -b --factory-startup --python-exit-code 1 --python scripts/mitaka-passenger/run.py -- "$input"
-pnpm exec biome format --write src/demos/mitaka-station/people/{passenger,run}.json
+pnpm exec biome format --write src/demos/mitaka-station/people/run.json
 ```
 
 body.py が MPFB の基準体から関節を決めた後、顔と首の表面にだけ体型差を加えます。portrait.py は肌の面を 2 回細分割してから頭皮の密度と毛束を作ります。features.py はまぶた、角膜、まつげと涙の縁を作ります。complexion.py は同梱の架空の顔画像とモデルの正面で、目頭、目尻、鼻先、口角、顎先など 30 点の位置を対応させます。左右の眉と眼球は別に作るため元画像から除き、肌の色、法線、粗さをそれぞれ 2048 × 2048 で焼きます。
@@ -106,10 +107,15 @@ passenger_browser eval 'stationWalk.step(2.4)'
 - 計測は再読み込みの直後に `stationWalk.bench(240)` を実行します。距離は m、時間は ms、容量はバイトです。読み込み開始から、人物データを取得して展開するまでを loadMs、駅を組み立てて最初の描画命令を渡すまでを firstMs としています。interval はフレーム間隔、cpu は移動計算から描画命令を渡すまでの時間です。GPU の完了を待つ時間は測っていません。
 - この画面では経路を一定にするため、主人公は直進します。駅の HUD、操作と音声は含めていません。
 
-本体で組み合わせを有効にするには、main.ts の `loadPassenger` の import を次の行に置き換えます。確認画面と同じ部品を全種類先に読み込むため、初回の読み込み量が増えます。
+駅の main.ts と確認画面では、最初に描画先を渡して KTX2 の展開形式を決めます。駅では組み合わせに使う部品を先に読み込みます。
 
 ```ts
-import { loadStationPassengers as loadPassenger } from './people/station-passengers'
+import { configurePassengerTextures } from './people/decoder'
+import { loadStationPassengers } from './people/station-passengers'
+
+configurePassengerTextures(renderer)
+const library = await loadStationPassengers()
+const person = library.create(seed, id)
 ```
 
 [乗客の読み込み](../../src/demos/mitaka-station/people/station-passengers.ts) は既存の人物と同じ create と dispose を返します。create の第 2 引数は乗客 ID です。ID がない主人公には基準の白シャツを使います。乗客の外見は距離、歩行位相、再表示のタイミングから独立しています。人数が 100 の倍数でないときは次の組を先頭から使います。
@@ -133,12 +139,24 @@ node --test scripts/mitaka-passenger/outfit.test.mjs
 
 ## 部品を書き出す
 
+先に基準体を書き出しておきます。[Basis Universal](https://github.com/BinomialLLC/basis_universal) の `basisu` を PATH に置くか、環境変数 `BASISU` に実行ファイルを指定します。配布用データは basisu 1.16.3 と meshoptimizer 1.1.0 で作りました。
+
 基準体と同じ入力を使います。部品の GLB にモーションは重複して入れません。共通の 56 骨と名前、親子、初期姿勢、逆バインド行列を照合します。体型は各点の変位を X、Y、Z の順で格子に保存し、読み込み後に同じ変形を肌、服、持ち物とモーフに適用します。体型を変更するときは変位の bin と姿勢・身長を含む JSON、一覧の index.json を同時に更新します。
 
 ```sh
-out=src/demos/mitaka-station/assets/passengers
+out=.work/passenger/passengers
 blender -b --factory-startup --python-exit-code 1 --python scripts/mitaka-passenger/export-crowd.py -- .work/passenger --out "$out"
-pnpm exec biome format --write "$out"
+node scripts/mitaka-passenger/compress.mjs .work/passenger
+pnpm exec biome format --write src/demos/mitaka-station/{assets/passengers,people/passenger.json}
+node --test scripts/mitaka-passenger/outfit.test.mjs
 ```
 
 `--list` で候補を表示し、`--part bag/tote` などを繰り返すと一部だけを作り直せます。追加の髪を特定の顔に沿わせるには `--part hair/bob --face face/oval` のように指定します。顔専用の髪がある場合はその顔に限って優先します。作業用に `--out .work/parts` へ出した部品は `crowd.html?source=parts` で確認できます。
+
+## 配布用の圧縮
+
+- 未圧縮の基準体と全品の書き出しを作業用ディレクトリにそろえてから、[compress.mjs](compress.mjs) を実行します。入力画像と設定が同じときは作業用の basis フォルダに保存した結果を使います。basisu を替えたら別の作業用ディレクトリを使います。
+- 色と法線は元の解像度で KTX2 の UASTC に、粗さは ETC1S にします。髪は毛先の透過判定が変わるため、PNG と UV をそのまま使います。
+- EXT_meshopt_compression で頂点と三角形を圧縮します。法線と接線の向きは八面体の投影で 14 ビットに丸め、0〜1 に収まる服や肌の UV は 16 ビットにします。体型変形と遠景の間引きが参照する頂点座標は丸めません。体型の格子は gzip で可逆圧縮します。
+- 複数の GLB で一致する画像、頂点属性や三角形の列を `public/mitaka-station/passengers/` の共通 bin にまとめます。基準体と部品の GLB、格子の bin、JSON、共通 bin は一緒に更新してください。共通 bin の名前は内容で変わります。旧版を片付けるときは GLB に残る参照を確認してください。
+- [decoder.ts](../../src/demos/mitaka-station/people/decoder.ts) で three 同梱の MeshoptDecoder と KTX2Loader を使います。Basis の JS と WASM は Vite が同じサイトの `_astro/` に出力します。別のサーバーや CDN の設定は不要です。[デコーダーの許諾](../../public/mitaka-station/passengers/LICENSES.txt)も配布します。

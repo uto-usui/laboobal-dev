@@ -24,7 +24,6 @@ from mesh import rig_object
 from portrait import locks, skin
 from tailor import shirt, trousers
 
-SOURCE = root / "src/demos/mitaka-station/people/passenger.glb"
 MODULE = dict(
     shape="shape",
     face="face",
@@ -281,7 +280,7 @@ def main():
     if args.face not in catalog or not args.face.startswith("face/"):
         parser.error("--face には face/key を指定してください")
     out = args.out.resolve()
-    reference = skeleton(*unpack(SOURCE))
+    reference = skeleton(*unpack(args.input / "passenger.glb"))
     hulls = {}
     selected = args.part or [part for part in catalog if part not in STOCK]
     for part in selected:

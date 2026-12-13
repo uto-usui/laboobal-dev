@@ -1,9 +1,11 @@
+import { configurePassengerTextures } from '../../src/demos/mitaka-station/people/decoder'
 import * as T from 'three'
 import { loadPassenger } from '../../src/demos/mitaka-station/people/passenger'
 const renderer = new T.WebGLRenderer({
   antialias: !location.search.includes('station'),
   preserveDrawingBuffer: true,
 })
+configurePassengerTextures(renderer)
 renderer.setSize(innerWidth, innerHeight)
 document.body.append(renderer.domElement)
 const scene = new T.Scene()

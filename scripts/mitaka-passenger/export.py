@@ -14,7 +14,7 @@ from portrait import locks, skin
 from tailor import shirt, trousers
 
 folder = Path(sys.argv[sys.argv.index("--") + 1]).resolve()
-target = here.parents[1] / "src/demos/mitaka-station/people/passenger.glb"
+target = folder / "passenger.glb"
 bpy.ops.wm.read_factory_settings(use_empty=True)
 points, faces, weights, rig = fit(folder)
 arm = rig_object(rig)

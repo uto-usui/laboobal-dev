@@ -1,7 +1,9 @@
+import { gunzipSync } from 'node:zlib'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import * as T from 'three'
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import {
   assemble,
   catalog,
@@ -30,8 +32,10 @@ test('部品の仕様と一覧が一致し、体型の変位が有限値にな�
       assert.equal(part.id, 'bag/none')
       continue
     }
-    const data = readFileSync(new URL(part.file, directory))
+    const bytes = readFileSync(new URL(part.file, directory))
+    const data = part.grid ? gunzipSync(bytes) : bytes
     if (part.grid) {
+      assert.equal(part.grid.compression, 'gzip')
       assert.equal(
         data.length,
         part.grid.count.reduce((a, b) => a * b, 12),
@@ -124,7 +128,7 @@ test('変形は同じ形状で共有し、元の形状と他の体型に影響�
   g.translate(0, 1.01, 0)
   const positions = g.getAttribute('position').array.slice()
   const shape = parts.find((p) => p.id === 'shape/m-large')
-  const data = readFileSync(new URL(shape.file, directory))
+  const data = gunzipSync(readFileSync(new URL(shape.file, directory)))
   const field = bodyShape(
     shape.grid,
     new Float32Array(data.buffer, data.byteOffset, data.byteLength / 4),
@@ -142,4 +146,63 @@ test('変形は同じ形状で共有し、元の形状と他の体型に影響�
   }
   field.dispose()
   g.dispose()
+})
+
+test('配布用の全 GLB を共有バッファと合わせて展開できる', async () => {
+  await MeshoptDecoder.ready
+  const common = new Map()
+  const models = [
+    '../../people/passenger.glb',
+    ...entries.map((p) => p.file).filter((file) => file?.endsWith('.glb')),
+  ]
+  for (const file of models) {
+    const bytes = readFileSync(new URL(file, directory))
+    const end = 20 + bytes.readUInt32LE(12)
+    const doc = JSON.parse(bytes.toString('utf8', 20, end))
+    const buffers = doc.buffers.map(({ uri, byteLength }, index) => {
+      if (index === 0) return bytes.subarray(end + 8)
+      if (!uri) return
+      if (!common.has(uri))
+        common.set(
+          uri,
+          readFileSync(new URL(`../../public${uri}`, import.meta.url)),
+        )
+      const data = common.get(uri)
+      assert.equal(data.length, byteLength)
+      return data
+    })
+    const ext = 'EXT_meshopt_compression'
+    assert.ok(doc.extensionsRequired.includes(ext))
+    function source({ buffer, byteOffset = 0, byteLength }) {
+      const data = buffers[buffer].subarray(byteOffset, byteOffset + byteLength)
+      assert.equal(data.length, byteLength)
+      return data
+    }
+    for (const view of doc.bufferViews) {
+      const c = view.extensions?.[ext]
+      if (!c) continue
+      assert.equal(c.count * c.byteStride, view.byteLength)
+      const target = new Uint8Array(view.byteLength)
+      MeshoptDecoder.decodeGltfBuffer(
+        target,
+        c.count,
+        c.byteStride,
+        source(c),
+        c.mode,
+        c.filter,
+      )
+    }
+    for (const image of doc.images ?? []) {
+      const data = source(doc.bufferViews[image.bufferView])
+      if (image.name.startsWith('Strands')) {
+        assert.equal(image.mimeType, 'image/png')
+        assert.equal(data.toString('ascii', 1, 4), 'PNG')
+      } else {
+        assert.equal(image.mimeType, 'image/ktx2')
+        assert.equal(data.toString('ascii', 1, 7), 'KTX 20')
+        assert.ok(data.readUInt32LE(40) > 1)
+      }
+    }
+  }
+  assert.equal(common.size, 1)
 })
