@@ -370,6 +370,10 @@ export function drawRoom(m: Models, room: Room) {
   }
   at(0, 0, exitMat.center)
   threshold(m, 0, 0, false)
-  for (const o of room.furniture) furniture(m, o, room)
+  for (const o of room.furniture) {
+    m.detailLayer(o.kind === 'clerk' || o.kind === 'lamp' || o.kind === 'table')
+    furniture(m, o, room)
+  }
+  m.detailLayer(false)
   m.frame(0)
 }
