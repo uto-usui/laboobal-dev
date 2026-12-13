@@ -59,3 +59,8 @@ WASD か矢印キーで歩き、Shift を押しながら走る。ドラッグで
 - 歩行の接地期と遊脚期: https://pmc.ncbi.nlm.nih.gov/articles/PMC10113840/
 - 歩行速度と骨盤・胸郭の回転: https://pubmed.ncbi.nlm.nih.gov/17669652/
 - 走行速度と接地時間: https://pmc.ncbi.nlm.nih.gov/articles/PMC3761913/
+- 改札から吹き抜けの案内板を見る場面: https://www.youtube.com/watch?v=J3cT56uzwEw&t=37s
+- 東西の階段の番線表示と4階の入口: https://www.youtube.com/watch?v=J3cT56uzwEw&t=1171s
+- 北側の通路にある出口と化粧室の案内: https://www.youtube.com/watch?v=J3cT56uzwEw&t=1391s
+- 精算機からそば店、化粧室、主改札への見通し: https://www.youtube.com/watch?v=pRcjWGZAD_8&t=1246s
+- 化粧室とそば店の入口: https://ekimen.seesaa.net/article/464027906.html

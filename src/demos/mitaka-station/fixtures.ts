@@ -198,7 +198,6 @@ export function fixtures(box: Box, sign: Sign) {
     box(-36.11, height + 2.15, z, 0.24, 0.12, 1.19, 0x71aa7b)
   }
   box(-36.45, 8.87, 0, 0.95, 0.91, 14, 0x313636)
-  sign('きっぷうりば    Tickets', 0, -35.95, 8.87, 0, 5, 0.87, 1)
   for (const side of [-1, 1]) {
     const z = side * 24.73
     for (const x of [-15, -10, -5, 6, 11, 16]) {

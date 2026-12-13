@@ -1,3 +1,4 @@
+import { wayfinding } from './wayfinding'
 import * as T from 'three'
 import { islands } from './layout'
 
@@ -63,6 +64,7 @@ export function createSigns(scene: T.Scene) {
   function draw(id: string, z: number) {
     const l = line(z)
     rect(0, 0, w, h, ink)
+    if (wayfinding(ctx, id, z)) return
     if (id === 'season') {
       const night = z < 0
       const gradient = ctx.createLinearGradient(0, 0, 0, h)
@@ -110,36 +112,11 @@ export function createSigns(scene: T.Scene) {
       text(String(l.first + (left ? 1 : 0)), left ? 114 : 654, 75, 122, 169)
       text(l.heading, left ? 507 : 259, 48, 54, 446)
       text(l.english, left ? 507 : 259, 111, 32, 441, white, 400)
-    } else if (id === 'route') {
-      rect(0, 0, w, h, z === 19 ? '#f0ba1c' : '#dc5317')
-      const font = z === 19 ? ink : white
-      text(l.pair, 141, 74, 103, 220, font)
-      rect(274, 20, 2, 116, font)
-      text(l.heading, 474, 56, 47, 340, font)
-      text(l.english, 474, 115, 26, 340, font, 500)
-      text('↓', 695, 74, 96, 120, font)
     } else if (id === 'landing') {
       text(`← ${l.first + 1}`, 109, 76, 89, 188, l.color)
       text(l.type, 384, 47, 40, 310)
       text(l.heading, 384, 109, 37, 321)
       text(`${l.first} →`, 660, 76, 89, 188, l.color)
-    } else if (id === 'guide' || id === 'south-guide') {
-      for (const [i, n] of islands.entries()) {
-        const a = line(n)
-        const x = i * 256
-        rect(x + 1, 0, 254, 9, a.color)
-        text(
-          (id === 'guide' ? ['↰', '↱', '↱'] : ['↰', '↰', '↱'])[i],
-          x + 43,
-          58,
-          54,
-          72,
-          a.color,
-        )
-        text(a.pair, x + 160, 55, 66, 158)
-        text(a.heading, x + 128, 122, 28, 240)
-        rect(x, 22, 1, 112, '#738490')
-      }
     } else if (id === 'station') {
       rect(0, 0, w, h, white)
       text('三　鷹', 384, 46, 59, 300, ink)
@@ -147,32 +124,10 @@ export function createSigns(scene: T.Scene) {
       rect(0, 139, w, 17, '#15753b')
       text(z === 19 ? '始発' : '武蔵境', 110, 91, 34, 205, ink)
       text('吉祥寺', 658, 91, 34, 205, ink)
-    } else if (id === 'exit' || id === 'ic' || id === 'up') {
+    } else if (id === 'up') {
       rect(0, 0, w, h, yellow)
-      text(
-        id === 'ic'
-          ? 'IC 専用改札'
-          : id === 'exit'
-            ? '南口   ←     改札口     →   北口'
-            : '↑   改札口',
-        w / 2,
-        53,
-        57,
-        720,
-        ink,
-      )
-      text(
-        id === 'ic'
-          ? 'IC cards only'
-          : id === 'exit'
-            ? 'South Exit            Ticket Gates            North Exit'
-            : 'Ticket Gates',
-        w / 2,
-        119,
-        29,
-        710,
-        ink,
-      )
+      text('↑　出口', 384, 52, 56, 480, ink)
+      text('Exit', 384, 116, 34, 280, ink)
     } else if (id === 'elevator') {
       text('↕   エレベーター    Elevator', 384, 78, 46, 708)
     } else if (id === 'book' || id === 'coffee') {

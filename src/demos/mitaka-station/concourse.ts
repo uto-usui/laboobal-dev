@@ -1,3 +1,4 @@
+import { northEnd, southEnd, upperEntrance } from './amenities'
 import { interior } from './interiors'
 import type { Box } from './boxes'
 import {
@@ -88,14 +89,15 @@ function gates(b: Block, box: Box, sign: Sign) {
     box(-33, floor + 4.5, 0, 10, 0.3, 35, cream)
     for (const z of [-13, -8, 8, 13])
       box(-33, floor + 2.2, z, 0.8, 4.4, 0.8, steel)
-    box(-27.8, floor + 3.26, 0, 0.32, 0.92, 15, 0xb7b3ab)
-    box(-27.8, floor + 2.76, 0, 0.38, 0.074, 15, 0xfffbed)
-    sign('exit', 0, -27.62, floor + 3.22, 0, 5.8, 0.85, 1)
-    for (const s of [-1, 1])
-      sign('三 鷹 駅   Mitaka', 0, -27.62, floor + 3.22, s * 5, 3.5, 0.77, 1)
+    box(-27.8, floor + 3.26, 0, 0.32, 0.71, 11.9, 0xb7b3ab)
+    box(-27.8, floor + 2.905, 0, 0.38, 0.053, 11.9, 0xfffbed)
+    sign('south-exit', 0, -27.628, floor + 3.26, 2.975, 5.95, 0.65, 1)
+    sign('north-exit', 0, -27.628, floor + 3.26, -2.975, 5.95, 0.65, 1)
   } else {
-    box(0, floor + 3, 24.9, 4, 0.82, 0.24, navy)
-    sign('ic', 0, 0, floor + 3, 24.76, 3.8, 0.73, 2)
+    box(0, floor + 3.19, 24.9, 4, 0.94, 0.24, 0x415238)
+    sign('south-name', 0, 0, floor + 3.25, 24.765, 2.23, 0.52, 2)
+    box(0, floor + 2.648, 24.9, 1.73, 0.3, 0.23, 0x353432)
+    sign('atre-gate', 0, 0, floor + 2.648, 24.764, 1.63, 0.247, 2)
   }
 }
 
@@ -218,30 +220,11 @@ export function concourse(box: Box, sign: Sign) {
       b.kind === 'fire'
     )
       continue
-    if (b.kind === 'support') continue
+    if (b.kind === 'support' || b.kind === 'amenity') continue
     if (b.kind === 'gate') gates(b, box, sign)
     else if (b.kind === 'shop' && x > 0) shop(b, box, sign)
-    else if (b.kind === 'upper') {
-      for (let i = 0; i < 27; i++) {
-        const h = (i + 1) / 6
-        box(x - w / 2 + (i + 0.5) / 3, floor + h / 2, z, 1 / 3, h, d, steel)
-      }
-      for (const k of [-1, 1]) {
-        box(x, floor + 2.55, z + k, 10.06, 1.12, 0.15, navy, 0.464)
-        box(x, floor + 3.2, z + k, 10.06, 0.07, 0.17, brass, 0.464)
-      }
-      box(x - w / 2, floor + 1, z, 0.1, 2, d, navy)
-      sign(
-        '4F   商業施設',
-        0,
-        x - w / 2 - 0.06,
-        floor + 1.45,
-        z,
-        2.15,
-        0.52,
-        -1,
-      )
-    } else if (b.kind === 'lift') {
+    else if (b.kind === 'upper') upperEntrance(box, sign)
+    else if (b.kind === 'lift') {
       box(x, h / 2, z, w, h, d, steel)
       for (const base of [0, floor]) {
         for (const side of [-1, 1]) {
@@ -266,16 +249,28 @@ export function concourse(box: Box, sign: Sign) {
             0.15,
             dark,
           )
-          sign(
-            'elevator',
-            0,
-            front + side * 0.08,
-            base + 2.44,
-            z,
-            2.1,
-            0.32,
-            side,
-          )
+          for (const k of [-1, 1]) {
+            box(
+              front + side * 0.087,
+              base + 1.365,
+              z + k * 0.347,
+              0.032,
+              0.965,
+              0.143,
+              0x2d393b,
+            )
+          }
+          if (base === floor && z === 19)
+            sign(
+              'lift-local',
+              0,
+              front + side * 0.086,
+              base + 2.475,
+              z,
+              1.78,
+              0.453,
+              side,
+            )
         }
       }
       box(x - 1.25, 3.04, z, 0.28, 0.78, 2.82, navy)
@@ -301,8 +296,6 @@ export function concourse(box: Box, sign: Sign) {
         box(x, bottom + 2.38, z, w + 0.04, 0.13, d + 0.04, amber)
         box(x, bottom + 2.61, z, w + 0.03, 0.3, d + 0.03, navy)
       }
-      if (b.kind === 'shop')
-        sign('お手洗い    WC', 0, x, 9, z + d / 2 + 0.01, 4, 0.82, 0)
     }
   }
   box(-37.95, floor + 2.25, 0, 0.25, 4.5, 35, 0xa9987a)
@@ -311,6 +304,11 @@ export function concourse(box: Box, sign: Sign) {
     box(-37.5, floor + 3.2, z, 0.34, 0.14, 2, 0xffde9a)
   }
   ceiling(box, sign)
+  northEnd(box, sign)
+  southEnd(box)
+  box(-23.51, floor + 0.012, -12.85, 0.317, 0.024, 15.72, amber)
+  for (const delta of [-0.108, -0.036, 0.036, 0.108])
+    box(-23.51 + delta, floor + 0.027, -12.85, 0.02, 0.008, 15.72, 0xe1bc56)
   function board(
     x: number,
     z: number,
@@ -319,32 +317,90 @@ export function concourse(box: Box, sign: Sign) {
     id: string,
     turn: number,
     line = 0,
+    y = floor + 2.92,
+    back?: string,
   ) {
-    const y = floor + 3.16
-    box(x, y, z, 0.19, h + 0.08, width + 0.08, navy)
-    for (const s of [-1, 1])
+    const horizontal = turn === 0 || turn === 2
+    const color = 0x252528
+    box(
+      x,
+      y,
+      z,
+      horizontal ? width + 0.087 : 0.129,
+      h + 0.078,
+      horizontal ? 0.129 : width + 0.087,
+      color,
+    )
+    const cap = Math.abs(z + 5) < 5 && x > -21 && x < 7 ? 10.5 : 10.37
+    for (const s of [-1, 1]) {
+      const offset = s * width * 0.39
       box(
-        x,
-        (y + 10.45) / 2,
-        z + s * width * 0.37,
-        0.05,
-        10.45 - y,
-        0.05,
+        x + (horizontal ? offset : 0),
+        (y + cap) / 2,
+        z + (horizontal ? 0 : offset),
+        0.036,
+        cap - y,
+        0.036,
+        0x403f39,
+      )
+      box(
+        x + (horizontal ? offset : 0),
+        y + h * 0.5 + 0.052,
+        z + (horizontal ? 0 : offset),
+        0.096,
+        0.048,
+        0.082,
         steel,
       )
-    sign(id, line, x + turn * 0.101, y, z, width, h, turn)
-    if (id === 'guide' || id === 'south-guide')
-      sign('exit', 0, x + 0.101, y, z, width, h, 1)
-    if (id === 'route')
-      sign('三 鷹 駅   Mitaka', 0, x - turn * 0.101, y, z, width, h, -turn)
+    }
+    sign(
+      id,
+      line,
+      x + (horizontal ? 0 : turn * 0.071),
+      y,
+      z + (horizontal ? (turn === 0 ? 0.071 : -0.071) : 0),
+      width,
+      h,
+      turn,
+    )
+    if (back) sign(back, line, x - turn * 0.071, y, z, width, h, -turn)
   }
   for (const z of islands) {
-    for (const side of [-1, 1])
-      board(side < 0 ? westStair : eastStair, z, 4.25, 0.88, 'route', -side, z)
-    board(hall.east - 0.17, z, 3.04, 0.64, '上り専用', -1)
+    board(westStair + 0.08, z, 3.18, 0.482, 'stairs-west', 1, z)
+    board(eastStair - 0.09, z, 3.18, 0.482, 'stairs-east', -1, z)
+    board(hall.east - 0.17, z, 2.83, 0.44, 'stairs-east', -1, z, floor + 2.59)
+    for (const side of [-1, 1]) {
+      const x = (side < 0 ? westStair : eastStair) + side * 8.44
+      box(x, 5.14, z, 0.28, 1.02, 3.98, 0xc2beb4)
+      sign('up-down', 0, x - side * 0.149, 4.91, z, 3.79, 0.474, -side)
+    }
   }
-  board(-14, -5, 4.71, 0.94, 'guide', -1)
-  board(-17.5, 4.6, 5.85, 1.15, 'south-guide', -1)
+  board(-8.25, 4.68, 3.76, 0.596, 'junction', -1, 0, 9.13)
+  board(-24.1, -7.73, 1.82, 0.46, 'wc-arrow', 1)
+  for (const z of [-9.58, 9.58]) {
+    board(
+      6.91,
+      z,
+      1.96,
+      0.499,
+      'to-platforms',
+      -1,
+      z,
+      8.98,
+      z < 0 ? 'exit-restroom' : undefined,
+    )
+    board(
+      20.46,
+      z,
+      2.86,
+      0.467,
+      'end-passage',
+      -1,
+      z,
+      8.84,
+      z < 0 ? 'north-corner' : undefined,
+    )
+  }
   for (const z of [-5, 5]) {
     box(-25.5, floor + 0.008, z, 4, 0.016, 0.32, amber)
     for (const delta of [-0.108, -0.036, 0.036, 0.108])
