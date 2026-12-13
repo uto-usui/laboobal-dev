@@ -513,9 +513,34 @@ test('toy-town の会話は語り手を保ち、初回と再訪で話が変わ�
   expect(choose(person, data)).toEqual(['朝', '昼'])
   expect(choose({ ...person, seed: 7 }, data)).toEqual(['夜'])
   expect(choose(person, data)).toEqual(['晴れ'])
-  expect(choose({ ...person, x: 37 }, data)).toEqual(['晴れ'])
+  expect(choose({ ...person, x: 37 }, data)).toEqual(['雨'])
   expect(choose({ ...person, seed: 4 }, data)).toEqual(['青'])
   expect(choose({ ...person, seed: 4 }, data)).toEqual(['緑'])
+})
+
+test('toy-town で同じ人に5回話しかけると、2〜5回目は一周するまで話が重ならない', () => {
+  const choose = storybook()
+  const voice = { first: [['初対面']], again: [['春'], ['夏'], ['秋'], ['冬']] }
+  const data = { a: voice, b: voice }
+  const person: Target = { topic: 'chat', seed: 5, x: 0, z: 0, height: 2 }
+  const visits = Array.from({ length: 5 }, () => choose(person, data)[0])
+  expect(visits).toEqual(['初対面', '秋', '冬', '春', '夏'])
+  expect(choose(person, data)).toEqual(['秋'])
+})
+
+test('toy-town で隣の人と重なった再訪の話は、飛ばさずに次に回す', () => {
+  const choose = storybook()
+  const voice = { first: [['初対面']], again: [['春'], ['夏'], ['秋'], ['冬']] }
+  const data = { a: voice, b: voice }
+  const a: Target = { topic: 'chat', seed: 1, x: 0, z: 0, height: 2 }
+  const b = { ...a, seed: 3 }
+  choose(a, data)
+  choose(b, data)
+  expect(choose(a, data)).toEqual(['春'])
+  expect(choose(b, data)).toEqual(['夏'])
+  expect(choose(a, data)).toEqual(['秋'])
+  expect(choose(a, data)).toEqual(['夏'])
+  expect(choose(a, data)).toEqual(['冬'])
 })
 
 test('toy-town では原点をまたいでも同じポストを調べられる', () => {
