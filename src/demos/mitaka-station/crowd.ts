@@ -4,7 +4,7 @@ import { along, halfWidth, height, ramps, run } from './layout'
 import { passBy, type Walker, type Obstacle } from './movement'
 import { passengers, walk, type Passenger } from './passengers'
 import { service } from './traffic'
-import { clothing, walker } from './cloth'
+import { clothing } from './cloth'
 import { piece } from './people'
 
 const coats = [
@@ -57,8 +57,17 @@ function stairPose(
 function silhouettes(scene: T.Scene, capacity: number) {
   const temp = new T.Group()
   const cloth = clothing()
-  // Three.js が USE_INSTANCING を付けるのは頂点側だけ。画素側でも乗客と主人公を区別する。
-  cloth.defines = { ...cloth.defines, PASSENGER: 1 }
+  // 手前の乗客だけ、全身の深度を先に描く。最前面だけを背景と混ぜれば、
+  // 上着の内側や反対の腕が透けたり、重なった部分だけ濃くなったりしない。
+  const depth = clothing()
+  depth.transparent = true
+  depth.colorWrite = false
+  depth.blending = T.NoBlending
+  const fade = clothing()
+  fade.defines = { ...fade.defines, FADING: 1 }
+  fade.transparent = true
+  fade.depthWrite = false
+  fade.depthFunc = T.EqualDepth
   const body = piece(temp, cloth, 0, 0, 0)
   body.loft(
     fabric,
@@ -194,20 +203,25 @@ function silhouettes(scene: T.Scene, capacity: number) {
     bag,
     phone,
   ].map((part) => {
-    const mesh = new T.InstancedMesh(
-      part.finish().geometry,
-      cloth,
-      capacity * 4,
+    const geometry = part.finish().geometry
+    const opacity = new T.InstancedBufferAttribute(
+      new Float32Array(capacity * 4),
+      1,
     )
-    // 頭、荷物、腕などにも同じ人の足元の座標を渡す。
-    mesh.geometry.setAttribute(
-      'passengerOrigin',
-      new T.InstancedBufferAttribute(new Float32Array(capacity * 4 * 3), 3),
-    )
-    mesh.frustumCulled = false
-    scene.add(mesh)
-    return mesh
+    geometry.setAttribute('instanceOpacity', opacity)
+    const solid = new T.InstancedMesh(geometry, cloth, capacity * 4)
+    const surface = new T.InstancedMesh(geometry, depth, capacity * 4)
+    const front = new T.InstancedMesh(geometry, fade, capacity * 4)
+    surface.instanceMatrix = front.instanceMatrix
+    surface.renderOrder = 1
+    front.renderOrder = 2
+    for (const mesh of [solid, surface, front]) {
+      mesh.frustumCulled = false
+      scene.add(mesh)
+    }
+    return { solid, surface, front, opacity }
   })
+  let alpha = 1
   const shadow = new T.InstancedMesh(
     new T.PlaneGeometry(1.27, 0.84).rotateX(-Math.PI / 2),
     new T.ShaderMaterial({
@@ -238,24 +252,27 @@ function silhouettes(scene: T.Scene, capacity: number) {
     joint.position.set(x, y, z)
     joint.rotation.set(angle, 0, roll)
     joint.updateMatrix()
-    const batch = batches[id],
+    const { solid, front, opacity } = batches[id]
+    const batch = alpha < 1 ? front : solid,
       n = batch.count++
     batch.setMatrixAt(n, matrix.multiplyMatrices(root.matrix, joint.matrix))
     batch.setColorAt(n, tint.setHex(color))
-    const origin = root.position
-    batch.geometry.attributes.passengerOrigin.setXYZ(
-      n,
-      origin.x,
-      origin.y,
-      origin.z,
-    )
+    if (alpha < 1) opacity.setX(n, alpha)
   }
   return {
     start() {
-      for (const batch of batches) batch.count = 0
+      for (const { solid, front } of batches) solid.count = front.count = 0
       shadow.count = 0
     },
-    draw(p: Passenger, i: number, time: number, x: number, z: number) {
+    draw(
+      p: Passenger,
+      i: number,
+      time: number,
+      x: number,
+      z: number,
+      visibility: number,
+    ) {
+      alpha = visibility
       const hue = coats[(i * 7 + Math.floor(i / 4)) % coats.length]
       const pants = i % 3 ? 0x20242c : 0x514f4c
       const skinTone = skin[i % 4]
@@ -340,17 +357,58 @@ function silhouettes(scene: T.Scene, capacity: number) {
       }
     },
     finish() {
-      for (const mesh of batches)
-        mesh.geometry.attributes.passengerOrigin.needsUpdate = true
-      for (const mesh of [...batches, shadow]) {
-        mesh.instanceMatrix.needsUpdate = true
-        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
+      for (const { solid, front, surface, opacity } of batches) {
+        surface.visible = front.visible = front.count > 0
+        solid.instanceMatrix.needsUpdate = true
+        if (solid.instanceColor) solid.instanceColor.needsUpdate = true
+        if (!front.count) continue
+        surface.count = front.count
+        surface.instanceColor = front.instanceColor
+        opacity.needsUpdate = true
+        front.instanceMatrix.needsUpdate = true
+        if (front.instanceColor) front.instanceColor.needsUpdate = true
       }
+      shadow.instanceMatrix.needsUpdate = true
     },
   }
 }
 
-export function crowd(scene: T.Scene, waiting: Obstacle[]) {
+// カメラと主人公の間を横切る人に、足元の位置から一人分の濃さを決める。
+function visibility(
+  eye: T.Vector3,
+  player: Walker,
+  x: number,
+  y: number,
+  z: number,
+) {
+  const rx = x - eye.x,
+    rz = z - eye.z
+  if (rx * rx + rz * rz > 16) return 1
+  const dx = player.x - eye.x,
+    dz = player.z - eye.z
+  const t = clamp(
+    (rx * dx + rz * dz) / Math.max(0.001, dx * dx + dz * dz),
+    0,
+    1,
+  )
+  const h = y + 0.91 - eye.y
+  const vertical = Math.max(
+    0,
+    Math.abs(h - (player.y + 0.91 - eye.y) * t) - 0.84,
+  )
+  const distance = Math.hypot(rx - t * dx, rz - t * dz, vertical)
+  const cover =
+    (1 - T.MathUtils.smoothstep(distance, 0.18, 0.53)) *
+    (1 - T.MathUtils.smoothstep(t, 0.8, 1))
+  const near = Math.hypot(rx, rz) + Math.max(0, Math.abs(h) - 0.83)
+  return Math.min(1 - 0.78 * cover, T.MathUtils.smoothstep(near, 0.13, 0.58))
+}
+
+export function crowd(
+  scene: T.Scene,
+  waiting: Obstacle[],
+  camera: T.PerspectiveCamera,
+) {
   const people = passengers()
   const shapes = silhouettes(scene, people.length)
   const flapMaterial = new T.MeshStandardMaterial({ color: 0x147640 })
@@ -367,7 +425,6 @@ export function crowd(scene: T.Scene, waiting: Obstacle[]) {
     return { z, pair }
   })
   return (dt: number, time: number, player: Walker, lower: boolean) => {
-    walker.set(player.x, player.y, player.z)
     shapes.start()
     waiting.length = 0
     const timetable = Array.from({ length: 6 }, (_, i) => service(i + 1, time))
@@ -391,7 +448,8 @@ export function crowd(scene: T.Scene, waiting: Obstacle[]) {
       passBy(p, player, dt)
       const x = p.x + (p.offsetX ?? 0),
         z = p.z + (p.offsetZ ?? 0)
-      shapes.draw(p, i, time, x, z)
+      const alpha = visibility(camera.position, player, x, p.y, z)
+      if (alpha > 0) shapes.draw(p, i, time, x, z, alpha)
     }
     shapes.finish()
     for (const { z, pair } of flaps) {

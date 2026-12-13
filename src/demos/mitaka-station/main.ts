@@ -48,7 +48,7 @@ function start(renderer: T.WebGLRenderer) {
   const updateCamera = follow(camera)
   const updateTrains = traffic(scene, material.uniforms.bridgeMap)
   const waiting: Obstacle[] = []
-  const updateCrowd = crowd(scene, waiting)
+  const updateCrowd = crowd(scene, waiting, camera)
   const updateHud = hud(stage, () => {
     dirty = true
   })

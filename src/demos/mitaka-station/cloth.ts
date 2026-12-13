@@ -15,9 +15,8 @@ const varyings = /* glsl */ `
   varying vec3 localPoint, worldPoint;
   varying vec2 coord;
   varying vec4 fabric;
-  #ifdef PASSENGER
-    varying float cover;
-    uniform vec3 walker;
+  #ifdef FADING
+    varying float visibility;
   #endif
   ${Object.entries(kinds)
     .map(([name, n]) => `const float k_${name} = ${n}.0;`)
@@ -30,15 +29,8 @@ const dress = /* glsl */ `
   float rough=detail.y;
   float look=0.,portrait=0.;
   coord=uv;
-  #ifdef PASSENGER
-    // カメラと主人公の間に乗客の胴が入る度合いを、その人の全部位で共有する。
-    vec3 ray=passengerOrigin+vec3(0.,.91,0.)-cameraPosition;
-    vec3 target=walker+vec3(0.,.91,0.)-cameraPosition;
-    float t=clamp(dot(ray.xz,target.xz)/max(.001,dot(target.xz,target.xz)),0.,1.);
-    vec3 gapToView=ray-target*t;
-    float radius=length(vec2(length(gapToView.xz),max(0.,abs(gapToView.y)-.84)));
-    float overlap=(1.-smoothstep(.21,.60,radius))*(1.-smoothstep(.8,1.,t));
-    cover=max(.76*overlap,1.-smoothstep(.13,.58,length(ray.xz)+max(0.,abs(ray.y)-.83)));
+  #ifdef FADING
+    visibility=instanceOpacity;
   #endif
   #ifdef USE_INSTANCING
     // 各関節を回しても、行列の各行の長さは共通の身長・幅のまま。
@@ -169,14 +161,6 @@ const dress = /* glsl */ `
   fabric=vec4(kind,rough,portrait,look);
 `
 
-// 同じ画素では全パーツの判定がそろうので、服の奥の体が透けて残らない。
-const sight = /* glsl */ `
-  #ifdef PASSENGER
-    float noise=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
-    if(noise<cover) discard;
-  #endif
-`
-
 const sunlight = /* glsl */ `
   float lit(vec3 p){
     vec3 q=(sunMatrix*vec4(p,1.)).xyz*.5+.5;
@@ -199,6 +183,9 @@ const exposure = /* glsl */ `
     outgoingLight*=.72+amber*(floorLight*.91+direct*.28);
     outgoingLight+=diffuseColor.rgb*amber*direct*(incidence*2.37+.09);
   }
+  #ifdef FADING
+    diffuseColor.a*=visibility;
+  #endif
   #include <opaque_fragment>
 `
 
@@ -263,17 +250,15 @@ const texture = /* glsl */ `
   }
 `
 
-export const walker = new T.Vector3()
-
 export function clothing() {
   const mat = new T.MeshStandardMaterial({ vertexColors: true })
   mat.onBeforeCompile = (program) => {
-    Object.assign(program.uniforms, sunUniforms, { walker: { value: walker } })
+    Object.assign(program.uniforms, sunUniforms)
     program.uniforms.weave = { value: weave }
     program.uniforms.portraits = { value: faces }
     program.vertexShader =
       varyings +
-      'attribute vec3 detail;\n#ifdef PASSENGER\nattribute vec3 passengerOrigin;\n#endif\n' +
+      'attribute vec3 detail;\n#ifdef FADING\nattribute float instanceOpacity;\n#endif\n' +
       program.vertexShader.replace('#include <begin_vertex>', dress).replace(
         '#include <project_vertex>',
         `
@@ -290,7 +275,7 @@ export function clothing() {
       'uniform sampler2D weave, portraits, sunShadow; uniform mat4 sunMatrix;\n' +
       sunlight +
       program.fragmentShader
-        .replace('#include <color_fragment>', sight + texture)
+        .replace('#include <color_fragment>', texture)
         .replace('#include <opaque_fragment>', exposure)
         .replace(
           '#include <roughnessmap_fragment>',
