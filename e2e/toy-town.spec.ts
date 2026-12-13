@@ -395,3 +395,65 @@ test('toy-town の椅子には立ち止まると座り、ランプは近づく�
   tick(walking)
   expect(room.lit.has(lamp)).toBe(false)
 })
+
+test('toy-town ですれ違う住人の経路に玄関マットが重ならない', () => {
+  const doors: Vector2[] = []
+  const paths = []
+  for (let i = -8; i <= 8; i++)
+    for (let j = -5; j <= 5; j++) {
+      const b = plan(i, j)
+      for (const d of b.doors)
+        doors.push(
+          new Vector2(
+            i * size + d.x + 0.89 * Math.sin(d.angle),
+            j * size + d.z + 0.89 * Math.cos(d.angle),
+          ),
+        )
+      for (const a of b.population)
+        paths.push({ ...a, x: a.x + i * size, z: a.z + j * size })
+    }
+  // 立ち位置から道を譲る幅までを含む長方形と、隣の街区にまたがる玄関も調べる。
+  for (const a of paths) {
+    const c = Math.cos(a.angle),
+      s = Math.sin(a.angle)
+    for (const d of doors) {
+      const dx = d.x - a.x,
+        dz = d.y - a.z
+      const u = Math.abs(dx * c - dz * s),
+        v = dx * s + dz * c
+      const gap = Math.hypot(
+        Math.max(0, u - a.range),
+        Math.max(0, -v, v - (a.range ? 0.72 : 0)),
+      )
+      if (gap < 1.5) throw new Error(`${a.role} が玄関 ${d.toArray()} に接近`)
+    }
+  }
+})
+
+test('toy-town の倉庫で店員、樽、荷箱に向かって歩いても重ならない', () => {
+  const player = new Walker()
+  for (const seed of [2, 3]) {
+    const room = new Room({
+      kind: 'warehouse',
+      shop: 'home',
+      seed,
+      x: 0,
+      z: 0,
+      angle: 1.83,
+    })
+    for (const item of room.furniture.filter(
+      (o) => o.kind === 'clerk' || o.kind === 'barrel' || o.kind === 'box',
+    )) {
+      const v = new Vector2(item.x, item.z)
+      const normal = v.clone().normalize()
+      const goal = room.toWorld(normal.clone())
+      room.toWorld(player.position.copy(v).addScaledVector(normal, -1.75))
+      for (let step = 0; step < 32; step++) {
+        player.position.addScaledVector(goal, 0.08)
+        room.update(player, goal, 1 / 60, player.play)
+      }
+      const q = room.toLocal(player.position)
+      expect(q.distanceTo(v)).toBeGreaterThanOrEqual(item.w / 2 + 0.45)
+    }
+  }
+})

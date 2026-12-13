@@ -75,8 +75,8 @@ export function residents(plan: Plan) {
       }
     }
     if (o.kind === 'parasol') {
-      add('chat', { x: o.p.x - 5.88, z: o.p.z + 0.2 }, 1.4)
-      add('chat', { x: o.p.x - 4.48, z: o.p.z + 0.45 }, -1.88)
+      add('chat', { x: o.p.x - 7.78, z: o.p.z + 0.59 }, 1.4)
+      add('chat', { x: o.p.x - 6.38, z: o.p.z + 1.18 }, -1.88)
     }
   }
   const street = plan.roads.find((r) => r.rank === 'main' && !r.bridge)
@@ -89,17 +89,18 @@ export function residents(plan: Plan) {
   if (!water && !plan.blocks[0].hill) {
     const road = plan.roads[1]
     const f = basis(road.a, road.b)
+    // 歩道の両側とも、すれ違うときは玄関マットのある側を空けて車道側へよける。
     if (seed % 3 !== 1 || (i === -1 && j === 0))
       add(
         'shopper',
-        f.at(f.len * 0.42, road.w / 2 + 0.71),
-        f.angle,
+        f.at(f.len * 0.42, road.w / 2 + 0.41),
+        f.angle + Math.PI,
         Math.min(8, f.len * 0.26),
       )
     if (seed % 5 === 0)
       add(
         'porter',
-        f.at(f.len * 0.62, -road.w / 2 - 0.78),
+        f.at(f.len * 0.62, -road.w / 2 - 0.41),
         f.angle,
         Math.min(6, f.len * 0.26),
       )

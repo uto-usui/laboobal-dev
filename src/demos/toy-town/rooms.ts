@@ -103,7 +103,7 @@ export class Room {
             type === 'clerk' ||
             type === 'lamp' ||
             type === 'barrel'
-            ? circle(x, z, w / 2, h)
+            ? circle(x, z, type === 'clerk' ? 0.62 : w / 2, h)
             : box(x, z, w / 2, d / 2, h, a),
         )
     }
@@ -143,7 +143,7 @@ export class Room {
       add('seat', -3.24, 2.13, 0.79, 0.74, 0.55, Math.PI)
     } else {
       add('desk', -0.6, -4.06, 5.4, 1.31, 1.05)
-      add('clerk', -1.69, -2.56, 0.86, 0.8, 2, 0.42, 0xcb7747)
+      add('clerk', -0.42, -2.63, 0.86, 0.8, 2, 0.42, 0xcb7747)
       for (let i = 0; i < 3; i++)
         for (let k = 0; k <= i; k++)
           add(
@@ -154,8 +154,8 @@ export class Room {
             1.26,
             0.74 + 0.55 * i,
           )
-      add('barrel', -3.82 * mirror, -3.42, 1.42, 1.42, 1.62)
-      add('barrel', -4.87 * mirror, -1.88, 1.31, 1.31, 1.44)
+      add('barrel', -4.41 * mirror, -3.82, 1.42, 1.42, 1.62)
+      add('barrel', -5.04 * mirror, -1.95, 1.31, 1.31, 1.44)
       add('lamp', -2.91 * mirror, 1.78, 0.65, 0.65, 2.43)
     }
     if (this.right) {
@@ -219,7 +219,7 @@ export class Room {
       if (player.height >= obstacle.top - 0.001) continue
       const diff = gap(obstacle, q.x, q.y)
       const d = Math.hypot(diff.x, diff.z)
-      const r = 0.39 + obstacle.r
+      const r = 0.48 + obstacle.r
       if (d > 0 && d < r) {
         q.x += diff.x * (r / d - 1)
         q.y += diff.z * (r / d - 1)
