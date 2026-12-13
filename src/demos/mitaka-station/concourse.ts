@@ -483,7 +483,10 @@ export function concourse(box: Box, sign: Sign) {
 function ceiling(box: Box, sign: Sign) {
   for (const [x, z, w, d] of [
     [-24.5, -5, 7, 10],
-    [16.5, -5, 19, 10],
+    // 4階の踊り場の手前は床も照明も通さない。
+    [11.5, -8, 9, 4],
+    [11.5, -0.93, 9, 1.86],
+    [21, -5, 10, 10],
     [-1, -17.5, 54, 15],
     [-1, 12.5, 54, 25],
   ]) {
@@ -494,6 +497,7 @@ function ceiling(box: Box, sign: Sign) {
       const lane = z - d / 2 + j
       box(x, 10.37, lane, w, 0.26, 0.48, 0x354552)
       box(x, 10.21, lane, w, 0.08, 0.22, 0xf8efd3)
+      if (j + 2.12 > d) continue
       for (let i = 2; i < w; i += 5) {
         box(x - w / 2 + i, 10.33, lane + 1.92, 3.6, 0.19, 0.38, 0x48505b)
         box(x - w / 2 + i, 10.22, lane + 1.92, 3.49, 0.04, 0.28, 0xffffeb)
@@ -510,10 +514,15 @@ function ceiling(box: Box, sign: Sign) {
     for (let i = 0; i <= 28; i++) box(i - 21, 12.47, z, 0.05, 4.2, 0.38, steel)
   }
   for (const x of [-21, 7]) {
-    box(x + (x > 0 ? 4 : -4), 12.45, -5, 0.22, 4.15, 10, 0x342e2c)
+    if (x < 0) box(x - 4, 12.45, -5, 0.22, 4.15, 10, 0x342e2c)
+    else {
+      box(11, 12.45, -8, 0.22, 4.15, 4, 0x674734)
+      box(11, 12.45, -0.93, 0.22, 4.15, 1.86, 0x674734)
+    }
     box(x + (x > 0 ? 2 : -2), 14.56, -5, 4.1, 0.1, 10, 0x4b4438)
     if (x > 0) {
       for (let i = -4; i <= 4; i++) {
+        if (i >= -1 && i <= 3) continue
         box(8.3, 12.42, -5 + i, 0.17, 4.1, 0.075, 0x312d2a)
         box(9.13, 13.81, -5 + i, 0.22, 0.07, 0.22, 0xffce7b, 0, 0, 'post')
         box(7.11, 12.04, -5 + i, 0.053, 1.55, 0.055, 0x69675e)

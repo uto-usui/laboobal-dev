@@ -1,3 +1,4 @@
+import { upperLanding } from './amenities'
 import { liftGlass } from './lift-displays'
 import { stores } from './interiors'
 import { posters } from './posters'
@@ -22,6 +23,7 @@ export function station(scene: T.Scene) {
   liftGlass(scene, parts.material.uniforms.insideMap)
   stores(scene, box, signs.sign, parts.material.uniforms.insideMap)
   concourse(box, signs.sign)
+  upperLanding(scene, box, signs.sign)
   const below = new T.Group()
   scene.add(below)
   const ground = boxes(below, parts, true)

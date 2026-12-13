@@ -321,7 +321,12 @@ export function architecture() {
           color=mix(color,vec3(.029,.022,.019)*(.64+micro.a),.81*gum);
           if(hall&&p.x<-26.)color*=.61+.39*smoothstep(1.45,1.51,abs(p.x+27.97));
         }
-        if(hall&&p.y>11.48&&abs(p.z+5.)<5.&&p.x>7.2)color*=.17;
+        if(hall&&p.y>10.5&&abs(p.z+5.)<5.&&p.x>7.2){
+          float landing=1.-smoothstep(1.96,2.18,abs(p.z+3.93));
+          color*=mix(.21,1.18,landing);
+          color+=tint*vec3(.55,.36,.17)*landing*soft(p.x-18.7,6.);
+          if(emits)color+=ivory*2.37*landing;
+        }
         if(!emits&&abs(n.y)<.5){
           float h=hall?p.y-6.:p.y;
           float toe=(1.-smoothstep(.0,.46,h))*(.53+.53*wear.a);

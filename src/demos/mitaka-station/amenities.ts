@@ -1,3 +1,4 @@
+import * as T from 'three'
 import type { Box } from './boxes'
 import type { Sign } from './signs'
 import { height as floor } from './layout'
@@ -301,5 +302,108 @@ export function southEnd(box: Box) {
     )
     for (let i = 0; i < 7; i++)
       box(s * 0.37, floor + 0.86 + i * 0.32, 30.16, 2.54, 0.06, 0.125, 0xc1a67e)
+  }
+}
+
+// 4階でエスカレーターを降りたところ。3階から見通せる棚と照明まで作る。
+export function upperLanding(scene: T.Scene, box: Box, sign: Sign) {
+  const z = -3.93
+  box(16.01, 14.54, z, 10.12, 0.18, 4.21, 0xc69972)
+  box(18.79, 10.585, z, 5.58, 0.172, 4.16, 0xc09c76)
+  for (const side of [-1, 1]) {
+    const edge = z + side * 2.03
+    box(15.92, 12.56, edge, 10.12, 3.89, 0.133, 0xc6ad89)
+    box(11.49, 10.45, edge, 9.12, 0.293, 0.161, 0x846041)
+    box(11.49, 10.318, edge, 9.12, 0.097, 0.172, 0xffebc0)
+    box(
+      12.65,
+      11.55,
+      edge - 0.081 * side,
+      7.04,
+      0.07,
+      0.068,
+      metal,
+      0,
+      0,
+      'pipe',
+    )
+    for (let i = 0; i < 11; i++) {
+      const x = 8.99 + 0.68 * i
+      box(x, 11.09, edge - 0.08 * side, 0.048, 0.957, 0.036, metal)
+      box(x, 13.77, edge - 0.16 * side, 0.075, 1.275, 0.23, wood)
+      box(x, 13.12, edge - 0.153 * side, 0.11, 0.04, 0.22, glowing)
+    }
+  }
+  // 傾斜の先で手すりを水平に戻す。
+  for (const offset of [-1.64, 0, 1.64]) {
+    box(16.43, 11.03, z + offset, 0.9, 1.02, 0.138, 0xa9beaf)
+    box(16.43, 11.492, z + offset, 0.91, 0.104, 0.167, 0x342625, 0, 0, 'pipe')
+    box(
+      16.841,
+      11.34,
+      z + offset,
+      0.36,
+      0.17,
+      0.414,
+      0x342625,
+      0,
+      Math.PI / 2,
+      'post',
+    )
+  }
+  box(20.87, 12.51, z, 0.18, 4, 4.26, 0x916d4d)
+  box(19.76, 13.12, z, 0.16, 0.55, 4.1, 0x811c39)
+  sign('muji', 0, 19.661, 13.12, z, 3.59, 0.47, -1)
+  for (let j = 0; j < 6; j++) {
+    const y = 10.82 + j * 0.325
+    box(20.26, y, z, 0.86, 0.035, 3.821, 0xc08f60)
+    for (let i = -6; i <= 6; i++) {
+      const h = 0.134 + 0.088 * Math.cos(i + j) ** 2
+      box(
+        20.13,
+        y + 0.018 + h / 2,
+        z + i * 0.287,
+        0.37,
+        h,
+        0.253,
+        i % 4 === 0 ? 0xc6a073 : 0xf6eadd,
+      )
+    }
+  }
+  for (const offset of [-1.56, 1.56]) {
+    box(15.65, 14.4, z + offset, 9.32, 0.064, 0.113, glowing)
+    for (let i = 0; i < 6; i++)
+      box(
+        11.64 + i * 1.52,
+        14.392,
+        z + offset * 0.49,
+        0.18,
+        0.084,
+        0.18,
+        glowing,
+        0,
+        0,
+        'post',
+      )
+  }
+  // 円形の照明は斜め下から見上げると幅の違う楕円が重なる。
+  const light = new T.MeshBasicMaterial({ color: new T.Color(3.6, 2.79, 1.93) })
+  for (const [i, r] of [1.73, 1.29, 0.87].entries()) {
+    const ring = new T.Mesh(
+      new T.RingGeometry(r - 0.128, r, 64).rotateX(Math.PI / 2),
+      light,
+    )
+    ring.position.set(12.15, 13.73 - i * 0.11, z)
+    scene.add(ring)
+    for (const side of [-1, 1])
+      box(
+        12.15,
+        14.076 - 0.055 * i,
+        z + side * (r - 0.046),
+        0.02,
+        0.68 + 0.11 * i,
+        0.023,
+        metal,
+      )
   }
 }
