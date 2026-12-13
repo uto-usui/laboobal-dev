@@ -30,23 +30,21 @@ if (gl) {
   const timer = window.setTimeout(() => {
     loading.hidden = false
   }, 400)
-  loadPassenger()
-    .then(
-      (library) => start(gl, library),
-      () =>
-        showFallback(
-          '人物のデータを読み込めませんでした。ページを再読み込みしてください。',
-        ),
+  const ready = loadPassenger().catch(() => {
+    showFallback(
+      '人物のデータを読み込めませんでした。ページを再読み込みしてください。',
     )
-    .finally(() => {
-      clearTimeout(timer)
-      loading.remove()
-    })
+    return null
+  })
+  start(gl, ready).finally(() => {
+    clearTimeout(timer)
+    loading.remove()
+  })
 }
 
-function start(
+async function start(
   renderer: T.WebGLRenderer,
-  library: Awaited<ReturnType<typeof loadPassenger>>,
+  ready: Promise<Awaited<ReturnType<typeof loadPassenger>> | null>,
 ) {
   const scene = new T.Scene()
   // ソフトウェア描画では反射用の2回目の描画が操作を数秒止めてしまう。
@@ -59,15 +57,42 @@ function start(
     )
   const maxPixels = software ? 200000 : 3200000
   const { updateBelts, below, material } = station(scene)
+  const camera = new T.PerspectiveCamera(55, 1, 0.045, 365)
+  const render = lighting(renderer, scene, camera, material, software)
+  const updateCamera = follow(camera)
+  const updateTrains = traffic(scene, material.uniforms.bridgeMap)
+  const p: Walker = { x: -23, y: height, z: -5 }
+  let yaw = 0.065,
+    pitch = 0.12,
+    vx = 0,
+    vz = 0
+  // 人物の転送中にも初期位置の駅を描く。時計と移動は操作できるようになってから始める。
+  let started = false
+  onResize(stage, ({ width, height }) => {
+    if (!width || !height) return
+    camera.aspect = width / height
+    camera.fov = 55 + Math.max(0, 1 - camera.aspect) * 26
+    camera.updateProjectionMatrix()
+    renderer.setPixelRatio(
+      Math.min(pixelRatio(), Math.sqrt(maxPixels / (width * height))),
+    )
+    renderer.setSize(width, height, false)
+    if (!started) {
+      updateCamera(p, yaw, pitch, 0, true)
+      below.visible = !software
+      updateTrains(0, p, below.visible)
+      render(true)
+    }
+    dirty = true
+  })
+  const library = await ready
+  if (!library) return
+  started = true
   let time = 0
   autoplayLoop((dt) => {
     time += dt
     updateBelts(time)
   })
-  const camera = new T.PerspectiveCamera(55, 1, 0.045, 365)
-  const render = lighting(renderer, scene, camera, material, software)
-  const updateCamera = follow(camera)
-  const updateTrains = traffic(scene, material.uniforms.bridgeMap)
   const waiting: Obstacle[] = []
   const create = actors(library, material, software)
   const updateCrowd = crowd(scene, waiting, camera, create)
@@ -77,11 +102,6 @@ function start(
   const player = create()
   scene.add(player.root)
   player.root.rotation.y = Math.PI / 2 - 0.065
-  const p: Walker = { x: -23, y: height, z: -5 }
-  let yaw = 0.065,
-    pitch = 0.12,
-    vx = 0,
-    vz = 0
   let reduced = false
   const keys = new Set<string>()
   let drag: PointerEvent | undefined
@@ -128,17 +148,6 @@ function start(
   })
   onReducedMotion((value) => {
     reduced = value
-    dirty = true
-  })
-  onResize(stage, ({ width, height }) => {
-    if (!width || !height) return
-    camera.aspect = width / height
-    camera.fov = 55 + Math.max(0, 1 - camera.aspect) * 26
-    camera.updateProjectionMatrix()
-    renderer.setPixelRatio(
-      Math.min(pixelRatio(), Math.sqrt(maxPixels / (width * height))),
-    )
-    renderer.setSize(width, height, false)
     dirty = true
   })
   const pressed = (a: string, b: string) => Number(keys.has(a) || keys.has(b))

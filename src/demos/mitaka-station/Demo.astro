@@ -47,13 +47,20 @@
   }
   .loading {
     position: absolute;
-    top: 50%;
-    width: 100%;
+    left: var(--inset);
+    bottom: var(--inset);
+    margin: 0;
+    padding: 0.55em 1em;
+    background: #102024d9;
+    border-radius: 4px;
     color: #fff;
     text-align: center;
     font:
       14px system-ui,
       sans-serif;
+  }
+  .loading ~ .hud {
+    visibility: hidden;
   }
   .view {
     display: block;
