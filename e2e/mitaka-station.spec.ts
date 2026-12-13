@@ -3,6 +3,7 @@ import { service, stationClock } from '../src/demos/mitaka-station/traffic'
 import { PerspectiveCamera } from 'three'
 import { follow } from '../src/demos/mitaka-station/camera'
 import {
+  blocks,
   eastStair,
   halfWidth,
   height,
@@ -173,4 +174,19 @@ test('mitaka-station の待ち列では人の手前で止まり、斜めに動�
   move(p, 1, 1, [q])
   expect(Math.hypot(q.x - p.x, q.z - p.z)).toBeGreaterThan(0.599)
   expect(p.x).toBeGreaterThan(4)
+})
+
+test('mitaka-station の柱と備品は重ならず、両側に通路が残る', () => {
+  for (const z of islands) {
+    const fixtures = blocks.filter((b) => b.z === z && b.bottom === 0)
+    for (const [i, a] of fixtures.entries()) {
+      for (const b of fixtures.slice(i + 1))
+        expect(Math.abs(a.x - b.x)).toBeGreaterThanOrEqual((a.w + b.w) / 2)
+    }
+    for (const side of [-1, 1]) {
+      const walker = { x: -96, y: 0, z: z + side * 3 }
+      move(walker, 192, 0)
+      expect(walker.x).toBeCloseTo(96)
+    }
+  }
 })

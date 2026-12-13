@@ -2,6 +2,9 @@ import * as T from 'three'
 import { boxes, stationParts } from './boxes'
 import { hall, height, ramps, run } from './layout'
 import { concourse } from './concourse'
+import { fittings } from './fittings'
+import { lettering } from './lettering'
+import { structure } from './structure'
 import { fixtures } from './fixtures'
 import { platforms } from './platforms'
 import { createSigns } from './signs'
@@ -16,8 +19,12 @@ export function station(scene: T.Scene) {
   scene.add(below)
   const ground = boxes(below, parts, true)
   platforms(ground.box, signs.sign)
+  structure(box)
   ground.finish()
   fixtures(box, signs.sign)
+  const labels = lettering(scene)
+  fittings(box, labels.put)
+  labels.finish()
   const belts: T.Group[] = []
   const steel = 0x4c606e
   const stone = 0xaaa6a0

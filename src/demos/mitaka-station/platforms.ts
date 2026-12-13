@@ -24,10 +24,6 @@ export function platforms(box: Box, sign: Sign) {
       }
       for (let x = -150; x < 151; x += 0.84)
         box(x, -1.05, track, 0.23, 0.12, 2.5, 0x362e2b)
-      for (let x = -end + 2; x < end; x += 5) {
-        box(x, 0.018, edge - side * 1.13, 0.53, 0.04, 0.27, 0xe9e3d4)
-        box(x, 0.023, edge - side * 1.13, 0.41, 0.04, 0.18, 0x587486)
-      }
       box(0, 4.21, track, 620, 0.025, 0.025, steel)
       box(0, 5, track, 620, 0.025, 0.025, steel)
       for (let x = -160; x < 160; x += 5)
@@ -60,7 +56,7 @@ export function platforms(box: Box, sign: Sign) {
         box(x * side, 4.3, z, 0.18, 0.25, 10.8, steel)
         box(x * side, 4.16, z, 0.27, 0.044, 10.8, rim)
       }
-      for (let x = 46; x < end; x += 27) {
+      for (let x = 44; x < end; x += 32) {
         const at = side * x
         box(at, 3.1, z, 0.17, 0.88, 3.77, steel)
         for (const k of [-1, 1]) {

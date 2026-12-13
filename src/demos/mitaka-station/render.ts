@@ -221,7 +221,7 @@ export function architecture() {
               color*=.74*tiles(vec2(horizontal,y),1.25);
             }
             if(p.x>7.1 && p.x<7.55 && y<2.84 && abs(p.z)>6. && y>1.42)
-              color+=tint*warm*.87;
+              color+=tint*warm*.29;
           }
           if(y>4.04 && n.y<-.9 && tint.r>.85 && tint.b>.59) color=ivory*2.4;
           if(tint.b>.63 && tint.g>.56 && tint.r<.28) color=tint*2.;

@@ -143,28 +143,60 @@ function shop(b: Block, box: Box, sign: Sign) {
     if (cafe) {
       box(x - 0.1, floor + 1.1, z, 0.21, 0.62, 0.99, 0x613931)
       box(x - 0.17, floor + 1.46, z, 0.24, 0.087, 1, brass)
-      box(x - 0.11, floor + 1.59, z, 0.14, 0.2, 0.15, cream)
+      box(x - 0.11, floor + 1.59, z, 0.14, 0.2, 0.15, cream, 0, 0, 'post')
       if (i % 2 === 0) {
         box(x - 0.1, floor + 2.67, z, 0.04, 0.5, 0.017, navy)
-        box(x - 0.12, floor + 2.41, z, 0.19, 0.16, 0.34, dark)
-        box(x - 0.12, floor + 2.31, z, 0.18, 0.055, 0.28, 0xffebae)
+        box(x - 0.12, floor + 2.41, z, 0.19, 0.16, 0.34, dark, 0, 0, 'post')
+        box(
+          x - 0.12,
+          floor + 2.31,
+          z,
+          0.18,
+          0.055,
+          0.28,
+          0xffebae,
+          0,
+          0,
+          'post',
+        )
       }
       continue
     }
     for (let j = 0; j < 4; j++) {
       box(x - 0.12, floor + 0.88 + 0.47 * j, z, 0.17, 0.045, 0.96, brass)
-      for (let n = 0; n < 7; n++) {
+      for (let n = 0; n < 14; n++) {
         const h = 0.18 + ((i + j * 7 + n * 5) % 6) * 0.032
+        const spine = z - 0.416 + n * 0.064
+        if (n % 3 === 0)
+          box(
+            x - 0.14,
+            floor + 0.97 + 0.47 * j,
+            spine,
+            0.013,
+            0.035,
+            0.054,
+            0xcfc9b8,
+          )
+        if (n % 2 === 0)
+          box(
+            x - 0.14,
+            floor + 0.91 + 0.47 * j + h * 0.7,
+            spine,
+            0.012,
+            0.072,
+            0.016,
+            0x564d46,
+          )
         const c = [
           0xd4ad78, 0xeae3c8, 0xb45235, 0x405968, 0xb48a67, 0xe9dfbf, 0x61756e,
         ]
         box(
           x - 0.09,
           floor + 0.91 + 0.47 * j + h / 2,
-          z - 0.38 + n * 0.126,
+          z - 0.416 + n * 0.064,
           0.09,
           h,
-          0.11,
+          0.056,
           c[(i + n + j * 3) % 7],
         )
       }
@@ -175,7 +207,13 @@ function shop(b: Block, box: Box, sign: Sign) {
 export function concourse(box: Box, sign: Sign) {
   for (const b of blocks) {
     const { x, z, w, d, bottom, h } = b
-    if (b.kind === 'drinks' || b.kind === 'bench') continue
+    if (
+      b.kind === 'drinks' ||
+      b.kind === 'bench' ||
+      b.kind === 'bins' ||
+      b.kind === 'fire'
+    )
+      continue
     if (b.kind === 'gate') gates(b, box, sign)
     else if (b.kind === 'shop' && x > 0) shop(b, box, sign)
     else if (b.kind === 'upper') {
@@ -247,6 +285,9 @@ export function concourse(box: Box, sign: Sign) {
         h,
         d,
         column ? (bottom ? steel : 0xd1cdc1) : cream,
+        0,
+        0,
+        column ? 'post' : undefined,
       )
       box(x, bottom + 0.16, z, w + 0.055, 0.32, d + 0.055, navy)
       box(x, bottom + h - 0.24, z, w + 0.11, 0.48, d + 0.11, dark)
@@ -358,7 +399,7 @@ function ceiling(box: Box, sign: Sign) {
     box(x, 12.46, -5, 0.16, 4, 0.15, cream)
     for (const s of [-1, 1]) {
       box(x, 11.97, -5 + 2.5 * s, 0.14, 0.12, 5.83, cream, 0, -s * 0.54)
-      box(x, 14.31, -5 + 2.5 * s, 0.66, 0.11, 0.66, 0xfffbed)
+      box(x, 14.31, -5 + 2.5 * s, 0.51, 0.11, 0.51, 0xfffbed, 0, 0, 'post')
       if (x < 7)
         box(x + 3.5, 11.7, -5 + 4.79 * s, 7.44, 0.12, 0.12, cream, s * 0.35)
     }

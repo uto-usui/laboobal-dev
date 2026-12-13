@@ -47,6 +47,8 @@ export interface Block {
     | 'upper'
     | 'bench'
     | 'drinks'
+    | 'bins'
+    | 'fire'
 }
 export const blocks: Block[] = []
 function block(
@@ -74,14 +76,26 @@ for (const side of [-1, 1]) {
 }
 block('drinks', -18, -24.2, 1.22, 0.91, height, 1.84)
 block('drinks', -16.7, -24.2, 1.22, 0.91, height, 1.84)
+block('bins', -15.23, -24.24, 1.38, 0.61, height, 1.08)
+block('fire', -11.62, -9.5, 0.43, 0.42, height, 1.58)
+block('fire', -11.62, 9.5, 0.43, 0.42, height, 1.58)
+block('drinks', 20.28, 24.24, 1.22, 0.91, height, 1.84)
+block('bins', 18.81, 24.24, 1.38, 0.61, height, 1.08)
 block('upper', 11.5, -3.8, 9, 2.2)
 block('wall', 0, -25, 4, 0.4)
 block('shop', -24, -22, 8, 6)
 for (const z of islands) {
   for (const x of [-60, 60]) block('bench', x, z, 3.12, 1.2, 0, 1.05)
   block('drinks', -44, z, 1.22, 0.91, 0, 1.84)
+  block('bins', -42.54, z, 1.38, 0.61, 0, 1.08)
+  block('fire', -45.14, z, 0.43, 0.42, 0, 1.58)
+  block('drinks', 52.5, z, 1.22, 0.91, 0, 1.84)
+  block('bins', 53.96, z, 1.38, 0.61, 0, 1.08)
+  block('fire', 51.36, z, 0.43, 0.42, 0, 1.58)
   block('lift', 23, z, 2, 2.4, 0, height + 3.2)
-  for (let x = -halfLength(z) + 5; x < halfLength(z); x += 8) {
+  // 支柱の間にベンチと自販機が入るよう、ホームの端ではなく駅の中心から割り付ける。
+  const lastColumn = Math.floor((halfLength(z) - 4) / 8) * 8
+  for (let x = -lastColumn; x <= lastColumn; x += 8) {
     if (x < -38 || x > 40) block('column', x, z, 0.45, 0.55, 0, 4.4)
   }
 }

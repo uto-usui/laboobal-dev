@@ -32,6 +32,7 @@ export function boxes(
     color: number,
     tilt = 0,
     cross = 0,
+    shape?: 'pipe' | 'round' | 'post',
   ) {
     if (fixed && !tilt && !cross) grid.sample(x, y, z, w, h, d, color)
     const rail =
@@ -44,8 +45,17 @@ export function boxes(
       y < 7.21 &&
       ((x < -26.99 && x > -29 && Math.abs(z) < 7.3) ||
         (z > 24 && Math.abs(x) < 2))
-    const profile = rail ? (w > d ? 1 : 2) : gate ? 3 : 0
-    const key = Math.floor((x + 36) / 72) * 4 + profile
+    const profile =
+      shape === 'post'
+        ? 4
+        : rail || shape === 'pipe'
+          ? w > d
+            ? 1
+            : 2
+          : gate || shape === 'round'
+            ? 3
+            : 0
+    const key = Math.floor((x + 36) / 72) * 8 + profile
     let items = groups.get(key)
     if (!items) {
       items = []
@@ -59,7 +69,7 @@ export function boxes(
   }
   function finish() {
     for (const [key, items] of groups) {
-      const profile = (key + 400) % 4
+      const profile = (key + 400) % 8
       const shape =
         profile === 3
           ? new RoundedBoxGeometry(1, 1, 1, 2, 0.105)
