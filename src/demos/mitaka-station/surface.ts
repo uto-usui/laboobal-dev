@@ -70,3 +70,53 @@ export const surfaceGLSL = /* glsl */ `
     return e*e;
   }
 `
+
+// 靴底の弧、台車の細い轍、小さな染みを材質に重ねる。タイルと異なる周期で繰り返す。
+export function scuffs() {
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = 1536
+  const c = canvas.getContext('2d')!
+  let seed = 271931
+  const next = () => {
+    seed = (Math.imul(1664525, seed) + 1013904223) >>> 0
+    return seed / 4294967296
+  }
+  c.fillStyle = '#fff'
+  c.fillRect(0, 0, 1536, 1536)
+  c.fillStyle = c.strokeStyle = '#25231f'
+  for (let i = 0; i < 680; i++) {
+    c.save()
+    c.translate(1536 * next(), 1536 * next())
+    c.rotate(6.28 * next())
+    c.globalAlpha = 0.05 + 0.28 * next()
+    if (i < 350) {
+      c.scale(1, 0.25 + next() * 0.6)
+      c.lineWidth = 1.4 + next() * 2
+      c.beginPath()
+      c.arc(0, 0, 4 + 32 * next(), 0, 0.15 + next() * 0.92)
+      c.stroke()
+    } else if (i < 390) {
+      c.globalAlpha = 0.045
+      c.lineWidth = next() * 2 + 1
+      for (const s of [-1, 1]) {
+        c.beginPath()
+        c.moveTo(-100, s * 26)
+        c.quadraticCurveTo(20, s * 27, 120, s * 26 + next() * 6)
+        c.stroke()
+      }
+    } else {
+      const length = 1 + next() * 3
+      c.beginPath()
+      for (let j = 0; j < 13; j++) {
+        const r = length * (0.52 + 0.51 * next())
+        c.lineTo(r * Math.cos(j * 0.5), r * Math.sin(j * 0.5) * 0.85)
+      }
+      c.fill()
+    }
+    c.restore()
+  }
+  const map = new T.CanvasTexture(canvas)
+  map.wrapS = map.wrapT = T.RepeatWrapping
+  map.anisotropy = 8
+  return map
+}

@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { clamp, damp } from '../../shared/math'
+import { clothing } from './cloth'
 import { feet } from './render'
 import { along, height, run } from './layout'
 import type { Walker } from './movement'
@@ -28,6 +29,24 @@ export function piece(
   joint.position.set(x, y, z)
   parent.add(joint)
   function loft(color: number, rings: Ring[], power = 1, segments = 16) {
+    // 肘や膝の周囲は断面を増やし、縫い目に対して斜めに折れるしわをつける。
+    const cloth = color === coat || color === trouser
+    if (cloth) {
+      const expanded: Ring[] = []
+      for (let j = 1; j < rings.length; j++) {
+        const from = rings[j - 1],
+          to = rings[j]
+        const count = Math.ceil((to[0] - from[0]) / 0.012)
+        for (let k = 0; k < count; k++) {
+          const mix = (index: number) =>
+            (from[index] ?? 0) * (1 - k / count) +
+            ((to[index] ?? 0) * k) / count
+          expanded.push([mix(0), mix(1), mix(2), mix(3), mix(4)])
+        }
+      }
+      rings = [...expanded, rings[rings.length - 1]]
+      segments = 24
+    }
     const start = positions.length / 3
     const base = new T.Color(color)
     const shape = (n: number) => Math.sign(n) * Math.abs(n) ** power
@@ -35,12 +54,23 @@ export function piece(
       const light = 0.85 + (0.15 * j) / (rings.length - 1)
       for (let i = 0; i < segments; i++) {
         const a = (i * 2 * Math.PI) / segments
+        const bunch =
+          Math.exp(-((y + 0.268) ** 2) * 140) + 0.6 * Math.exp(-(y ** 2) * 180)
+        const fold = cloth
+          ? Math.sin(
+              y * 127 + 2.1 * Math.cos(3 * a) + 1.6 * Math.cos(4 * a + y * 18),
+            ) *
+            Math.sin(y * 38 + a * 0.5) ** 2 *
+            (0.16 + bunch)
+          : 0
+        const volume = cloth ? (w > 0.13 ? 0.002 : 0.0035) * fold : 0
         positions.push(
-          x + w * shape(Math.sin(a)),
+          x + (w + volume) * shape(Math.sin(a)),
           y,
-          z + d * shape(Math.cos(a)),
+          z + (d + volume) * shape(Math.cos(a)),
         )
-        colors.push(base.r * light, base.g * light, base.b * light)
+        const shade = light * (1 + 0.1 * fold)
+        colors.push(base.r * shade, base.g * shade, base.b * shade)
         const k = start + j * segments + i,
           next = start + j * segments + ((i + 1) % segments)
         if (j > 0)
@@ -96,12 +126,11 @@ export function piece(
   return { joint, loft, oval, finish }
 }
 
-const coat = 0x244565
+const coat = 0x263949
 const seam = 0x182c43
 const scarf = 0xf2dfbb
-const hair = 0x251e25
-const skin = 0xdf946d
-const canvas = 0xc35c2b
+const skin = 0xdd9f80
+const canvas = 0x97502e
 const hide = 0x663625
 const brass = 0xe4b373
 const trouser = 0x32384c
@@ -135,13 +164,30 @@ function backpack(body: ReturnType<typeof piece>) {
       0.5,
     )
   }
+  for (const side of [-1, 1]) {
+    for (const dx of [-0.008, 0.008]) {
+      for (let j = 0; j < 11; j++) {
+        oval(
+          0xc59a68,
+          0.099 * side + dx,
+          0.32 + j * 0.011,
+          -0.346,
+          0.0011,
+          0.003,
+          0.001,
+        )
+      }
+    }
+    oval(0x352a27, 0.164 * side, 0.226, -0.29, 0.009, 0.105, 0.013)
+    oval(0xb69c69, 0.168 * side, 0.257, -0.306, 0.004, 0.024, 0.007, 0.34)
+  }
   oval(hide, 0, 0.285, -0.2, 0.182, 0.224, 0.092, 0.42)
   oval(canvas, 0, 0.29, -0.225, 0.177, 0.211, 0.086, 0.44)
   oval(hide, 0, 0.12, -0.224, 0.177, 0.049, 0.087, 0.33)
   oval(0x844129, 0, 0.41, -0.273, 0.178, 0.073, 0.058, 0.43)
-  oval(0xe47a3b, 0, 0.422, -0.278, 0.178, 0.069, 0.059, 0.48)
+  oval(0xb66232, 0, 0.422, -0.278, 0.178, 0.069, 0.059, 0.48)
   oval(hide, 0, 0.217, -0.302, 0.141, 0.082, 0.033, 0.32)
-  oval(0xcc6434, 0, 0.218, -0.313, 0.138, 0.073, 0.032, 0.31)
+  oval(0x9f542e, 0, 0.218, -0.313, 0.138, 0.073, 0.032, 0.31)
   oval(0x64311e, 0, 0.257, -0.346, 0.128, 0.005, 0.004)
   oval(brass, -0.107, 0.242, -0.352, 0.006, 0.017, 0.004, 0.45)
   oval(0xf1d8a6, 0, 0.421, -0.34, 0.035, 0.015, 0.003, 0.36)
@@ -155,65 +201,102 @@ function backpack(body: ReturnType<typeof piece>) {
 }
 
 function head(body: T.Mesh, mat: T.Material) {
-  const part = piece(body, mat, 0, 0.568, 0)
+  const part = piece(body, mat, 0, 0.552, 0)
   const { loft, oval } = part
-  loft(skin, [
-    [0.005, 0.039, 0.04, 0.058],
-    [0.022, 0.064, 0.067, 0.042],
-    [0.068, 0.092, 0.1, 0.019],
-    [0.134, 0.094, 0.11, 0.01],
-    [0.207, 0.081, 0.091],
-    [0.238, 0.035, 0.054],
-  ])
-  oval(hair, 0, 0.147, -0.023, 0.117, 0.135, 0.133)
-  oval(0x36262a, 0, 0.217, 0.009, 0.114, 0.068, 0.115)
+  // 顎からこめかみまでの幅と、耳から頬までの奥行きを独立に変える。
+  loft(
+    skin,
+    [
+      [0.002, 0.023, 0.029, 0.062],
+      [0.009, 0.041, 0.047, 0.051],
+      [0.026, 0.059, 0.065, 0.035],
+      [0.048, 0.07, 0.079, 0.022],
+      [0.067, 0.074, 0.084, 0.019],
+      [0.086, 0.079, 0.088, 0.017],
+      [0.105, 0.081, 0.087, 0.016],
+      [0.117, 0.081, 0.091, 0.017],
+      [0.142, 0.08, 0.094, 0.012],
+      [0.177, 0.079, 0.092, 0.005],
+      [0.203, 0.068, 0.079, 0.002],
+      [0.231, 0.033, 0.036, 0.002],
+    ],
+    0.91,
+    32,
+  )
+  loft(
+    0xd79878,
+    [
+      [0.061, 0.012, 0.007, 0.102],
+      [0.069, 0.015, 0.013, 0.112],
+      [0.077, 0.012, 0.014, 0.111],
+      [0.108, 0.007, 0.01, 0.102],
+      [0.121, 0.011, 0.006, 0.1],
+    ],
+    1,
+    14,
+  )
   for (const s of [-1, 1]) {
-    oval(skin, 0.093 * s, 0.092, 0.014, 0.018, 0.032, 0.024)
-    oval(0x211e24, 0.042 * s, 0.103, 0.11, 0.009, 0.01, 0.005)
-    oval(0x4a2c26, 0.044 * s, 0.124, 0.109, 0.021, 0.004, 0.004)
-    oval(0xffe4c1, 0.04 * s, 0.105, 0.115, 0.0025, 0.0025, 0.002)
-    loft(hair, [
-      [-0.015, 0.009, 0.017, -0.034, 0.098 * s],
-      [0.073, 0.026, 0.058, -0.003, 0.097 * s],
-      [0.15, 0.028, 0.081, 0.005, 0.09 * s],
-      [0.22, 0.023, 0.04, 0.021, 0.079 * s],
-    ])
+    oval(skin, s * 0.079, 0.083, 0.001, 0.012, 0.025, 0.017)
+    oval(0xb8765c, s * 0.087, 0.083, 0.003, 0.006, 0.016, 0.012)
+    oval(0x885249, s * 0.009, 0.066, 0.119, 0.003, 0.002, 0.002)
+    oval(0x8b5a4e, s * 0.032, 0.098, 0.098, 0.018, 0.007, 0.005)
+    oval(0xd7b9a1, s * 0.032, 0.097, 0.1, 0.014, 0.004, 0.004)
+    oval(0x322526, s * 0.031, 0.097, 0.105, 0.0058, 0.0056, 0.004)
+    oval(0xffebc9, s * 0.03, 0.098, 0.109, 0.001, 0.001, 0.0008)
+    oval(0x48302a, s * 0.033, 0.114, 0.102, 0.019, 0.0034, 0.003)
   }
-  oval(skin, 0, 0.079, 0.114, 0.011, 0.017, 0.012)
-  oval(0x995547, 0, 0.044, 0.111, 0.02, 0.003, 0.004)
-  // 不揃いな毛先と、襟にかかる束。
-  for (let i = -5; i <= 5; i++) {
-    const t = i / 5
-    const x = t * 0.096,
-      z = -0.124 + 0.054 * t * t
-    loft(
-      i % 2 ? 0x2a1e25 : 0x33262c,
-      [
-        [-0.045 + 0.033 * Math.cos(i * 4), 0.005, 0.004, z + 0.055, x + 0.017],
-        [0.048, 0.036, 0.042, z + 0.008, x + 0.015 * Math.sin(t * 4)],
-        [0.15, 0.038, 0.041, z, x - 0.026 * (1 - t * t)],
-        [0.239, 0.024, 0.021, z + 0.045, x * 0.76],
-        [0.273, 0.012, 0.013, -0.028, x * 0.46],
-      ],
-      1,
-      8,
-    )
-    loft(
-      hair,
-      [
-        [
-          0.128 + 0.042 * Math.cos(i * 2),
-          0.004,
-          0.004,
-          0.131 - 0.053 * t * t,
-          x - 0.026,
-        ],
-        [0.196, 0.028, 0.022, 0.107 - 0.03 * t * t, x],
-        [0.256, 0.017, 0.022, 0.071 - 0.023 * t * t, x * 0.74],
-      ],
-      1,
-      8,
-    )
+  oval(0xac6559, 0, 0.041, 0.1015, 0.022, 0.005, 0.003)
+  oval(0x7f453e, 0, 0.042, 0.104, 0.019, 0.0014, 0.001)
+  // 生え際の外側は左右で分け目をずらし、後ろは襟に沿わせる。
+  oval(0x211a1d, 0, 0.155, -0.028, 0.097, 0.112, 0.111)
+  oval(0x2d2221, 0, 0.203, 0.016, 0.094, 0.06, 0.099)
+  loft(
+    0x271d1b,
+    [
+      [-0.012, 0.084, 0.044, -0.092],
+      [0.036, 0.101, 0.053, -0.09],
+      [0.122, 0.102, 0.062, -0.083],
+      [0.192, 0.09, 0.051, -0.067],
+      [0.245, 0.05, 0.035, -0.039],
+    ],
+    0.78,
+    24,
+  )
+  for (const side of [-1, 1]) {
+    oval(0x261f1e, side * 0.085, 0.104, -0.018, 0.022, 0.117, 0.089)
+  }
+  for (let i = 0; i < 173; i++) {
+    const a = (i / 173) * Math.PI * 2
+    const side = Math.sin(a),
+      front = Math.cos(a)
+    const r = Math.sin(i * 26.36) * 0.5 + 0.5
+    const top = 0.263 - 0.006 * r
+    const end =
+      0.003 +
+      0.144 * Math.max(0, front) ** 1.4 -
+      0.029 * r +
+      0.008 * Math.cos(4 * a)
+    const rings: Ring[] = []
+    for (let j = 0; j <= 14; j++) {
+      const t = j / 14
+      const y = end + (top - end) * t
+      const radius = Math.sqrt(
+        Math.max(0.001, 1 - ((Math.max(y, 0.145) - 0.145) / 0.122) ** 2),
+      )
+      const w = (0.004 + r * 0.004) * Math.min(1, 0.08 + j * 0.48)
+      const sweep = 0.046 * Math.sin(t * Math.PI) * (0.72 + 0.26 * r)
+      const x =
+        radius * (side * (0.094 + 0.009 * r) - sweep * (front + 0.23)) -
+        0.016 * t
+      const z =
+        radius * front * (0.127 + 0.006 * r) -
+        0.012 +
+        0.012 * side * (1 - t) -
+        0.021 * (1 - t) +
+        0.018 * Math.max(front, 0) * (1 - t)
+      rings.push([y, w, w * 0.84, z, x])
+    }
+    loft([0x2e231f, 0x261e1e, 0x372922, 0x241c1c, 0x302322][i % 5], rings, 1, 5)
   }
   return part.finish()
 }
@@ -288,7 +371,7 @@ function legs(root: T.Group, mat: T.Material, s: number) {
 }
 
 function arms(body: T.Mesh, mat: T.Material, s: number) {
-  const arm = piece(body, mat, 0.225 * s, 0.45, 0)
+  const arm = piece(body, mat, 0.212 * s, 0.45, 0)
   arm.loft(coat, [
     [-0.326, 0.061, 0.069],
     [-0.25, 0.071, 0.075],
@@ -312,7 +395,19 @@ function arms(body: T.Mesh, mat: T.Material, s: number) {
     [-0.295, 0.049, 0.054],
     [-0.251, 0.058, 0.059],
   ])
-  sleeve.oval(skin, 0, -0.343, 0, 0.04, 0.086, 0.049, 0.8)
+  sleeve.oval(skin, 0, -0.331, 0, 0.025, 0.052, 0.044, 0.76)
+  for (let j = 0; j < 4; j++) {
+    const length = [0.032, 0.041, 0.044, 0.04][j]
+    sleeve.oval(
+      skin,
+      -s * 0.008,
+      -0.367 - length * 0.39,
+      j * 0.019 - 0.029,
+      0.015,
+      length,
+      0.011,
+    )
+  }
   sleeve.oval(skin, -s * 0.028, -0.334, 0.039, 0.022, 0.04, 0.023)
   return { s, shoulder: arm.finish(), elbow: sleeve.finish() }
 }
@@ -321,10 +416,7 @@ export function character() {
   const root = new T.Group()
   const hips = new T.Group()
   root.add(hips)
-  const mat = new T.MeshStandardMaterial({
-    vertexColors: true,
-    roughness: 0.74,
-  })
+  const mat = clothing()
   const body = piece(hips, mat, 0, 0, 0)
   body.loft(
     coat,
@@ -355,6 +447,20 @@ export function character() {
   body.oval(0xd0b48b, 0, 0.511, 0.024, 0.177, 0.06, 0.16)
   body.oval(scarf, 0, 0.55, 0, 0.162, 0.049, 0.154)
   backpack(body)
+  for (const s of [-1, 1]) {
+    body.oval(0x171f26, s * 0.144, 0.114, 0.105, 0.012, 0.073, 0.018, 0.5)
+    body.oval(0x956f4e, s * 0.15, 0.188, 0.133, 0.016, 0.009, 0.008, 0.41)
+  }
+  body.loft(
+    0x1a232a,
+    [
+      [0.01, 0.009, 0.014, 0.14],
+      [0.18, 0.009, 0.012, 0.128],
+      [0.39, 0.009, 0.012, 0.154],
+      [0.49, 0.011, 0.012, 0.139],
+    ],
+    0.65,
+  )
   const torso = body.finish()
   const face = head(torso, mat)
   const legsPair = [legs(hips, mat, -1), legs(hips, mat, 1)]

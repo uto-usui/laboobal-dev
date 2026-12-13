@@ -10,7 +10,7 @@ import { traffic } from './traffic'
 import { hud } from './hud'
 import { follow } from './camera'
 import { height, ramps } from './layout'
-import { move, type Walker } from './movement'
+import { move, type Walker, type Obstacle } from './movement'
 import { character } from './people'
 import { lighting } from './render'
 import { station } from './station'
@@ -47,7 +47,8 @@ function start(renderer: T.WebGLRenderer) {
   const render = lighting(renderer, scene, camera, material, software)
   const updateCamera = follow(camera)
   const updateTrains = traffic(scene)
-  const updateCrowd = crowd(scene)
+  const waiting: Obstacle[] = []
+  const updateCrowd = crowd(scene, waiting)
   const updateHud = hud(stage, () => {
     dirty = true
   })
@@ -131,7 +132,7 @@ function start(renderer: T.WebGLRenderer) {
     vx = reduced ? dx : damp(vx, dx, 16, dt)
     vz = reduced ? dz : damp(vz, dz, 16, dt)
     const { x, z } = p
-    if (Math.hypot(vx, vz) > 0.001) move(p, vx * dt, vz * dt)
+    if (Math.hypot(vx, vz) > 0.001) move(p, vx * dt, vz * dt, waiting)
     const travel = Math.hypot(p.x - x, p.z - z)
     if (!reduced && p.ramp?.belt) move(p, -p.ramp.sign * 0.55 * dt, 0)
     const actor = player.root
@@ -156,10 +157,19 @@ function start(renderer: T.WebGLRenderer) {
           Math.abs(r.z - p.z) < 4 && Math.abs(r.top + r.sign * 6 - p.x) < 10,
       )
     below.visible = lower
-    const { passing, chime } = updateTrains(time, p, lower)
+    const { passing, chime, door } = updateTrains(time, p, lower)
     updateCrowd(reduced ? 0 : dt, time, p, camera, lower)
-    updateHud(p, yaw, time, reduced, dt, passing, chime)
-    render()
+    updateHud(
+      p,
+      -camera.rotation.y - Math.PI / 2,
+      time,
+      reduced,
+      dt,
+      passing,
+      chime,
+      door,
+    )
+    render(reduced)
     dirty = false
   })
 }

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { service, stationClock } from '../src/demos/mitaka-station/traffic'
 import { PerspectiveCamera } from 'three'
 import { follow } from '../src/demos/mitaka-station/camera'
 import {
@@ -108,4 +109,68 @@ test('mitaka-station は階段の手すり越しに人物を追い、案内板�
     expect(look(p, -0.3, 0.12, 1 / 60, false)).toBeGreaterThan(2)
   look({ x: -12, y: height, z: -5 }, 0, 0.8, 1 / 60, false)
   expect(camera.position.y).toBeLessThan(height + 2.5)
+})
+
+test('mitaka-station の電車は停車中に位置が変わらず、各駅停車だけ折り返す', () => {
+  for (let track = 1; track <= 6; track++) {
+    const start = service(track, 0)
+    const departure = start.phase > 0 ? 150 - start.phase : -start.phase
+    const arrival = departure - start.dwell
+    const approach = service(track, arrival - 5)
+    const stopped = service(track, departure - 5)
+    expect(stopped.row.time).toBe(stationClock(departure))
+    expect(stopped.row.status).toBe('停車中')
+    expect(stopped.x).toBeCloseTo(0)
+    expect(stopped.speed).toBe(0)
+    expect(approach.open).toBe(0)
+    expect(service(track, arrival).open).toBe(0)
+    expect(stopped.open).toBe(1)
+    expect(service(track, departure - 0.65).open).toBeGreaterThan(0)
+    expect(service(track, departure - 0.65).open).toBeLessThan(1)
+    expect(service(track, departure).open).toBe(0)
+    const leaving = service(track, departure + 5)
+    expect(Math.sign(approach.x)).toBe(track < 5 ? 1 : -1)
+    expect(Math.sign(leaving.x)).toBe(track === 3 || track === 4 ? -1 : 1)
+    expect(leaving.row.time).toBe(stationClock(departure + 150))
+  }
+})
+
+test('mitaka-station の6番線で見下ろしても、吊り案内の下に視点が収まる', () => {
+  const camera = new PerspectiveCamera()
+  const look = follow(camera)
+  for (let x = 64; x < 86; x += 0.25) {
+    look({ x, y: 0, z: -21.19 }, 0, 0.8, 1 / 60, false)
+    expect(camera.position.y).toBeLessThan(2.56)
+  }
+})
+
+test('mitaka-station の手すりとホーム端でドラッグに合わせて視点が連続して回る', () => {
+  const camera = new PerspectiveCamera()
+  const look = follow(camera)
+  const p: Walker = { x: eastStair - 0.1, y: height, z: 1.62 }
+  move(p, 6, 0)
+  for (const player of [p, { x: -60, y: 0, z: 5.17 }]) {
+    let previous = 0
+    for (let i = 0; i <= 420; i += 8) {
+      look(player, -i * 0.006, 0.12, 1 / 60, false)
+      const current = -camera.rotation.y - Math.PI / 2
+      const delta = current - previous
+      if (i > 0)
+        expect(
+          Math.abs(Math.atan2(Math.sin(delta), Math.cos(delta))),
+        ).toBeLessThan(0.17)
+      if (player === p) expect(current).toBeCloseTo(-i * 0.006)
+      previous = current
+    }
+  }
+})
+
+test('mitaka-station の待ち列では人の手前で止まり、斜めに動くと横へ抜ける', () => {
+  const p = { x: 3.25, y: 0, z: 2.2 }
+  const q = { x: p.x, y: 0, z: 4.04 }
+  move(p, 0, 3, [q])
+  expect(q.z - p.z).toBeGreaterThanOrEqual(0.599)
+  move(p, 1, 1, [q])
+  expect(Math.hypot(q.x - p.x, q.z - p.z)).toBeGreaterThan(0.599)
+  expect(p.x).toBeGreaterThan(4)
 })

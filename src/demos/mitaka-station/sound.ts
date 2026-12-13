@@ -180,7 +180,6 @@ export function createSound() {
   }
 
   let muted = false
-  let train: 'away' | 'near' | 'stopped' | 'leaving' = 'away'
   let slowing = 0
   let axle = 0
   let last = 0
@@ -199,27 +198,19 @@ export function createSound() {
     }
   }
 
-  function update(dt: number, height: number, passing: number, chime: boolean) {
+  function update(
+    dt: number,
+    height: number,
+    passing: number,
+    chime: boolean,
+    door?: boolean,
+  ) {
     const now = ctx.currentTime
     if (chime && !muted && now >= nextChime) announce(now)
     const hall = height / 6
-    // 走行音の強さしか分からないので、長い減衰を停車、短い減衰を通過とみなす。
-    // 発車後に遠ざかるときは、ゆっくり音が消えてもドアを開けない。
-    if (train === 'away' && passing > 0.4) train = 'near'
-    if (train === 'near') {
-      if (passing < last) slowing += dt
-      else if (passing > last) slowing = 0
-      if (passing < 0.06) {
-        train = slowing > 1.6 ? 'stopped' : 'away'
-        if (train === 'stopped' && !muted) doors(now, true)
-        slowing = 0
-      }
-    } else if (train === 'stopped' && passing > 0.1) {
-      if (!muted) doors(now, false)
-      train = 'leaving'
-    } else if (train === 'leaving' && passing < 0.06) {
-      train = 'away'
-    }
+    if (!muted && door !== undefined) doors(now, door)
+    if (passing < last && passing > 0.03) slowing += dt
+    else slowing = 0
     last = passing
     if (muted) return
 

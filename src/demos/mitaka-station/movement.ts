@@ -75,12 +75,35 @@ function step(p: Walker, x: number, z: number) {
   p.z = z
 }
 
-export function move(p: Walker, dx: number, dz: number) {
+export interface Obstacle {
+  x: number
+  y: number
+  z: number
+}
+export function move(
+  p: Walker,
+  dx: number,
+  dz: number,
+  waiting: Obstacle[] = [],
+) {
   // 軸を分けると壁沿いの動きが残る。低いフレームレートで手すりを飛び越えないように刻む。
   if (p.ramp?.belt && dx * p.ramp.sign > 0) dx = 0
   const n = Math.ceil(Math.hypot(dx, dz) / 0.06)
   for (let i = 0; i < n; i++) {
-    if (dx) step(p, p.x + dx / n, p.z)
-    if (dz) step(p, p.x, p.z + dz / n)
+    let sx = dx / n,
+      sz = dz / n
+    // 待っている人へ向かう分だけを取り除き、横をすり抜ける方向は残す。
+    for (const q of waiting) {
+      if (Math.abs(q.y - p.y) > 0.55) continue
+      const x = p.x - q.x,
+        z = p.z - q.z
+      const dot = x * sx + z * sz
+      if (dot >= 0 || (x + sx) ** 2 + (z + sz) ** 2 > 0.6 ** 2) continue
+      const factor = dot / (x * x + z * z)
+      sx -= x * factor
+      sz -= z * factor
+    }
+    if (sx) step(p, p.x + sx, p.z)
+    if (sz) step(p, p.x, p.z + sz)
   }
 }

@@ -140,8 +140,9 @@ export function hud(stage: HTMLElement, redraw: () => void) {
     dt: number,
     passing: number,
     chime: boolean,
+    door?: boolean,
   ) => {
-    audio?.update(dt, p.y, passing, chime)
+    audio?.update(dt, p.y, passing, chime, door)
     const title =
       p.y === height
         ? '改札内コンコース'

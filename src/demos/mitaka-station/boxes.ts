@@ -33,7 +33,12 @@ export function boxes(
     cross = 0,
   ) {
     if (fixed && !tilt && !cross) grid.sample(x, y, z, w, h, d, color)
-    const key = Math.floor((x + 36) / 72)
+    const rail =
+      color === 0xaeb2ae &&
+      h < 0.15 &&
+      Math.max(w, d) > 2 &&
+      Math.min(w, d) < 0.2
+    const key = Math.floor((x + 36) / 72) * 4 + (rail ? (w > d ? 1 : 2) : 0)
     let items = groups.get(key)
     if (!items) {
       items = []
@@ -46,8 +51,14 @@ export function boxes(
     items.push({ color, matrix: part.matrix.clone() })
   }
   function finish() {
-    for (const items of groups.values()) {
-      const shape = new T.BoxGeometry()
+    for (const [key, items] of groups) {
+      const profile = (key + 400) % 4
+      const shape =
+        profile === 0
+          ? new T.BoxGeometry()
+          : new T.CylinderGeometry(0.5, 0.5, 1, 16)
+      if (profile === 1) shape.rotateZ(Math.PI / 2)
+      if (profile === 2) shape.rotateX(Math.PI / 2)
       const finish = new Float32Array(items.length * 2)
       const mesh = new T.InstancedMesh(shape, material, items.length)
       shape.setAttribute('finish', new T.InstancedBufferAttribute(finish, 2))

@@ -19,6 +19,14 @@ function body() {
   const position: number[] = []
   const paint: number[] = []
   const index: number[] = []
+  // 乗降扉だけに左右の引き込み方向と開口の中心を持たせる。
+  const leaves: number[] = []
+  let shift = 0,
+    centre = 0
+  function leaf(direction: number, opening = 0) {
+    shift = direction
+    centre = opening
+  }
   const tint = new T.Color()
   function quad(
     a: Point,
@@ -32,6 +40,7 @@ function body() {
     position.push(...a, ...b, ...c, ...d)
     tint.setHex(color)
     for (let j = 0; j < 4; j++) paint.push(tint.r, tint.g, tint.b, finish)
+    for (let j = 0; j < 4; j++) leaves.push(shift, centre)
     index.push(i, i + 1, i + 2, i, i + 2, i + 3)
   }
   function box(
@@ -68,10 +77,11 @@ function body() {
     const g = new T.BufferGeometry()
     g.setAttribute('position', new T.Float32BufferAttribute(position, 3))
     g.setAttribute('paint', new T.Float32BufferAttribute(paint, 4))
+    g.setAttribute('leaf', new T.Float32BufferAttribute(leaves, 2))
     g.setIndex(index)
     return g
   }
-  return { quad, box, geometry }
+  return { quad, box, geometry, leaf }
 }
 
 type Body = ReturnType<typeof body>
@@ -126,12 +136,19 @@ function surface(map: T.Texture, glass: boolean) {
     uniforms: { board: { value: map } },
     vertexShader: `
       attribute vec4 paint;
+      attribute vec2 leaf;
       varying vec4 finish;
       varying vec3 p,car;
       varying vec2 uvBoard;
+      varying float pocket;
       void main(){
         mat4 world=modelMatrix*instanceMatrix;
-        p=(world*vec4(position,1.)).xyz;
+        vec3 moved=position;
+        // 最後尾は車体が反転している。ホームを向いた面だけを動かす。
+        float fraction=position.z*instanceMatrix[2].z*instanceColor.b>0.?abs(instanceColor.b):0.;
+        moved.x+=leaf.x*.652*fraction;
+        pocket=(moved.x-leaf.y)*leaf.x;
+        p=(world*vec4(moved,1.)).xyz;
         car=position;
         finish=paint;
         if(paint.a==7.)finish=vec4(instanceColor.g>0.?vec3(1.,.005,.001):paint.rgb,3.);
@@ -148,6 +165,7 @@ function surface(map: T.Texture, glass: boolean) {
       varying vec4 finish;
       varying vec3 p,car;
       varying vec2 uvBoard;
+      varying float pocket;
       float band(float x,float width){return exp2(-x*x/(width*width));}
       float grain(vec2 p){
         vec3 q=fract(p.xyx*.1031);
@@ -155,6 +173,7 @@ function surface(map: T.Texture, glass: boolean) {
         return fract((q.x+q.y)*q.z)-.5;
       }
       void main(){
+        if(pocket>.656)discard;
         vec3 v=normalize(cameraPosition-p);
         vec3 n=normalize(cross(dFdx(p),dFdy(p)));
         vec3 r=reflect(-v,n);
@@ -343,6 +362,8 @@ function flank(
       box(x - 0.26, 0.95, s * 1.432, 0.024, 0.18, 0.035, trim, metal)
     } else {
       for (const k of sides) {
+        shell.leaf(k, x)
+        glass.leaf(k, x)
         const l = x + k * 0.328 - 0.318,
           r = l + 0.636
         bottom(l, r, 1.417)
@@ -363,10 +384,11 @@ function flank(
         side(l + 0.08, l + 0.56, 0.038, 0.022, trim, 1.378)
         side(l + 0.177, l + 0.46, 0.093, 0.007, frame, 1.386)
         side(l + 0.177, l + 0.46, 0.102, 0.007, trim, 1.387)
-      }
-      box(x, 1.015, s * 1.379, 0.024, 2.026, 0.088, seal)
-      for (const k of sides)
+        box(x + k * 0.006, 1.015, s * 1.379, 0.012, 2.026, 0.088, seal)
         box(x + k * 0.019, 1.371, s * 1.419, 0.009, 1.258, 0.005, trim, metal)
+      }
+      shell.leaf(0)
+      glass.leaf(0)
       box(x, 0.014, s * 1.448, 1.27, 0.014, 0.003, 0xeaba39)
     }
   }
@@ -975,6 +997,15 @@ export function headlights(group: T.Group, east: boolean) {
       continue
     mesh.instanceColor.setY(0, east ? 0 : 1)
     mesh.instanceColor.setY(1, east ? 1 : 0)
+    mesh.instanceColor.needsUpdate = true
+  }
+}
+
+// 車体と窓の両方を同じ量だけ動かす。B 成分の符号が開く側、絶対値が開き具合。
+export function slideDoors(train: T.Group, amount: number) {
+  for (const mesh of train.children) {
+    if (!(mesh instanceof T.InstancedMesh) || !mesh.instanceColor) continue
+    for (let i = 0; i < mesh.count; i++) mesh.instanceColor.setZ(i, amount)
     mesh.instanceColor.needsUpdate = true
   }
 }

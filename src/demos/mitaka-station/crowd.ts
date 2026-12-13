@@ -11,7 +11,9 @@ import {
   run,
   westStair,
 } from './layout'
-import type { Walker } from './movement'
+import type { Walker, Obstacle } from './movement'
+import { service } from './traffic'
+import { clothing } from './cloth'
 import { piece } from './people'
 
 type Point = [x: number, z: number, y?: number]
@@ -26,6 +28,7 @@ interface Passenger {
   direction: number
   speed: number
   phone: boolean
+  stop?: { track: number; door: number; parity: number }
 }
 
 const coats = [
@@ -122,7 +125,7 @@ function passengers() {
       ]
       for (let i = 0; i < 7; i++)
         add(flow, 6 + i * 47.63 + s * 4, 1.13 + i * 0.047)
-      for (const x of [-67, -38, -17, -14, 3, 23, 26, 48, 71]) {
+      for (const x of [-67, -38, -14, 23, 48, 71]) {
         add(
           [[x + s * 0.66, center + s * 4.19, 0]],
           0,
@@ -130,6 +133,14 @@ function passengers() {
           s === 1 ? 0.17 : Math.PI - 0.17,
           x % 3 === 0,
         )
+      }
+      const track = (2 - islands.indexOf(center)) * 2 + (s === 1 ? 1 : 2)
+      // 普通車の乗降口。各位置で一人ずつ降り、もう一人が乗る。
+      for (const door of [-56.75, -32.25, -16.75, -3.25, 3.25, 16.75, 67.75]) {
+        for (const parity of [0, 1]) {
+          add([[door, center + 4 * s, 0]], 0, 0, s === 1 ? 0 : Math.PI)
+          people[people.length - 1].stop = { track, door, parity }
+        }
       }
     }
   }
@@ -163,18 +174,42 @@ function advance(p: Passenger, travel: number, dt: number) {
   }
 }
 
+// 同じ人が一便おきに乗り降りする。車内では電車の座標に、ホームでは駅の座標に合わせる。
+function exchange(
+  p: Passenger,
+  stop: NonNullable<Passenger['stop']>,
+  state: ReturnType<typeof service>,
+) {
+  const { island, phase, dwell, trip } = state
+  const s = stop.track % 2 ? 1 : -1
+  const gettingOff = Math.abs(trip % 2) === stop.parity
+  const elapsed = phase + dwell
+  const progress = clamp((elapsed - (gettingOff ? 1.6 : 5.4)) / 3.2, 0, 1)
+  const reach = gettingOff ? 1 - progress : progress
+  const across = clamp(reach * 1.28, 0, 1)
+  const away = clamp(1 - reach * 3, 0, 1)
+  p.x = stop.door + state.x * across + (stop.parity ? -0.82 : 0.82) * away
+  p.z = island + s * (4.04 + across * 2.88 + 0.26 * reach)
+  p.speed = progress > 0 && progress < 1 ? 1.25 : 0
+  p.phase = progress * 15.6
+  const facing = s === 1 ? 0 : Math.PI
+  p.direction =
+    facing +
+    (gettingOff ? Math.PI * (1 - clamp((progress - 0.74) * 4, 0, 1)) : 0)
+  if (across === 1) p.direction = facing + Math.PI
+}
+
 function silhouettes(scene: T.Scene, capacity: number) {
   const temp = new T.Group()
-  const cloth = new T.MeshStandardMaterial({
-    vertexColors: true,
-    roughness: 0.79,
-  })
+  const cloth = clothing()
   const body = piece(temp, cloth, 0, 0, 0)
   body.loft(
     fabric,
     [
-      [-0.07, 0.202, 0.137],
-      [0.08, 0.186, 0.128],
+      [-0.128, 0.223, 0.171],
+      [-0.092, 0.219, 0.172],
+      [0.012, 0.213, 0.157],
+      [0.08, 0.202, 0.148],
       [0.3, 0.205, 0.147],
       [0.436, 0.224, 0.138],
       [0.5, 0.16, 0.11],
@@ -214,9 +249,18 @@ function silhouettes(scene: T.Scene, capacity: number) {
   for (const side of [-1, 1])
     face.oval(0x231918, side * 0.04, 0.105, 0.108, 0.011, 0.006, 0.007)
   face.oval(fabric, 0, 0.078, 0.116, 0.012, 0.017, 0.015)
+  face.oval(0x8d514c, 0, 0.047, 0.112, 0.018, 0.003, 0.004)
+  for (const s of [-1, 1]) {
+    face.oval(0x442e27, s * 0.036, 0.12, 0.109, 0.018, 0.004, 0.003)
+    face.oval(fabric, s * 0.09, 0.083, 0.007, 0.014, 0.024, 0.02)
+  }
   const locks = piece(temp, cloth, 0, 0, 0)
   locks.oval(fabric, 0, 0.19, -0.007, 0.113, 0.089, 0.127)
   locks.oval(fabric, 0, 0.114, -0.052, 0.108, 0.102, 0.092)
+  for (const s of [-1, 1]) {
+    locks.oval(fabric, s * 0.088, 0.141, 0.033, 0.014, 0.06, 0.048)
+    locks.oval(fabric, s * 0.069, 0.166, 0.081, 0.026, 0.035, 0.036)
+  }
   const longHair = piece(temp, cloth, 0, 0, 0)
   longHair.loft(
     fabric,
@@ -233,7 +277,7 @@ function silhouettes(scene: T.Scene, capacity: number) {
   upper.loft(
     fabric,
     [
-      [-0.44, 0.069, 0.069],
+      [-0.466, 0.073, 0.073],
       [-0.38, 0.071, 0.078],
       [-0.19, 0.086, 0.094],
       [0.035, 0.094, 0.114],
@@ -248,7 +292,7 @@ function silhouettes(scene: T.Scene, capacity: number) {
       [-0.405, 0.054, 0.056],
       [-0.35, 0.059, 0.06],
       [-0.17, 0.071, 0.079, -0.011],
-      [0.026, 0.068, 0.078],
+      [0.054, 0.071, 0.079],
     ],
     0.83,
     8,
@@ -269,6 +313,11 @@ function silhouettes(scene: T.Scene, capacity: number) {
   )
   const hand = piece(temp, cloth, 0, 0, 0)
   hand.oval(fabric, 0, -0.34, 0, 0.041, 0.082, 0.045)
+  body.oval(0x242120, 0, 0.197, 0.145, 0.01, 0.247, 0.006)
+  body.oval(0xd4bc9b, 0, 0.504, 0, 0.138, 0.04, 0.12)
+  for (const s of [-1, 1]) {
+    body.oval(0x6c6462, s * 0.164, 0.088, 0.094, 0.023, 0.079, 0.009)
+  }
   const bag = piece(temp, cloth, 0, 0, 0)
   bag.oval(fabric, 0, 0, 0, 0.162, 0.22, 0.094, 0.45)
   bag.oval(0xa9a6a1, 0, -0.045, -0.097, 0.134, 0.008, 0.008)
@@ -407,7 +456,7 @@ function silhouettes(scene: T.Scene, capacity: number) {
   }
 }
 
-export function crowd(scene: T.Scene) {
+export function crowd(scene: T.Scene, waiting: Obstacle[]) {
   const people = passengers()
   const shapes = silhouettes(scene, people.length)
   const flapMaterial = new T.MeshStandardMaterial({ color: 0x147640 })
@@ -431,14 +480,23 @@ export function crowd(scene: T.Scene) {
     lower: boolean,
   ) => {
     shapes.start()
+    waiting.length = 0
+    const timetable = Array.from({ length: 6 }, (_, i) => service(i + 1, time))
     for (const [i, p] of people.entries()) {
-      if (p.speed && dt) advance(p, dt * p.speed, dt)
+      if (p.stop) exchange(p, p.stop, timetable[p.stop.track - 1])
+      else if (p.speed && dt) advance(p, dt * p.speed, dt)
+      if (
+        !p.speed &&
+        Math.abs(p.x - player.x) < 3 &&
+        Math.abs(p.z - player.z) < 3
+      )
+        waiting.push(p)
       if ((!lower && p.y < height - 1.8) || Math.abs(p.x - player.x) > 73)
         continue
       if (player.y === 0 && p.y === height) continue
       let { x, z } = p
       const distance = Math.hypot(player.x - x, player.z - z, player.y - p.y)
-      if (p.speed && distance < 1.45 && x > -26) {
+      if (!p.stop && p.speed && distance < 1.45 && x > -26) {
         const off = clamp((1.45 - distance) * 0.9, 0, 0.84)
         const dx = Math.cos(p.direction),
           dz = -Math.sin(p.direction)

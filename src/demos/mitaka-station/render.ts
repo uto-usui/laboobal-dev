@@ -2,7 +2,7 @@ import * as T from 'three'
 import { createFullscreenScene, FULLSCREEN_VERTEX } from '../../shared/gl'
 import { reflection, sunDepth } from './reflection'
 import { probeOrigin, probeSize } from './irradiance'
-import { surface, surfaceGLSL } from './surface'
+import { scuffs, surface, surfaceGLSL } from './surface'
 import { blocks, height, ramps, run } from './layout'
 
 // 柱や壁からの距離は不変なので、床の陰を上から一度だけ描いておく。
@@ -79,6 +79,7 @@ export function architecture() {
       sunMatrix: { value: new T.Matrix4() },
       viewport: { value: new T.Vector2() },
       surfaceMap: { value: surface() },
+      scuffMap: { value: scuffs() },
       baked: { value: 1 },
       fieldOrigin: { value: probeOrigin },
       fieldSize: { value: probeSize },
@@ -94,7 +95,9 @@ export function architecture() {
         coating=finish;
         mat4 world=modelMatrix*instanceMatrix;
         p=(world*vec4(position,1.)).xyz;
-        n=normalize(mat3(world)*normal);
+        mat3 basis=mat3(world);
+        vec3 squareScale=vec3(dot(basis[0],basis[0]),dot(basis[1],basis[1]),dot(basis[2],basis[2]));
+        n=normalize(basis*(normal/squareScale));
         tint=instanceColor;
         gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
       }
@@ -104,7 +107,7 @@ export function architecture() {
       varying vec2 coating;
       uniform sampler2D hallShade, platformShade;
       uniform vec3 feet[2];
-      uniform sampler2D mirror,sunShadow;
+      uniform sampler2D mirror,sunShadow,scuffMap;
       uniform mat4 sunMatrix;
       uniform vec2 viewport;
       ${surfaceGLSL}
@@ -156,6 +159,7 @@ export function architecture() {
           vec3 fill=cool*(.29+.17*n.y+.12*n.z)+ivory*(.16+.25*light+.14*a);
           fill+=warm*shop*(.45+.9*a);
           color=tint*fill;
+          if(y>4.36 && n.y<-.8)color*=.82+.18*smoothstep(.002,.008,lane(p.z,.105));
           if(p.y>10.25 && p.x>-21.2 && p.x<7.2 && p.z>-10.22 && p.z<.22){
             color=tint*(.62+.22*n.x+.3*n.y);
             if(tint.b>.53 && y>5.95)color+=cool*.72;
@@ -242,7 +246,36 @@ export function architecture() {
           vec3 bounced=tint*bounce*(stone?.89:1.45);
           color=mix(color,color*(hall?.62:.69)+bounced,baked);
         }
+        if(stone){
+          float pavement=texture2D(scuffMap,plane/8.65).r;
+          float fine=texture2D(surfaceMap,plane*.43).b;
+          float blotch=smoothstep(.52,.73,wear.b);
+          float path=hall?soft(abs(p.z)-5.,1.08):soft(lane(p.z,19.)-3.,1.3);
+          float stain=clamp((1.-pavement)*1.6,0.,.79);
+          color*=1.-stain*(.58+.4*path)-blotch*.11+(.33+path*.15)*(fine-.5);
+          if(hall&&p.x<-26.)color*=.62+.38*smoothstep(1.45,1.51,abs(p.x+27.97));
+        }
+        if(metal>.75){
+          float scratch=texture2D(surfaceMap,vec2(plane.x*.035,plane.y*3.14)).b;
+          color*=.91+.33*(scratch-.5)+.21*(wear.b-.5);
+          vec3 R=reflect(-view,N);
+          float ribbon=soft(lane(R.z*6.+p.z,3.47),.23)+.6*soft(R.y-.46,.15);
+          color+=ivory*(.34+.52*edge)*ribbon*(.52+wear.b)*smoothstep(-.3,.44,R.y);
+          color+=cool*max(0.,R.y)*.069;
+        }
         if(n.y>.85){
+          float across=lane(p.z,19.);
+          if(p.y>0.012 && p.y<.025 && abs(across-4.73)<.16 && tint.r>.45){
+            vec2 tile=vec2(p.x,across-4.73);
+            vec2 stud=fract(tile/.06+.5)-.5;
+            float profile=1.-smoothstep(.14,.245,length(stud));
+            float track=1.-smoothstep(.011,.017,abs(across-4.59));
+            color*=tiles(tile,.30)*(.98+fade*(.11*track+profile*(.19-1.8*stud.y)));
+          }
+          if(abs(p.y-6.04)<.003&&tint.r>.68&&tint.g<.55){
+            vec2 dotUV=fract(p.xz/.062+.5)-.5;
+            color*=1.+(1.-smoothstep(.13,.23,length(dotUV)))*(.24-2.1*dotUV.y)*fade;
+          }
           for(int i=0;i<2;i++){
             vec3 gap=feet[i]-p;
             float ds=dot(gap.xz,gap.xz);
@@ -275,7 +308,7 @@ function sky(scene: T.Scene) {
         vec3 ray=normalize(direction);
         vec3 sun=normalize(vec3(-1.,.034,-.034));
         float d=length(ray-sun);
-        vec3 sky=mix(vec3(1.78,.94,.62),vec3(.16,.35,.63),smoothstep(.0,.56,ray.y));
+        vec3 sky=mix(vec3(1.36,.82,.49),vec3(.13,.29,.51),smoothstep(.0,.43,ray.y));
         sky+=vec3(1.,.52,.18)*(.14/max(.024,d)+9.*(1.-smoothstep(.013,.015,d)));
         gl_FragColor=vec4(sky,1.);
       }`,
@@ -316,6 +349,11 @@ export function lighting(
   })
   const bloom = new T.WebGLRenderTarget(1, 1, { type, depthBuffer: false })
   const texel = new T.Vector2()
+  const previous = new T.Matrix4()
+  const current = new T.Matrix4()
+  const reprojection = new T.Matrix4()
+  const sunPosition = new T.Vector3()
+  let first = true
   const pass = (code: string) =>
     createFullscreenScene(
       new T.ShaderMaterial({
@@ -324,12 +362,16 @@ export function lighting(
           glow: { value: bloom.texture },
           depthMap: { value: frame.depthTexture },
           texel: { value: texel },
+          previousFrame: { value: reprojection },
+          sunPosition: { value: sunPosition },
         },
         vertexShader: FULLSCREEN_VERTEX,
         fragmentShader: `
       varying vec2 vUv;
       uniform sampler2D picture,glow,depthMap;
       uniform vec2 texel;
+      uniform mat4 previousFrame;
+      uniform vec3 sunPosition;
       ${code}
     `,
       }),
@@ -373,9 +415,34 @@ export function lighting(
         vec2 v=vec2(sin(a),cos(a))*texel;
         bloom+=texture2D(glow,vUv+v*4.).rgb+.5*texture2D(glow,vUv+v*10.).rgb;
       }
-      c*=occlusion(depthAt(vUv));
+      float dist=depthAt(vUv);
+      // 前の視点に投影した位置の差を使う。文字を追えるように、にじみは数画素に留める。
+      vec4 prev=previousFrame*vec4(vUv*2.-1.,texture2D(depthMap,vUv).r*2.-1.,1.);
+      vec2 shift=clamp(.15*(prev.xy/max(.01,prev.w)+1.-vUv*2.),-4.*texel,4.*texel);
+      float coc=smoothstep(14.,65.,dist)*1.45+1.65*(1.-smoothstep(.25,1.6,dist));
+      vec3 film=vec3(0.);
+      for(int i=0;i<4;i++){
+        float a=float(i)*1.5708+.65;
+        vec2 offset=vec2(sin(a),cos(a))*texel*coc+shift*(float(i)-1.5)*.42;
+        film+=texture2D(picture,vUv+offset).rgb;
+      }
+      c=mix(c,film*.25,.62);
+      if(sunPosition.z>0.){
+        vec2 toward=sunPosition.xy-vUv;
+        float glow=0.;
+        for(int i=0;i<8;i++){
+          vec2 st=vUv+toward*(.055*float(i));
+          glow+=smoothstep(28.,104.,depthAt(st));
+        }
+        c+=vec3(.98,.54,.21)*.019*glow*exp(-4.8*length(toward))*sunPosition.z;
+      }
+      c*=occlusion(dist);
       c+=bloom*.018;
-      c*=1.015-.78*dot(vUv-.5,vUv-.5);
+      vec2 center=vUv-.5;
+      float radial=dot(center,center);
+      c.r+=.13*(texture2D(picture,vUv+texel*center*1.34).r-texture2D(picture,vUv).r);
+      c*=.985-.82*radial;
+      c=mix(vec3(dot(c,vec3(.21,.72,.07))),c,.91);
       c=max(vec3(0.),c-.007);
       c=(c*(2.2*c+.15))/(c*(2.15*c+.78)+.185);
       c+=vec3(.003,.006,.013);
@@ -383,7 +450,7 @@ export function lighting(
       #include <colorspace_fragment>
       gl_FragColor.rgb+=(grain(gl_FragCoord.xy)-.5)*.012;
     }`)
-  return () => {
+  return (reduced: boolean) => {
     const { width, height } = renderer.domElement
     frame.setSize(width, height)
     bloom.setSize(Math.ceil(width / 4), Math.ceil(height / 4))
@@ -393,6 +460,17 @@ export function lighting(
     if (!software) common.mirror.value = reflected()
     renderer.setRenderTarget(frame)
     renderer.render(scene, camera)
+    current.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
+    if (first || reduced || software) reprojection.identity()
+    else reprojection.copy(current).invert().premultiply(previous)
+    previous.copy(current)
+    first = false
+    sunPosition.set(-1, 0.034, -0.034).add(camera.position).project(camera)
+    const light =
+      camera.position.y < 5.7 && sunPosition.z < 1 && !software
+        ? Math.max(0, camera.matrixWorld.elements[8])
+        : 0
+    sunPosition.set(0.5 + sunPosition.x * 0.5, 0.5 + sunPosition.y * 0.5, light)
     renderer.setRenderTarget(bloom)
     renderer.render(extract.scene, extract.camera)
     renderer.setRenderTarget(null)

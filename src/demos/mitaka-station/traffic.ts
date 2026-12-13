@@ -1,8 +1,8 @@
 import type * as T from 'three'
-import { headlights, trainModel } from './train-model'
+import { headlights, trainModel, slideDoors } from './train-model'
 import { clamp } from '../../shared/math'
 import { departures } from './departures'
-import { halfWidth, islands } from './layout'
+import { halfWidth, islands, height } from './layout'
 import type { Walker } from './movement'
 
 // 実在のダイヤとは独立した夕方の時計。到着と発車を別のホームで少しずつずらす。
@@ -48,7 +48,10 @@ export function service(track: number, time: number) {
     type: local ? '各停' : track === 4 || track === 6 ? '中央特快' : '快速',
     status,
   }
-  return { x, z, island, row, phase, dwell, speed: ramp / 17 }
+  const f = clamp(Math.min(phase + dwell - 0.4, -phase - 0.15) / 1.1, 0, 1)
+  const open = f * f * (3 - 2 * f)
+  const trip = Math.round((time - phase - seconds[track - 1]) / period)
+  return { x, z, island, row, phase, dwell, open, trip, speed: ramp / 17 }
 }
 
 export function traffic(scene: T.Scene) {
@@ -59,21 +62,34 @@ export function traffic(scene: T.Scene) {
   const tracks = seconds.map((_, i) => {
     const train = (i < 2 ? local : i % 2 ? express : rapid).clone()
     scene.add(train)
-    return { train, last: Infinity, east: undefined as boolean | undefined }
+    return {
+      train,
+      last: Infinity,
+      open: 0,
+      east: undefined as boolean | undefined,
+    }
   })
   let previous = -1
   return (time: number, p: Walker, lower: boolean) => {
+    let door: boolean | undefined
     let passing = 0,
       chime = false
     const rows = tracks.map((item, i) => {
       const track = i + 1
-      const { x, z, island, phase, dwell, speed, row } = service(track, time)
+      const { x, z, island, phase, dwell, speed, row, open } = service(
+        track,
+        time,
+      )
       item.train.position.set(x, 0, z)
       item.train.visible = lower && Math.abs(x - p.x) < 335
       const east = track < 3 ? phase > -dwell * 0.5 : track >= 5
       if (item.east !== east) {
         headlights(item.train, east)
         item.east = east
+      }
+      if (item.open !== open) {
+        slideDoors(item.train, track % 2 ? -open : open)
+        item.open = open
       }
       const separation = Math.max(
         0,
@@ -83,6 +99,11 @@ export function traffic(scene: T.Scene) {
       const gain =
         p.y === 6 ? 0.26 : clamp(1 - Math.abs(p.z - island) / 23, 0.04, 1)
       passing = Math.max(passing, near * speed * gain)
+      // 隣の列車の走行音が大きくても、今いるホームのドア音は時刻に合わせる。
+      if (p.y < height && Math.abs(p.z - island) < halfWidth) {
+        if (item.last < -dwell && phase >= -dwell) door = true
+        if (item.last < -1.25 && phase >= -1.25) door = false
+      }
       const cue = -dwell - 14
       if (gain > 0.2 && item.last < cue && phase >= cue) chime = true
       item.last = phase
@@ -92,6 +113,6 @@ export function traffic(scene: T.Scene) {
       previous = Math.floor(time)
       show(rows, Math.floor((time + clockStart) / 60))
     }
-    return { passing, chime }
+    return { passing, chime, door }
   }
 }
