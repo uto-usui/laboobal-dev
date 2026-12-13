@@ -12,6 +12,8 @@ import { Walker } from './walker'
 import { drawBlock, elevation, heading } from './street'
 import { groundPlane } from './pavement'
 import { Town } from './town'
+import { nearest } from './encounters'
+import { conversation } from './talk'
 
 const canvas = document.querySelector<HTMLCanvasElement>('canvas.stage')!
 let dirty = true
@@ -66,6 +68,10 @@ function run(renderer: T.WebGLRenderer) {
     },
     () => player.release(),
   )
+  const talk = conversation(canvas, audio.play, audio.unlock, () => {
+    player.velocity.set(0, 0)
+    dirty = true
+  })
   const p = player.position
   if (import.meta.env.DEV && location.search.includes('walk-inspect')) {
     const q = new URLSearchParams(location.search)
@@ -169,6 +175,15 @@ function run(renderer: T.WebGLRenderer) {
   }
   loop((dt) => {
     if (!ready) return
+    if (talk.tick(dt, reduced)) {
+      // 会話中に画面サイズが変わったときも、歩行や住人の時間を進めずに描き直す。
+      if (dirty) {
+        dirty = false
+        if (passage.inside) drawInside()
+        else drawOutside()
+      }
+      return
+    }
     const goal = input()
     const alive = passage.inside ? false : town.neighbors(p, dt, reduced)
     elapsedIdle += dt
@@ -244,6 +259,7 @@ function run(renderer: T.WebGLRenderer) {
       composite(passage.progress, reduced, drawOutside, drawInside)
     else if (passage.inside) drawInside()
     else drawOutside()
+    talk.mark(player.landed ? nearest(town, passage, p) : undefined, camera)
   })
   if (import.meta.env.DEV && location.search.includes('walk-inspect')) {
     Object.assign(window, {

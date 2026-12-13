@@ -16,6 +16,11 @@ import { plan } from '../src/demos/toy-town/district'
 import { Walker } from '../src/demos/toy-town/walker'
 import { Passage, Room } from '../src/demos/toy-town/rooms'
 import { distance } from '../src/demos/toy-town/fixtures'
+import {
+  nearest,
+  storybook,
+  type Target,
+} from '../src/demos/toy-town/encounters'
 import { Town } from '../src/demos/toy-town/town'
 
 test('toy-town は遠くから引き返すと同じ街に戻る', () => {
@@ -496,4 +501,72 @@ test('toy-town の近くの扉は店の種類や住宅の階数、外観が重�
       'warehouse',
     ]),
   )
+})
+
+test('toy-town の会話は語り手を保ち、初回と再訪で話が変わる', () => {
+  const choose = storybook()
+  const data = {
+    a: { first: [['朝', '昼'], ['夜'], ['夕方']], again: [['晴れ'], ['雨']] },
+    b: { first: [['青'], ['白']], again: [['赤'], ['黄'], ['緑']] },
+  }
+  const person: Target = { topic: 'chat', seed: 1, x: 0, z: 0, height: 2 }
+  expect(choose(person, data)).toEqual(['朝', '昼'])
+  expect(choose({ ...person, seed: 7 }, data)).toEqual(['夜'])
+  expect(choose(person, data)).toEqual(['晴れ'])
+  expect(choose({ ...person, x: 37 }, data)).toEqual(['晴れ'])
+  expect(choose({ ...person, seed: 4 }, data)).toEqual(['青'])
+  expect(choose({ ...person, seed: 4 }, data)).toEqual(['緑'])
+})
+
+test('toy-town では原点をまたいでも同じポストを調べられる', () => {
+  const town = new Town()
+  const p = new Vector2(-4.3, -1.2)
+  town.rebase(p, p.clone())
+  const passage = new Passage()
+  const post = nearest(town, passage, p)!
+  expect(post.topic).toBe('post')
+  p.set(-36, 0)
+  town.rebase(p, p.clone())
+  p.set(36 - 4.3, -1.2)
+  expect(nearest(town, passage, p)?.seed).toBe(post.seed)
+  passage.progress = 0.5
+  expect(nearest(town, passage, p)).toBeUndefined()
+})
+
+test('toy-town は調べた相手の会話だけを読み、閉じたあとまた話せる', async ({
+  page,
+}) => {
+  test.setTimeout(60000)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const files: string[] = []
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname
+    if (path.endsWith('.json') && request.resourceType() === 'fetch')
+      files.push(path)
+  })
+  await page.goto('/toy-town/')
+  const canvas = page.locator('canvas.stage')
+  await canvas.waitFor()
+  // 交差点の手前を通ってポストへ向かい、案内が出たらそこで止める。
+  await page.mouse.move(400, 250)
+  await page.mouse.down()
+  await page.mouse.move(314, 224)
+  const prompt = page.getByRole('button', { name: 'ポストを調べる' })
+  await prompt.waitFor({ timeout: 20000 })
+  await page.mouse.up()
+  expect(files).toEqual([])
+  await prompt.click()
+  const words = page.locator('#words')
+  await expect(words).toHaveAttribute('aria-label', /.+/, { timeout: 10000 })
+  expect(files).toHaveLength(1)
+  expect(files[0]).toContain('/post.')
+  const first = await words.textContent()
+  await page.keyboard.press('Escape')
+  await expect(canvas).toBeFocused()
+  await page.keyboard.press('e')
+  await expect(words).toHaveAttribute('aria-label', /.+/)
+  expect(await words.textContent()).not.toBe(first)
+  expect(files).toHaveLength(1)
+  await page.getByRole('button', { name: '会話を閉じる' }).click()
+  await expect(page.locator('dialog')).not.toBeVisible()
 })

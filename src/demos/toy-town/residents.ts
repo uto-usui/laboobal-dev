@@ -6,6 +6,9 @@ import { damp } from '../../shared/math'
 
 type Role =
   | 'shopper'
+  | 'market'
+  | 'hill'
+  | 'child'
   | 'porter'
   | 'chat'
   | 'rest'
@@ -55,6 +58,8 @@ export function residents(plan: Plan) {
   }
   for (const o of plan.items) {
     if (o.kind === 'bench' && (!water || j % 2 === 0)) add('rest', o.p, o.angle)
+    if (o.kind === 'carousel')
+      add('child', { x: o.p.x - 2.84, z: o.p.z + 1.34 }, 1.1)
     if (o.kind === 'stall') {
       const face = o.angle
       const spot = {
@@ -63,11 +68,11 @@ export function residents(plan: Plan) {
       }
       if (o.variant !== 2)
         add('porter', spot, face, o.variant === 0 ? 0.49 : 1.19)
-      if (o.variant === 2) add('shopper', spot, face + Math.PI, 1.31)
+      if (o.variant === 2) add('market', spot, face + Math.PI, 1.31)
       else {
         const direction = o.variant === 1 ? 1 : -1
         add(
-          'shopper',
+          'market',
           { x: spot.x + 2.05 * direction, z: spot.z + 0.42 },
           face + Math.PI,
           0.54,
@@ -85,6 +90,11 @@ export function residents(plan: Plan) {
     if (i % 3 === 0)
       add('cart', f.at(f.len * 0.5, 0.56), f.angle, f.len * 0.5 - 2.1)
     if (i % 3 === 0 && j % 3 === 0) add('dog', f.at(5, -2.62), f.angle)
+  }
+  if (!water && plan.blocks[0].hill) {
+    const r = plan.roads[1]
+    const f = basis(r.a, r.b)
+    add('hill', f.at(f.len * 0.6, r.w / 2 + 0.38), f.angle + Math.PI, 2.6)
   }
   if (!water && !plan.blocks[0].hill) {
     const road = plan.roads[1]
@@ -124,7 +134,7 @@ export function animateResidents(
     const dx = p.x - b.x - a.x,
       dz = p.y - b.z - a.z
     if (Math.hypot(dx, dz) > 26) continue
-    const seated = a.role === 'rest' || a.role === 'chat'
+    const seated = a.range === 0
     const speed =
       a.role === 'cart'
         ? 2.1
@@ -163,7 +173,7 @@ export function drawResidents(m: Models, b: Block) {
   for (const a of b.population) {
     const x = b.x + a.x,
       z = b.z + a.z
-    const sitting = a.role === 'rest'
+    const sitting = a.role === 'rest' || a.role === 'boat'
     const walking = a.range > 0
     const step = walking ? Math.sin(Math.sin(a.phase) * a.range * 6.2) : 0
     const c = [0x468a89, 0xde8647, 0x4d6895, 0xac6177][a.seed % 4]
@@ -182,9 +192,8 @@ export function drawResidents(m: Models, b: Block) {
       for (const t of [-1, 0, 1])
         place('box', 0xffbf76, 0, 0.87, t, 1.58, 0.12, 0.26)
       place('ring', 0xe65a37, 0.23, 1.03, 1.1, 0.89, 0.9, 0.64, Math.PI / 2)
-      continue
-    }
-    contact(0, 0, 1, 0.8)
+      m.at(x, -1.93, z, a.face)
+    } else contact(0, 0, 1, 0.8)
     if (a.role === 'cart') {
       for (const s of [-1, 1])
         place(
@@ -203,7 +212,8 @@ export function drawResidents(m: Models, b: Block) {
       place('bevel', 0x438b83, 0, 0.69, 0.87, 1.03, 0.55, 0.88)
       place('box', 0xc58247, 0, 1.08, 0.85, 0.79, 0.39, 0.67)
     }
-    const h = sitting ? 1 : 0.89 + (a.seed % 5) * 0.05
+    const h =
+      a.role === 'child' ? 0.74 : sitting ? 1 : 0.89 + (a.seed % 5) * 0.05
     m.stretch(1 + (a.seed % 3) * 0.09, h, 1)
     const bounce = sitting ? 0.29 : 0.055 * Math.abs(step)
     for (const side of [-1, 1]) {

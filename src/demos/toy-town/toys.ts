@@ -5,9 +5,10 @@ import type { Play } from './sound'
 import type { Town } from './town'
 
 type ToyKind = 'cone' | 'parcel' | 'pin' | 'sign' | 'mat'
-export function toy(kind: ToyKind, x: number, z: number) {
+export function toy(kind: ToyKind, x: number, z: number, seed: number) {
   return {
     kind,
+    seed,
     x,
     z,
     vx: 0,

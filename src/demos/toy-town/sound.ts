@@ -1,6 +1,7 @@
 import { onRunningChange, isRunning } from '../../shared/visibility'
 
 export type Cue =
+  | 'talk'
   | 'door'
   | 'step'
   | 'jump'
@@ -76,6 +77,9 @@ export function effects(button: HTMLButtonElement) {
     last.set(cue, time)
     outdoors = ['bark', 'chirp', 'splash', 'kick', 'spring'].includes(cue)
     switch (cue) {
+      case 'talk':
+        tone(640, 860, 0.054, 0.028)
+        break
       case 'door':
         tone(158, 72, 0.116, 0.12, 0, 'triangle')
         tone(987, 987, 0.38, 0.047, 0.043)

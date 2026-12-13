@@ -113,7 +113,16 @@ export function plan(i: number, j: number) {
         case 'parcel':
         case 'pin':
         case 'sign':
-          toys.push(toy(o.kind, x, z))
+          toys.push(
+            toy(
+              o.kind,
+              x,
+              z,
+              (Math.imul(Math.round(o.p.x * 100), 73856093) ^
+                Math.imul(Math.round(o.p.z * 100), 19349663)) >>>
+                0,
+            ),
+          )
           break
         case 'fountain':
         case 'carousel':

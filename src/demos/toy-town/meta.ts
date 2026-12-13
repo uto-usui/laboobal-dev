@@ -13,7 +13,7 @@ export default defineDemo({
   created: '2026-12-13',
   added: '2026-12-13',
   description:
-    'ドラッグや矢印キーでおもちゃの街を歩き、ボールを蹴ったりスペースキーでジャンプしたりする。',
+    'ドラッグや矢印キーで港町を歩く。住人に話しかけたり、白い矢印のある扉から店や家に入ったりできる。',
   tags: ['3d', 'drag', 'physics', 'random'],
   tech: ['three'],
 })

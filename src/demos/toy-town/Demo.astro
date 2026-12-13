@@ -1,6 +1,6 @@
 <canvas
   class="stage"
-  aria-label="おもちゃの街。ドラッグか矢印キー、WASDで歩きます。スペースキーでジャンプします。"
+  aria-label="おもちゃの街。ドラッグか矢印キー、WASDで歩きます。スペースキーでジャンプします。相手のそばで E キーで話します。"
   tabindex="0"
 ></canvas>
 <p class="demo-hint" data-capture-hide>ドラッグか矢印キーで歩く</p>
@@ -12,6 +12,20 @@
   <span aria-hidden="true">↑</span>
   ジャンプ
 </button>
+<button class="talk-prompt" hidden type="button" data-capture-hide>
+  <span>話す</span><kbd>E</kbd>
+</button>
+<dialog
+  class="conversation"
+  aria-labelledby="speaker"
+  aria-describedby="words"
+  data-capture-hide
+>
+  <strong id="speaker"></strong>
+  <p id="words"></p>
+  <button class="advance" type="button" autofocus>次へ</button>
+  <button class="dismiss" type="button" aria-label="会話を閉じる">×</button>
+</dialog>
 <script>
   import './main'
 </script>
@@ -79,7 +93,104 @@
   .jump span {
     font-size: 16px;
   }
-  button:active {
+  .talk-prompt {
+    transform: translate(-50%, -100%);
+    color: #fff9de;
+    background: #155859;
+    padding: 9px 11px;
+    border: 2px solid #fff5d8;
+    font-size: 14px;
+    min-height: 39px;
+    min-width: 70px;
+    white-space: nowrap;
+    box-shadow: 0 3px 6px #25253b38;
+    max-width: 105px;
+    margin: 0;
+  }
+  .talk-prompt::after {
+    content: "";
+    position: absolute;
+    border: 7px solid transparent;
+    border-top-color: #155859;
+    top: 100%;
+    left: calc(50% - 7px);
+  }
+  .talk-prompt kbd {
+    display: inline-block;
+    margin-left: 7px;
+    font: 700 12px system-ui;
+    background: #ffefc8;
+    color: #174d4c;
+    padding: 2px 5px;
+    border-radius: 5px;
+  }
+  .conversation {
+    position: fixed;
+    margin: auto auto max(18px, env(safe-area-inset-bottom));
+    inset: auto 0 0;
+    width: min(calc(100% - 36px), 510px);
+    box-sizing: border-box;
+    background: #fffae8;
+    padding: 16px 22px 44px;
+    border: 3px solid #225757;
+    border-radius: 26px;
+    box-shadow:
+      0 5px #194949,
+      0 8px 18px #36272040;
+    color: #24394a;
+  }
+  .conversation::backdrop {
+    background: #25424314;
+  }
+  .conversation strong {
+    display: inline-block;
+    border-radius: 17px;
+    padding: 4px 13px;
+    background: #f7bc4a;
+    color: #42352c;
+    font-size: 14px;
+  }
+  .conversation p {
+    cursor: pointer;
+    font:
+      600 17px / 1.65 system-ui,
+      sans-serif;
+    margin: 9px 0 0;
+    min-height: 3.3em;
+    overflow-wrap: anywhere;
+    line-break: strict;
+    text-wrap: pretty;
+  }
+  .conversation .advance {
+    right: 16px;
+    bottom: 10px;
+    padding: 9px 15px;
+    color: #fff9df;
+    background: #226969;
+    font-size: 13px;
+  }
+  .conversation .dismiss {
+    top: 6px;
+    right: 8px;
+    font-size: 22px;
+    width: 40px;
+    height: 40px;
+    color: #275356;
+    background: transparent;
+    box-shadow: none;
+  }
+  .conversation button:focus-visible {
+    outline: 2px solid #db7440;
+    outline-offset: 2px;
+  }
+  :global(body:has(.conversation[open]))
+    :is(.audio, .jump, .demo-hint, .talk-prompt) {
+    visibility: hidden;
+  }
+  .talk-prompt:active {
+    background: #297271;
+  }
+  button:active:not(.talk-prompt) {
     transform: translateY(2px);
     box-shadow: none;
   }
@@ -88,7 +199,8 @@
     visibility: hidden;
   }
   @media (pointer: coarse) {
-    .demo-hint {
+    .demo-hint,
+    .talk-prompt kbd {
       display: none;
     }
   }
