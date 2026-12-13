@@ -1,0 +1,82 @@
+import {
+  along,
+  blocks,
+  elevation,
+  hall,
+  halfLength,
+  halfWidth,
+  height,
+  inside,
+  nearestIsland,
+  radius,
+  ramps,
+  run,
+  type Ramp,
+} from './layout'
+
+export interface Walker {
+  x: number
+  y: number
+  z: number
+  ramp?: Ramp
+}
+
+function step(p: Walker, x: number, z: number) {
+  if (p.ramp) {
+    const r = p.ramp
+    if (Math.abs(z - r.z) > r.width / 2 - radius) return
+    const s = along(r, x)
+    if (s <= 0 || s >= run) {
+      p.y = s <= 0 ? height : 0
+      p.ramp = undefined
+    } else p.y = elevation(s)
+  } else {
+    const up = p.y === height
+    // 手すりの横から斜面へ乗り移らないよう、入口の線を横切ったときだけ階を離れる。
+    let entering: Ramp | undefined
+    for (const r of ramps) {
+      const dz = Math.abs(z - r.z)
+      if (dz >= r.width / 2 + radius) continue
+      const to = up ? along(r, x) : run - along(r, x)
+      if (to <= -radius || to >= run + radius) continue
+      const from = up ? along(r, p.x) : run - along(r, p.x)
+      if (dz > r.width / 2 - radius || from > 0) return
+      if (to > 0) entering = r
+    }
+    if (up) {
+      if (
+        Math.abs(z) > hall.south - radius ||
+        x < hall.west + radius ||
+        (x > hall.east - radius &&
+          !ramps.some(
+            (r) =>
+              r.top === hall.east && Math.abs(z - r.z) <= r.width / 2 - radius,
+          ))
+      )
+        return
+    } else if (
+      Math.abs(x) > halfLength - radius ||
+      Math.abs(z - nearestIsland(p.z)) > halfWidth - radius
+    )
+      return
+    for (const b of blocks) {
+      if (b.bottom <= p.y && b.bottom + b.h > p.y && inside(b, x, z, radius))
+        return
+    }
+    if (entering) {
+      p.ramp = entering
+      p.y = elevation(along(entering, x))
+    }
+  }
+  p.x = x
+  p.z = z
+}
+
+export function move(p: Walker, dx: number, dz: number) {
+  // 軸を分けると壁沿いの動きが残る。低いフレームレートで手すりを飛び越えないように刻む。
+  const n = Math.ceil(Math.hypot(dx, dz) / 0.06)
+  for (let i = 0; i < n; i++) {
+    if (dx) step(p, p.x + dx / n, p.z)
+    if (dz) step(p, p.x, p.z + dz / n)
+  }
+}

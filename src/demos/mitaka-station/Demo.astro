@@ -1,0 +1,44 @@
+<div class="mitaka stage">
+  <canvas
+    aria-label="三鷹駅を歩く。WASD か矢印で移動、Shift で走る。ドラッグで見回す。"
+  ></canvas>
+  <p data-capture-hide>WASD / 矢印で歩く　Shift で走る　ドラッグで見回す</p>
+</div>
+
+<script>
+  import './main'
+</script>
+
+<style>
+  .mitaka {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    background: #34485e;
+    touch-action: pan-y;
+    user-select: none;
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    cursor: grab;
+  }
+  canvas:active {
+    cursor: grabbing;
+  }
+  p {
+    position: absolute;
+    bottom: 5%;
+    left: 5%;
+    color: white;
+    font-size: clamp(11px, 1.1cqw, 15px);
+    text-shadow: 0 1px 4px black;
+    pointer-events: none;
+  }
+  @media (pointer: coarse) {
+    p {
+      display: none;
+    }
+  }
+</style>

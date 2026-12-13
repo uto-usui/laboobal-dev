@@ -142,6 +142,7 @@ test.describe('指でのスクロールを奪わない', () => {
     'html-emaki',
     'html-takiage',
     'html-sticker',
+    'mitaka-station',
     'stroke-redraw',
     'toy-figure',
   ]
