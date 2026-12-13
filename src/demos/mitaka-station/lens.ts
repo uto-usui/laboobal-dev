@@ -36,8 +36,8 @@ export function meter(
             weight+=w;
           }
         }
-        float ev=clamp((log2(.12)-sum/weight)*.59,-.42,.52);
-        float stop=mix(texture2D(last,vec2(.5)).r,ev+.48,fraction);
+        float ev=clamp((log2(.155)-sum/weight)*.65,-.48,.87);
+        float stop=mix(texture2D(last,vec2(.5)).r,(ev+.54)/1.46,fraction);
         gl_FragColor=vec4(stop,0.,0.,1.);
       }
     `,
@@ -63,7 +63,7 @@ export const lensGLSL = /* glsl */ `
   uniform sampler2D exposure;
   // 前景の縁に遠景の色が回り込まないよう、奥行きの差が大きい点は混ぜない。
   vec3 focus(float distanceToEye,vec2 shift,vec3 base){
-    float coc=smoothstep(12.,76.,distanceToEye)*1.85+2.7*(1.-smoothstep(.31,1.95,distanceToEye));
+    float coc=smoothstep(14.,82.,distanceToEye)*1.63+2.7*(1.-smoothstep(.31,1.95,distanceToEye));
     coc*=clamp(.00114/texel.y,.8,1.6);
     if(coc<.2&&length(shift/texel)<.3)return base;
     vec3 sum=base;
@@ -80,7 +80,7 @@ export const lensGLSL = /* glsl */ `
     return sum/weight;
   }
   vec3 filmColor(vec3 c,float radial){
-    float stops=texture2D(exposure,vec2(.5)).r-.48;
+    float stops=texture2D(exposure,vec2(.5)).r*1.46-.54;
     c*=exp2(stops)*(.916-.58*radial);
     float light=dot(c,vec3(.2126,.7152,.0722));
     c*=mix(vec3(.965,.992,1.035),vec3(1.04,1.,.96),smoothstep(.07,.73,light));

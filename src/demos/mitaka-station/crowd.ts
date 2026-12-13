@@ -12,6 +12,7 @@ import {
   westStair,
 } from './layout'
 import type { Walker, Obstacle } from './movement'
+import { boardingDoors, ride } from './exchange'
 import { service } from './traffic'
 import { clothing } from './cloth'
 import { piece } from './people'
@@ -28,7 +29,7 @@ interface Passenger {
   direction: number
   speed: number
   phone: boolean
-  stop?: { track: number; door: number; parity: number }
+  stop?: { track: number; exchange: ReturnType<typeof ride> }
 }
 
 const coats = [
@@ -125,21 +126,14 @@ function passengers() {
       ]
       for (let i = 0; i < 7; i++)
         add(flow, 6 + i * 47.63 + s * 4, 1.13 + i * 0.047)
-      for (const x of [-67, -38, -14, 23, 48, 71]) {
-        add(
-          [[x + s * 0.66, center + s * 4.19, 0]],
-          0,
-          0,
-          s === 1 ? 0.17 : Math.PI - 0.17,
-          x % 3 === 0,
-        )
-      }
       const track = (2 - islands.indexOf(center)) * 2 + (s === 1 ? 1 : 2)
-      // 普通車の乗降口。各位置で一人ずつ降り、もう一人が乗る。
-      for (const door of [-56.75, -32.25, -16.75, -3.25, 3.25, 16.75, 67.75]) {
+      for (const [index, door] of boardingDoors(track).entries()) {
         for (const parity of [0, 1]) {
           add([[door, center + 4 * s, 0]], 0, 0, s === 1 ? 0 : Math.PI)
-          people[people.length - 1].stop = { track, door, parity }
+          people[people.length - 1].stop = {
+            track,
+            exchange: ride(track, center, door, parity, index),
+          }
         }
       }
     }
@@ -172,31 +166,6 @@ function advance(p: Passenger, travel: number, dt: number) {
     p.direction += damp(0, Math.atan2(Math.sin(turn), Math.cos(turn)), 9, dt)
     return
   }
-}
-
-// 同じ人が一便おきに乗り降りする。車内では電車の座標に、ホームでは駅の座標に合わせる。
-function exchange(
-  p: Passenger,
-  stop: NonNullable<Passenger['stop']>,
-  state: ReturnType<typeof service>,
-) {
-  const { island, phase, dwell, trip } = state
-  const s = stop.track % 2 ? 1 : -1
-  const gettingOff = Math.abs(trip % 2) === stop.parity
-  const elapsed = phase + dwell
-  const progress = clamp((elapsed - (gettingOff ? 1.6 : 5.4)) / 3.2, 0, 1)
-  const reach = gettingOff ? 1 - progress : progress
-  const across = clamp(reach * 1.28, 0, 1)
-  const away = clamp(1 - reach * 3, 0, 1)
-  p.x = stop.door + state.x * across + (stop.parity ? -0.82 : 0.82) * away
-  p.z = island + s * (4.04 + across * 2.88 + 0.26 * reach)
-  p.speed = progress > 0 && progress < 1 ? 1.25 : 0
-  p.phase = progress * 15.6
-  const facing = s === 1 ? 0 : Math.PI
-  p.direction =
-    facing +
-    (gettingOff ? Math.PI * (1 - clamp((progress - 0.74) * 4, 0, 1)) : 0)
-  if (across === 1) p.direction = facing + Math.PI
 }
 
 function silhouettes(scene: T.Scene, capacity: number) {
@@ -483,8 +452,13 @@ export function crowd(scene: T.Scene, waiting: Obstacle[]) {
     waiting.length = 0
     const timetable = Array.from({ length: 6 }, (_, i) => service(i + 1, time))
     for (const [i, p] of people.entries()) {
-      if (p.stop) exchange(p, p.stop, timetable[p.stop.track - 1])
-      else if (p.speed && dt) advance(p, dt * p.speed, dt)
+      if (p.stop) {
+        p.stop.exchange(p, timetable[p.stop.track - 1])
+        p.phone =
+          !p.speed &&
+          i % 3 === 0 &&
+          Math.abs(p.z - timetable[p.stop.track - 1].island) < halfWidth
+      } else if (p.speed && dt) advance(p, dt * p.speed, dt)
       if (
         !p.speed &&
         Math.abs(p.x - player.x) < 3 &&

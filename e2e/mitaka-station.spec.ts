@@ -1,5 +1,10 @@
 import { expect, test } from '@playwright/test'
-import { service, stationClock } from '../src/demos/mitaka-station/traffic'
+import { boardingDoors, ride } from '../src/demos/mitaka-station/exchange'
+import {
+  service,
+  stationClock,
+  period,
+} from '../src/demos/mitaka-station/traffic'
 import { PerspectiveCamera } from 'three'
 import { follow } from '../src/demos/mitaka-station/camera'
 import {
@@ -187,6 +192,46 @@ test('mitaka-station の柱と備品は重ならず、両側に通路が残る',
       const walker = { x: -96, y: 0, z: z + side * 3 }
       move(walker, 192, 0)
       expect(walker.x).toBeCloseTo(96)
+    }
+  }
+})
+
+test('mitaka-station の降車客は階段を上がり、次の列車が停まってから扉を通る', () => {
+  for (let track = 1; track <= 6; track++) {
+    const initial = service(track, 0)
+    const departure =
+      initial.phase > 0 ? period - initial.phase : -initial.phase
+    const arrival = departure - initial.dwell
+    const parity = Math.abs(service(track, arrival).trip % 2)
+    for (const [i, door] of boardingDoors(track).entries()) {
+      const walk = ride(track, initial.island, door, parity, i)
+      const p = { x: 0, y: 0, z: 0, phase: 0, direction: 0, speed: 0 }
+      let high = 0
+      let first = 0,
+        last = 0
+      for (let frame = 0; frame <= (period + 13) * 5; frame++) {
+        const t = frame / 5
+        const state = service(track, arrival + t)
+        walk(p, state)
+        const lateral = Math.abs(p.z - initial.island)
+        if (lateral > 5.71 && lateral < 5.94) {
+          expect(state.open).toBe(1)
+          expect(p.x).toBeCloseTo(door)
+        }
+        if (p.y === height) {
+          if (!high) first = p.x
+          last = p.x
+          high++
+        }
+        if (t === period) {
+          expect(lateral).toBeCloseTo(4.07)
+          expect(p.speed).toBe(0)
+        }
+        if (t === period + 13) expect(lateral).toBeGreaterThan(7)
+      }
+      expect(high).toBeGreaterThan(0)
+      expect(Math.sign(first)).toBe(Math.sign(door))
+      expect(Math.sign(last)).toBe(-Math.sign(door))
     }
   }
 })

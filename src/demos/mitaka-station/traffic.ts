@@ -7,7 +7,7 @@ import type { Walker } from './movement'
 
 // 実在のダイヤとは独立した夕方の時計。到着と発車を別のホームで少しずつずらす。
 const clockStart = 17 * 3600 + 10 * 60
-const period = 150
+export const period = 150
 const destinations = ['千葉', '津田沼', '立川', '高尾', '東京', '東京']
 const seconds = [52, 127, 86, 12, 116, 34]
 

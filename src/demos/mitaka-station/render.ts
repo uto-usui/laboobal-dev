@@ -204,7 +204,7 @@ export function architecture() {
             float gloss=(.021+edge*.13)*(1.-smoothstep(21.,38.,abs(hit.x)))*(1.-smoothstep(22.,30.,abs(hit.y)));
             float central=(1.-smoothstep(4.6,5.3,abs(hit.y+5.)))*(1.-smoothstep(13.5,14.5,abs(hit.x+7.)));
             gloss*=1.-central*.91;
-            color*=.79*tile*(.97+.045*scratch);
+            color*=.91*tile*(.97+.045*scratch);
             color+=cool*central*soft(lane(hit.y,5.),1.2)*.09;
             color+=ivory*(wash+panel)*gloss+cool*edge*.1;
             color+=warm*soft(abs(hit.y+5.)-2.5,.9)*central*.044;
@@ -282,10 +282,16 @@ export function architecture() {
           float shade=concourseShadow(p);
           color*=shade;
           float opening=soft(p.x-33.,4.8)+soft(p.x+43.,6.);
-          float shoulder=soft(lane(p.z,19.)-3.3,1.18);
-          color+=tint*vec3(.78,.85,.99)*shoulder*soffit*(.22+.19*soft(lane(p.x,7.),1.85));
-          color+=tint*vec3(.72,.78,.81)*soft(p.x,4.8)*soft(lane(p.z,19.),3.45)*.34;
-          color+=tint*vec3(.87,.72,.55)*opening*.30;
+          float shoulder=soft(lane(p.z,19.)-3.3,1.63);
+          vec3 pool=tint*vec3(.78,.85,.99)*shoulder*soffit*(.27+.27*soft(lane(p.x,7.),1.85));
+          pool+=tint*vec3(.72,.78,.81)*soft(p.x+1.1,6.75)*soft(lane(p.z,19.),3.42)*.86;
+          pool+=tint*vec3(.87,.72,.55)*opening*.30;
+          if(stone){
+            float spill=soft(p.x+48.,3.09)+soft(p.x-41.,3.6);
+            pool+=vec3(.33,.29,.22)*spill*soft(lane(p.z,19.),4.82);
+            pool*=paving(p.xz,.32,micro,dust)*texture2D(platformShade,p.xz/vec2(256.,64.)+.5).r;
+          }
+          color+=pool;
         }
         if(stone){
           float mark=1.-texture2D(scuffMap,plane/8.65).r;
