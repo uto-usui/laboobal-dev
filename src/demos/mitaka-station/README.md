@@ -48,6 +48,8 @@ WASD か矢印キーで歩き、Shift を押しながら走る。ドラッグで
 
 [駅の時計](traffic.ts) は 17 時 10 分から始まる。架空のダイヤを使い、各駅停車は三鷹で折り返す。列車の位置、扉の開閉、[乗り降り](exchange.ts)、発車標を同じ時刻から求める。描画に時間がかかっても、扉が開く時刻と人が降り始める時刻がずれにくい。
 
+東の横通路からは、エレベーターの側面に[小さな発車標](lift-displays.ts)が見える。主改札前と同じ運行データから次に発車する 1 本を選び、行き先と時刻の下に途中の停車駅を並べた。隣の丸時計は地図の時刻に合わせて進む。
+
 [環境音](sound.ts) は Web Audio API で合成する。列車の距離と速さに応じて走行音を変え、母音に似た短い響きを重ねて、遠くで話す声を作った。
 
 [構内の配置と寸法の根拠](PLAN.md) と [制作途中の画面](progress/README.md) も残している。
@@ -79,3 +81,6 @@ WASD か矢印キーで歩き、Shift を押しながら走る。ドラッグで
 - 北側の売り場と通路: https://www.youtube.com/watch?v=pRcjWGZAD_8&t=387s
 - 南側の惣菜の売り場と通路: https://www.youtube.com/watch?v=pRcjWGZAD_8&t=770s
 - 東の横通路と階段の上の案内: https://www.youtube.com/watch?v=J3cT56uzwEw&t=1350s
+- 5・6番線へ下りるエレベーター脇の発車標: https://www.youtube.com/watch?v=J3cT56uzwEw&t=887s
+- 中央特快の停車駅: https://timetables.jreast.co.jp/en/2612/train/155/155901.html
+- 平日の快速の停車駅: https://timetables.jreast.co.jp/en/2612/train/155/157631.html

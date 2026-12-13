@@ -308,6 +308,19 @@ export function wayfinding(c: CanvasRenderingContext2D, id: string, z: number) {
       text(destinations[i][0], x + 85, 108, 14, 133)
       text(i === 2 ? '地下鉄東西線' : destinations[i][1], x + 85, 132, 12, 131)
     }
+  } else if (id === 'cross-passage') {
+    exit(0, 172)
+    box(177, 0, 303, 156, white)
+    facilities(221, 73, 0.45)
+    text('化粧室', 349, 64, 31, 115)
+    text('Restrooms', 349, 104, 17, 119)
+    arrow(437, 78, 0, 0.51)
+    box(486, 0, 282, 156, white)
+    text('中央線（快速）', 578, 58, 23, 162)
+    text('Chūō Line (Rapid)', 578, 101, 15, 160)
+    box(673, 53, 19, 73, orange)
+    text('JC', 681, 34, 18, 29)
+    arrow(730, 78, 1, 0.53)
   } else if (id === 'north-corner') {
     box(0, 0, 768, 156, white)
     arrow(44, 78, -1, 0.65)

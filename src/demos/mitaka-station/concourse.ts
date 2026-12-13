@@ -115,6 +115,98 @@ export function concourse(box: Box, sign: Sign) {
     else if (b.kind === 'upper') upperEntrance(box, sign)
     else if (b.kind === 'lift') {
       box(x, h / 2, z, w, h, d, steel)
+      if (z <= 0) {
+        // 横通路を北へ進むと、エレベーターの側面に発車標、下に掲示枠が見える。
+        const front = z + d / 2
+        box(x, floor + 1.56, front + 0.014, w, 3.12, 0.024, 0xb0b7ae)
+        for (const k of [-1, 1]) {
+          box(
+            x + k * 0.959,
+            floor + 1.565,
+            front + 0.029,
+            0.081,
+            3.13,
+            0.064,
+            steel,
+          )
+          box(
+            x + k * 0.677,
+            floor + 3.27,
+            front + 0.051,
+            0.026,
+            2.17,
+            0.051,
+            dark,
+          )
+          box(
+            x + k * 0.417,
+            floor + 1.653,
+            front + 0.054,
+            0.828,
+            1.039,
+            0.043,
+            steel,
+          )
+          box(
+            x + k * 0.417,
+            floor + 1.653,
+            front + 0.079,
+            0.773,
+            0.976,
+            0.02,
+            0xf4f1da,
+          )
+          for (let i = 0; i < 4; i++) {
+            const at = x + k * (0.109 + i * 0.206)
+            box(
+              at,
+              floor + 0.994,
+              front + 0.109,
+              0.181,
+              0.231,
+              0.048,
+              i % 2 ? 0xd7da83 : 0xe9e2d0,
+            )
+            box(
+              at,
+              floor + 1.062,
+              front + 0.135,
+              0.134,
+              0.016,
+              0.006,
+              i % 2 ? 0x716854 : 0x496a48,
+            )
+            for (let j = 0; j < 3; j++)
+              box(
+                at,
+                floor + 1.029 - 0.018 * j,
+                front + 0.135,
+                0.113,
+                0.009,
+                0.006,
+                0x887867,
+              )
+            box(at, floor + 0.92, front + 0.152, 0.197, 0.094, 0.047, steel)
+          }
+        }
+        box(x, floor + 0.07, front + 0.035, w, 0.14, 0.089, dark)
+        box(x, floor + 2.53, front + 0.058, 1.789, 0.689, 0.074, 0x28252c)
+        if (z === 0) {
+          box(
+            21.63,
+            floor + 2.94,
+            1.293,
+            0.561,
+            0.15,
+            0.561,
+            0x56362a,
+            0,
+            Math.PI / 2,
+            'post',
+          )
+          box(21.63, floor + 3.73, 1.304, 0.028, 1.075, 0.038, dark)
+        }
+      }
       for (const base of [0, floor]) {
         for (const side of [-1, 1]) {
           const front = x + side * (w / 2 + 0.025)
@@ -266,6 +358,7 @@ export function concourse(box: Box, sign: Sign) {
   }
   board(-8.25, 4.68, 3.76, 0.596, 'junction', -1, 0, 9.13)
   board(-24.1, -7.73, 1.82, 0.46, 'wc-arrow', 1)
+  board(21.87, 6.05, 2.53, 0.442, 'cross-passage', 0)
   for (const z of [-10.19, 4.06]) {
     board(
       6.91,
