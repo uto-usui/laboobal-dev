@@ -269,42 +269,6 @@ export function upperEntrance(box: Box, sign: Sign) {
   sign('upper-name', 0, 6.947, floor + 3.817, z, 2.345, 0.611, -1)
 }
 
-// アトレ口の向こう側。ガラス越しの座席と光だけを見せる。
-export function southEnd(box: Box) {
-  box(0, floor + 2.21, 30.29, 8.1, 4.43, 0.16, 0x624a37)
-  box(0, floor + 3.78, 27.55, 8.21, 0.26, 5.62, 0xcea773)
-  box(0, floor + 3.52, 27.99, 7.4, 0.089, 0.119, glowing)
-  for (const s of [-1, 1]) {
-    box(3.49 * s, floor + 1.84, 27.67, 0.139, 3.77, 5.44, 0x4c3226)
-    for (let j = 0; j < 8; j++)
-      box(
-        s * 2.98,
-        floor + 1.87,
-        25.45 + j * 0.56,
-        0.067,
-        3.71,
-        0.085,
-        0x362c25,
-      )
-    box(1.672 * s, floor + 0.34, 28.481, 0.516, 0.688, 0.427, 0x443126)
-    box(1.672 * s, floor + 0.816, 28.481, 1.181, 0.099, 1.052, 0xc39260)
-    box(
-      1.672 * s,
-      floor + 2.936,
-      28.481,
-      0.243,
-      0.296,
-      0.241,
-      glowing,
-      0,
-      0,
-      'post',
-    )
-    for (let i = 0; i < 7; i++)
-      box(s * 0.37, floor + 0.86 + i * 0.32, 30.16, 2.54, 0.06, 0.125, 0xc1a67e)
-  }
-}
-
 // 4階でエスカレーターを降りたところ。3階から見通せる棚と照明まで作る。
 export function upperLanding(scene: T.Scene, box: Box, sign: Sign) {
   const z = -3.93

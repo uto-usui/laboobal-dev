@@ -1,4 +1,4 @@
-import { northEnd, southEnd, upperEntrance } from './amenities'
+import { northEnd, upperEntrance } from './amenities'
 import type { Box } from './boxes'
 import {
   blocks,
@@ -322,7 +322,6 @@ export function concourse(box: Box, sign: Sign) {
   }
   ceiling(box, sign)
   northEnd(box, sign)
-  southEnd(box)
   box(-23.51, floor + 0.012, -12.85, 0.317, 0.024, 15.72, amber)
   for (const delta of [-0.108, -0.036, 0.036, 0.108])
     box(-23.51 + delta, floor + 0.027, -12.85, 0.02, 0.008, 15.72, 0xe1bc56)

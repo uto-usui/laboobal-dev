@@ -629,5 +629,160 @@ export function stores(
   central(face)
   eastShops.forEach((z, i) => eastWall(face, z, i === 0))
   southRow(face)
+  cafeWindows(face)
   finish()
+}
+
+// アトレ口の外の客席はガラス越しに見える部分だけを作る。u の正方向が西。
+function cafeWindows(face: Front) {
+  const { add, glass, picture } = face(-1.8, 24.8, north)
+  const wood = 0x95683e,
+    stain = 0x402820
+  add(2.75, -0.02, -2.94, 13.42, 0.052, 6.34, 0xc7a676, 'wood')
+  add(2.76, 3.48, -2.9, 13.42, 0.184, 6.39, 0xf4d9b3)
+  add(2.76, 1.73, -6, 13.42, 3.46, 0.22, 0xd0ae86)
+  add(2.76, 3.99, -0.13, 13.42, 1.025, 0.23, 0xe5d2af)
+  for (const x of [-3.83, 9.17]) {
+    add(x, 1.75, -3.05, 0.206, 3.5, 6.1, 0x9f754b, 'wood')
+    for (let j = 0; j < 9; j++)
+      add(x * 0.946, 1.72, -0.4 - 0.65 * j, 0.105, 3.44, 0.075, stain, 'wood')
+  }
+  // 3枚の窓を淡い木の角柱と濃い縦桟で区切る。
+  for (let i = 0; i <= 3; i++) {
+    const u = 0.27 + i * 2.85
+    add(u, 1.739, -0.123, 0.49, 3.42, 0.304, 0xc99a60, 'wood')
+    for (let j = -2; j <= 2; j++)
+      add(u + j * 0.108, 1.739, 0.036, 0.024, 3.38, 0.03, stain, 'wood')
+    if (i === 3) continue
+    const mid = u + 1.425
+    for (const y of [0.12, 1.085, 2.19, 3.318]) {
+      add(mid, y, -0.043, 2.37, 0.062, 0.071, 0xc9b398, 'metal')
+    }
+    glass(mid, 1.737, -0.058, 2.36, 3.17)
+    add(mid, 0.096, -0.04, 2.38, 0.186, 0.16, steel)
+    for (const k of [-1, 1]) {
+      const x = mid + 1.154 * k
+      add(x, 1.731, -0.061, 0.052, 3.26, 0.094, stain)
+      add(x, 1.731, -0.002, 0.014, 3.26, 0.026, steel)
+    }
+  }
+  for (const u of [-2.5, -1.08, 0.88, 2.64, 4.83, 6.68, 8.15]) {
+    for (const v of [-0.69, -2.82, -4.99]) {
+      add(u, 3.38, v, 0.208, 0.048, 0.208, 0x483526, 'metal', 'drum')
+      add(u, 3.355, v, 0.137, 0.027, 0.137, 0xffe8ba, 'light', 'drum')
+    }
+  }
+  for (const y of [0.4, 0.86, 1.29, 1.8, 2.34]) {
+    add(3.55, y, -5.7, 9.68, 0.06, 0.554, wood, 'wood')
+    add(3.55, y - 0.057, -5.52, 9.53, 0.046, 0.053, 0xffc980, 'light')
+    for (let j = 0; j < 21; j++) {
+      const section = Math.floor(j / 4 + y * 4)
+      if ((section + j) % 6 === 0) continue
+      const h = 0.17 + 0.08 * Math.cos(section * 3.127) + 0.035 * (j % 3)
+      add(
+        -0.63 + 0.426 * j,
+        y + 0.03 + h / 2,
+        -5.688,
+        0.169 + 0.015 * (j % 3),
+        h,
+        0.169,
+        [0x632d1d, 0xe6be92, 0x90714e, 0x445b3c][section % 4],
+        'wood',
+      )
+    }
+  }
+  for (const [i, u] of [1.57, 3.62, 5.75, 7.76].entries()) {
+    for (const v of [-1.01, -3.22]) {
+      add(u, 0.745, v, 0.87, 0.062, 0.87, 0xc09056, 'wood', 'drum')
+      add(u, 0.38, v, 0.091, 0.735, 0.091, dark, 'metal', 'drum')
+      add(u, 0.043, v, 0.421, 0.06, 0.421, dark, 'metal', 'drum')
+      if (i % 2 === 1) {
+        add(
+          u - 0.159,
+          0.857,
+          v + 0.07,
+          0.088,
+          0.162,
+          0.088,
+          0xfff0cd,
+          'paint',
+          'drum',
+        )
+        add(
+          u - 0.159,
+          0.947,
+          v + 0.07,
+          0.097,
+          0.016,
+          0.097,
+          0x382416,
+          'paint',
+          'drum',
+        )
+      }
+      for (const s of [-1, 1]) {
+        const cx = u + s * (0.59 + 0.068 * Math.cos(i * 4 + v)),
+          cz = v + 0.138 * Math.sin(i * 3 + s)
+        add(cx, 0.452, cz, 0.476, 0.081, 0.472, 0x55392f, 'wood')
+        for (const a of [-1, 1])
+          for (const b of [-1, 1]) {
+            const back = a === s
+            add(
+              cx + 0.188 * a,
+              back ? 0.48 : 0.21,
+              cz + 0.19 * b,
+              0.036,
+              back ? 0.96 : 0.42,
+              0.036,
+              wood,
+              'wood',
+            )
+          }
+        for (const y of [0.68, 0.835])
+          add(cx + 0.19 * s, y, cz, 0.054, 0.106, 0.454, wood, 'wood')
+      }
+    }
+  }
+  // 改札の横は縦長の電照案内。内容が時期で変わるので行の位置と色を描く。
+  add(0.275, 1.453, 0.108, 0.624, 1.588, 0.135, 0x2b262a)
+  picture(
+    0.275,
+    1.453,
+    0.182,
+    0.543,
+    1.48,
+    (c) => {
+      c.fillStyle = '#f5f3ef'
+      c.fillRect(0, 0, 0.543, 1.48)
+      for (let j = 0; j < 11; j++) {
+        c.fillStyle = j % 4 === 0 ? '#924b53' : '#7e806a'
+        c.fillRect(0.038, 0.072 + j * 0.119, 0.467, 0.024)
+        for (let k = 0; k < 3; k++)
+          c.fillRect(
+            0.048,
+            0.116 + 0.018 * k + j * 0.119,
+            0.25 + 0.141 * Math.abs(Math.sin(j + k)),
+            0.006,
+          )
+      }
+    },
+    1.35,
+  )
+  for (let i = -2; i <= 2; i++) {
+    add(0.275 + i * 0.117, 0.536, 0.144, 0.102, 0.207, 0.051, 0x8dab5e)
+    add(0.275 + i * 0.117, 0.494, 0.199, 0.121, 0.116, 0.067, stain)
+  }
+  for (let i = 0; i < 51; i++) {
+    add(
+      -3.7 + 0.075 * i,
+      3.54 + 0.053 * Math.sin(5 * i),
+      0.001,
+      0.126,
+      0.209,
+      0.178,
+      i % 3 === 1 ? 0x69824c : 0x405a31,
+      'paint',
+      'globe',
+    )
+  }
 }

@@ -248,6 +248,7 @@ export function posters(scene: T.Scene) {
   }
   for (const side of [-1, 1]) {
     for (const [i, x] of [-15, -10, -5, 6, 11, 16].entries()) {
+      if (side > 0 && (x === -5 || x === -10)) continue
       add(
         (i + (side + 1) * 2) % 6,
         x,

@@ -75,11 +75,14 @@ block('gate', 0, 25, 3.6, 1.8, height, 1)
 for (const side of [-1, 1]) {
   block('wall', -28, 16 * side, 0.4, 18)
   block('wall', 13.9, 25 * side, 24.2, 0.4)
-  block('wall', -14.9, 25 * side, 26.2, 0.4)
+  if (side < 0) block('wall', -14.9, -25, 26.2, 0.4)
   block('wall', hall.east, 9.5 * side, 0.4, 17)
   block('wall', hall.east, 22.5 * side, 0.4, 5)
   block('column', -11, 9.5 * side, 0.8, 0.8)
 }
+// アトレ口の西隣は窓。壁と同じ位置で歩行を止め、向こうに客席を描く。
+block('wall', -19.45, 25, 17.1, 0.4)
+block('amenity', -6.35, 25, 9.1, 0.4)
 for (const { x, z, w, d } of storeBlocks) block('shop', x, z, w, d)
 block('drinks', -20.9, -19.4, 1.22, 0.91, height, 1.84)
 // 南は機体の右側の回収箱を含む。正面から見て右が西になる。
