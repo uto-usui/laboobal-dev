@@ -117,6 +117,9 @@ type Lot = {
   corner: boolean
 }
 export type Building = {
+  rear: number
+  sides: number
+
   joined: boolean
   marketFront: boolean
   quaySide: boolean
@@ -319,10 +322,23 @@ export function generate(i: number, j: number): Plan {
         item('tree', along.at(1.83, length(poly[0], poly[3]) - 1.73), 0.75)
         item('tree', along.at(along.len - 1.73, 1.64), 0.72)
         item('lamp', along.at(1.19, 1.14), 0.21)
+        item(
+          'bench',
+          along.at(along.len - 0.86, along.len * 0.45),
+          1.52,
+          along.angle - Math.PI / 2,
+        )
+        item('tree', along.at(1.49, 8.6), 0.89)
+        item(
+          'tree',
+          along.at(along.len * 0.74, length(poly[0], poly[3]) - 1.4),
+          0.93,
+        )
+        item('planter', along.at(along.len - 0.85, 3.65), 0.37)
         const rack = along.at(along.len * 0.33, length(poly[0], poly[3]) - 0.43)
         item('cycle', shift(rack, along.u, 2.34), 0.34, along.angle)
-        const fruit = along.at(along.len / 2 - 2.07, 6.99)
-        item('fruit', fruit, 0.41, along.angle)
+        const fruit = along.at(along.len / 2 + 6.14, 4.6)
+        item('fruit', fruit, 0.41, along.angle, 1)
       }
       if (plaza) {
         const fx = !i && j === -1 ? 3.94 : 5
@@ -357,6 +373,7 @@ export function generate(i: number, j: number): Plan {
           [along.len / 2 - 4.5, 4.44, 0],
           [along.len / 2 + 2.35, 4.44, 1],
           [along.len / 2 + 5.14, 10.98, 2],
+          [along.len / 2 - 5.61, 11.93, 2],
         ]) {
           const p = along.at(x, z)
           if (contains(poly, p, 2.56)) {
@@ -364,20 +381,17 @@ export function generate(i: number, j: number): Plan {
               'stall',
               p,
               2.55,
-              along.angle - (variant === 2 ? Math.PI / 2 : 0),
+              along.angle -
+                (variant === 2
+                  ? (Math.sign(x - along.len / 2) * Math.PI) / 2
+                  : 0),
               variant,
             )
           }
         }
-        for (let n = 0; n < 2; n++)
-          item('parcel', along.at(1.05 + n * 1.1, 6.55), 0.48, along.angle)
-        for (let n = 0; n < 3; n++)
-          item(
-            'cone',
-            along.at(along.len - 1.21, 5.49 + n * 1.1),
-            0.34,
-            along.angle,
-          )
+        // 搬入用の箱は左の屋台脇に寄せ、正面と広場の中央は空ける。
+        for (const z of [4.02, 5.09])
+          item('parcel', along.at(along.len / 2 - 7.74, z), 0.48, along.angle)
       }
     } else {
       // 宅地の背割り線を共通にし、両面を別々に間口で割る。
@@ -431,6 +445,8 @@ export function generate(i: number, j: number): Plan {
             0,
           )
         }
+        let adjacent: Building | undefined
+        let lastRight = -1
         for (let n = 0; n < count; n++) {
           const a = mix(p, q, margins[n]),
             b = mix(p, q, margins[n + 1])
@@ -539,7 +555,9 @@ export function generate(i: number, j: number): Plan {
           const reference = f.at(nominal, dir * (setback + depth))
           const band = Math.floor((across ? reference.z : reference.x) / 3.72)
           const line = (across ? i : j) * 2 + side
-          const style = mod(band, 8) + mod(line, 3) * 8
+          // 24種類の組み合わせを保ちつつ、隣の間口では切妻と陸屋根を交互にする。
+          const index = mod(band, 8) + mod(line, 3) * 8
+          const style = Math.floor(index / 2) + (index % 2) * 12
           const height = cafe
             ? 3.16
             : quaySide
@@ -555,7 +573,14 @@ export function generate(i: number, j: number): Plan {
                   : end
                     ? 5.31
                     : 3.16
-          out.houses.push({
+          const rearSpace = Math.min(rear(a), rear(b)) - setback - depth * 2
+          const attached = joined && Math.abs(left - lastRight) < 0.001
+          // 角地や庭を挟むところでは、列の途中でも側面に窓を付ける。
+          if (attached && adjacent) adjacent.sides &= side ? 1 : 2
+          lastRight = right
+          adjacent = {
+            rear: rearSpace,
+            sides: attached ? (side ? 2 : 1) : 3,
             shop,
             joined,
             marketFront,
@@ -575,7 +600,8 @@ export function generate(i: number, j: number): Plan {
               4 * mod(Math.floor(line / 3), 4) +
               16 * (seed % 2),
             cafe,
-          })
+          }
+          out.houses.push(adjacent)
           if (shop !== 'home' && !cafe && frontage > 3.7) {
             const spot = f.at(nominal, dir * 0.62)
             if (contains(lot, spot, 0.38)) item(shop, spot, 0.37, angle)

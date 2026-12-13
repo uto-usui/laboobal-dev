@@ -63,12 +63,16 @@ export function residents(plan: Plan) {
       }
       if (o.variant !== 2)
         add('porter', spot, face, o.variant === 0 ? 0.49 : 1.19)
-      add(
-        'shopper',
-        { x: o.p.x + 2.87 * Math.cos(face), z: o.p.z - 2.87 * Math.sin(face) },
-        face + Math.PI / 2,
-        1.25,
-      )
+      if (o.variant === 2) add('shopper', spot, face + Math.PI, 1.31)
+      else {
+        const direction = o.variant === 1 ? 1 : -1
+        add(
+          'shopper',
+          { x: spot.x + 2.05 * direction, z: spot.z + 0.42 },
+          face + Math.PI,
+          0.54,
+        )
+      }
     }
     if (o.kind === 'parasol') {
       add('chat', { x: o.p.x - 2.05, z: o.p.z + 0.39 }, 1.4)

@@ -66,8 +66,38 @@ export function landmark(m: Models, b: Item, x: number, z: number) {
   if (b.kind === 'lamp') lamp(m)
   if (b.kind === 'cycle') bicycle(m, 0, 0)
   if (b.kind === 'fruit') {
-    produce(m, -0.62, 0, 0, 0xf9ab2f)
-    produce(m, 0.62, 0, 0, 0xb4c944)
+    const y = b.variant ? 0.66 : 0
+    if (b.variant) {
+      m.place('bevel', 0x46867f, 0, 0.56, 0, 2.54, 0.23, 1.06)
+      for (const side of [-1, 1]) {
+        m.place('box', 0x7e5844, 1.46, 0.56, side * 0.34, 0.84, 0.11, 0.11)
+        for (const end of [-1, 1]) {
+          m.place(
+            'spoke',
+            0x405356,
+            end * 0.76,
+            0.37,
+            side * 0.49,
+            0.75,
+            0.75,
+            1.72,
+          )
+          m.place(
+            'tube',
+            0xc38754,
+            end * 0.76,
+            0.37,
+            side * 0.49,
+            0.67,
+            0.092,
+            0.67,
+            Math.PI / 2,
+          )
+        }
+      }
+    }
+    produce(m, -0.62, y, 0, 0xf9ab2f)
+    produce(m, 0.62, y, 0, 0xb4c944)
   }
   if (b.kind === 'flowers') {
     pot(m, -0.82, 0, 0, 0xed7463, 0.87)
