@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { drinkDisplays } from './drink-display'
 
 // 小さな表示を一枚のシートにまとめる。縦長の柱札は、横長の表示を回して描く。
 export function lettering(scene: T.Scene) {
@@ -94,10 +95,6 @@ export function lettering(scene: T.Scene) {
         30,
         450,
       )
-    } else if (id === 'water') {
-      rect(0, 0, w, h, '#2d5e68')
-      type('冷たい飲みもの', 256, 49, 52, 445)
-      type('C O L D    D R I N K S', 256, 118, 27, 385, '#d2edef')
     } else if (id === 'ticket') {
       rect(0, 0, w, h, '#bed5d5')
       rect(0, 0, w, 31, '#185852')
@@ -211,6 +208,6 @@ export function lettering(scene: T.Scene) {
     map.colorSpace = T.SRGBColorSpace
     scene.add(new T.Mesh(g, new T.MeshBasicMaterial({ map, color: 0xc6c5bd })))
   }
-  return { put, finish }
+  return { put: Object.assign(put, { drinks: drinkDisplays(scene) }), finish }
 }
 export type Label = ReturnType<typeof lettering>['put']

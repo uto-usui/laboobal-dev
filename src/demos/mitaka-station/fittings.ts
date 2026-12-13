@@ -92,29 +92,7 @@ export function fittings(box: Box, label: Label) {
         fireCabinet(box, label, x, y, z)
         break
       case 'drinks':
-        for (const s of [-1, 1]) {
-          label(
-            'water',
-            0,
-            x - 0.169,
-            y + 0.762,
-            z + s * 0.41,
-            0.646,
-            0.18,
-            s > 0 ? 0 : 2,
-          )
-          box(x - 0.418, y + 0.587, z + s * 0.404, 0.193, 0.038, 0.021, dark)
-          box(
-            x + 0.395,
-            y + 0.623,
-            z + s * 0.412,
-            0.132,
-            0.032,
-            0.041,
-            0x758284,
-          )
-          box(x + 0.46, y + 0.62, z + s * 0.439, 0.06, 0.074, 0.02, steel)
-        }
+        label.drinks(b)
         break
       case 'column':
         for (const s of [-1, 1]) {
