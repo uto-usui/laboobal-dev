@@ -9,6 +9,7 @@ VARIANTS = {
     "denim": {"slot": "bottom"},
     "tapered": {"slot": "bottom"},
     "skirt": {"slot": "bottom"},
+    "skirt-sheer": {"slot": "bottom"},
     "sneakers": {"slot": "shoes"},
     "loafers": {"slot": "shoes"},
     "pumps": {"slot": "shoes"},
@@ -16,6 +17,7 @@ VARIANTS = {
 
 SIDES = (("l", 1), ("r", -1))
 HOSE = (0.054, 0.047, 0.048)
+SHEER = (0.58, 0.36, 0.258)
 
 
 def bell(x):
@@ -68,7 +70,8 @@ def leg_weight(side, y, x):
     }
 
 
-def stockings(arm, skirt, inset=False):
+def stockings(arm, skirt, inset=False, sheer=False):
+    tone = np.array(SHEER if sheer else HOSE)
     hose = Surface()
     # くるぶし、アキレス腱、ふくらはぎをそれぞれ別の高さで絞る。
     shin = sections(
@@ -99,14 +102,26 @@ def stockings(arm, skirt, inset=False):
             x = sign * (
                 cx + (rx + 0.003 * bell((y - 0.079 + 0.007 * sin(a)) / 0.012)) * sin(a)
             )
+            if sheer:
+                # 靴の縁に沿う範囲だけ、くるぶしの下を内側に絞る。
+                x -= sign * 0.00165 * sin(a) * ease((0.099 - y) / 0.024)
             z = cz + rz * cos(a) + 0.004 * bell((y - 0.49) / 0.03) * max(0, cos(a)) ** 5
             shade = (1 - 0.4 * v**8) * (0.90 + 0.12 * cos(a) ** 2)
-            hose.add((x, y, z), leg_weight(side, y, x), (u, v), np.array(HOSE) * shade)
+            if sheer:
+                # 膝頭とくるぶしの赤みは薄手のストッキング越しにも少し残る。
+                warmth = bell((y - 0.492) / 0.037) * max(0, cos(a)) + 0.45 * bell(
+                    (y - 0.078) / 0.025
+                )
+                shade *= 1 - 0.095 * bell((y - 0.094) / 0.032)
+                tint = tone * (1 + np.array((0.049, -0.067, -0.065)) * warmth)
+            else:
+                tint = tone
+            hose.add((x, y, z), leg_weight(side, y, x), (u, v), tint * shade)
 
         hose.grid(40, 72 if skirt else 20, at, sign < 0)
     hose.build(
         "Ankles" if inset else "Stockings",
-        material("Hosiery", (1, 1, 1), 0.74, vertex=True),
+        material("Hosiery", (1, 1, 1), 0.62 if sheer else 0.74, vertex=True),
         arm,
     )
 
@@ -202,6 +217,7 @@ def trousers(arm, denim):
                 * (1 - front)
                 * 0.5
             )
+            knee_folds = ridges
             ridges += 0.0015 * cos(6 * a + 11 * y + sign) * ease((0.79 - y) / 0.11)
             if denim:
                 stack = y - 0.16 - 0.031 * sin(2 * a + sign * 0.31)
@@ -210,18 +226,24 @@ def trousers(arm, denim):
                     * bell(stack / 0.074)
                     * ease((y - hem) / 0.032)
                 )
-                ridges += (
+                whiskers = (
                     0.00325
                     * cos(128 * (y - 0.032 * out) + sign + sin(3 * a))
                     * bell((y - 0.762) / 0.067)
                     * max(0, front)
                 )
+                ridges += whiskers
             else:
                 ridges *= 0.58
                 ridges += 0.0038 * bell(out / 0.12) * ease((0.87 - y) / 0.1)
                 ridges += 0.0031 * sin(10 * a + 0.5) * bell((y - 0.799) / 0.11)
-            seam = bell((u - 0.5) / 0.009)
-            r = ridges + 0.0018 * seam + 0.0019 * bell((y - hem - 0.012) / 0.004)
+            # 脇は身頃の面で縫い代の厚みを出し、膝の補正もしわと一緒に効かせる。
+            seam = bell((u - 0.5) / 0.011)
+            r = (
+                ridges
+                + (0.001 if denim else 0.00048) * seam
+                + 0.0019 * bell((y - hem - 0.012) / 0.004)
+            )
             # 内股から一周し、開いた股上の端を前後の中心で合わせる。
             seat = ease((y - 0.785) / 0.084)
             hip_angle = pi * u - 0.19 * sin(a)
@@ -242,7 +264,7 @@ def trousers(arm, denim):
             shade = (
                 1
                 + 0.23 * min(0, ridges / 0.008)
-                - 0.17 * seam
+                - 0.025 * seam
                 - 0.32 * bell((y - 0.949) / 0.013)
             )
             shade -= 0.28 * ease((0.036 - x) / 0.036) * bell((y - 0.765) / 0.08)
@@ -253,6 +275,15 @@ def trousers(arm, denim):
                     9 * a + 21 * y + sign
                 )
                 shade += 0.052 * sin(23 * a + sin(y * 140) + sign) * cos(y * 77 + 5 * a)
+                # 摩擦で白くなるのは折り目の山。脇は縫い縮みで擦れる位置が少しずつ変わる。
+                wear = (
+                    0.21
+                    * seam
+                    * (0.65 + 0.23 * sin(165 * y + sign) + 0.12 * cos(259 * y))
+                )
+                wear += 0.34 * max(0, whiskers / 0.00325) ** 1.6
+                wear += 0.31 * rear * max(0, knee_folds / 0.009) ** 1.5
+                shade += wear * np.array((1.9, 1.25, 0.90))
             return (sign * x, y, z), shade
 
         def panel(u, v, side=side):
@@ -275,7 +306,7 @@ def trousers(arm, denim):
 
             trim.grid(3, 48, thread, sign < 0)
 
-        # 斜めの前ポケット、外脇の縫い代、後ろの貼りポケットと片玉縁。
+        # 斜めの前ポケット、後ろの貼りポケットと片玉縁。
         strip(
             lambda u, v: (
                 0.48 - 0.24 * v,
@@ -284,15 +315,7 @@ def trousers(arm, denim):
             0.012,
             color * 0.51,
         )
-        strip(lambda u, v: (0.5, hem + (0.945 - hem) * v), 0.006, color * 0.63)
         if denim:
-            ochre = np.array((0.34, 0.185, 0.073))
-            for offset in (-0.007, 0.007):
-                strip(
-                    lambda u, v, offset=offset: (0.5 + offset, hem + (0.923 - hem) * v),
-                    0.002,
-                    ochre,
-                )
 
             def pocket(u, v, side=side):
                 center = 0.745
@@ -312,7 +335,7 @@ def trousers(arm, denim):
                 strip(
                     lambda u, v: (0.033 * ease(v / 0.29), 0.818 + 0.136 * v),
                     0.005,
-                    ochre,
+                    color * 1.15,
                 )
         else:
             strip(
@@ -348,7 +371,7 @@ def trousers(arm, denim):
     stockings(arm, False)
 
 
-def skirt(arm):
+def skirt(arm, sheer):
     cloth = Surface()
     color = np.array((0.063, 0.084, 0.109))
 
@@ -394,14 +417,20 @@ def skirt(arm):
         arm,
     )
     waist(arm, color, None)
-    stockings(arm, True)
+    stockings(arm, True, sheer=sheer)
+    if sheer:
+        # 靴は独立に選ぶので、履き口に見える明るい甲だけをスカート側に含める。
+        footwear(arm, "pumps", instep_only=True)
 
 
-def footwear(arm, key):
+def footwear(arm, key, instep_only=False):
     runner = key == "sneakers"
     pump = key == "pumps"
     end = 0.204 if runner else 0.197
     upper, outsole, details, instep = Surface(), Surface(), Surface(), Surface()
+    # 既存の革靴と曲げ方が違うので、甲の先はつま先の骨で曲がり始める手前に収める。
+    opening_length = 0.137
+    instep_color = np.array(SHEER) * 0.79 if instep_only else np.array(HOSE)
     leather = np.array(
         (0.58, 0.56, 0.51)
         if runner
@@ -433,6 +462,8 @@ def footwear(arm, key):
         width, offset, high = last(z)
         if pump:
             width *= 0.91 - 0.18 * ease((z - 0.129) / 0.065)
+            # パンプスの履き口は他の靴の甲より低くし、閉じた靴の内側にストッキングを収める。
+            high -= 0.003 * ease((z + 0.064) / 0.023) * ease((0.122 - z) / 0.03)
         rocker = (0.011 if runner else 0.006) * ease((z - 0.139) / (end - 0.139))
         arch = ease((0.101 - z) / 0.108)
         base = rocker + (
@@ -460,6 +491,23 @@ def footwear(arm, key):
             y = base - 0.001 + (crown - base + 0.001) * d + lift * d
             shade = 0.86 + 0.14 * d - 0.17 * bell((z - 0.005) / 0.054) * d
             add(mesh, x, y, z, color * shade)
+
+        if pump:
+            # 履き口の縁より低く、濃いタイツの面より 0.5 mm 外側に置く。
+            def opening(u, v):
+                t = (2 * u - 1) * 0.71
+                z = -0.053 + opening_length * sqrt(max(0, 1 - (t / 0.72) ** 2)) * v
+                vamp(
+                    instep,
+                    t,
+                    z,
+                    0.0012 if instep_only else 0.0007,
+                    instep_color,
+                )
+
+            instep.grid(44, 44, opening, sign > 0)
+            if instep_only:
+                continue
 
         def along(v):
             return -0.064 + (end + 0.064) * (0.5 - 0.5 * cos(pi * v))
@@ -529,15 +577,7 @@ def footwear(arm, key):
                     face = (center, center + k + 1, center + k)
                     outsole.f.append(face if sign > 0 else face[::-1])
 
-        # 履き口や靴ひもは甲と同じ靴型から採り、曲げても離れないようにする。
-        if pump:
-
-            def opening(u, v):
-                t = (2 * u - 1) * 0.71
-                z = -0.053 + 0.154 * sqrt(max(0, 1 - (t / 0.72) ** 2)) * v
-                vamp(instep, t, z, 0.0007, np.array(HOSE))
-
-            instep.grid(44, 44, opening, sign > 0)
+        # 靴ひもや帯は甲と同じ靴型から採り、曲げても離れないようにする。
         if runner:
 
             def tongue(u, v):
@@ -600,7 +640,7 @@ def footwear(arm, key):
                 if pump:
                     a = pi * 0.5 * u
                     t = 0.71 * sin(a)
-                    z = -0.052 + 0.154 * cos(a)
+                    z = -0.052 + opening_length * cos(a)
                 else:
                     a = pi * 0.5 * ease((u - 0.49) / 0.51)
                     t = 0.55 * cos(a)
@@ -618,6 +658,11 @@ def footwear(arm, key):
                 )
 
             details.grid(46, 6, piping, sign < 0)
+    if instep_only:
+        instep.build(
+            "StockingInstep", material("SheerInstep", (1, 1, 1), 0.62, vertex=True), arm
+        )
+        return
     upper.build(
         "Uppers",
         material(
@@ -647,7 +692,7 @@ def build(ctx, key):
     slot = VARIANTS[key]["slot"]
     if slot == "shoes":
         footwear(ctx.arm, key)
-    elif key == "skirt":
-        skirt(ctx.arm)
+    elif key in ("skirt", "skirt-sheer"):
+        skirt(ctx.arm, key == "skirt-sheer")
     else:
         trousers(ctx.arm, key == "denim")
