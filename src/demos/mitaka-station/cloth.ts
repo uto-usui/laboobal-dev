@@ -1,7 +1,6 @@
 import * as T from 'three'
 import { sunUniforms } from './render'
 import { surface } from './surface'
-import { height } from './layout'
 import facesUrl from './people/faces.webp?url'
 import { kinds } from './people/model'
 
@@ -33,11 +32,8 @@ const dress = /* glsl */ `
     visibility=instanceOpacity;
   #endif
   #ifdef USE_INSTANCING
-    // 各関節を回しても、行列の各行の長さは共通の身長・幅のまま。
-    // crowd.ts の身長 (17i mod 21)、幅 (11i mod 17) から乗客番号を復元する。
-    mat3 rows=transpose(mat3(instanceMatrix));
-    float h=length(rows[1]),w=length(rows[0]);
-    float id=mod(68.*round((h-.9)/.009)+252.*round((w-.8)/.021),357.);
+    float id=instanceProfile.x, h=instanceProfile.y;
+    vec2 size=instanceProfile.zw;
     float style=mod(floor(id*.47)+id*3.,5.);
     bool skirt=mod(id,4.)==1.;
     bool longCut=skirt||mod(id,6.)==0.;
@@ -59,81 +55,93 @@ const dress = /* glsl */ `
     vColor.rgb=mix(color,vColor.rgb,detail.z);
     if((kind==k_skin&&position.y>-.2)||kind==k_glasses||kind==k_face||kind==k_hair||kind==k_longHair){
       // 体格の差を頭の幅にそのまま掛けると頭だけが太る。
-      transformed.xz*=mix(1.,h/w,.82)*(longCut?.957:1.);
+      transformed.xz*=mix(vec2(1.),vec2(.56+.44*h)/size,.94)*(longCut?.957:1.);
     }
     if(kind==k_skin||kind==k_face) vColor.rgb=mix(vColor.rgb,vec3(.67,.36,.24),.38*(1.-smoothstep(.16,.18,position.y)));
     if(kind==k_hair||kind==k_longHair){
-      if(longCut&&mod(id,5.)==4.)vColor.rgb*=.24;
-      if(portrait==2.) vColor.rgb=mix(vColor.rgb,vec3(.39,.36,.33),.18+.56*smoothstep(.051,.096,abs(position.x)));
+      if(portrait==2.) vColor.rgb=mix(vColor.rgb,vec3(.22,.205,.195),.14+.37*smoothstep(.046,.09,abs(position.x)));
       if(kind==k_longHair){
-        if(mod(id,3.)==0.)transformed.x*=.38+.62*smoothstep(.01,.115,position.y);
-        else if(mod(id,3.)==1.)transformed.y=max(position.y,position.y*.44+.017);
+        // 毛先だけを内側に巻いたボブと肩まで伸びた髪。
+        float tip=clamp((.125-position.y)/.225,0.,1.);
+        if(mod(id,3.)!=2.){
+          transformed.y+=.093*tip;
+          transformed.z+=.029*tip*tip;
+          transformed.x*=1.+.056*sin(tip*3.14);
+        }
       }else{
-
-        float fringe=smoothstep(.04,.102,position.z)*(1.-smoothstep(.13,.179,position.y));
-        transformed.y+=fringe*(cut==0.?.033:cut==1.?-.021:.002);
-        if(cut==3.) transformed.y+=fringe*position.x*.48;
-        if(cut==4.) {
-          transformed.x-=.009*smoothstep(.14,.215,position.y);
-          transformed.y+=.012*smoothstep(.14,.215,position.y);
-          transformed.y-=fringe*(position.x*.43-.013);
+        float fringe=smoothstep(.023,.09,position.z)*(1.-smoothstep(.145,.211,position.y));
+        float crown=smoothstep(.135,.24,position.y);
+        float nape=(1.-smoothstep(.04,.13,position.y))*(1.-smoothstep(-.08,0.,position.z));
+        float side=smoothstep(.04,.084,abs(position.x));
+        if(!longCut && (cut==0.||cut==3.||(portrait==2.&&cut!=5.))){
+          // 短い刈り上げは耳を出し、前髪を額から持ち上げる。
+          transformed.y+=fringe*(.022+.32*position.x)+.017*nape+.008*side;
+          transformed.xz*=1.-.03*side;
+          transformed.z-=.004*fringe;
+          transformed.y-=.002*crown;
+          if(cut==0.||cut==3.)transformed.y+=.009*fringe;
+          transformed.x+=.005*crown;
+        }else if(cut==1.||cut==4.){
+          // まっすぐ下ろす前髪。
+          transformed.y+=fringe*(-.013+.46*position.x)+.003*crown;
+          transformed.x+=.006*crown;
+          transformed.xz*=1.035;
+        }else if(cut==2.||cut==5.){
+          // 長い側をこめかみへ流す。
+          transformed.y+=.006*crown-.009*nape+fringe*(.012-.08*position.x);
+          transformed.x-=.006*crown;
+          transformed.x+=fringe*.005;
         }
-        if(cut==5.){
-          transformed.y+=.028*smoothstep(.15,.21,position.y);
-          transformed.y+=fringe*(.033-.64*abs(position.x));
+        if(longCut) {
+          float middle=1.-smoothstep(0.,.048,abs(position.x));
+          if(cut==0.||cut==3.)transformed.y+=fringe*(.026*middle-.009);
+          else transformed.y-=fringe*.002;
+          // つむじ側の毛を耳の後ろで下へ流し、長い毛束の根元を覆う。
+          float back=1.-smoothstep(.002,.047,position.z);
+          float overlap=back*(1.-smoothstep(.055,.208,position.y));
+          transformed.y-=.046*overlap;
+          vColor.rgb*=1.+.38*overlap;
+          transformed.xz*=1.-.08*back*(1.-smoothstep(.062,.125,position.y));
         }
-        if(cut==0.){
-          transformed.y+=.032*(1.-smoothstep(.09,.157,position.y))*(1.-fringe);
-          transformed.xz*=.982;
-        }
-        if(cut==1.)transformed.y-=.027*(1.-smoothstep(.06,.142,position.y))*(1.-fringe);
-        if(cut==2.)transformed.xz*=1.06;
       }
     }
     if(kind==k_thigh){
       // 太ももを振った時にコートやスカートを突き抜けないよう、裾の内側で脚の奥行きを抑える。
       float tuck=smoothstep(skirt?-.37:style==0.?-.31:-.2,-.055,position.y);
-      float sn=-rows[1].z/h;
-      float cs=rows[1].y/h;
+      float sn=-instanceMatrix[2].y/h;
+      float cs=instanceMatrix[1].y/h;
       transformed.z-=tuck*(position.y*sn+position.z*cs)*.66;
       transformed.x*=1.-tuck*.18;
       if(skirt)transformed.xz*=.84;
     }
-    // 足裏の浮きを取り、膝から足首まで補正量をなだらかに増やす。
-    if(kind==k_shoe||kind==k_lace||kind==k_pants){
-      float shin=kind==k_pants?1.:0.;
-      float ankle=instanceMatrix[3].y-.41*rows[1].y*shin;
-      float level=ankle > ${height.toFixed(1)}*.5 ? ${height.toFixed(1)} : 0.;
-      float gap=(ankle-level)/h-.078;
-      float weight=mix(1.,smoothstep(.02,.4,-position.y),shin);
-      // 最初と最後の踏面は平地から約8cm離れているので、そこまで引き戻さない。
-      float drop=clamp(gap,-.034,.061)*(1.-smoothstep(.052,.075,abs(gap)));
-      transformed-=weight*drop*rows[1]/h;
-      if(suit)vColor.rgb*=kind==k_shoe?.21:.72;
-    }
+    if(suit&&(kind==k_shoe||kind==k_lace||kind==k_pants))vColor.rgb*=kind==k_shoe?.21:.72;
     if(kind==k_sleeve){
       // 片腕ずつ上腕、前腕の順。肘から先だけを絞り、袖口を手首に合わせる。
       bool lower=gl_InstanceID%2==1;
       float side=(gl_InstanceID%4<2)?-1.:1.;
       if(lower){
-        transformed.xz*=.97-.2*smoothstep(.08,.28,-position.y);
+        transformed.xz*=.9-.15*smoothstep(.08,.28,-position.y);
         transformed.y=max(position.y,-.284);
       }else{
         transformed.xz*=.9;
-        transformed.x-=side*.029*smoothstep(-.04,.06,position.y);
-        transformed.y-=.014*smoothstep(.0,.06,position.y);
+        transformed.x-=side*.025*smoothstep(-.04,.06,position.y);
+        transformed.y-=.004*smoothstep(.0,.06,position.y);
       }
     }
     if(kind==k_skin&&position.y<-.2&&gl_InstanceID%2==0)transformed.x+=.031*smoothstep(.31,.4,-position.y);
-    if(kind==k_coat||kind==k_placket||kind==k_sleeve||kind==k_lapel){
-      if(suit){
+    if(kind==k_coat||kind==k_placket||kind==k_sleeve||kind==k_lapel||kind==k_button){
+      if(suit&&kind!=k_button){
         vColor.rgb=mix(vColor.rgb,style==2.?vec3(.021,.026,.033):vec3(.013,.023,.049),.76);
         if(kind==k_lapel)vColor.rgb*=1.42;
       }
       if(kind!=k_sleeve){
         float hem=1.-smoothstep(-.11,.11,position.y);
         transformed.y+=hem*(style==0.?-.118:hood?.048:0.);
-        transformed.z*=1.+(style==0.?.63:.21)*hem;
+        transformed.z*=1.+(style==0.?.40:.13)*hem;
+        float waist=1.-smoothstep(.025,.175,abs(position.y-.16));
+        float fullness=clamp(size.y-size.x,-.19,.24);
+        transformed.x*=1.+waist*(.55*fullness-(longCut?.035:0.));
+        transformed.z+=waist*.092*fullness;
         transformed.x*=1.+.06*hem;
       }
       if(nylon){
@@ -156,6 +164,14 @@ const dress = /* glsl */ `
       vColor.rgb=mix(vColor.rgb,vec3(.024,.028,.04),.78);
     }
     if(kind==k_tie&&style==2.)vColor.rgb=vec3(.018,.039,.071);
+  #else
+    if(kind==k_thigh){
+      // 主人公は股関節が大きく曲がっても、太ももの上部を上着の中に残す。
+      float tuck=smoothstep(-.26,-.112,position.y);
+      float bend=atan(modelMatrix[2].y,modelMatrix[1].y)*tuck;
+      float sn=sin(bend),cs=cos(bend);
+      transformed.yz=mat2(cs,sn,-sn,cs)*position.yz;
+    }
   #endif
   localPoint=position;
   fabric=vec4(kind,rough,portrait,look);
@@ -215,13 +231,17 @@ const texture = /* glsl */ `
     diffuseColor.rgb*=1.+grain*.16+mottle*.21;
     relief=.09;
   }else if(kind==k_hair||kind==k_longHair){
-    float flow=coord.x+.016*sin(11.*coord.x+5.*coord.y);
-    vec4 fibers=texture2D(weave,vec2(flow*.62,coord.y*.012));
-    float glint=exp(-abs(coord.y-.51-.08*sin(3.*coord.x))*9.);
-    diffuseColor.rgb*=(1.04+.81*glint)*(1.+1.12*(fibers.b-.5)+.32*mottle);
-    rough+=.10*(fibers.b-.5)-.04*glint;
+    // 同じ束の中では反射がつながり、束が変わると少しずつずれる。
+    float flow=coord.x+.003*sin(31.*coord.x+3.*coord.y);
+    vec4 fibers=texture2D(weave,vec2(flow*2.,coord.y*.009));
+    float band=coord.y-.49-.085*sin(19.*flow)-.025*(fibers.a-.5);
+    float glint=exp(-band*band*65.);
+    diffuseColor.rgb*=(.92+.78*glint)*(1.+1.15*(fibers.b-.5)+.47*(fibers.a-.5));
+    rough+=.15*(fibers.b-.5)-.075*glint;
     fine=fibers;
-    relief=.16;
+    grain=fibers.b-.5;
+    mottle=fibers.a-.5;
+    relief=.24;
   }else{
     float ridges=sin(78.*q.y+2.3*sin(18.*q.x+q.y*9.)+cloud.a*3.);
     diffuseColor.rgb*=1.+grain*.87+mottle*.46+ridges*.063;
@@ -258,7 +278,7 @@ export function clothing() {
     program.uniforms.portraits = { value: faces }
     program.vertexShader =
       varyings +
-      'attribute vec3 detail;\n#ifdef FADING\nattribute float instanceOpacity;\n#endif\n' +
+      'attribute vec3 detail;\n#ifdef USE_INSTANCING\nattribute vec4 instanceProfile;\n#endif\n#ifdef FADING\nattribute float instanceOpacity;\n#endif\n' +
       program.vertexShader.replace('#include <begin_vertex>', dress).replace(
         '#include <project_vertex>',
         `

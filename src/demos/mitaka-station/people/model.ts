@@ -98,7 +98,8 @@ export class Model {
           )
         if (i > 0 && i < segments - 1) {
           // 生え際は水平でないため、底をふさぐと額を横切る面ができる。
-          if (!j && this.kind !== 'hair') this.indices.push(start, k + 1, k)
+          if (!j && this.kind !== 'hair' && this.kind !== 'longHair')
+            this.indices.push(start, k + 1, k)
           if (j === last) this.indices.push(k - i, k, k + 1)
         }
       }
@@ -154,7 +155,7 @@ export class Model {
     this.loft(
       color,
       rows,
-      torso ? 0.84 : 0.93,
+      torso ? 0.94 : 0.93,
       hero ? (torso ? 48 : 28) : torso ? 20 : 12,
       (p, a) => {
         const y = p.y
@@ -166,12 +167,48 @@ export class Model {
         const diagonal = Math.sin(y * 85 + bias) * Math.sin(y * 26 + 3 * a) ** 2
         const crease = Math.sin(7 * a + 5 * y) + 0.5 * Math.sin(12 * a - 7 * y)
         const volume =
-          (torso ? 0.004 : 0.002) * crease + 0.006 * diagonal * (0.24 + tension)
+          (torso ? 0.003 : 0.002) * crease + 0.006 * diagonal * (0.24 + tension)
         p.x += Math.sin(a) * volume
         p.z += Math.cos(a) * volume
-        p.shade *= 1 + volume * 20 - 0.18 * Math.abs(Math.sin(a)) ** 12
+        if (torso) {
+          // 腕の下は暗く、肩甲骨の上は布が左右に張る。
+          const side = Math.abs(Math.sin(a))
+          p.shade *=
+            1 - 0.31 * side ** 5 * Math.exp(-(((y - 0.32) / 0.17) ** 2))
+          p.z +=
+            Math.cos(a) *
+            0.012 *
+            Math.sin(2 * a) ** 2 *
+            Math.exp(-(((y - 0.334) / 0.085) ** 2))
+        }
+        p.shade *= 1 + volume * 17 - 0.18 * Math.abs(Math.sin(a)) ** 12
       },
     )
+  }
+
+  // 上着を絞ったときに、前立てやポケットだけが宙に浮かないよう一緒に動かす。
+  fitJacket() {
+    for (let i = 0; i < this.positions.length; i += 3) {
+      const x = this.positions[i],
+        y = this.positions[i + 1],
+        z = this.positions[i + 2]
+      const waist = Math.exp(-(((y - 0.158) / 0.104) ** 2))
+      const shoulder = T.MathUtils.smoothstep(y, 0.35, 0.51)
+      const chest = Math.exp(-(((y - 0.325) / 0.09) ** 2))
+      const side = T.MathUtils.smoothstep(Math.abs(x), 0.045, 0.19)
+      this.positions[i] *=
+        0.94 -
+        0.035 * waist -
+        0.043 * chest +
+        0.065 * (1 - T.MathUtils.smoothstep(y, -0.03, 0.095))
+      // みぞおちから腰にかけて背中を反らし、肩先は胸よりも薄く、低くする。
+      this.positions[i + 1] -= 0.015 * shoulder * side
+      this.positions[i + 2] =
+        z * (0.86 - 0.055 * waist - 0.17 * side * shoulder) +
+        0.017 * waist -
+        0.014 * shoulder +
+        0.009 * chest * (1 - side)
+    }
   }
 
   finish(geometry: T.BufferGeometry) {
