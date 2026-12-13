@@ -17,7 +17,7 @@ import {
   ramps,
   run,
 } from '../src/demos/mitaka-station/layout'
-import { move, type Walker } from '../src/demos/mitaka-station/movement'
+import { move, passBy, type Walker } from '../src/demos/mitaka-station/movement'
 
 test('mitaka-station の改札の手前で止まり、改札沿いには歩ける', () => {
   const west = { x: -23, y: height, z: -5 }
@@ -232,6 +232,35 @@ test('mitaka-station の降車客は階段を上がり、次の列車が停ま�
       expect(high).toBeGreaterThan(0)
       expect(Math.sign(first)).toBe(Math.sign(door))
       expect(Math.sign(last)).toBe(-Math.sign(door))
+    }
+  }
+})
+
+test('mitaka-station の1番線で降車客が階段へ曲がってもリュックに重ならない', () => {
+  const player = { x: 21.08, y: 0, z: 21.3 }
+  for (const i of [6, 7]) {
+    const route = ride(1, 19, boardingDoors(1)[i], 0, i)
+    for (const fps of [20, 60]) {
+      const p = {
+        x: 0,
+        y: 0,
+        z: 0,
+        speed: 0,
+        direction: 0,
+        phase: 0,
+        offsetX: 0,
+        offsetZ: 0,
+      }
+      let min = Infinity
+      for (let frame = 0; frame < 12 * fps; frame++) {
+        route(p, service(1, 24 + frame / fps))
+        passBy(p, player, 1 / fps)
+        min = Math.min(
+          min,
+          Math.hypot(p.x + p.offsetX - player.x, p.z + p.offsetZ - player.z),
+        )
+      }
+      expect(min).toBeGreaterThan(0.76)
     }
   }
 })

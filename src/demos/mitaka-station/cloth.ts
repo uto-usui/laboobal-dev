@@ -68,7 +68,8 @@ const dress = /* glsl */ `
         transformed.y+=fringe*(cut==0.?.033:cut==1.?-.021:.002);
         if(cut==3.) transformed.y+=fringe*position.x*.48;
         if(cut==4.) {
-          transformed.x-=.028*smoothstep(.14,.215,position.y);
+          transformed.x-=.009*smoothstep(.14,.215,position.y);
+          transformed.y+=.012*smoothstep(.14,.215,position.y);
           transformed.y-=fringe*(position.x*.43-.013);
         }
         if(cut==5.){
@@ -77,7 +78,7 @@ const dress = /* glsl */ `
         }
         if(cut==0.){
           transformed.y+=.032*(1.-smoothstep(.09,.157,position.y))*(1.-fringe);
-          transformed.xz*=.945;
+          transformed.xz*=.982;
         }
         if(cut==1.)transformed.y-=.027*(1.-smoothstep(.06,.142,position.y))*(1.-fringe);
         if(cut==2.)transformed.xz*=1.06;
@@ -156,15 +157,15 @@ const dress = /* glsl */ `
 
 // カメラから主人公を見た範囲だけを抜く。薄い部分でも前後の部品を描画順に依存させない。
 const sight = /* glsl */ `
-  #ifdef USE_INSTANCING
+  #ifdef PASSENGER
     vec3 ray=worldPoint-cameraPosition;
     vec3 target=walker+vec3(0.,.91,0.)-cameraPosition;
     float t=dot(ray.xz,target.xz)/max(.001,dot(target.xz,target.xz));
     vec3 delta=(ray-target*t)/max(.08,t);
     float radius=length(vec2(length(delta.xz),max(0.,abs(delta.y)-.59)));
-    float cover=(1.-smoothstep(.29,.66,radius))*(1.-smoothstep(.76,1.,t));
+    float cover=(1.-smoothstep(.245,.56,radius))*(1.-smoothstep(.76,1.,t));
     float noise=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
-    if(noise<max(cover*.93,1.-smoothstep(.16,.64,length(ray)))) discard;
+    if(noise<max(cover*.73,1.-smoothstep(.16,.64,length(ray)))) discard;
   #endif
 `
 

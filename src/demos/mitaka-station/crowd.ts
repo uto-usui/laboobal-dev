@@ -2,18 +2,15 @@ import * as T from 'three'
 import { clamp, damp, lerp } from '../../shared/math'
 import {
   along,
-  blocks,
   eastStair,
   halfWidth,
   height,
-  inside,
   islands,
-  nearestIsland,
   ramps,
   run,
   westStair,
 } from './layout'
-import type { Walker, Obstacle } from './movement'
+import { passBy, type Walker, type Obstacle } from './movement'
 import { boardingDoors, ride } from './exchange'
 import { service } from './traffic'
 import { clothing, walker } from './cloth'
@@ -30,7 +27,8 @@ interface Passenger {
   phase: number
   direction: number
   speed: number
-  offset?: number
+  offsetX?: number
+  offsetZ?: number
   phone: boolean
   stop?: { track: number; exchange: ReturnType<typeof ride> }
 }
@@ -213,6 +211,8 @@ function stairPose(
 function silhouettes(scene: T.Scene, capacity: number) {
   const temp = new T.Group()
   const cloth = clothing()
+  // Three.js が USE_INSTANCING を付けるのは頂点側だけ。画素側でも乗客と主人公を区別する。
+  cloth.defines = { ...cloth.defines, PASSENGER: 1 }
   const body = piece(temp, cloth, 0, 0, 0)
   body.loft(
     fabric,
@@ -528,48 +528,9 @@ export function crowd(scene: T.Scene, waiting: Obstacle[]) {
       if ((!lower && p.y < height - 1.8) || Math.abs(p.x - player.x) > 73)
         continue
       if (player.y === 0 && p.y === height) continue
-      let { x, z } = p
-      const dx = Math.cos(p.direction),
-        dz = -Math.sin(p.direction)
-      const distance = Math.hypot(player.x - x, player.z - z, player.y - p.y)
-      const edge = Math.abs(z - nearestIsland(z))
-      // 車内と扉では乗降の経路を守る。ホームに出たら、荷物の幅も含めて片側へよける。
-      const free = p.y > 0 || edge < halfWidth - 0.46
-      let target = 0
-      if (free && p.speed && distance < 1.9 && (p.y !== height || x > -26)) {
-        const side = (x - player.x) * dx + (z - player.z) * dz
-        const sign =
-          Math.abs(p.offset ?? 0) > 0.13
-            ? Math.sign(p.offset!)
-            : side >= 0
-              ? 1
-              : -1
-        const approach = clamp((1.9 - distance) / 1.13, 0, 1)
-        const offset = sign * clamp(0.9 - side * sign, 0, 1.04) * approach
-        const nx = x + dx * offset,
-          nz = z + dz * offset
-        const ramp = ramps.find(
-          (r) =>
-            Math.abs(z - r.z) < r.width / 2 &&
-            Math.abs(x - (r.top + (r.sign * run) / 2)) < run / 2,
-        )
-        if (
-          (p.y === height ||
-            p.y === 0 ||
-            (ramp && Math.abs(nz - ramp.z) < 1.6)) &&
-          (p.y !== 0 || Math.abs(nz - nearestIsland(z)) < halfWidth - 0.45) &&
-          !blocks.some(
-            (b) =>
-              inside(b, nx, nz, 0.35) &&
-              b.bottom <= p.y &&
-              b.bottom + b.h > p.y,
-          )
-        )
-          target = offset
-      }
-      p.offset = free && dt ? damp(p.offset ?? 0, target, 12, dt) : target
-      x += dx * p.offset
-      z += dz * p.offset
+      passBy(p, player, dt)
+      const x = p.x + (p.offsetX ?? 0),
+        z = p.z + (p.offsetZ ?? 0)
       shapes.draw(p, i, time, x, z)
     }
     shapes.finish()

@@ -1,3 +1,4 @@
+import { clamp, damp } from '../../shared/math'
 import {
   along,
   blocks,
@@ -106,4 +107,57 @@ export function move(
     if (sx) step(p, p.x + sx, p.z)
     if (sz) step(p, p.x, p.z + sz)
   }
+}
+
+interface Passer extends Obstacle {
+  direction: number
+  speed: number
+  offsetX?: number
+  offsetZ?: number
+}
+
+// 乗り降りの時刻と歩く経路を保つため、よける分だけを別に持つ。
+// 曲がり角で前の進行方向の「右」が主人公の側を向いても、横移動を一緒に回さない。
+export function passBy(p: Passer, player: Walker, dt: number) {
+  const { x, y, z } = p
+  const center = nearestIsland(z)
+  const free = y > 0 || Math.abs(z - center) < halfWidth - 0.46
+  const distance = Math.hypot(player.x - x, player.z - z, player.y - y)
+  const oldX = p.offsetX ?? 0,
+    oldZ = p.offsetZ ?? 0
+  let targetX = 0,
+    targetZ = 0
+  if (free && p.speed && distance < 1.9 && (y !== height || x > -26)) {
+    const dx = Math.cos(p.direction),
+      dz = -Math.sin(p.direction)
+    const side = (x - player.x) * dx + (z - player.z) * dz
+    const previous = oldX * dx + oldZ * dz
+    const sign =
+      Math.sign(Math.abs(side) < 0.13 && previous ? previous : side) || 1
+    const approach = clamp((1.9 - distance) / 1.13, 0, 1)
+    const offset = sign * clamp(0.9 - side * sign, 0, 1.04) * approach
+    const nx = x + dx * offset,
+      nz = z + dz * offset
+    const clear =
+      y === height ||
+      (y === 0
+        ? Math.abs(nz - center) < halfWidth - 0.45
+        : ramps.some(
+            (r) =>
+              Math.abs(nz - r.z) < r.width / 2 - 0.4 &&
+              along(r, nx) >= 0 &&
+              along(r, nx) <= run,
+          ))
+    if (
+      clear &&
+      !blocks.some(
+        (b) => b.bottom <= y && b.bottom + b.h > y && inside(b, nx, nz, 0.35),
+      )
+    ) {
+      targetX = dx * offset
+      targetZ = dz * offset
+    }
+  }
+  p.offsetX = free && dt ? damp(oldX, targetX, 12, dt) : targetX
+  p.offsetZ = free && dt ? damp(oldZ, targetZ, 12, dt) : targetZ
 }
