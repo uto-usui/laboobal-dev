@@ -171,10 +171,15 @@ export function architecture() {
         if(hall){
           float y=p.y-6.;
           float strip=lane(p.z-2.5,5.);
-          float light=soft(strip,1.6)+soft(lane(p.z+.58,5.),1.2)*soft(lane(p.x,5.),2.2);
+          float pool=soft(lane(p.z+.58,5.),1.35)*soft(lane(p.x-2.,5.),1.94);
+          float light=.55*soft(strip,.92)+1.6*pool;
+          float atrium=(1.-smoothstep(4.61,5.85,abs(p.z+5.)))*(1.-smoothstep(13.5,15.,abs(p.x+7.)));
+          float spots=soft(lane(p.x,7.),2.06)*soft(lane(p.z-2.5,5.),1.86);
+          light=mix(light,.22+spots*1.45,atrium);
           float shop=soft(p.x-7.3,3.4)*soft(abs(p.z)-10.5,5.5);
           float a=clamp(y*.8,0.,1.);
-          vec3 fill=cool*(.29+.17*n.y+.12*n.z)+ivory*(.16+.25*light+.14*a);
+          vec3 fill=cool*(.19+.085*n.y+.102*n.z)+ivory*(.072+.43*light+.125*a);
+          fill+=cool*atrium*.14+ivory*.18*soft(p.x+27.,1.92);
           fill+=warm*shop*(.45+.9*a);
           color=tint*fill;
           if(y>4.36 && n.y<-.8)color*=.82+.18*smoothstep(.002,.008,lane(p.z,.105));
@@ -195,12 +200,12 @@ export function architecture() {
             float gloss=(.021+edge*.13)*(1.-smoothstep(21.,38.,abs(hit.x)))*(1.-smoothstep(22.,30.,abs(hit.y)));
             float central=(1.-smoothstep(4.6,5.3,abs(hit.y+5.)))*(1.-smoothstep(13.5,14.5,abs(hit.x+7.)));
             gloss*=1.-central*.91;
-            color*=.64*tile*(.97+.045*scratch);
+            color*=.79*tile*(.97+.045*scratch);
             color+=cool*central*soft(lane(hit.y,5.),1.2)*.09;
             color+=ivory*(wash+panel)*gloss+cool*edge*.1;
             color+=warm*soft(abs(hit.y+5.)-2.5,.9)*central*.044;
             color*=1.-.24*smoothstep(1.,18.,dist);
-            color+=warm*(.35+.1*sin(p.z*4.))*shop;
+            color+=warm*(.21+.13*sin(p.z*4.))*shop;
             vec2 uv=gl_FragCoord.xy/viewport;
             uv.y=1.-uv.y;
             float blur=.96+roughness*4.9;
@@ -230,21 +235,25 @@ export function architecture() {
           vec3 sun=normalize(vec3(-1.,.17,.14));
           float side=max(0.,dot(n,sun));
           float sunward=max(0.,dot(-view,sun));
-          float roof=1.-smoothstep(30.,40.,abs(p.x));
+          float roof=1.-smoothstep(25.,38.,abs(p.x));
           float outside=smoothstep(26.,31.,abs(p.z));
-          vec3 light=cool*(.29+.26*n.y+sky*.38+.13*n.z)+ivory*(.14+.18*soft(across-3.25,1.3));
-          light*=.69+.25*sky;
-          light+=warm*(side*4.6+.16)*sunlit;
+          float lamps=soft(across-3.35,1.1)*(.54+.46*soft(lane(p.x,6.),1.78));
+          vec3 light=cool*(.19+.22*n.y+exposure*.32+.095*n.z)+ivory*(.07+.24*lamps);
+          light*=.72+.15*sky-.22*roof;
+          light+=vec3(1.,.628,.31)*(side*7.8+.079)*sunlit;
           color=tint*light+edge*.034*cool;
           if(abs(p.y)<.004 && n.y>.99){
             float shade=texture2D(platformShade,p.xz/vec2(256.,64.)+.5).r;
             color*=paving(p.xz,.32,micro,dust)*shade;
-            color+=warm*pow(sunward,15.)*(.04+sky*.24)*shade;
+            color+=warm*pow(sunward,14.)*(.01+sunlit*.071)*shade;
           }
           if(p.y>4. && n.y<-.95 && tint.r>.86)color=ivory*3.;
-          if(outside>.1 && tint.r>.9) color=warm*1.8;
+          if(outside>.1||abs(p.x)>170.){
+            color*=.47;
+            if(tint.r>.9)color=warm*.87;
+          }
           if(p.y<-.12)color*=.56;
-          if(p.y<5.9)color+=warm*pow(sunward,46.)*(.13+.66*openEnd)*smoothstep(1.,24.,dist);
+          if(p.y<5.9)color+=warm*pow(sunward,64.)*(.021+.063*openEnd)*smoothstep(1.,34.,dist);
         }
         bool emits=(tint.r>.85 && n.y<-.9 && p.y>4.) || (tint.b>.63 && tint.g>.56 && tint.r<.28);
         if(!emits){
@@ -261,8 +270,8 @@ export function architecture() {
           mirrorSky+=linearLamp*ivory*max(0.,reflected.y);
           color=mix(color,color*.57+mirrorSky*f0,metal);
           color+=min(vec3(.9),highlight)*(metal*.67+.055);
-          vec3 bounced=tint*bounce*(stone?.89:1.45);
-          color=mix(color,color*(hall?.62:.69)+bounced,baked);
+          vec3 bounced=tint*bounce*(hall?(stone?.69:1.21):(stone?.62:.92));
+          color=mix(color,color*(hall?.68:.74)+bounced,baked);
         }
         if(stone){
           float mark=1.-texture2D(scuffMap,plane/8.65).r;
@@ -322,8 +331,8 @@ export function architecture() {
           }
         }
         color*=1.+fade*(grain(floor((p.xy+p.z*vec2(.3,.7))*156.))-.5)*.042;
-        float fog=1.-exp(-dist*dist*(hall?.000036:.00016));
-        gl_FragColor=vec4(mix(color,mix(vec3(.51,.62,.73),vec3(1.12,.66,.33),smoothstep(.4,1.,view.x)),fog),1.);
+        float fog=1.-exp(-dist*dist*(hall?.000013:.000034));
+        gl_FragColor=vec4(mix(color,mix(vec3(.32,.394,.535),vec3(.811,.433,.218),smoothstep(.4,1.,view.x)),fog),1.);
       }
     `,
   })
@@ -331,7 +340,7 @@ export function architecture() {
 
 function sky(scene: T.Scene) {
   const dome = new T.Mesh(
-    new T.SphereGeometry(180, 32, 16),
+    new T.SphereGeometry(342, 32, 16),
     new T.ShaderMaterial({
       side: T.BackSide,
       depthWrite: false,
@@ -343,12 +352,34 @@ function sky(scene: T.Scene) {
       }`,
       fragmentShader: `
       varying vec3 direction;
+      ${hash}
+      float noise(vec2 q){
+        vec2 i=floor(q),f=fract(q);
+        f=f*f*(3.-2.*f);
+        return mix(mix(grain(i),grain(i+vec2(1,0)),f.x),mix(grain(i+vec2(0,1)),grain(i+1.),f.x),f.y);
+      }
+      float clouds(vec2 p){
+        float f=0.;
+        for(int i=0;i<5;i++){
+          f+=noise(p)*exp2(-float(i)-1.);
+          p=mat2(1.77,.8,-.8,1.77)*p;
+        }
+        return f;
+      }
       void main(){
         vec3 ray=normalize(direction);
-        vec3 sun=normalize(vec3(-1.,.034,-.034));
+        vec3 sun=normalize(vec3(-1.,.17,.14));
         float d=length(ray-sun);
-        vec3 sky=mix(vec3(1.36,.82,.49),vec3(.13,.29,.51),smoothstep(.0,.43,ray.y));
-        sky+=vec3(1.,.52,.18)*(.14/max(.024,d)+9.*(1.-smoothstep(.013,.015,d)));
+        float west=pow(max(0.,-ray.x),2.);
+        vec3 horizon=mix(vec3(.63,.59,.59),vec3(1.48,.56,.223),west);
+        vec3 sky=mix(horizon,vec3(.10,.223,.411),smoothstep(.0,.56,ray.y));
+        vec2 q=ray.xz/max(.055,ray.y+.04)*.72;
+        float cloud=clouds(q*vec2(.7,1.7));
+        float wisps=smoothstep(.475,.7,cloud)*smoothstep(.015,.09,ray.y);
+        sky=mix(sky,mix(vec3(.322,.337,.419),vec3(1.24,.764,.545),west*cloud),wisps*.69);
+        sky+=vec3(1.,.49,.12)*(.048/max(.02,d)+6.*(1.-smoothstep(.012,.015,d)));
+        float ridge=.01+.079*clouds(12.*ray.xz);
+        sky=mix(sky,mix(vec3(.265,.292,.36),vec3(.503,.297,.223),west),1.-smoothstep(ridge-.002,ridge,ray.y));
         gl_FragColor=vec4(sky,1.);
       }`,
     }),
@@ -356,6 +387,7 @@ function sky(scene: T.Scene) {
   dome.frustumCulled = false
   dome.renderOrder = 10
   scene.add(dome)
+  return dome
 }
 
 export function lighting(
@@ -370,13 +402,14 @@ export function lighting(
   common.sunShadow.value = depth.texture
   common.sunMatrix.value = depth.matrix
   renderer.domElement.addEventListener('webglcontextrestored', depth.draw)
-  sky(scene)
-  scene.fog = new T.FogExp2(0xe8bd9a, 0.012)
-  scene.add(new T.HemisphereLight(0xfff1dc, 0x8297b7, 1.7))
+  const dome = sky(scene)
+  scene.fog = new T.FogExp2(0xc6a698, 0.0058)
+  const fill = new T.HemisphereLight(0xfff1dc, 0x8297b7, 1.48)
+  scene.add(fill)
   const rim = new T.DirectionalLight(0xffcd87, 2.5)
-  rim.position.set(-4, 3, -3)
+  rim.position.set(-4, 0.68, 0.56)
   scene.add(rim)
-  const key = new T.DirectionalLight(0xbadfff, 2.4)
+  const key = new T.DirectionalLight(0xc5dbff, 1.36)
   key.position.set(4, 3, 1.5)
   scene.add(key)
   const hdr = renderer.extensions.has('EXT_color_buffer_float')
@@ -428,7 +461,7 @@ export function lighting(
   const finish = pass(`
     ${hash}
     float depthAt(vec2 uv){
-      return .045/(1.-texture2D(depthMap,uv).r*(1.-.045/220.));
+      return .045/(1.-texture2D(depthMap,uv).r*(1.-.045/365.));
     }
     float occlusion(float distanceToEye){
       float amount=0.;
@@ -459,7 +492,7 @@ export function lighting(
       // 前の視点に投影した位置の差を使う。文字を追えるように、にじみは数画素に留める。
       vec4 prev=previousFrame*vec4(vUv*2.-1.,texture2D(depthMap,vUv).r*2.-1.,1.);
       vec2 shift=clamp(.15*(prev.xy/max(.01,prev.w)+1.-vUv*2.),-4.*texel,4.*texel);
-      float coc=smoothstep(14.,65.,dist)*1.45+1.65*(1.-smoothstep(.25,1.6,dist));
+      float coc=smoothstep(22.,113.,dist)*.96+1.65*(1.-smoothstep(.25,1.6,dist));
       vec3 film=vec3(0.);
       for(int i=0;i<4;i++){
         float a=float(i)*1.5708+.65;
@@ -474,24 +507,33 @@ export function lighting(
           vec2 st=vUv+toward*(.055*float(i));
           glow+=smoothstep(28.,104.,depthAt(st));
         }
-        c+=vec3(.98,.54,.21)*.019*glow*exp(-4.8*length(toward))*sunPosition.z;
+        c+=vec3(.98,.54,.21)*.011*glow*exp(-4.8*length(toward))*sunPosition.z;
       }
       c*=occlusion(dist);
-      c+=bloom*.018;
+      c+=bloom*.012;
       vec2 center=vUv-.5;
       float radial=dot(center,center);
       c.r+=.13*(texture2D(picture,vUv+texel*center*1.34).r-texture2D(picture,vUv).r);
-      c*=.985-.82*radial;
+      c*=.91-.64*radial;
       c=mix(vec3(dot(c,vec3(.21,.72,.07))),c,.91);
       c=max(vec3(0.),c-.007);
-      c=(c*(2.2*c+.15))/(c*(2.15*c+.78)+.185);
-      c+=vec3(.003,.006,.013);
+      c=(c*(2.12*c+.109))/(c*(2.25*c+.72)+.179);
+      c+=vec3(.002,.003,.006);
       gl_FragColor=vec4(c,1.);
       #include <colorspace_fragment>
       gl_FragColor.rgb+=(grain(gl_FragCoord.xy)-.5)*.012;
     }`)
   return (reduced: boolean) => {
     const { width, height } = renderer.domElement
+    const onPlatform = camera.position.y < 5.5
+    // ホームでは列車と歩行者も西日を遮る。屋内では静止物の環境光を使う。
+    if (onPlatform && !software) {
+      dome.visible = false
+      depth.draw()
+      dome.visible = true
+    }
+    fill.intensity = onPlatform ? 1.31 : 1.63
+    rim.intensity = onPlatform ? 2.12 : 1.32
     frame.setSize(width, height)
     bloom.setSize(Math.ceil(width / 4), Math.ceil(height / 4))
     texel.set(1 / width, 1 / height)
@@ -505,7 +547,7 @@ export function lighting(
     else reprojection.copy(current).invert().premultiply(previous)
     previous.copy(current)
     first = false
-    sunPosition.set(-1, 0.034, -0.034).add(camera.position).project(camera)
+    sunPosition.set(-1, 0.17, 0.14).add(camera.position).project(camera)
     const light =
       camera.position.y < 5.7 && sunPosition.z < 1 && !software
         ? Math.max(0, camera.matrixWorld.elements[8])

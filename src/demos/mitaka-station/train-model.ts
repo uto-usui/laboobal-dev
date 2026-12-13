@@ -252,8 +252,8 @@ function surface(map: T.Texture, glass: boolean) {
             color+=vec3(.092,.054,.018)*band(p.y-.43,.032);
           color+=vec3(.73,.8,.86)*edge*.035;
         }
-        float fog=1.-exp(-dist*dist*.00016);
-        color=mix(color,mix(vec3(.51,.62,.73),vec3(1.12,.66,.33),smoothstep(.4,1.,v.x)),fog);
+        float fog=1.-exp(-dist*dist*.000034);
+        color=mix(color,mix(vec3(.32,.394,.535),vec3(.811,.433,.218),smoothstep(.4,1.,v.x)),fog);
         gl_FragColor=vec4(color,opacity);
         #include <colorspace_fragment>
       }

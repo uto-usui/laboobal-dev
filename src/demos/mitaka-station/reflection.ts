@@ -50,7 +50,7 @@ export function reflection(
   }
 }
 
-// 西日を遮る屋根・柱・階段の影だけを保存する。電車と人物は動くのでここには含めない。
+// 西日から見える最初の面までの深度。屋根、柱、車体の影を同じ座標で判定する。
 export function sunDepth(renderer: T.WebGLRenderer, scene: T.Scene) {
   const light = new T.OrthographicCamera(-60, 60, 37, -37, 1, 470)
   light.position.set(-230, 39, 32)
@@ -92,7 +92,7 @@ export function captureSurroundings(
       generateMipmaps: true,
       minFilter: T.LinearMipmapLinearFilter,
     })
-    const camera = new T.CubeCamera(0.08, 210, target)
+    const camera = new T.CubeCamera(0.08, 365, target)
     camera.position.set(x, y, z)
     return { slot, camera, target }
   })

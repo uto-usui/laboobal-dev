@@ -43,7 +43,7 @@ function start(renderer: T.WebGLRenderer) {
     time += dt
     updateBelts(time)
   })
-  const camera = new T.PerspectiveCamera(55, 1, 0.045, 220)
+  const camera = new T.PerspectiveCamera(55, 1, 0.045, 365)
   const render = lighting(renderer, scene, camera, material, software)
   const updateCamera = follow(camera)
   const updateTrains = traffic(scene)

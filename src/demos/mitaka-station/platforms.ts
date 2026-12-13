@@ -1,12 +1,14 @@
 import type { Box } from './boxes'
 import { halfLength, halfWidth, islands } from './layout'
+import { skyline } from './skyline'
 import type { Sign } from './signs'
 
 export function platforms(box: Box, sign: Sign) {
+  skyline(box)
   const steel = 0x435462
   const rim = 0xb2b6ae
   const concrete = 0x9a9997
-  box(0, -1.2, 0, 460, 0.2, 200, 0x534c49)
+  box(0, -1.2, 0, 684, 0.2, 200, 0x534c49)
   for (const z of islands) {
     const end = halfLength(z)
     box(0, -0.55, z, 2 * end, 1.1, halfWidth * 2, concrete)
@@ -17,8 +19,8 @@ export function platforms(box: Box, sign: Sign) {
       box(0, 0.01, edge - side * 0.14, 2 * end, 0.025, 0.24, 0xeae1cc)
       box(0, 0.012, edge - side * 0.29, 2 * end, 0.018, 0.091, 0xdd5039)
       for (const k of [-1, 1]) {
-        box(0, -0.97, track + k * 0.535, 410, 0.16, 0.075, steel)
-        box(0, -0.88, track + k * 0.535, 410, 0.025, 0.1, rim)
+        box(0, -0.97, track + k * 0.535, 670, 0.16, 0.075, steel)
+        box(0, -0.88, track + k * 0.535, 670, 0.025, 0.1, rim)
       }
       for (let x = -150; x < 151; x += 0.84)
         box(x, -1.05, track, 0.23, 0.12, 2.5, 0x362e2b)
@@ -26,8 +28,8 @@ export function platforms(box: Box, sign: Sign) {
         box(x, 0.018, edge - side * 1.13, 0.53, 0.04, 0.27, 0xe9e3d4)
         box(x, 0.023, edge - side * 1.13, 0.41, 0.04, 0.18, 0x587486)
       }
-      box(0, 4.21, track, 400, 0.025, 0.025, steel)
-      box(0, 5, track, 400, 0.025, 0.025, steel)
+      box(0, 4.21, track, 620, 0.025, 0.025, steel)
+      box(0, 5, track, 620, 0.025, 0.025, steel)
       for (let x = -160; x < 160; x += 5)
         box(x, 4.6, track, 0.024, 0.8, 0.024, steel)
       const start = side > 0 ? 38.5 : 36
