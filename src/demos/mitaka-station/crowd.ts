@@ -1,37 +1,11 @@
 import * as T from 'three'
 import { clamp, damp, lerp } from '../../shared/math'
-import {
-  along,
-  eastStair,
-  halfWidth,
-  height,
-  islands,
-  ramps,
-  run,
-  westStair,
-} from './layout'
+import { along, halfWidth, height, ramps, run } from './layout'
 import { passBy, type Walker, type Obstacle } from './movement'
-import { boardingDoors, ride } from './exchange'
+import { passengers, walk, type Passenger } from './passengers'
 import { service } from './traffic'
 import { clothing, walker } from './cloth'
 import { piece } from './people'
-
-type Point = [x: number, z: number, y?: number]
-interface Passenger {
-  route: Point[]
-  x: number
-  y: number
-  z: number
-  index: number
-  distance: number
-  phase: number
-  direction: number
-  speed: number
-  offsetX?: number
-  offsetZ?: number
-  phone: boolean
-  stop?: { track: number; exchange: ReturnType<typeof ride> }
-}
 
 const coats = [
   0x344554, 0x947767, 0x22222a, 0x45524a, 0x67424a, 0xafa491, 0x333440,
@@ -40,134 +14,6 @@ const coats = [
 const hair = [0x201e22, 0x402b25, 0x1a1517, 0x473632, 0x7a7573]
 const skin = [0xc98762, 0xeead82, 0xd49a7b, 0xbe8e78]
 const fabric = 0xffffff
-
-function passengers() {
-  const people: Passenger[] = []
-  function add(
-    route: Point[],
-    at: number,
-    speed: number,
-    direction = 0,
-    phone = false,
-  ) {
-    const who = people.length
-    const p = {
-      route,
-      x: 0,
-      y: 0,
-      z: 0,
-      index: 0,
-      distance: 0,
-      phase: who * 2.11,
-      direction,
-      speed,
-      phone,
-    }
-    if (route.length > 1) advance(p, at, 1)
-    else [p.x, p.z, p.y = height] = route[0]
-    people.push(p)
-  }
-  // 人の通る2列だけ、改札の外の通路まで経路を延ばす。
-  const gate = (14 * 3.5) / 12
-  for (const s of [-1, 1]) {
-    const loop: Point[] = [
-      [-33, -gate],
-      [-23, -gate],
-      [-9, -5],
-      [-3, -5],
-      [-2.5, 4.4],
-      [-10, 5],
-      [-23, gate],
-      [-33, gate],
-    ]
-    // 入場と退場は別のレーン。改札を抜けてから歩く列を分ける。
-    const route =
-      s === 1
-        ? loop
-        : loop.map(([x, z]) => [x, x <= -23 ? z : z * 1.32] as Point)
-    for (let i = 0; i < 5; i++) add(route, 1 + i * 13 + (s === 1 ? 0 : 6), 1.33)
-  }
-  const across: Point[] = [
-    [-2, -21],
-    [-3, 18],
-    [-0.3, 22],
-    [2, 17],
-    [2, -20],
-    [0, -22],
-  ]
-  for (let i = 0; i < 11; i++)
-    add(across, i * 8.21, i === 4 ? 2.85 : 1.06 + i * 0.039)
-  const perimeter: Point[] = [
-    [-23, -15.7],
-    [-5, -15.7],
-    [-4, 15.8],
-    [-24, 15.8],
-    [-24, 7],
-  ]
-  for (let i = 0; i < 9; i++) add(perimeter, i * 11.5, 1.15 + i * 0.04)
-  for (const center of islands) {
-    const lane = center - 0.75
-    const journey: Point[] = [
-      [eastStair, lane],
-      [eastStair + run, lane, 0],
-      [20.7, lane, 0],
-      [20.7, center - 3, 0],
-      [-21.3, center - 3, 0],
-      [-21.3, lane, 0],
-      [westStair - run, lane, 0],
-      [westStair, lane],
-    ]
-    for (let i = 0; i < 7; i++) add(journey, i * 13.4, 1.15 + 0.086 * (i % 3))
-    for (const s of [-1, 1]) {
-      const flow: Point[] = [
-        [-85, center + s * 2.9, 0],
-        [88, center + s * 2.9, 0],
-        [88, center + s * 3.65, 0],
-        [-85, center + s * 3.65, 0],
-      ]
-      for (let i = 0; i < 7; i++)
-        add(flow, 6 + i * 47.63 + s * 4, 1.13 + i * 0.047)
-      const track = (2 - islands.indexOf(center)) * 2 + (s === 1 ? 1 : 2)
-      for (const [index, door] of boardingDoors(track).entries()) {
-        for (const parity of [0, 1]) {
-          add([[door, center + 4 * s, 0]], 0, 0, s === 1 ? 0 : Math.PI)
-          people[people.length - 1].stop = {
-            track,
-            exchange: ride(track, center, door, parity, index),
-          }
-        }
-      }
-    }
-  }
-  add([[5.6, -9]], 0, 0, Math.PI / 2, true)
-  add([[4.7, 9]], 0, 0, 0.4)
-  add([[5.07, 9.93]], 0, 0, 3.6)
-  add([[-15.2, -8.5]], 0, 0, -Math.PI / 2, true)
-  return people
-}
-
-function advance(p: Passenger, travel: number, dt: number) {
-  const path = p.route
-  p.distance += travel
-  p.phase += travel * 4.75
-  for (;;) {
-    const [x, z, y = height] = path[p.index]
-    const [tx, tz, ty = height] = path[(p.index + 1) % path.length]
-    const length = Math.hypot(tx - x, tz - z, ty - y)
-    if (p.distance >= length) {
-      p.index = (p.index + 1) % path.length
-      p.distance -= length
-      continue
-    }
-    const t = p.distance / length
-    p.x = x + t * (tx - x)
-    p.y = y + t * (ty - y)
-    p.z = z + t * (tz - z)
-    const turn = Math.atan2(tx - x, tz - z) - p.direction
-    p.direction += damp(0, Math.atan2(Math.sin(turn), Math.cos(turn)), 9, dt)
-    return
-  }
-}
 
 // 踏面の中心に靴底を固定し、反対の足だけ次の二段先まで持ち上げる。
 // 上りは段番号が減るので、下りと同じ軌跡を逆向きにたどれる。
@@ -353,6 +199,11 @@ function silhouettes(scene: T.Scene, capacity: number) {
       cloth,
       capacity * 4,
     )
+    // 頭、荷物、腕などにも同じ人の足元の座標を渡す。
+    mesh.geometry.setAttribute(
+      'passengerOrigin',
+      new T.InstancedBufferAttribute(new Float32Array(capacity * 4 * 3), 3),
+    )
     mesh.frustumCulled = false
     scene.add(mesh)
     return mesh
@@ -391,6 +242,13 @@ function silhouettes(scene: T.Scene, capacity: number) {
       n = batch.count++
     batch.setMatrixAt(n, matrix.multiplyMatrices(root.matrix, joint.matrix))
     batch.setColorAt(n, tint.setHex(color))
+    const origin = root.position
+    batch.geometry.attributes.passengerOrigin.setXYZ(
+      n,
+      origin.x,
+      origin.y,
+      origin.z,
+    )
   }
   return {
     start() {
@@ -482,6 +340,8 @@ function silhouettes(scene: T.Scene, capacity: number) {
       }
     },
     finish() {
+      for (const mesh of batches)
+        mesh.geometry.attributes.passengerOrigin.needsUpdate = true
       for (const mesh of [...batches, shadow]) {
         mesh.instanceMatrix.needsUpdate = true
         if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
@@ -512,13 +372,13 @@ export function crowd(scene: T.Scene, waiting: Obstacle[]) {
     waiting.length = 0
     const timetable = Array.from({ length: 6 }, (_, i) => service(i + 1, time))
     for (const [i, p] of people.entries()) {
+      walk(p, dt, timetable)
       if (p.stop) {
-        p.stop.exchange(p, timetable[p.stop.track - 1])
         p.phone =
           !p.speed &&
           i % 3 === 0 &&
           Math.abs(p.z - timetable[p.stop.track - 1].island) < halfWidth
-      } else if (p.speed && dt) advance(p, dt * p.speed, dt)
+      }
       if (
         !p.speed &&
         Math.abs(p.x - player.x) < 3 &&

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { passengers, walk } from '../src/demos/mitaka-station/passengers'
 import { boardingDoors, ride } from '../src/demos/mitaka-station/exchange'
 import {
   service,
@@ -263,4 +264,30 @@ test('mitaka-station の1番線で降車客が階段へ曲がってもリュッ�
       expect(min).toBeGreaterThan(0.76)
     }
   }
+})
+
+test('mitaka-station の冒頭30秒は主改札前を横切る人と入退場する人が重ならない', () => {
+  const people = passengers()
+  const player = { x: -23, y: height, z: -5 }
+  const dt = 1 / 60
+  let nearest = Infinity
+  for (let frame = 0; frame <= 30 * 60; frame++) {
+    const time = frame * dt
+    const timetable = Array.from({ length: 6 }, (_, i) => service(i + 1, time))
+    const nearby: { x: number; z: number }[] = []
+    for (const p of people) {
+      walk(p, frame ? dt : 0, timetable)
+      if (p.y !== height) continue
+      passBy(p, player, dt)
+      const x = p.x + (p.offsetX ?? 0),
+        z = p.z + (p.offsetZ ?? 0)
+      // 主改札から両側の列が分かれるところまでを、カメラの手前も含めて見る。
+      if (x < -28 || x > -14 || Math.abs(z) > 7) continue
+      for (const q of nearby)
+        nearest = Math.min(nearest, Math.hypot(x - q.x, z - q.z))
+      nearby.push({ x, z })
+    }
+  }
+  expect(nearest).toBeLessThan(Infinity)
+  expect(nearest).toBeGreaterThan(0.8)
 })

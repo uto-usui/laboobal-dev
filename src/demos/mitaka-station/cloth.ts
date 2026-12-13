@@ -15,6 +15,10 @@ const varyings = /* glsl */ `
   varying vec3 localPoint, worldPoint;
   varying vec2 coord;
   varying vec4 fabric;
+  #ifdef PASSENGER
+    varying float cover;
+    uniform vec3 walker;
+  #endif
   ${Object.entries(kinds)
     .map(([name, n]) => `const float k_${name} = ${n}.0;`)
     .join('\n')}
@@ -26,6 +30,16 @@ const dress = /* glsl */ `
   float rough=detail.y;
   float look=0.,portrait=0.;
   coord=uv;
+  #ifdef PASSENGER
+    // カメラと主人公の間に乗客の胴が入る度合いを、その人の全部位で共有する。
+    vec3 ray=passengerOrigin+vec3(0.,.91,0.)-cameraPosition;
+    vec3 target=walker+vec3(0.,.91,0.)-cameraPosition;
+    float t=clamp(dot(ray.xz,target.xz)/max(.001,dot(target.xz,target.xz)),0.,1.);
+    vec3 gapToView=ray-target*t;
+    float radius=length(vec2(length(gapToView.xz),max(0.,abs(gapToView.y)-.84)));
+    float overlap=(1.-smoothstep(.21,.60,radius))*(1.-smoothstep(.8,1.,t));
+    cover=max(.76*overlap,1.-smoothstep(.13,.58,length(ray.xz)+max(0.,abs(ray.y)-.83)));
+  #endif
   #ifdef USE_INSTANCING
     // 各関節を回しても、行列の各行の長さは共通の身長・幅のまま。
     // crowd.ts の身長 (17i mod 21)、幅 (11i mod 17) から乗客番号を復元する。
@@ -155,17 +169,11 @@ const dress = /* glsl */ `
   fabric=vec4(kind,rough,portrait,look);
 `
 
-// カメラから主人公を見た範囲だけを抜く。薄い部分でも前後の部品を描画順に依存させない。
+// 同じ画素では全パーツの判定がそろうので、服の奥の体が透けて残らない。
 const sight = /* glsl */ `
   #ifdef PASSENGER
-    vec3 ray=worldPoint-cameraPosition;
-    vec3 target=walker+vec3(0.,.91,0.)-cameraPosition;
-    float t=dot(ray.xz,target.xz)/max(.001,dot(target.xz,target.xz));
-    vec3 delta=(ray-target*t)/max(.08,t);
-    float radius=length(vec2(length(delta.xz),max(0.,abs(delta.y)-.59)));
-    float cover=(1.-smoothstep(.245,.56,radius))*(1.-smoothstep(.76,1.,t));
     float noise=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
-    if(noise<max(cover*.73,1.-smoothstep(.16,.64,length(ray)))) discard;
+    if(noise<cover) discard;
   #endif
 `
 
@@ -265,7 +273,7 @@ export function clothing() {
     program.uniforms.portraits = { value: faces }
     program.vertexShader =
       varyings +
-      'attribute vec3 detail;\n' +
+      'attribute vec3 detail;\n#ifdef PASSENGER\nattribute vec3 passengerOrigin;\n#endif\n' +
       program.vertexShader.replace('#include <begin_vertex>', dress).replace(
         '#include <project_vertex>',
         `
@@ -279,7 +287,7 @@ export function clothing() {
       )
     program.fragmentShader =
       varyings +
-      'uniform sampler2D weave, portraits, sunShadow; uniform mat4 sunMatrix; uniform vec3 walker;\n' +
+      'uniform sampler2D weave, portraits, sunShadow; uniform mat4 sunMatrix;\n' +
       sunlight +
       program.fragmentShader
         .replace('#include <color_fragment>', sight + texture)
