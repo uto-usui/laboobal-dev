@@ -1,19 +1,20 @@
 import * as T from 'three'
-import { boxes } from './boxes'
+import { boxes, stationParts } from './boxes'
 import { hall, height, ramps, run } from './layout'
 import { concourse } from './concourse'
 import { platforms } from './platforms'
 import { createSigns } from './signs'
 
 export function station(scene: T.Scene) {
-  const batch = boxes(scene)
+  const parts = stationParts()
+  const batch = boxes(scene, parts)
   const { box } = batch
   const signs = createSigns(scene)
   concourse(box, signs.sign)
   platforms(box, signs.sign)
   const belts: T.Group[] = []
   const steel = 0x4c606e
-  const stone = 0xb7b7b3
+  const stone = 0xaaa6a0
   const trim = 0xe1ded2
   // 開口を横切る床が残らないよう、階段の端で床を分割する。
   const cuts = [
@@ -94,7 +95,7 @@ export function station(scene: T.Scene) {
     }
     const steps = 36
     const group = new T.Group()
-    const moving = r.belt ? boxes(group) : undefined
+    const moving = r.belt ? boxes(group, parts) : undefined
     const tread = moving?.box ?? box
     for (let i = 0; i < steps; i++) {
       const s = (i + 0.5) / steps
@@ -125,7 +126,7 @@ export function station(scene: T.Scene) {
         0.042,
         0.014,
         r.width - 0.08,
-        r.belt ? 0xffc845 : 0x454344,
+        r.belt ? 0xffc845 : 0xe0bf55,
       )
     }
     if (moving) {
@@ -175,7 +176,8 @@ export function station(scene: T.Scene) {
   }
   batch.finish()
   signs.finish()
-  return (time: number) => {
+  parts.material.uniforms.probes.value = parts.grid.solve()
+  const updateBelts = (time: number) => {
     const shift = (time * 0.55) % (run / 36)
     for (const group of belts)
       group.position.set(
@@ -184,4 +186,5 @@ export function station(scene: T.Scene) {
         0,
       )
   }
+  return { updateBelts, material: parts.material }
 }

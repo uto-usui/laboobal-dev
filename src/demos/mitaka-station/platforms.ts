@@ -5,7 +5,7 @@ import type { Sign } from './signs'
 export function platforms(box: Box, sign: Sign) {
   const steel = 0x435462
   const rim = 0xb2b6ae
-  const concrete = 0x948e85
+  const concrete = 0x9a9997
   box(0, -1.2, 0, 460, 0.2, 200, 0x534c49)
   for (const z of islands) {
     const end = halfLength(z)
@@ -13,9 +13,9 @@ export function platforms(box: Box, sign: Sign) {
     for (const side of [-1, 1]) {
       const edge = z + side * halfWidth
       const track = edge + side * 1.75
-      box(0, 0.01, edge - side * 0.65, 2 * end, 0.02, 0.37, 0xf0b526)
+      box(0, 0.01, edge - side * 0.65, 2 * end, 0.02, 0.37, 0xd5ad49)
       box(0, 0.01, edge - side * 0.14, 2 * end, 0.025, 0.24, 0xeae1cc)
-      box(0, 0.012, edge - side * 0.29, 2 * end, 0.018, 0.06, 0x873e2e)
+      box(0, 0.012, edge - side * 0.29, 2 * end, 0.018, 0.06, 0xdd5039)
       for (const k of [-1, 1]) {
         box(0, -0.97, track + k * 0.535, 410, 0.16, 0.075, steel)
         box(0, -0.88, track + k * 0.535, 410, 0.025, 0.1, rim)
@@ -32,7 +32,7 @@ export function platforms(box: Box, sign: Sign) {
         box(x, 4.6, track, 0.024, 0.8, 0.024, steel)
       const start = side > 0 ? 38.5 : 36
       const mid = ((start + end) / 2) * side
-      box(mid, 4.54, z, end - start, 0.16, 11, 0x958e80)
+      box(mid, 4.54, z, end - start, 0.16, 11, 0x858a79)
       box(mid, 4.29, z, end - start, 0.36, 0.47, steel)
       for (const k of [-1, 1]) {
         box(mid, 4.4, z + k * 5.39, end - start, 0.36, 0.21, steel)

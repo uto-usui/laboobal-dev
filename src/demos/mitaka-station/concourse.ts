@@ -11,11 +11,11 @@ import {
 import type { Sign } from './signs'
 
 const navy = 0x233443
-const steel = 0x738591
+const steel = 0x9b9c97
 const brass = 0xd7a068
-const cream = 0xe9e1cb
+const cream = 0xe3e1db
 const dark = 0x333943
-const amber = 0xf2b62e
+const amber = 0xddb84b
 
 function gates(b: Block, box: Box, sign: Sign) {
   const west = b.x === hall.west
@@ -38,9 +38,10 @@ function gates(b: Block, box: Box, sign: Sign) {
     part(0, 0.47, 0, 1.72, 0.9, 0.3, steel)
     part(0, 0.94, 0, 1.86, 0.12, 0.34, navy)
     part(0, 0.1, 0, 1.74, 0.2, 0.31, dark)
-    part(0.86, 0.67, 0, 0.055, 0.4, 0.28, navy)
-    part(0.9, 0.69, 0, 0.02, 0.09, 0.16, 0x5cffe9)
-    part(0.57, 1.02, 0, 0.26, 0.04, 0.23, 0x79cde7)
+    part(0.86, 0.62, 0, 0.072, 0.68, 0.304, 0x84b943)
+    part(0.9, 0.67, 0, 0.055, 0.34, 0.25, 0x1b1d20)
+    part(0.94, 0.69, 0, 0.02, 0.09, 0.16, 0x5cffe9)
+    part(0.57, 1.02, 0, 0.26, 0.04, 0.23, 0x499be3)
     part(-0.48, 1.075, 0, 0.19, 0.16, 0.31, navy)
     if (i < count) {
       const wing = (length / count - 0.3) / 2
@@ -52,7 +53,7 @@ function gates(b: Block, box: Box, sign: Sign) {
           0.075,
           0.52,
           wing - 0.014,
-          0x376f7a,
+          0x147640,
         )
     }
   }

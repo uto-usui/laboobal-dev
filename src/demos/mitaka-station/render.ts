@@ -1,5 +1,8 @@
 import * as T from 'three'
 import { createFullscreenScene, FULLSCREEN_VERTEX } from '../../shared/gl'
+import { reflection, sunDepth } from './reflection'
+import { probeOrigin, probeSize } from './irradiance'
+import { surface, surfaceGLSL } from './surface'
 import { blocks, height, ramps, run } from './layout'
 
 // 柱や壁からの距離は不変なので、床の陰を上から一度だけ描いておく。
@@ -71,12 +74,24 @@ export function architecture() {
   return new T.ShaderMaterial({
     uniforms: {
       feet: { value: feet },
+      mirror: { value: null },
+      sunShadow: { value: null },
+      sunMatrix: { value: new T.Matrix4() },
+      viewport: { value: new T.Vector2() },
+      surfaceMap: { value: surface() },
+      baked: { value: 1 },
+      fieldOrigin: { value: probeOrigin },
+      fieldSize: { value: probeSize },
+      probes: { value: null },
       hallShade: { value: floorShade(true) },
       platformShade: { value: floorShade(false) },
     },
     vertexShader: /* glsl */ `
       varying vec3 p, n, tint;
+      varying vec2 coating;
+      attribute vec2 finish;
       void main(){
+        coating=finish;
         mat4 world=modelMatrix*instanceMatrix;
         p=(world*vec4(position,1.)).xyz;
         n=normalize(mat3(world)*normal);
@@ -86,8 +101,13 @@ export function architecture() {
     `,
     fragmentShader: /* glsl */ `
       varying vec3 p, n, tint;
+      varying vec2 coating;
       uniform sampler2D hallShade, platformShade;
       uniform vec3 feet[2];
+      uniform sampler2D mirror,sunShadow;
+      uniform mat4 sunMatrix;
+      uniform vec2 viewport;
+      ${surfaceGLSL}
       ${hash}
       float lane(float x,float period){return abs(mod(x+period*.5,period)-period*.5);}
       float soft(float x,float width){return exp2(-x*x/(width*width));}
@@ -98,11 +118,29 @@ export function architecture() {
         vec2 a=(1.-smoothstep(vec2(.002),w+.002,d))*min(vec2(1.),.009/w);
         return 1.-max(a.x,a.y)*.52-.115*grain(floor(q));
       }
+      float sunMask(vec3 point){
+        vec3 coord=(sunMatrix*vec4(point+.056*n,1.)).xyz*.5+.5;
+        float shadow=0.;
+        for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){
+          vec2 offset=vec2(float(i)/3072.,float(j)/2048.);
+          shadow+=step(coord.z-.00059,texture2D(sunShadow,coord.xy+offset).r);
+        }
+        return shadow/9.;
+      }
       void main(){
         vec3 toEye=cameraPosition-p;
         float dist=length(toEye);
         vec3 view=toEye/max(.001,dist);
         float fade=1.-smoothstep(12.,57.,dist);
+        vec2 plane=abs(n.y)>.7?p.xz:(abs(n.x)>.7?p.zy:p.xy);
+        vec4 micro=texture2D(surfaceMap,plane*1.08);
+        vec4 wear=texture2D(surfaceMap,plane*.104);
+        bool stone=n.y>.99&&(abs(p.y-6.)<.004||abs(p.y)<.004);
+        float metal=coating.x;
+        vec2 slopes=(micro.rg-.5)*mix(.06,.19,float(stone))+(wear.rg-.5)*.028;
+        vec3 N=normalize(n+(abs(n.y)>.7?vec3(slopes.x,0.,slopes.y):(abs(n.x)>.7?vec3(0.,slopes.y,slopes.x):vec3(slopes,0.))));
+        float roughness=clamp(coating.y+(wear.a-.5)*.48+(micro.a-.5)*.23,.19,.94);
+        vec3 f0=mix(vec3(.04),tint,metal);
         vec3 warm=vec3(1.,.692,.39);
         vec3 cool=vec3(.47,.64,.87);
         vec3 ivory=vec3(1.,.894,.726);
@@ -124,23 +162,29 @@ export function architecture() {
           }
           if(n.y>.99 && abs(y)<.004){
             float shade=texture2D(hallShade,p.xz/64.+.5).r;
-            vec2 q=p.xz/.74;
+            vec2 q=p.xz/.48;
             float scratch=grain(floor(p.xz*128.))-.5;
-            float tile=tiles(p.xz,.74);
+            float tile=tiles(p.xz,.48);
             // 反射方向と天井の交点。石の表面の小さな凹凸で映り込みがにじむ。
             vec2 hit=p.xz-view.xz*4.2/max(.07,view.y);
-            hit+=.07*(grain(floor(q))-.5)+scratch*.065;
+            hit+=.043*(grain(floor(q))-.5)+slopes*1.45;
             float wash=soft(lane(hit.y-2.5,5.),.32);
-            float panel=soft(lane(hit.y+.58,5.),.5)*(1.-smoothstep(1.58,2.25,lane(hit.x,5.)));
-            float gloss=(.037+edge*.225)*(1.-smoothstep(21.,38.,abs(hit.x)))*(1.-smoothstep(22.,30.,abs(hit.y)));
+            float panel=soft(lane(hit.y+.58,5.),roughness)*(1.-smoothstep(1.58,2.25,lane(hit.x,5.)));
+            float gloss=(.021+edge*.13)*(1.-smoothstep(21.,38.,abs(hit.x)))*(1.-smoothstep(22.,30.,abs(hit.y)));
             float central=(1.-smoothstep(4.6,5.3,abs(hit.y+5.)))*(1.-smoothstep(13.5,14.5,abs(hit.x+7.)));
             gloss*=1.-central*.91;
-            color*=.53*tile*(.93+.21*scratch);
+            color*=.64*tile*(.97+.045*scratch);
             color+=cool*central*soft(lane(hit.y,5.),1.2)*.09;
             color+=ivory*(wash+panel)*gloss+cool*edge*.1;
             color+=warm*soft(abs(hit.y+5.)-2.5,.9)*central*.044;
             color*=1.-.24*smoothstep(1.,18.,dist);
             color+=warm*(.35+.1*sin(p.z*4.))*shop;
+            vec2 uv=gl_FragCoord.xy/viewport;
+            uv.y=1.-uv.y;
+            float blur=1.75+roughness*2.5;
+            vec3 reflection=textureLod(mirror,uv+slopes*.042,blur).rgb;
+            float reflectance=.035+.24*edge;
+            color+=min(reflection,vec3(1.45))*reflectance*(1.5-wear.a);
             color*=shade*shade;
           }else if(abs(n.y)<.1){
             color*=.3+.7*smoothstep(0.,1.,y);
@@ -160,24 +204,43 @@ export function architecture() {
           float exposure=smoothstep(2.3,5.8,across);
           float openEnd=1.-smoothstep(-122.,-74.,p.x);
           float sky=max(exposure,openEnd);
-          float sunlit=max(openEnd,smoothstep(3.7,5.4,across)*.7);
-          vec3 sun=normalize(vec3(-1.,.17,-.14));
+          float sunlit=sunMask(p);
+          vec3 sun=normalize(vec3(-1.,.17,.14));
           float side=max(0.,dot(n,sun));
           float sunward=max(0.,dot(-view,sun));
           float roof=1.-smoothstep(30.,40.,abs(p.x));
           float outside=smoothstep(26.,31.,abs(p.z));
           vec3 light=cool*(.29+.26*n.y+sky*.38+.13*n.z)+ivory*(.14+.18*soft(across-3.25,1.3));
-          light+=warm*(side*2.8+.4)*max(outside,sunlit)*(1.-.7*roof);
+          light*=.69+.25*sky;
+          light+=warm*(side*4.6+.16)*sunlit;
           color=tint*light+edge*.034*cool;
           if(abs(p.y)<.004 && n.y>.99){
             float shade=texture2D(platformShade,p.xz/vec2(256.,64.)+.5).r;
-            color*=tiles(p.xz,.95)*shade;
+            color*=tiles(p.xz,.32)*shade;
             color+=warm*pow(sunward,15.)*(.04+sky*.24)*shade;
           }
           if(p.y>4. && n.y<-.95 && tint.r>.86)color=ivory*3.;
           if(outside>.1 && tint.r>.9) color=warm*1.8;
           if(p.y<-.12)color*=.56;
           if(p.y<5.9)color+=warm*pow(sunward,46.)*(.13+.66*openEnd)*smoothstep(1.,24.,dist);
+        }
+        bool emits=(tint.r>.85 && n.y<-.9 && p.y>4.) || (tint.b>.63 && tint.g>.56 && tint.r<.28);
+        if(!emits){
+          vec3 bounce=irradiance(p,n);
+          vec3 reflected=reflect(-view,N);
+          float fleck=micro.b-.5;
+          float age=wear.a-.5;
+          color*=1.+(stone?.72:.16)*fleck+.14*age;
+          vec3 axis=normalize(vec3(-1.,.17,.14));
+          vec3 lightDirection=hall?normalize(vec3(0.,max(.2,10.22-p.y),2.5-mod(p.z,5.))):axis;
+          vec3 highlight=specular(N,view,lightDirection,max(.32,roughness),f0);
+          vec3 mirrorSky=mix(vec3(.08,.06,.05),cool*.63,smoothstep(-.24,.57,reflected.y));
+          float linearLamp=soft(lane(reflected.z*4.+p.z-2.5,5.),.17+roughness*.53);
+          mirrorSky+=linearLamp*ivory*max(0.,reflected.y);
+          color=mix(color,color*.57+mirrorSky*f0,metal);
+          color+=min(vec3(.9),highlight)*(metal*.67+.055);
+          vec3 bounced=tint*bounce*(stone?.89:1.45);
+          color=mix(color,color*(hall?.62:.69)+bounced,baked);
         }
         if(n.y>.85){
           for(int i=0;i<2;i++){
@@ -227,7 +290,13 @@ export function lighting(
   renderer: T.WebGLRenderer,
   scene: T.Scene,
   camera: T.PerspectiveCamera,
+  material: T.ShaderMaterial,
 ) {
+  const depth = sunDepth(renderer, scene)
+  const common = material.uniforms
+  common.sunShadow.value = depth.texture
+  common.sunMatrix.value = depth.matrix
+  renderer.domElement.addEventListener('webglcontextrestored', depth.draw)
   sky(scene)
   scene.fog = new T.FogExp2(0xe8bd9a, 0.012)
   scene.add(new T.HemisphereLight(0xfff1dc, 0x8297b7, 1.7))
@@ -239,7 +308,11 @@ export function lighting(
   scene.add(key)
   const hdr = renderer.extensions.has('EXT_color_buffer_float')
   const type = hdr ? T.HalfFloatType : T.UnsignedByteType
-  const frame = new T.WebGLRenderTarget(1, 1, { type })
+  const reflected = reflection(renderer, scene, camera, type)
+  const frame = new T.WebGLRenderTarget(1, 1, {
+    type,
+    depthTexture: new T.DepthTexture(1, 1),
+  })
   const bloom = new T.WebGLRenderTarget(1, 1, { type, depthBuffer: false })
   const texel = new T.Vector2()
   const pass = (code: string) =>
@@ -248,12 +321,13 @@ export function lighting(
         uniforms: {
           picture: { value: frame.texture },
           glow: { value: bloom.texture },
+          depthMap: { value: frame.depthTexture },
           texel: { value: texel },
         },
         vertexShader: FULLSCREEN_VERTEX,
         fragmentShader: `
       varying vec2 vUv;
-      uniform sampler2D picture,glow;
+      uniform sampler2D picture,glow,depthMap;
       uniform vec2 texel;
       ${code}
     `,
@@ -270,6 +344,21 @@ export function lighting(
     }`)
   const finish = pass(`
     ${hash}
+    float depthAt(vec2 uv){
+      return .045/(1.-texture2D(depthMap,uv).r*(1.-.045/220.));
+    }
+    float occlusion(float distanceToEye){
+      float amount=0.;
+      float r=clamp(62./distanceToEye,2.,28.);
+      for(int i=0;i<6;i++){
+        float a=2.4*float(i);
+        vec2 pos=texel*vec2(cos(a),sin(a))*r*(.26+float(i)*.15);
+        vec2 gap=distanceToEye-vec2(depthAt(vUv+pos),depthAt(vUv-pos));
+        vec2 ao=smoothstep(vec2(.003),vec2(.085),gap)*(1.-smoothstep(vec2(.16),vec2(.75),gap));
+        amount+=(ao.x+ao.y)*smoothstep(.002,.062,gap.x+gap.y);
+      }
+      return clamp(1.-amount*.088,.46,1.);
+    }
     void main(){
       vec3 c=texture2D(picture,vUv).rgb;
       vec3 a=texture2D(picture,vUv+vec2(.55,.55)*texel).rgb;
@@ -283,6 +372,7 @@ export function lighting(
         vec2 v=vec2(sin(a),cos(a))*texel;
         bloom+=texture2D(glow,vUv+v*4.).rgb+.5*texture2D(glow,vUv+v*10.).rgb;
       }
+      c*=occlusion(depthAt(vUv));
       c+=bloom*.018;
       c*=1.015-.78*dot(vUv-.5,vUv-.5);
       c=max(vec3(0.),c-.007);
@@ -297,6 +387,9 @@ export function lighting(
     frame.setSize(width, height)
     bloom.setSize(Math.ceil(width / 4), Math.ceil(height / 4))
     texel.set(1 / width, 1 / height)
+    common.viewport.value.set(width, height)
+    common.mirror.value = null
+    common.mirror.value = reflected()
     renderer.setRenderTarget(frame)
     renderer.render(scene, camera)
     renderer.setRenderTarget(bloom)

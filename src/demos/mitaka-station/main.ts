@@ -25,14 +25,14 @@ if (gl) start(gl)
 
 function start(renderer: T.WebGLRenderer) {
   const scene = new T.Scene()
-  const updateBelts = station(scene)
+  const { updateBelts, material } = station(scene)
   let time = 0
   autoplayLoop((dt) => {
     time += dt
     updateBelts(time)
   })
   const camera = new T.PerspectiveCamera(55, 1, 0.045, 220)
-  const render = lighting(renderer, scene, camera)
+  const render = lighting(renderer, scene, camera, material)
   const updateCamera = follow(camera)
   const player = character()
   scene.add(player.root)

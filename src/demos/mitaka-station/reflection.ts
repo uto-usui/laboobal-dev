@@ -1,0 +1,76 @@
+import * as T from 'three'
+import { height } from './layout'
+
+// コンコースの床を基準に、上下を反転したカメラでもう一度描く。
+// 建物の下から見上げるので、手前のホームと床を斜めの近クリップ面で除く。
+export function reflection(
+  renderer: T.WebGLRenderer,
+  scene: T.Scene,
+  camera: T.PerspectiveCamera,
+  type: T.TextureDataType,
+) {
+  const target = new T.WebGLRenderTarget(1, 1, {
+    type,
+    generateMipmaps: true,
+    minFilter: T.LinearMipmapLinearFilter,
+  })
+  const reflected = new T.PerspectiveCamera()
+  const plane = new T.Plane()
+  const clip = new T.Vector4(),
+    far = new T.Vector4()
+  const eye = new T.Vector3()
+  return () => {
+    if (camera.position.y <= height + 0.05) return null
+    const { width, height: h } = renderer.domElement
+    target.setSize(Math.ceil(width * 0.42), Math.ceil(h * 0.42))
+    reflected.position.copy(camera.position)
+    reflected.position.y = height * 2 - camera.position.y
+    camera.getWorldDirection(eye)
+    eye.y *= -1
+    reflected.lookAt(eye.add(reflected.position))
+    reflected.updateMatrixWorld()
+    plane.normal.set(0, 1, 0)
+    plane.constant = -height - 0.044
+    plane.applyMatrix4(reflected.matrixWorldInverse)
+    const { x, y, z } = plane.normal
+    clip.set(x, y, z, plane.constant)
+    far
+      .set(Math.sign(x), Math.sign(y), 1, 1)
+      .applyMatrix4(camera.projectionMatrixInverse)
+    clip.multiplyScalar(2 / clip.dot(far))
+    const m = reflected.projectionMatrix.copy(camera.projectionMatrix).elements
+    m[2] = clip.x
+    m[6] = clip.y
+    m[10] = clip.z + 1
+    m[14] = clip.w
+    reflected.projectionMatrixInverse.copy(reflected.projectionMatrix).invert()
+    renderer.setRenderTarget(target)
+    renderer.render(scene, reflected)
+    return target.texture
+  }
+}
+
+// 西日を遮る屋根・柱・階段の影だけを保存する。電車と人物は動くのでここには含めない。
+export function sunDepth(renderer: T.WebGLRenderer, scene: T.Scene) {
+  const light = new T.OrthographicCamera(-60, 60, 37, -37, 1, 470)
+  light.position.set(-230, 39, 32)
+  light.lookAt(0, 0, 0)
+  light.updateMatrixWorld()
+  const matrix = new T.Matrix4().multiplyMatrices(
+    light.projectionMatrix,
+    light.matrixWorldInverse,
+  )
+  const target = new T.WebGLRenderTarget(3072, 2048, {
+    depthTexture: new T.DepthTexture(3072, 2048),
+  })
+  const depth = new T.MeshBasicMaterial({ colorWrite: false })
+  function draw() {
+    scene.overrideMaterial = depth
+    renderer.setRenderTarget(target)
+    renderer.render(scene, light)
+    renderer.setRenderTarget(null)
+    scene.overrideMaterial = null
+  }
+  draw()
+  return { texture: target.depthTexture, matrix, draw }
+}
