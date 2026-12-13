@@ -1,3 +1,4 @@
+import { entrance, type Entrance } from './rooms'
 import { circle, box, type Solid } from './fixtures'
 import {
   half,
@@ -27,6 +28,7 @@ export function plan(i: number, j: number) {
     trees: Tree[] = [],
     toys: Toy[] = [],
     items: Item[] = []
+  const doors: Entrance[] = []
   const population: ReturnType<typeof residents> = []
   const originX = i * size,
     originZ = j * size
@@ -53,7 +55,10 @@ export function plan(i: number, j: number) {
     for (const house of area.houses) {
       const p = local(house.p)
       if (!owns(p)) continue
-      houses.push({ ...house, p })
+      const localHouse = { ...house, p }
+      houses.push(localHouse)
+      const door = entrance(localHouse)
+      if (door) doors.push(door)
       fixtures.push(box(p.x, p.z, house.width, house.depth, 10, house.angle))
     }
     for (const o of area.items) {
@@ -168,6 +173,7 @@ export function plan(i: number, j: number) {
     j,
     fixtures,
     houses,
+    doors,
     trees,
     toys,
     items,

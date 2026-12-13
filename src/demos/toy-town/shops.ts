@@ -215,7 +215,7 @@ function back(m: Models, b: House, color: number) {
   }
 }
 
-export function shop(m: Models, b: House, district: number, cafe: boolean) {
+export function shop(m: Models, b: House, district: number, opening = 0) {
   const { place } = m
   const { width: w, depth: d, height: h, form } = b
   const color =
@@ -223,7 +223,7 @@ export function shop(m: Models, b: House, district: number, cafe: boolean) {
       ? shopColors[b.shop]
       : trim[(b.trim + district + (b.n % 3)) % 4]
   const wall = walls[Math.floor(b.trim / 4) % 4]
-  const tile = cafe ? 0xd97550 : roofs[(district + (b.n >>> 7)) % 4]
+  const tile = b.cafe ? 0xd97550 : roofs[(district + (b.n >>> 7)) % 4]
   place('box', wall, 0, h / 2, 0, 2 * w, h, d * 2)
   place('box', color, 0, 0.16, 0, 2 * w, 0.32, 2 * d + 0.035)
   place('box', cream, -w + 0.85, 1.014, d, 1.2, 2.04, 0.1)
@@ -239,11 +239,48 @@ export function shop(m: Models, b: House, district: number, cafe: boolean) {
     1.02,
     Math.PI / 2,
   )
-  place('box', color, -w + 0.85, 1, d + 0.072, 1.02, 1.96, 0.072)
+  // 扉と小窓、取っ手を左の蝶番を中心に一緒に開く。
+  const turn = -Math.min(1, opening * 4) * 1.38
+  const sin = Math.sin(turn),
+    cos = Math.cos(turn)
+  const hinge = -w + 0.34
+  if (opening) place('box', glass, -w + 0.85, 1, d + 0.055, 1.02, 1.96, 0.029)
+  place(
+    'box',
+    color,
+    hinge + 0.51 * cos,
+    1,
+    d + 0.082 - 0.51 * sin,
+    1.02,
+    1.96,
+    0.072,
+    0,
+    turn,
+  )
   place('box', cream, -w + 0.85, 1.98, d + 0.118, 1.13, 0.06, 0.061)
   place('bevel', cream, -w + 0.85, 0.08, d + 0.19, 1.32, 0.16, 0.51)
-  place('box', glass, -w + 0.85, 1.54, d + 0.117, 0.78, 0.61, 0.03)
-  place('egg', 0xeeb04a, -w + 1.15, 0.92, d + 0.15, 0.11, 0.11, 0.11)
+  place(
+    'box',
+    b.room ? 0xffdc80 : glass,
+    hinge + 0.51 * cos + 0.05 * sin,
+    1.54,
+    d + 0.082 - 0.51 * sin + 0.05 * cos,
+    0.78,
+    0.61,
+    0.035,
+    0,
+    turn,
+  )
+  place(
+    'egg',
+    0xeeb04a,
+    hinge + 0.81 * cos + 0.08 * sin,
+    0.92,
+    d + 0.082 - 0.81 * sin + 0.08 * cos,
+    0.11,
+    0.11,
+    0.11,
+  )
   const count = w < 2.68 ? 2 : 3
   const floors = h > 6 ? 3 : h > 4 ? 2 : 1
   place('box', cream, 0, h - 0.061, 0, 2 * w + 0.07, 0.127, 2 * d + 0.15)
@@ -285,6 +322,30 @@ export function shop(m: Models, b: House, district: number, cafe: boolean) {
     sign(m, w - 0.61, 2.25, d + 1.2, b.shop)
   } else if (form === 1 || form === 3) {
     awning(m, -w + 0.85, d, 2.61, 1.31 / 9, color)
+  }
+  if (b.room) {
+    const x = -w + 0.85
+    place('slab', 0x287867, x, 0.034, d + 0.89, 1.31, 0.04, 0.81)
+    place('slab', 0xf6c359, x, 0.056, d + 0.89, 1.15, 0.025, 0.65)
+    place('box', 0x394a4c, x + 0.74, 1.81, d + 0.14, 0.17, 0.41, 0.21)
+    place('egg', 0xffdf65, x + 0.74, 1.86, d + 0.23, 0.268, 0.35, 0.31)
+    place('point', 0x355750, x + 0.74, 2.08, d + 0.22, 0.39, 0.23, 0.39)
+    if (b.room === 'warehouse' && !opening) {
+      for (const s of [-1, 1])
+        place(
+          'box',
+          cream,
+          x,
+          0.64,
+          d + 0.132,
+          0.075,
+          1.33,
+          0.04,
+          0,
+          0,
+          s * 0.62,
+        )
+    }
   }
   roof(m, b, tile)
 }

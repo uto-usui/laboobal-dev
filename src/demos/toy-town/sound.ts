@@ -1,6 +1,7 @@
 import { onRunningChange, isRunning } from '../../shared/visibility'
 
 export type Cue =
+  | 'door'
   | 'step'
   | 'jump'
   | 'land'
@@ -16,9 +17,25 @@ export type Play = (cue: Cue) => void
 export function effects(button: HTMLButtonElement) {
   let context: AudioContext | undefined
   let enabled = true
+  let ambient: BiquadFilterNode | undefined
+  let outdoors = false
+  function muffle(inside: boolean) {
+    if (ambient && context)
+      ambient.frequency.setTargetAtTime(
+        inside ? 430 : 18000,
+        context.currentTime,
+        0.06,
+      )
+  }
   function unlock() {
     if (!enabled || !isRunning() || !window.AudioContext) return
-    context ??= new AudioContext()
+    if (!context) {
+      context = new AudioContext()
+      ambient = context.createBiquadFilter()
+      ambient.type = 'lowpass'
+      ambient.frequency.value = 18000
+      ambient.connect(context.destination)
+    }
     if (context.state === 'suspended') void context.resume()
   }
   onRunningChange((running) => {
@@ -45,7 +62,9 @@ export function effects(button: HTMLButtonElement) {
     gain.gain.setValueAtTime(0, t)
     gain.gain.linearRampToValueAtTime(volume, t + 0.008)
     gain.gain.exponentialRampToValueAtTime(0.0001, t + length)
-    oscillator.connect(gain).connect(ctx.destination)
+    oscillator
+      .connect(gain)
+      .connect(outdoors && ambient ? ambient : ctx.destination)
     oscillator.start(t)
     oscillator.stop(t + length)
   }
@@ -55,7 +74,13 @@ export function effects(button: HTMLButtonElement) {
     const time = context.currentTime
     if (time - (last.get(cue) ?? -1) < 0.11) return
     last.set(cue, time)
+    outdoors = ['bark', 'chirp', 'splash', 'kick', 'spring'].includes(cue)
     switch (cue) {
+      case 'door':
+        tone(158, 72, 0.116, 0.12, 0, 'triangle')
+        tone(987, 987, 0.38, 0.047, 0.043)
+        tone(1318, 1318, 0.31, 0.031, 0.11)
+        break
       case 'step':
         tone(180 + Math.random() * 55, 65, 0.085, 0.042, 0, 'triangle')
         break
@@ -101,5 +126,5 @@ export function effects(button: HTMLButtonElement) {
       play('bell')
     } else if (context) void context.suspend()
   })
-  return { play, unlock }
+  return { play, unlock, muffle }
 }

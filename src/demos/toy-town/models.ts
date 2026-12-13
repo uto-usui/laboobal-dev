@@ -135,7 +135,15 @@ export function models(scene: T.Scene, hero = false) {
   const part = new T.Object3D()
   const tint = new T.Color()
   const root = new T.Matrix4()
-  let floorY = 0
+  let floorY = 0,
+    rotation = 0,
+    sin = 0,
+    cos = 1
+  function frame(angle: number) {
+    rotation = angle
+    sin = Math.sin(angle)
+    cos = Math.cos(angle)
+  }
   function lift(y: number) {
     floorY = y
   }
@@ -162,7 +170,9 @@ export function models(scene: T.Scene, hero = false) {
     mesh.setColorAt(index, tint.setHex(color))
   }
   function at(x: number, y: number, z: number, angle = 0, height = 1) {
-    root.makeRotationY(angle).setPosition(x, y + floorY, z)
+    root
+      .makeRotationY(angle + rotation)
+      .setPosition(x * cos + z * sin, y + floorY, z * cos - x * sin)
     root.elements[5] = height
   }
   const turn = new T.Matrix4()
@@ -266,6 +276,7 @@ export function models(scene: T.Scene, hero = false) {
     }
   }
   return {
+    frame,
     lift,
     skirt,
     patch,

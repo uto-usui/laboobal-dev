@@ -116,7 +116,9 @@ type Lot = {
   use: 'home' | 'park' | 'play' | 'market' | 'yard'
   corner: boolean
 }
+export type RoomKind = 'cafe' | 'shop' | 'house' | 'warehouse'
 export type Building = {
+  room?: RoomKind
   rear: number
   sides: number
 
@@ -511,7 +513,7 @@ export function generate(i: number, j: number): Plan {
                   : 'home'
           const joined = quaySide || marketFront || oldTown
           const setback = cafe
-            ? 3.17
+            ? 4.28
             : uphill && !quaySide
               ? 2.05
               : shop !== 'home'
@@ -573,12 +575,27 @@ export function generate(i: number, j: number): Plan {
                   : end
                     ? 5.31
                     : 3.16
+          const room: RoomKind | undefined = cafe
+            ? 'cafe'
+            : shop !== 'home'
+              ? width > 1.92
+                ? 'shop'
+                : undefined
+              : quaySide && n === 1
+                ? 'warehouse'
+                : !quaySide &&
+                    !marketFront &&
+                    (seed % 4 === 0 ||
+                      (i === 0 && j === -1 && side === 1 && k === 1))
+                  ? 'house'
+                  : undefined
           const rearSpace = Math.min(rear(a), rear(b)) - setback - depth * 2
           const attached = joined && Math.abs(left - lastRight) < 0.001
           // 角地や庭を挟むところでは、列の途中でも側面に窓を付ける。
           if (attached && adjacent) adjacent.sides &= side ? 1 : 2
           lastRight = right
           adjacent = {
+            room,
             rear: rearSpace,
             sides: attached ? (side ? 2 : 1) : 3,
             shop,
@@ -603,28 +620,18 @@ export function generate(i: number, j: number): Plan {
           }
           out.houses.push(adjacent)
           if (shop !== 'home' && !cafe && frontage > 3.7) {
-            const spot = f.at(nominal, dir * 0.62)
+            const spot = f.at(
+              (left + right) / 2 - dir * Math.min(0.87, width - 1.22),
+              dir * 0.62,
+            )
             if (contains(lot, spot, 0.38)) item(shop, spot, 0.37, angle)
           }
           if (cafe) {
-            item('parasol', f.at(f.len - frontage * 0.55, -1.55), 1.13, angle)
+            item('parasol', f.at(f.len - 1.34, -1.16), 1.13, angle)
             item('post', f.at(f.len - 0.96, walk[sides[2]] - 0.47), 0.43, angle)
           }
         }
       }
-    }
-    // 並木は通りの奥側の歩道だけに置き、交差点から引く。
-    if (
-      !quaySide &&
-      !marketRow &&
-      !plaza &&
-      !play &&
-      k === 0 &&
-      winner(i - 3, j, 34, 68)
-    ) {
-      const bound = basis(poly[0], poly[1])
-      const p = bound.at(bound.len / 2, 0.48)
-      if (contains(poly, p, 0.37)) item('wall', p, 0.35, bound.angle)
     }
     if (uphill && !quaySide && !plaza && !play && !market) {
       const edge = basis(poly[3], poly[2])

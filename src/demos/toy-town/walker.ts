@@ -117,8 +117,12 @@ export class Walker {
     if (this.swing < 0.001) this.swing = 0
   }
 
-  draw({ at, rotate, place, contact }: Models) {
-    const { position: p, angle, stride, swing } = this
+  draw(
+    { at, rotate, place, contact }: Models,
+    p = this.position,
+    sitting = false,
+  ) {
+    const { angle, stride, swing } = this
     const phase = stride % 1
     const side = Math.floor(stride) % 2 ? 1 : -1
     const step = this.landed ? side * (1 - 2 * phase) * swing : 0.67
@@ -141,6 +145,22 @@ export class Walker {
     )
     at(p.x, this.height, p.y, angle, scale)
     for (const s of [-1, 1]) {
+      if (sitting) {
+        place(
+          'tube',
+          shorts,
+          0.16 * s,
+          0.68,
+          0.145,
+          0.26,
+          0.39,
+          0.29,
+          Math.PI / 2,
+        )
+        place('tube', skin, 0.16 * s, 0.418, 0.406, 0.176, 0.45, 0.18)
+        place('egg', brown, 0.16 * s, 0.21, 0.46, 0.31, 0.21, 0.44)
+        continue
+      }
       // 接地している靴を、体が進んだ距離だけ後ろに送る。
       const lift = this.landed
         ? s === side
@@ -182,7 +202,7 @@ export class Walker {
         0.48,
       )
     }
-    at(p.x, this.height + bounce, p.y, angle, scale)
+    at(p.x, this.height + bounce + (sitting ? 0.2 : 0), p.y, angle, scale)
     rotate(this.tilt.setFromAxisAngle(this.axis, this.lean))
     place('egg', shorts, 0, 0.642, 0, 0.69, 0.33, 0.56)
     place('tube', cream, 0, 0.96, 0, 0.72, 0.56, 0.58)

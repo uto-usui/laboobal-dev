@@ -5,6 +5,9 @@ import { onReducedMotion } from '../../shared/motion'
 import { effects } from './sound'
 import { controls } from './input'
 import { models } from './models'
+import { Passage } from './rooms'
+import { doorway } from './doorway'
+import { drawRoom } from './interior'
 import { Walker } from './walker'
 import { drawBlock, elevation, heading } from './street'
 import { groundPlane } from './pavement'
@@ -49,6 +52,8 @@ function run(renderer: T.WebGLRenderer) {
   const art = models(scene)
   const hero = models(scene, true)
   const player = new Walker()
+  const passage = new Passage()
+  const composite = doorway(renderer)
   const town = new Town()
   const audio = effects(document.querySelector<HTMLButtonElement>('.audio')!)
   player.play = town.play = audio.play
@@ -96,10 +101,76 @@ function run(renderer: T.WebGLRenderer) {
     renderer.setSize(width, height, false)
     ready = dirty = true
   })
+  const outsideFocus = new T.Vector2()
+  const insideFocus = new T.Vector2()
+  const center = new T.Vector3()
+  const exterior = new T.Vector2()
+  const interior = new T.Vector2()
+  const actor = new T.Vector2()
+  const pull = new T.Vector2()
+  const frame = (position: T.Vector2, inside: boolean) => {
+    scene.background = inside ? interiorColor : exteriorColor
+    look.set(position.x, 1.24, position.y)
+    camera.position
+      .setFromSphericalCoords(55, Math.PI / 2 - elevation, heading)
+      .add(look)
+    camera.lookAt(look)
+    light.target.position.set(Math.round(position.x), 0, Math.round(position.y))
+    light.position.copy(light.target.position).add(sun)
+    art.start()
+    hero.start()
+  }
+  const interiorColor = new T.Color(0x304c54)
+  const exteriorColor = new T.Color(0x93a6b9)
+  const finish = () => {
+    hero.finish()
+    art.finish()
+    renderer.render(scene, camera)
+  }
+  function drawOutside() {
+    frame(exterior, false)
+    groundPlane(art, town.origin.x, town.origin.y)
+    for (const block of town.blocks) {
+      // 画面外の街区も、屋根と影が見える距離までは残す。
+      const x = block.x - exterior.x,
+        z = block.z - exterior.y
+      const across = x * Math.cos(heading) - z * Math.sin(heading)
+      const depth =
+        (x * Math.sin(heading) + z * Math.cos(heading)) * Math.sin(elevation)
+      if (
+        Math.abs(across) > camera.right + 28 ||
+        depth > camera.top + 28 ||
+        depth < camera.bottom - 23
+      )
+        continue
+      drawBlock(art, block, exterior, reduced, town.time, passage)
+    }
+    for (const ball of town.balls) ball.draw(art)
+
+    hero.lift(passage.inside ? 0 : town.level(p))
+    actor.copy(p)
+    if (passage.inside) actor.sub(interior).add(exterior)
+    player.draw(hero, actor)
+    finish()
+    return center
+      .set(passage.boundary.x, 1.15, passage.boundary.y)
+      .project(camera)
+  }
+  function drawInside() {
+    const room = passage.room!
+    frame(interior, true)
+    drawRoom(art, room)
+    hero.lift(0)
+    actor.copy(p)
+    if (!passage.inside) actor.sub(exterior).add(interior)
+    else if (room.seat) room.toWorld(actor.set(room.seat.x, room.seat.z))
+    player.draw(hero, actor, passage.inside && !!room.seat)
+    finish()
+  }
   loop((dt) => {
     if (!ready) return
     const goal = input()
-    const alive = town.neighbors(p, dt, reduced)
+    const alive = passage.inside ? false : town.neighbors(p, dt, reduced)
     elapsedIdle += dt
     if (goal.lengthSq() || !player.landed) {
       settling = 1
@@ -107,7 +178,8 @@ function run(renderer: T.WebGLRenderer) {
     } else if (
       !dirty &&
       settling <= 0 &&
-      !town.moving &&
+      !passage.transitioning &&
+      !(passage.inside ? passage.room?.wobble : town.moving) &&
       (!alive || elapsedIdle < 1 / 24)
     )
       return
@@ -121,6 +193,12 @@ function run(renderer: T.WebGLRenderer) {
     for (let i = 0; i < steps; i++) {
       p.addScaledVector(velocity, dt / steps)
       const tick = dt / steps
+      if (passage.inside) {
+        const room = passage.room!
+        player.fall(tick, room.floor(p, player.height))
+        room.update(player, goal, tick, audio.play)
+        continue
+      }
       player.fall(tick, town.floor(p, player.height))
       town.update(p, player.height, tick, reduced)
       if (town.launch) {
@@ -130,42 +208,42 @@ function run(renderer: T.WebGLRenderer) {
     }
     motion.subVectors(p, motion)
     player.pose(dt, motion, reduced)
-    town.rebase(p, focus)
+    if (!passage.inside) {
+      // 出てすぐ原点をまたぐときは、再入室を判定する戸口も同じ距離だけ移す。
+      passage.boundary.sub(p)
+      town.rebase(p, focus)
+      passage.boundary.add(p)
+    }
     focus.lerp(p, reduced ? 1 : 1 - Math.exp(-dt * 12))
     if (reduced) lead.set(0, 0)
     else
       lead.lerp(motion.multiplyScalar(0.21 / (dt || 1)), 1 - Math.exp(-dt * 9))
-    look.set(focus.x + lead.x, 1.24, focus.y + lead.y)
-    camera.position
-      .setFromSphericalCoords(55, Math.PI / 2 - elevation, heading)
-      .add(look)
-    camera.lookAt(look)
-    light.target.position.set(Math.round(p.x), 0, Math.round(p.y))
-    light.position.copy(light.target.position).add(sun)
-    art.start()
-    groundPlane(art, town.origin.x, town.origin.y)
-    for (const block of town.blocks) {
-      // 画面外の街区も、屋根と影が見える距離までは残す。
-      const x = block.x - focus.x,
-        z = block.z - focus.y
-      const across = x * Math.cos(heading) - z * Math.sin(heading)
-      const depth =
-        (x * Math.sin(heading) + z * Math.cos(heading)) * Math.sin(elevation)
-      if (
-        Math.abs(across) > camera.right + 28 ||
-        depth > camera.top + 28 ||
-        depth < camera.bottom - 23
-      )
-        continue
-      drawBlock(art, block, p, reduced, town.time)
+    motion.copy(p)
+    if (passage.cross(town, player, goal)) {
+      // 戸口の両側で足元の画面座標をそろえ、歩いている向きへの先読みも保つ。
+      if (passage.inside) outsideFocus.copy(focus).add(lead)
+      else insideFocus.copy(focus).add(lead)
+      focus.add(p).sub(motion)
+      audio.play('door')
+      audio.muffle(passage.inside)
+      settling = 1
     }
-    for (const ball of town.balls) ball.draw(art)
-    hero.start()
-    hero.lift(town.level(p))
-    player.draw(hero)
-    hero.finish()
-    art.finish()
-    renderer.render(scene, camera)
+    passage.advance(dt, reduced)
+    // 窓の縁が人を横切る間も、両方の絵で同じ画素に人を描く。
+    exterior.copy(outsideFocus)
+    interior.copy(insideFocus)
+    const view = passage.inside ? interior : exterior
+    view.copy(focus).add(lead)
+    if (passage.progress > 0) {
+      pull.copy(interior).multiplyScalar(0.57).clampScalar(-2.3, 2.3)
+      pull.multiplyScalar(passage.progress)
+      interior.sub(pull)
+      if (!passage.inside) exterior.sub(pull)
+    }
+    if (passage.transitioning)
+      composite(passage.progress, reduced, drawOutside, drawInside)
+    else if (passage.inside) drawInside()
+    else drawOutside()
   })
   if (import.meta.env.DEV && location.search.includes('walk-inspect')) {
     Object.assign(window, {
@@ -173,6 +251,15 @@ function run(renderer: T.WebGLRenderer) {
         ...renderer.info.memory,
         ...renderer.info.render,
         position: p.toArray(),
+        room: passage.inside ? passage.room?.door.kind : null,
+        roomPosition: passage.inside
+          ? passage.room?.toLocal(p).toArray()
+          : null,
+        progress: passage.progress,
+        programs: renderer.info.programs?.length,
+        doors: town.blocks.flatMap((b) =>
+          b.doors.map((d) => ({ ...d, x: d.x + b.x, z: d.z + b.z })),
+        ),
         origin: town.origin.toArray(),
         height: player.height,
         landed: player.landed,

@@ -1,4 +1,5 @@
 import type { Vector2 } from 'three'
+import type { Passage } from './rooms'
 import type { Models } from './models'
 import type { Block } from './district'
 import { drawGround } from './pavement'
@@ -20,6 +21,7 @@ export function drawBlock(
   p: Vector2,
   reduced: boolean,
   time: number,
+  passage?: Passage,
 ) {
   drawGround(m, b.ground, b.x, b.z, p.x, p.y)
   for (const home of b.houses) {
@@ -28,7 +30,9 @@ export function drawBlock(
     if (Math.abs(x - p.x) > 24 || Math.abs(z - p.y) > 25) continue
     m.at(x, 0, z, home.angle)
     m.contact(0, 0, home.width * 3, home.depth * 3)
-    shop(m, home, Math.abs(b.i + b.j) % 4, home.cafe)
+    const opening =
+      !reduced && passage?.room?.door.seed === home.n ? passage.progress : 0
+    shop(m, home, Math.abs(b.i + b.j) % 4, opening)
   }
   for (const t of b.trees) {
     if (Math.abs(b.x + t.x - p.x) < 23 && Math.abs(b.z + t.z - p.y) < 24)

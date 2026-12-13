@@ -14,6 +14,8 @@ import {
 } from '../src/demos/toy-town/lanes'
 import { plan } from '../src/demos/toy-town/district'
 import { Walker } from '../src/demos/toy-town/walker'
+import { Passage, Room } from '../src/demos/toy-town/rooms'
+import { distance } from '../src/demos/toy-town/fixtures'
 import { Town } from '../src/demos/toy-town/town'
 
 test('toy-town は遠くから引き返すと同じ街に戻る', () => {
@@ -52,10 +54,11 @@ test('toy-town は遠くから引き返すと同じ街に戻る', () => {
 
 test('toy-town でカフェの壁に当たったボールが跳ね返って止まる', () => {
   const town = new Town()
-  const player = new Vector2(-4.66, -5.14)
+  // 壁とパラソルの間で二度目の反射が起きないよう、入口側の壁に蹴る。
+  const player = new Vector2(-6.7, -5.14)
   town.rebase(player, player.clone())
   const ball = town.balls.find((b) => b.enabled)!
-  ball.reset(-4.66, -5.94)
+  ball.reset(player.x, player.y - 0.8)
   ball.update(1 / 60, town, player)
   expect(ball.velocity.y).toBeLessThan(0)
   expect(ball.height).toBeGreaterThan(0)
@@ -303,4 +306,92 @@ test('toy-town の橋は両岸の道と幅と中心をそろえ、橋の途中�
       }
     }
   expect(bridges).toBeGreaterThan(100)
+})
+
+test('toy-town の戸口は通りに開き、入った扉から同じ街に戻る', () => {
+  const kinds = new Set()
+  const player = new Walker()
+  const p = player.position
+  const town = new Town()
+  town.rebase(p, p.clone())
+  for (const b of town.blocks) {
+    for (const door of b.doors) {
+      const passage = new Passage()
+      const out = new Vector2(Math.sin(door.angle), Math.cos(door.angle))
+      const threshold = new Vector2(door.x + b.x, door.z + b.z)
+      p.copy(threshold).addScaledVector(out, 0.7)
+      const inward = out.clone().negate()
+      expect(passage.cross(town, player, new Vector2(out.y, -out.x))).toBe(
+        false,
+      )
+      expect(passage.cross(town, player, inward)).toBe(true)
+      const room = passage.room!
+      kinds.add(room.door.kind)
+      expect(room.door).toBe(door)
+      expect(room.furniture).toEqual(new Room(door).furniture)
+      const q = room.toLocal(p)
+      expect(q.x).toBeCloseTo(0)
+      expect(q.y).toBeCloseTo(4.41)
+      passage.advance(0.12, false)
+      expect(passage.progress).toBeCloseTo(0.25)
+      passage.advance(0.36, false)
+      expect(passage.transitioning).toBe(false)
+      expect(passage.cross(town, player, new Vector2(out.y, -out.x))).toBe(
+        false,
+      )
+      expect(passage.cross(town, player, out)).toBe(true)
+      expect(passage.inside).toBe(false)
+      expect(p.distanceTo(threshold)).toBeCloseTo(0.97)
+      passage.advance(0.12, true)
+      expect(passage.transitioning).toBe(false)
+      p.copy(threshold).addScaledVector(out, 0.7)
+      expect(passage.cross(town, player, inward)).toBe(false)
+      p.copy(threshold).addScaledVector(out, 1.5)
+      passage.cross(town, player, out)
+      p.copy(threshold).addScaledVector(out, 0.7)
+      expect(passage.cross(town, player, inward)).toBe(true)
+    }
+  }
+  expect(kinds).toEqual(new Set(['cafe', 'shop', 'warehouse', 'house']))
+})
+
+test('toy-town の玄関マットの上には塀や店の品物を置かない', () => {
+  for (let i = -15; i <= 15; i++)
+    for (let j = -12; j <= 12; j++) {
+      const b = plan(i, j)
+      for (const door of b.doors) {
+        const x = door.x + 0.72 * Math.sin(door.angle)
+        const z = door.z + 0.72 * Math.cos(door.angle)
+        if (b.fixtures.some((f) => distance(f, x, z) < 0.39))
+          throw new Error(`戸口の正面が塞がっている (${i}, ${j}, ${door.seed})`)
+      }
+    }
+})
+
+test('toy-town の椅子には立ち止まると座り、ランプは近づくたびに明かりが切り替わる', () => {
+  const door = plan(0, 0).doors.find((d) => d.kind === 'cafe')!
+  const room = new Room(door)
+  const player = new Walker()
+  const seat = room.furniture.find((o) => o.kind === 'seat')!
+  const still = new Vector2()
+  const walking = new Vector2(1, 0)
+  const tick = (direction: Vector2) =>
+    room.update(player, direction, 1 / 60, player.play)
+  room.toWorld(player.position.set(seat.x + 1, seat.z))
+  tick(walking)
+  expect(room.seat).toBeUndefined()
+  tick(still)
+  expect(room.seat).toBe(seat)
+  tick(walking)
+  expect(room.seat).toBeUndefined()
+  const lamp = room.furniture.find((o) => o.kind === 'lamp')!
+  room.toWorld(player.position.set(lamp.x + 1, lamp.z))
+  tick(walking)
+  tick(still)
+  expect(room.lit.has(lamp)).toBe(true)
+  player.position.set(0, 0)
+  tick(walking)
+  room.toWorld(player.position.set(lamp.x + 1, lamp.z))
+  tick(walking)
+  expect(room.lit.has(lamp)).toBe(false)
 })
