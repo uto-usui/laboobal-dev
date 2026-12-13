@@ -89,3 +89,56 @@ tailor.py では身頃と袖を縫い、体と衝突させて 14 フレーム布
 motion.py で各頂点の重みが 4 骨以内で合計 1 になることを検査し、静止と歩行のクリップを追加します。JSON の contact は歩行周期内の開始と終了フレームの目安です。右足は周期をまたぎます。実際の支持時間は gait.ts が速度から決めます。
 
 run.py は走りの左右の着地を一周期として、上体の回転を 30 fps で取り出します。前傾、肩の振幅、肘と指の曲げを駅の走行速度に合わせて調整し、四元数を 1 万倍した整数で run.json に保存します。収録の出典と区間は[素材と変更点](../../src/demos/mitaka-station/people/passenger.md)にあります。
+
+## 駅で複数の乗客を使う
+
+駅の本体と同じカメラ、移動、乗客の経路、照明を使う確認画面です。手元で Vite を立ち上げたら、次のように撮影できます。改札から向かってくる乗客とすれ違うため、出発点を反対側の通路に移しています。
+
+```sh
+passenger_browser set viewport 1280 800
+passenger_browser open 'http://localhost:5317/scripts/mitaka-passenger/station-crowd.html?cross'
+passenger_browser wait --fn '!!window.stationWalk'
+passenger_browser eval 'stationWalk.step(1.2)'
+passenger_browser eval 'stationWalk.step(2.4)'
+```
+
+- `stationWalk.step(秒)` で指定時刻まで進みます。最初に戻るにはページを再読み込みします。比較用に `?cross&base` では全員を基準体にします。
+- 計測は再読み込みの直後に `stationWalk.bench(240)` を実行します。距離は m、時間は ms、容量はバイトです。読み込み開始から、人物データを取得して展開するまでを loadMs、駅を組み立てて最初の描画命令を渡すまでを firstMs としています。interval はフレーム間隔、cpu は移動計算から描画命令を渡すまでの時間です。GPU の完了を待つ時間は測っていません。
+- この画面では経路を一定にするため、主人公は直進します。駅の HUD、操作と音声は含めていません。
+
+本体で組み合わせを有効にするには、main.ts の `loadPassenger` の import を次の行に置き換えます。確認画面と同じ部品を全種類先に読み込むため、初回の読み込み量が増えます。
+
+```ts
+import { loadStationPassengers as loadPassenger } from './people/station-passengers'
+```
+
+[乗客の読み込み](../../src/demos/mitaka-station/people/station-passengers.ts) は既存の人物と同じ create と dispose を返します。create の第 2 引数は乗客 ID です。ID がない主人公には基準の白シャツを使います。乗客の外見は距離、歩行位相、再表示のタイミングから独立しています。人数が 100 の倍数でないときは次の組を先頭から使います。
+
+## 部品の組み合わせを確かめる
+
+- 4 月中旬の設定では最も外に見える服を数えます。100 人あたり薄い上着とカーディガン 32 人、シャツ類 21 人（半袖 4 人を含む）、スーツ 18 人、薄手のニット 14 人、春のコート 9 人、制服風ブレザー 6 人です。駅の乗客を数えた結果ではありません。
+- 顔と体型は性別と年代を合わせ、女性の顔にはボブかひとつ結びを合わせます。半袖とブラウスの前腕は手と同じ肌を使います。手提げの側の腕と指、年配の姿勢は歩行クリップを再生した後で補正します。
+- [体型](parts/shape/README.md)、[顔](parts/face/README.md)、[髪](parts/hair/README.md)、[上着](parts/top/README.md)、[下半身と靴](parts/lower/README.md)、[鞄](parts/bag/README.md)に出所と使い方があります。基準体の部品は `base`、標準体型は `standard`、手ぶらは `none` です。
+
+```sh
+passenger_browser open http://localhost:5317/scripts/mitaka-passenger/crowd.html
+passenger_browser wait --fn '!!window.passengers'
+passenger_browser eval 'passengers.lineup([0,1,2,3,4],135,.8)'
+passenger_browser eval 'passengers.pose({shape:"f-standard",face:"oval",hair:"bob",top:"blouse",bag:"tote"},"idle",0,40,"hand")'
+passenger_browser eval 'passengers.inspect(1,60,"quarter")'
+node --test scripts/mitaka-passenger/outfit.test.mjs
+```
+
+`lineup` は乗客 ID または部品の指定を並べ、角度、時刻、透視投影の有無を指定できます。`pose` と `inspect` には idle、walk、turn、quarter（1 秒で 90 度旋回）、stairs、up を使えます。接写は hand、face、strap、feet です。検査では骨と材質が個々に独立し形状を共有すること、支持脚の踵、足裏、つま先が固定区間中に動いた距離を確認します。
+
+## 部品を書き出す
+
+基準体と同じ入力を使います。部品の GLB にモーションは重複して入れません。共通の 56 骨と名前、親子、初期姿勢、逆バインド行列を照合します。体型は各点の変位を X、Y、Z の順で格子に保存し、読み込み後に同じ変形を肌、服、持ち物とモーフに適用します。体型を変更するときは変位の bin と姿勢・身長を含む JSON、一覧の index.json を同時に更新します。
+
+```sh
+out=src/demos/mitaka-station/assets/passengers
+blender -b --factory-startup --python-exit-code 1 --python scripts/mitaka-passenger/export-crowd.py -- .work/passenger --out "$out"
+pnpm exec biome format --write "$out"
+```
+
+`--list` で候補を表示し、`--part bag/tote` などを繰り返すと一部だけを作り直せます。追加の髪を特定の顔に沿わせるには `--part hair/bob --face face/oval` のように指定します。顔専用の髪がある場合はその顔に限って優先します。作業用に `--out .work/parts` へ出した部品は `crowd.html?source=parts` で確認できます。

@@ -139,7 +139,7 @@ export function crowd(
           : undefined
       let actor = actors[i]
       if (!actor) {
-        actor = create((i * 0.347) % 1)
+        actor = create((i * 0.347) % 1, i)
         actors[i] = actor
         scene.add(actor.root)
       }

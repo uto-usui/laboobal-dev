@@ -4,7 +4,12 @@ import { detail } from './detail'
 import { westLight } from './light'
 import { height } from '../layout'
 
-type Library = Awaited<ReturnType<typeof loadPassenger>>
+type Library = {
+  create(
+    seed?: number,
+    id?: number,
+  ): ReturnType<Awaited<ReturnType<typeof loadPassenger>>['create']>
+}
 export type ActorFactory = ReturnType<typeof actors>
 
 const distant = new Set([
@@ -15,6 +20,21 @@ const distant = new Set([
   'Belt',
   'Collar',
   'Soles',
+  'Outer',
+  'Inset',
+  'Forearms',
+  'Jeans',
+  'Tapered',
+  'PleatedSkirt',
+  'Stockings',
+  'Waistband',
+  'Ankles',
+  'Outsoles',
+  'Uppers',
+  'Instep',
+  'BagCloth',
+  'BagLeather',
+  'HairCards',
 ])
 const middle = new Set([...distant, 'Eye', 'Brow', 'Lid', 'Buckle'])
 const bound = new T.Sphere(new T.Vector3(0, 0.9, 0), 1.18)
@@ -54,8 +74,8 @@ export function actors(
     outsideMap,
   } = material.uniforms
   const shadows = { sunShadow, sunMatrix, nearShadow, nearMatrix }
-  return (seed = 0) => {
-    const person = library.create(seed)
+  return (seed = 0, id?: number) => {
+    const person = library.create(seed, id)
     const meshes: T.SkinnedMesh[] = []
     person.root.traverse((o) => {
       if (o instanceof T.SkinnedMesh) meshes.push(o)
@@ -63,7 +83,11 @@ export function actors(
     // 同じスキンの服・肌・髪には、1人分の骨行列を送ればよい。
     const rig = meshes[0].skeleton
     const parts = meshes.map((mesh) => {
-      if (mesh.skeleton.bones[0] === rig.bones[0]) mesh.skeleton = rig
+      if (
+        mesh.skeleton.bones.length === rig.bones.length &&
+        mesh.skeleton.bones.every((bone, i) => bone === rig.bones[i])
+      )
+        mesh.skeleton = rig
       mesh.boundingSphere = bound
       mesh.frustumCulled = true
       const mat = mesh.material as T.MeshStandardMaterial
@@ -87,9 +111,10 @@ export function actors(
             )
         }
       }
-      const eye = mesh.name === 'Eye' || mesh.name === 'Tear'
+      const name = mesh.name.split('__').at(-1)!
+      const eye = name === 'Eye' || name === 'Tear'
       const source = mesh.geometry
-      const last = distant.has(mesh.name) ? 3 : middle.has(mesh.name) ? 2 : 1
+      const last = distant.has(name) ? 3 : middle.has(name) ? 2 : 1
       let depth: ReturnType<typeof depthOf> | undefined
       return (level: number, alpha: number, outside: boolean) => {
         mesh.visible = level <= last
@@ -97,6 +122,13 @@ export function actors(
         mesh.geometry = detail(mesh, source, level)
         if (eye) mat.envMap = (outside ? outsideMap : insideMap).value
         if (eye) mat.envMapIntensity = 0.62
+        // 耳と鼻にかぶせた薄い面は頂点の透明度を保つ。全身を透かす間は描かない。
+        if (name === 'Scatter') {
+          mesh.visible = alpha === 1 && level === 0
+          mat.transparent = true
+          mat.depthWrite = false
+          return
+        }
         const fading = alpha < 1
         if (mat.transparent !== fading) {
           mat.transparent = fading
@@ -115,20 +147,34 @@ export function actors(
         mat.opacity = alpha
       }
     })
+    let previous = 0
     function show(distance: number, alpha: number) {
       person.root.visible = alpha > 0
       if (!person.root.visible) return
+      // 同じ距離でも小柄な人は小さく映る。境界付近の往復で頻繁に切り替えない。
+      const d = distance / person.root.scale.x
       const level =
-        distance > 25
+        d > 25 * (previous >= 3 ? 0.85 : 1)
           ? 3
-          : distance > 10 || software
+          : d > 10 * (previous >= 2 ? 0.85 : 1) || software
             ? 2
-            : distance > 4.4
+            : d > 4.4 * (previous >= 1 ? 0.85 : 1)
               ? 1
               : 0
+      previous = level
       for (const part of parts)
         part(level, alpha, person.root.position.y < height - 1)
     }
-    return { ...person, show }
+    return {
+      ...person,
+      show,
+      dispose() {
+        for (const mesh of meshes)
+          for (const child of mesh.children) {
+            if (child instanceof T.SkinnedMesh) child.material.dispose()
+          }
+        person.dispose()
+      },
+    }
   }
 }

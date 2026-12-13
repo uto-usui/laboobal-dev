@@ -12,7 +12,7 @@ import { follow } from './camera'
 import { beltShift, beltSpeed, height, ramps } from './layout'
 import { move, type Walker, type Obstacle } from './movement'
 import { actors } from './people/actor'
-import { loadPassenger } from './people/passenger'
+import { loadStationPassengers as loadPassenger } from './people/station-passengers'
 import { feet, lighting } from './render'
 import { station } from './station'
 

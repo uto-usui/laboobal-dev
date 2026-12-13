@@ -1,0 +1,286 @@
+[
+  {
+    "slot": "bag",
+    "id": "bag/backpack",
+    "file": "bag/backpack.glb"
+  },
+  {
+    "slot": "bag",
+    "id": "bag/none"
+  },
+  {
+    "slot": "bag",
+    "id": "bag/shoulder",
+    "file": "bag/shoulder.glb"
+  },
+  {
+    "slot": "bag",
+    "grip": {
+      "side": "l",
+      "upperarm": [0, 0, 0.174],
+      "lowerarm": [0.02, 0, 0.04],
+      "hand": [-0.02, 0, -0.162]
+    },
+    "id": "bag/tote",
+    "file": "bag/tote.glb"
+  },
+  {
+    "slot": "bottom",
+    "id": "bottom/denim",
+    "file": "bottom/denim.glb"
+  },
+  {
+    "slot": "bottom",
+    "id": "bottom/skirt-sheer",
+    "file": "bottom/skirt-sheer.glb"
+  },
+  {
+    "slot": "bottom",
+    "id": "bottom/skirt",
+    "file": "bottom/skirt.glb"
+  },
+  {
+    "slot": "bottom",
+    "id": "bottom/tapered",
+    "file": "bottom/tapered.glb"
+  },
+  {
+    "slot": "face",
+    "sex": "m",
+    "age": "adult",
+    "id": "face/broad",
+    "file": "face/broad.glb"
+  },
+  {
+    "slot": "face",
+    "sex": "m",
+    "age": "older",
+    "id": "face/lean-older",
+    "file": "face/lean-older.glb"
+  },
+  {
+    "slot": "face",
+    "sex": "f",
+    "age": "adult",
+    "id": "face/oval",
+    "file": "face/oval.glb"
+  },
+  {
+    "slot": "face",
+    "sex": "f",
+    "age": "adult",
+    "id": "face/round",
+    "file": "face/round.glb"
+  },
+  {
+    "slot": "face",
+    "sex": "f",
+    "age": "older",
+    "id": "face/soft-older",
+    "file": "face/soft-older.glb"
+  },
+  {
+    "slot": "hair",
+    "id": "hair/bob",
+    "file": "hair/bob.glb"
+  },
+  {
+    "slot": "hair",
+    "id": "hair/center-part",
+    "file": "hair/center-part.glb"
+  },
+  {
+    "slot": "hair",
+    "id": "hair/fade",
+    "file": "hair/fade.glb"
+  },
+  {
+    "slot": "hair",
+    "id": "hair/ponytail",
+    "file": "hair/ponytail.glb"
+  },
+  {
+    "slot": "hair",
+    "id": "hair/salt-pepper",
+    "file": "hair/salt-pepper.glb"
+  },
+  {
+    "slot": "hair",
+    "id": "hair/side-part",
+    "file": "hair/side-part.glb"
+  },
+  {
+    "slot": "shape",
+    "sex": "f",
+    "age": "older",
+    "height": 1.54,
+    "posture": {
+      "spine_02": 0.06,
+      "spine_03": 0.073,
+      "neck_01": 0.028,
+      "head": -0.161
+    },
+    "id": "shape/f-older",
+    "file": "shape/f-older.bin",
+    "grid": {
+      "lower": [-0.6, -0.02, -0.44],
+      "upper": [0.6, 1.8, 0.44],
+      "count": [61, 92, 45]
+    }
+  },
+  {
+    "slot": "shape",
+    "sex": "f",
+    "age": "adult",
+    "height": 1.51,
+    "id": "shape/f-petite",
+    "file": "shape/f-petite.bin",
+    "grid": {
+      "lower": [-0.6, -0.02, -0.44],
+      "upper": [0.6, 1.8, 0.44],
+      "count": [61, 92, 45]
+    }
+  },
+  {
+    "slot": "shape",
+    "sex": "f",
+    "age": "adult",
+    "height": 1.6,
+    "id": "shape/f-standard",
+    "file": "shape/f-standard.bin",
+    "grid": {
+      "lower": [-0.6, -0.02, -0.44],
+      "upper": [0.6, 1.8, 0.44],
+      "count": [61, 92, 45]
+    }
+  },
+  {
+    "slot": "shape",
+    "sex": "m",
+    "age": "adult",
+    "height": 1.81,
+    "id": "shape/m-large",
+    "file": "shape/m-large.bin",
+    "grid": {
+      "lower": [-0.6, -0.02, -0.44],
+      "upper": [0.6, 1.8, 0.44],
+      "count": [61, 92, 45]
+    }
+  },
+  {
+    "slot": "shape",
+    "sex": "m",
+    "age": "older",
+    "height": 1.64,
+    "posture": {
+      "spine_02": 0.029,
+      "spine_03": 0.043,
+      "neck_01": 0.078,
+      "head": -0.15
+    },
+    "id": "shape/m-older",
+    "file": "shape/m-older.bin",
+    "grid": {
+      "lower": [-0.6, -0.02, -0.44],
+      "upper": [0.6, 1.8, 0.44],
+      "count": [61, 92, 45]
+    }
+  },
+  {
+    "slot": "shape",
+    "sex": "m",
+    "age": "adult",
+    "height": 1.75,
+    "id": "shape/m-slim",
+    "file": "shape/m-slim.bin",
+    "grid": {
+      "lower": [-0.6, -0.02, -0.44],
+      "upper": [0.6, 1.8, 0.44],
+      "count": [61, 92, 45]
+    }
+  },
+  {
+    "slot": "shape",
+    "sex": "m",
+    "age": "adult",
+    "height": 1.7,
+    "id": "shape/standard",
+    "file": "shape/standard.bin",
+    "grid": {
+      "lower": [-0.6, -0.02, -0.44],
+      "upper": [0.6, 1.8, 0.44],
+      "count": [61, 92, 45]
+    }
+  },
+  {
+    "slot": "shoes",
+    "id": "shoes/loafers",
+    "file": "shoes/loafers.glb"
+  },
+  {
+    "slot": "shoes",
+    "id": "shoes/pumps",
+    "file": "shoes/pumps.glb"
+  },
+  {
+    "slot": "shoes",
+    "id": "shoes/sneakers",
+    "file": "shoes/sneakers.glb"
+  },
+  {
+    "slot": "top",
+    "category": "blazer",
+    "tint": ["Shell"],
+    "id": "top/blazer",
+    "file": "top/blazer.glb"
+  },
+  {
+    "slot": "top",
+    "category": "shirt",
+    "tint": ["Shell"],
+    "id": "top/blouse",
+    "file": "top/blouse.glb"
+  },
+  {
+    "slot": "top",
+    "category": "light",
+    "tint": ["Shell"],
+    "id": "top/blouson",
+    "file": "top/blouson.glb"
+  },
+  {
+    "slot": "top",
+    "category": "light",
+    "tint": ["Shell"],
+    "id": "top/cardigan",
+    "file": "top/cardigan.glb"
+  },
+  {
+    "slot": "top",
+    "category": "coat",
+    "tint": ["Shell"],
+    "id": "top/coat",
+    "file": "top/coat.glb"
+  },
+  {
+    "slot": "top",
+    "category": "knit",
+    "tint": ["Shell"],
+    "id": "top/knit",
+    "file": "top/knit.glb"
+  },
+  {
+    "slot": "top",
+    "category": "suit",
+    "tint": ["Shell"],
+    "id": "top/suit",
+    "file": "top/suit.glb"
+  },
+  {
+    "slot": "top",
+    "category": "shirt",
+    "tint": ["Shell"],
+    "id": "top/tee",
+    "file": "top/tee.glb"
+  }
+]

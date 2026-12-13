@@ -1,0 +1,13 @@
+{
+  "slot": "shape",
+  "sex": "m",
+  "age": "adult",
+  "height": 1.7,
+  "id": "shape/standard",
+  "file": "shape/standard.bin",
+  "grid": {
+    "lower": [-0.6, -0.02, -0.44],
+    "upper": [0.6, 1.8, 0.44],
+    "count": [61, 92, 45]
+  }
+}
