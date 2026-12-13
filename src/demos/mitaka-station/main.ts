@@ -184,7 +184,14 @@ function start(
       )
     below.visible = lower
     const { passing, chime, door } = updateTrains(time, p, lower)
-    updateCrowd(reduced ? 0 : dt, time, p, lower)
+    updateCrowd(
+      reduced ? 0 : dt,
+      time,
+      p,
+      lower,
+      dt ? (p.x - x) / dt : 0,
+      dt ? (p.z - z) / dt : 0,
+    )
     updateHud(
       p,
       -camera.rotation.y - Math.PI / 2,

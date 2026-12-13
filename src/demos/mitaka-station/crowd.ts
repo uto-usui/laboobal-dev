@@ -77,7 +77,14 @@ export function crowd(
     })
     return { z, pair }
   })
-  return (dt: number, time: number, player: Walker, lower: boolean) => {
+  return (
+    dt: number,
+    time: number,
+    player: Walker,
+    lower: boolean,
+    vx: number,
+    vz: number,
+  ) => {
     camera.updateMatrixWorld()
     view.setFromProjectionMatrix(
       matrix.multiplyMatrices(
@@ -106,7 +113,7 @@ export function crowd(
       if ((!lower && p.y < height - 1.8) || Math.abs(p.x - player.x) > 73)
         continue
       if (player.y === 0 && p.y === height) continue
-      passBy(p, player, dt)
+      const facing = passBy(p, player, dt, vx, vz)
       const x = p.x + (p.offsetX ?? 0),
         z = p.z + (p.offsetZ ?? 0)
       const alpha = visibility(camera.position, player, x, p.y, z)
@@ -136,10 +143,10 @@ export function crowd(
         actors[i] = actor
         scene.add(actor.root)
       }
-      actor.update(x, p.y, z, p.direction, dt, ramp, undefined, p.speed)
+      actor.update(x, p.y, z, facing, dt, ramp, undefined, p.speed)
       actor.show(distance, alpha)
       if (p.y === 0 || p.y === height) {
-        matrix.makeRotationY(p.direction).setPosition(x, p.y + 0.046, z)
+        matrix.makeRotationY(facing).setPosition(x, p.y + 0.046, z)
         shadow.setMatrixAt(shadow.count++, matrix)
       }
     }

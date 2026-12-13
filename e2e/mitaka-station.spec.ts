@@ -270,6 +270,46 @@ test('mitaka-station の1番線で降車客が階段へ曲がっても主人公�
   }
 })
 
+test('mitaka-station の広場で進路が交差しても、乗客はよける側を変えずに歩く', () => {
+  for (const fps of [20, 30, 60]) {
+    const dt = 1 / fps
+    const p = {
+      x: 2.6,
+      z: 0,
+      y: height,
+      speed: 1.2,
+      direction: -Math.PI / 2,
+      offsetX: 0,
+      offsetZ: 0,
+    }
+    const player = { x: -1, y: height, z: -5 }
+    let gap = Infinity,
+      fastest = 0,
+      steered = 0
+    for (let i = 0; i < 6 * fps; i++) {
+      const time = i * dt
+      p.x = 2.6 - p.speed * time
+      player.z = -5 + 1.7 * time
+      const { offsetX, offsetZ } = p
+      const yaw = passBy(p, player, dt, 0, 1.7)
+      fastest = Math.max(
+        fastest,
+        Math.hypot(p.offsetX - offsetX, p.offsetZ - offsetZ) * fps,
+      )
+      gap = Math.min(
+        gap,
+        Math.hypot(p.x + p.offsetX - player.x, p.offsetZ - player.z),
+      )
+      steered = Math.max(steered, Math.abs(yaw - p.direction))
+      if (time > 2.8 && time < 3.3) expect(p.offsetZ).toBeLessThan(-0.3)
+    }
+    expect(gap).toBeGreaterThan(0.8)
+    expect(fastest).toBeLessThanOrEqual(1.151)
+    expect(steered).toBeGreaterThan(0.13)
+    expect(Math.hypot(p.offsetX, p.offsetZ)).toBeLessThan(0.001)
+  }
+})
+
 test('mitaka-station の冒頭30秒は主改札前を横切る人と入退場する人が重ならない', () => {
   const people = passengers()
   const player = { x: -23, y: height, z: -5 }
