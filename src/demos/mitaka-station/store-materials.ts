@@ -27,7 +27,7 @@ const surfaceIndex = {
   food: 4,
   frost: 1,
 }
-type Part = { matrix: T.Matrix4; color: number; finish: number }
+type Part = { matrix: T.Matrix4; color: number; finish: number; recess: number }
 
 // 細い縁やトレーの中身まで形ごとにまとめて描く。
 export function shopParts(scene: T.Scene, cube: T.IUniform) {
@@ -74,6 +74,7 @@ export function shopParts(scene: T.Scene, cube: T.IUniform) {
         matrix: part.matrix.clone(),
         color,
         finish: surfaceIndex[finish],
+        recess: Math.max(0, -v),
       })
     }
     function glass(
@@ -130,13 +131,21 @@ export function shopParts(scene: T.Scene, cube: T.IUniform) {
           1,
         ),
       )
+      // 店ごとに異なる間口の向きから、軒を基準に奥行きを求めておく。
+      geometry.setAttribute(
+        'recess',
+        new T.InstancedBufferAttribute(
+          new Float32Array(items.map((i) => i.recess)),
+          1,
+        ),
+      )
       const material = new T.ShaderMaterial({
         uniforms: { room: cube },
         transparent: glass,
         depthWrite: !glass,
         vertexShader: `
-          attribute float surface;
-          flat varying float kind;
+          attribute float surface,recess;
+          flat varying float kind,distanceInside;
           varying vec3 p,n,tint;
           varying vec2 st;
           void main(){
@@ -145,13 +154,14 @@ export function shopParts(scene: T.Scene, cube: T.IUniform) {
             n=normalize(m*(normal/scale2));
             p=(instanceMatrix*vec4(position,1.)).xyz;
             kind=surface;
+            distanceInside=recess;
             tint=instanceColor;
             st=uv;
             gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
           }`,
         fragmentShader: `
           uniform samplerCube room;
-          flat varying float kind;
+          flat varying float kind,distanceInside;
           varying vec3 p,n,tint;
           varying vec2 st;
           float hash(vec2 v){return fract(52.982*fract(dot(v,vec2(.06711,.00584))));}
@@ -175,12 +185,15 @@ export function shopParts(scene: T.Scene, cube: T.IUniform) {
               float h=p.y-6.;
               float a=p.x+p.z;
               float fleck=hash(floor(vec2(a,p.y)*530.))-.5;
-              float spots=.5+.5*cos(a*5.4);
+              float spots=pow(.5+.5*cos(a*5.4),3.);
+              float inside=smoothstep(.29,3.95,distanceInside);
+              float counter=exp(-3.4*abs(h-1.04))*smoothstep(.13,.52,distanceInside);
               float pool=spots*smoothstep(1.25,2.55,h);
               float light=.68+.29*N.y+.086*N.z-.064*N.x+.43*pool;
               light+=.31*smoothstep(.51,.68,h)*(1.-smoothstep(1.1,1.45,h));
               light*=.62+.38*smoothstep(.0,.45,h);
-              vec3 c=tint*light*vec3(1.14,1.,.83);
+              vec3 c=tint*light*vec3(1.11,.955,.78);
+              c+=tint*vec3(.56,.34,.15)*(pool*.65+counter);
               if(kind==1.){
                 float grain=sin(420.*p.y+sin(a*3.+11.*p.y)*3.+sin(a*11.));
                 c*=.97+.082*grain+.06*sin(90.*p.y+a)+fleck*.105;
@@ -189,11 +202,12 @@ export function shopParts(scene: T.Scene, cube: T.IUniform) {
                 float line=pow(.5+.5*cos(16.*r.y+2.*r.x),6.);
                 c=tint*(.25+env*.56+line*.53+edge*.41+fleck*.12);
               }else if(kind==3.){
-                c=tint*6.8;
+                c=tint*vec3(5.4,4.42,3.21);
               }else if(kind==4.){
-                c*=1.54+.49*fleck;
+                c*=1.21+.52*fleck+.23*spots;
                 c+=vec3(.41,.31,.18)*pow(max(0.,dot(r,normalize(vec3(-.3,.88,.2)))),16.);
               }
+              c*=mix(1.,kind==3.?.48:.29,inside);
               gl_FragColor=vec4(c*(1.+.036*fleck),1.);
             `
             }

@@ -37,10 +37,16 @@ function tray(
   add(x, y, z, w, 0.021, 0.257, trayColor)
   for (const s of [-1, 1])
     add(x + s * (w / 2 - 0.005), y + 0.018, z, 0.01, 0.037, 0.25, trayColor)
-  const count = Math.max(2, Math.floor(w / 0.103))
+  // 前列から何個か売れ、奥から補充した分は手前と並びが少しずれる。
+  const count = Math.max(2, Math.floor(w / (kind === 'bento' ? 0.145 : 0.103)))
+  const sell = (index * 17 + Math.floor((x + 12) * 13)) % 7
   for (let k = 0; k < count * 2; k++) {
+    if (k >= count && (k + sell) % 9 < 2) continue
     const seed = index * 3 + k
-    const u = x + w * (((k % count) + 0.5) / count - 0.5),
+    const u =
+        x +
+        w * (((k % count) + 0.5) / count - 0.5) +
+        0.009 * Math.sin(seed * 7),
       v = z + (k < count ? -0.057 : 0.057) + 0.006 * Math.cos(seed * 41)
     const tint = [0xed9e3d, 0x823829, 0xffe3a2, 0xde8091, 0x986538][index % 5]
     switch (kind) {
@@ -69,7 +75,7 @@ function tray(
           0.034,
           0.044,
           0.034,
-          0xbe1f25,
+          [0xbe1f25, 0xe68e1a, 0x7e8628, 0x604375][index % 4],
           'food',
           'globe',
         )
@@ -116,7 +122,10 @@ function tray(
           kind === 'salad'
             ? [0x39722c, 0x85ac29, 0xb8321e, 0xe3b962, 0xffecbc]
             : [0xe7cd9b, 0x722f14, 0xbd5823, 0x697e31, 0xcc7027]
-        for (let j = 0; j < 5; j++) {
+        const portion = 3 + ((seed + sell) % 4)
+        if (kind === 'bento')
+          add(u, y + 0.021, v, 0.123, 0.018, 0.11, 0x632b21, 'paint')
+        for (let j = 0; j < portion; j++) {
           const a = seed + 2.4 * j
           add(
             u + 0.034 * Math.cos(a),
@@ -179,29 +188,38 @@ function tray(
         break
     }
   }
-  // 値札の文字は判読できないので、紙と印刷の濃淡だけを出す。
+  // 価格や品名は資料から読めないので、カードの縁、印字の濃淡と留め具を描く。
+  const tag = x + 0.034 * Math.cos(index * 3.27)
+  const size = index % 3 === 0 ? 0.161 : 0.124
+  const color =
+    kind === 'bento' ? 0x891b1b : kind === 'chicken' ? 0x462519 : 0xb26132
   add(
-    x,
-    y + 0.041,
-    z + 0.136,
-    0.136,
-    0.079,
-    0.009,
-    0xfff4d7,
+    tag,
+    y + 0.04,
+    z + 0.137,
+    size,
+    0.077,
+    0.008,
+    0xfff5d6,
     'paint',
     'slab',
     -0.22,
   )
-  for (let i = 0; i < 3; i++)
-    add(
-      x,
-      y + 0.064 - 0.018 * i,
-      z + 0.138 + 0.004 * i,
-      i === 2 ? 0.055 : 0.104,
-      0.006,
-      0.006,
-      i === 2 ? 0x9a3322 : 0x5c5248,
-    )
+  add(tag, y + 0.072, z + 0.135, size, 0.011, 0.005, color)
+  add(tag + size * 0.21, y + 0.021, z + 0.148, size * 0.38, 0.014, 0.005, color)
+  for (let j = 0; j < 2; j++) {
+    for (let i = 0; i < 5; i++)
+      add(
+        tag + size * (i / 6 - 0.34),
+        y + 0.054 - j * 0.012,
+        z + 0.141 + j * 0.003,
+        0.009 + 0.006 * Math.cos(i * index + j),
+        0.006,
+        0.003,
+        0x524135,
+      )
+  }
+  add(tag, y + 0.002, z + 0.137, 0.049, 0.015, 0.025, steel)
 }
 
 export function counter(face: Face, kind: Food, x: number, w: number) {
@@ -324,14 +342,14 @@ export function shelves(
   variant = 0,
 ) {
   const color = cold ? 0x433b33 : 0xc18a54
-  const rows = cold ? 5 : 3
+  const rows = cold ? 5 : 2 + (variant % 3)
   const n = Math.floor(w / 0.136)
   add(
     0,
-    cold ? 1.12 : 0.65,
+    cold ? 1.12 : 0.15 + rows * 0.168,
     depth - 0.25,
     w,
-    cold ? 2.24 : 1.3,
+    cold ? 2.24 : 0.3 + rows * 0.336,
     0.093,
     color,
     'wood',
@@ -343,8 +361,9 @@ export function shelves(
     if (cold)
       add(0, y + 0.317, depth + 0.17, w, 0.015, 0.029, 0xfffbe5, 'light')
     for (let i = 0; i < n; i++) {
-      const k = j * 3 + Math.floor(i / 3) + variant
-      const h = 0.133 + 0.024 * (k % 6)
+      const k = j * 3 + Math.floor(i / (2 + ((j + variant) % 3))) + variant
+      if ((i * 13 + variant + j * 3) % 17 === 5) continue
+      const h = 0.11 + 0.029 * (k % 6)
       const x = w * ((i + 0.5) / n - 0.5)
       const color = [
         0x91342a, 0xb78336, 0x365962, 0xd5b773, 0x838348, 0xe3d4ab, 0x51342c,
@@ -360,7 +379,28 @@ export function shelves(
         'food',
         k % 3 ? 'slab' : 'drum',
       )
-      add(x, y + 0.025 + h * 0.59, depth + 0.148, 0.098, 0.072, 0.005, 0xf6e9cc)
+      if (k % 3 === 0) {
+        add(
+          x,
+          y + 0.043 + h,
+          depth + 0.056,
+          0.069,
+          0.038,
+          0.069,
+          0xe5c799,
+          'paint',
+          'drum',
+        )
+      }
+      add(
+        x,
+        y + 0.025 + h * 0.59,
+        depth + (k % 3 ? 0.148 : 0.143),
+        0.098,
+        k % 2 ? 0.072 : 0.042,
+        0.005,
+        k % 4 ? 0xf6e9cc : 0xe7bc69,
+      )
       add(x, y + 0.025 + h * 0.66, depth + 0.152, 0.073, 0.016, 0.004, color)
     }
   }

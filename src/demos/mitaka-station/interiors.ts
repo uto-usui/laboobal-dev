@@ -207,17 +207,18 @@ function supermarket(face: Front) {
   side.add(0.521, 0.45, -0.69, bridge.d, 0.9, 0.69, 0xbb8859, 'wood')
   open.add(0, 1.25, -4.564, main.w, 2.5, 0.11, ivory)
   shelves(open, main.w - 0.12, -4.21, true)
-  for (const x of [14.94, 16.5, 18.67]) {
+  for (const [variant, x] of [14.94, 16.5, 18.67].entries()) {
+    const top = 0.3 + (2 + variant) * 0.336
     const island = face(x, -13.73, south)
-    for (const z of [0, -1.39])
-      shelves(island, 1.26, z, false, Math.floor(x * 3))
+    for (const z of [0, -1.39]) shelves(island, 1.26, z, false, variant)
+    island.add(0, top, 0, 1.29, 0.041, 0.54, 0xbd8c59, 'wood')
     for (let i = 0; i < 4; i++) {
       const u = (i - 1.5) * 0.31
-      island.add(u, 1.332, 0, 0.284, 0.063, 0.431, 0xb5884f, 'wood')
+      island.add(u, top + 0.041, 0, 0.284, 0.063, 0.431, 0xb5884f, 'wood')
       for (let j = 0; j < 5; j++)
         island.add(
           u + 0.099 * Math.cos(j * 2.36),
-          1.41 + 0.011 * j,
+          top + 0.12 + 0.011 * j,
           0.12 * Math.sin(j * 2.36),
           0.132,
           0.154,
