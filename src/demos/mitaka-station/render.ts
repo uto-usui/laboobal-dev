@@ -345,6 +345,25 @@ export function architecture() {
           float trackDark=.35*track+.13*rain;
           float residue=clamp(mark*2.5*(.64+track),0.,.77);
           color*=1.-trackDark-.1*smoothstep(.51,.72,wear.b)+.41*(dust.b-.5);
+          // 広場は切り出した石ごとの微細な斑点。ホームは線路方向に伸びる摩耗と研磨跡。
+          vec2 slab=floor(p.xz/(hall?.48:.32));
+          float batch=grain(slab+vec2(17.,-36.))-.5;
+          if(hall){
+            vec2 grainUV=p.xz*vec2(.361,.42)+vec2(batch,grain(slab));
+            vec2 speck=texture2D(surfaceMap,grainUV).ba;
+            float aggregate=.79*(speck.x-.5)+.24*(speck.y-.5);
+            float dark=smoothstep(.135,.285,abs(aggregate));
+            color*=1.+fade*(aggregate*(.52+.69*dark)+batch*.085);
+            color*=vec3(1.+.077*batch,1.,1.-.073*batch);
+          }else{
+            float traffic=texture2D(surfaceMap,vec2(p.x*.019,p.z*.205+.033*wear.a)).a;
+            float streak=texture2D(surfaceMap,vec2(p.x*.061,p.z*.97)).b;
+            float shine=(.52-traffic)*(.49+.72*track)+.33*(streak-.5);
+            float trackWidth=lane(p.z,19.);
+            float rainEdge=smoothstep(3.88,4.99,trackWidth)*smoothstep(.46,.73,wear.a);
+            color*=1.+fade*(.122*batch+.64*shine-.16*rainEdge);
+            color+=vec3(.94,.79,.56)*max(0.,shine-.012)*(.047+.072*track);
+          }
           color*=1.-residue;
           color=mix(color,vec3(.029,.022,.019)*(.64+micro.a),.81*gum);
           if(hall&&p.x<-26.)color*=.61+.39*smoothstep(1.45,1.51,abs(p.x+27.97));
@@ -371,6 +390,7 @@ export function architecture() {
           float brushed=texture2D(surfaceMap,vec2(plane.x*.018,plane.y*.92)).b;
           float scratch=marks.b*fade;
           float polish=clamp(roughness+.14+.09*(brushed-.5)-.07*bevel,.21,.57);
+          if(metal>.9)polish=.429+.113*(wear.a-.5);
           vec3 env=surroundings(p,R,polish,hall);
           vec3 strip=ivory*soft(lane(R.z*6.+p.z,3.47),.1+polish*.57)*smoothstep(-.04,.35,R.y);
           vec3 sheen=env*(.43+.26*edge)+strip*.46;
@@ -385,11 +405,36 @@ export function architecture() {
             float line=soft(lane(hit.y-2.5,5.),.23);
             float atrium=1.-smoothstep(4.9,5.15,abs(p.z+5.));
             float pitch=lane(p.x+R.x*1.28,7.);
-            float bulb=soft(pitch,.052)+.84*soft(pitch-1.05,.042);
-            float points=soft(R.y-.46,.126)*bulb*atrium;
+            // 弱く広い反射の上に鋭い光を置く。研磨の筋は長手方向と平行にする。
+            bool alongX=extent.x>extent.z;
+            float axis=alongX?p.x:p.z;
+            float arc=atan(n.y,(alongX?n.z:n.x)+.00001);
+            float comb=texture(surfaceMap,vec2(axis*.024,arc*.272)).b-.5;
+            float prints=texture(surfaceMap,vec2(axis*.23,arc*.073)).a-.5;
+            float lobe=R.y-.43+.087*comb-.072*prints;
+            float lights=min(pitch,abs(pitch-1.05));
+            float spots=soft(lobe,.116)*soft(lights,.034)+.19*soft(lobe,.24)*soft(lights,.107);
+            float glint=soft(lights,.014)*soft(lobe,.52)+soft(lights,.159)*soft(lobe,.043);
             float shine=(row+.53*line)*smoothstep(.12,.5,R.y);
-            color=color*.21+env*.19+vec3(.038,.043,.052)*smoothstep(-.16,.25,R.y);
-            color+=ivory*(4.2*points+(.86-.77*atrium)*shine+.055*soft(R.y-.34,.22));
+            float rim=soft(R.y+.14,.059)+.51*soft(R.y-.71,.12);
+            vec3 faces=mix(vec3(.031,.024,.021),vec3(.056,.059,.061),smoothstep(-.15,.5,R.y));
+            color=.09*color+.172*env+faces+vec3(.051,.049,.043)*rim;
+            color*=1.+.58*comb+.31*prints;
+            color+=vec3(.96,.986,.94)*((spots*2.81+glint*.52)*atrium+(.61-.53*atrium)*shine);
+            float joint=lane(axis+1.,3.);
+            float aa=min(.05,fwidth(axis));
+            color*=1.-.54*(1.-smoothstep(.001,.003+aa,joint))*min(1.,.008/max(.001,aa));
+            color+=.135*vec3(scratch)*fade;
+          }else if(metal>.85){
+            // 2本の丸棒に沿って、天井と足元の黄色い段鼻を細く映す。
+            float azimuth=atan(n.y,n.z+.00001);
+            float cut=texture(surfaceMap,vec2(p.x*.033,azimuth*.59)).b-.5;
+            float shine=soft(R.y-.65,.098)+.37*soft(R.y-.19,.069);
+            float warmth=soft(R.y+.69,.155);
+            color=color*.44+vec3(.046,.031,.021)+.103*env;
+            color+=ivory*shine*(.58+.41*soft(lane(p.x,1.5),.33))+.137*warm*warmth;
+            color*=1.+.37*cut;
+
           }
         }
         if(abs(n.y)>.92&&stone==false&&tint.r>.41&&p.y<6.05){

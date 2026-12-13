@@ -89,3 +89,6 @@ WASD か矢印キーで歩き、Shift を押しながら走る。ドラッグで
 - 上階行きのエスカレーターを見上げたところ: https://www.youtube.com/watch?v=AevVdDC8bzI&t=1236s
 - アトレ口のガラス越しに見える客席: https://www.youtube.com/watch?v=J3cT56uzwEw&t=1426s
 - 自販機の横のラックと回収箱: https://www.youtube.com/watch?v=AevVdDC8bzI&t=1169s
+- 伊勢丹の島棚と通路から見える陳列: https://www.youtube.com/watch?v=J3cT56uzwEw&t=1375s
+- 線路の上の梁と配線棚: https://www.youtube.com/watch?v=pRcjWGZAD_8&t=213s
+- 階段の手すりと取付金具: https://www.youtube.com/watch?v=AevVdDC8bzI&t=1188s

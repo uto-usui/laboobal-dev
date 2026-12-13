@@ -174,27 +174,30 @@ export function station(scene: T.Scene) {
           0x899aa0,
           -r.sign * Math.atan(height / run),
         )
+        box(
+          mid,
+          height / 2 + 1,
+          z,
+          Math.hypot(height, run),
+          0.09,
+          0.1,
+          steel,
+          -r.sign * Math.atan(height / run),
+        )
       }
-      box(
-        mid,
-        height / 2 + 1,
-        z,
-        Math.hypot(height, run),
-        0.09,
-        0.1,
-        steel,
-        -r.sign * Math.atan(height / run),
-      )
       for (let i = 0; i <= 8; i++) {
         const s = i / 8
         box(
           r.top + run * r.sign * s,
-          height * (1 - s) + 0.45,
+          height * (1 - s) + 0.423,
           z,
-          0.08,
-          1.1,
-          0.08,
+          0.053,
+          0.91,
+          0.053,
           steel,
+          0,
+          0,
+          'post',
         )
       }
     }
