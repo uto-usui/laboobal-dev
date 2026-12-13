@@ -1,4 +1,4 @@
-import { storeBlocks } from './store-layout'
+import { mealTable, storeBlocks } from './store-layout'
 
 // 東が +x、南が +z。1階のホームを高さ0とする。単位は m。
 export const height = 6
@@ -85,6 +85,7 @@ for (const side of [-1, 1]) {
 block('wall', -19.45, 25, 17.1, 0.4)
 block('amenity', -6.35, 25, 9.1, 0.4)
 for (const { x, z, w, d } of storeBlocks) block('shop', x, z, w, d)
+block('shop', mealTable.x, mealTable.z, mealTable.w, mealTable.d, height, 1.54)
 block('drinks', -20.9, -19.4, 1.22, 0.91, height, 1.84)
 // 南は機体の右側の回収箱を含む。正面から見て右が西になる。
 block('drinks', -17.21, 24.2, 1.64, 0.91, height, 1.84)

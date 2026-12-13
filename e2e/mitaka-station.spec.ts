@@ -419,7 +419,9 @@ test('mitaka-station の広場から北と南の売場を通り、東の横通�
       expect(aisle.y).toBe(height)
       expect(aisle.ramp).toBeUndefined()
       // 柱や壁への判定は最大6cmずつ進める。最後の1刻み分は手前で止まる。
-      const clearance = 2 - Math.abs(aisle.z - 4)
+      // 米八の平台の前だけ、常設カウンターより約1m手前に止まる。
+      const edge = side === 1 && x === 13.75 ? 4.98 : 4 + side * 2
+      const clearance = (edge - aisle.z) * side
       expect(clearance).toBeGreaterThanOrEqual(radius - 0.001)
       expect(clearance).toBeLessThanOrEqual(radius + 0.061)
     }

@@ -330,3 +330,43 @@ export function foodPanel(
     1.53,
   )
 }
+
+// 島棚の上にある横長の札。日付と写真の下の細かい文字は読めないので省く。
+export function fairPoster(c: CanvasRenderingContext2D) {
+  const wash = c.createLinearGradient(0, 0, 0, 0.36)
+  wash.addColorStop(0, '#fce3d6')
+  wash.addColorStop(0.56, '#fff7da')
+  wash.addColorStop(1, '#909dc6')
+  c.fillStyle = wash
+  c.fillRect(0, 0, 0.91, 0.36)
+  for (const [i, x] of [0.21, 0.4].entries()) {
+    c.fillStyle = i ? '#efce56' : '#cc4035'
+    c.beginPath()
+    c.arc(x, 0.128, i ? 0.068 : 0.1, 0, 2 * Math.PI)
+    c.fill()
+  }
+  text(c, '高知', 0.258, 0.151, 0.275, 0.144, ink, brush)
+  text(c, '＆', 0.458, 0.165, 0.071, 0.081, ink, brush)
+  text(c, '四国', 0.62, 0.11, 0.239, 0.119, ink, brush)
+  text(c, 'フェア', 0.595, 0.213, 0.173, 0.061, ink)
+  text(c, 'QUEEN’S ISETAN', 0.45, 0.304, 0.24, 0.028, ink)
+}
+
+export function deliPoster(c: CanvasRenderingContext2D) {
+  const yellow = c.createLinearGradient(0, 0, 0.18, 0.34)
+  yellow.addColorStop(0, '#f3c434')
+  yellow.addColorStop(0.55, '#fff0be')
+  yellow.addColorStop(1, '#db9624')
+  c.fillStyle = yellow
+  c.fillRect(0, 0, 1.07, 0.34)
+  for (let i = 0; i < 38; i++) {
+    const x = (i % 2 === 0 ? 0.09 : 0.98) + 0.066 * Math.sin(i * 2.1)
+    const y = 0.227 + 0.067 * Math.cos(i * 1.34)
+    c.fillStyle = ['#93481f', '#ab6024', '#d98e38', '#e9ad4b'][i % 4]
+    c.beginPath()
+    c.ellipse(x, y, 0.067, 0.042, i, 0, 2 * Math.PI)
+    c.fill()
+  }
+  text(c, '第14回', 0.535, 0.083, 0.176, 0.053, ink)
+  text(c, 'からあげグランプリ', 0.535, 0.19, 0.723, 0.092, ink)
+}

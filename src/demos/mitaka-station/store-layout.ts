@@ -19,6 +19,8 @@ export const kiosk = rect(16.1, 20.4, -8.4, -2.16)
 export const rollsShop = rect(13.15, 20.4, -2.16, 2)
 // 広場側の売場は、1・2番線の階段脇まで続く。北面の各店の作業台は奥行き約5m。
 export const deli = rect(7.15, 20.6, 6, 16.84)
+// 米八の平台は売場から離れ、客が通る側まで張り出す。
+export const mealTable = rect(12.68, 14.32, 4.98, 5.43)
 export const eastShops = [-10.25, 5.3]
 export const storeBlocks = [
   bakery,

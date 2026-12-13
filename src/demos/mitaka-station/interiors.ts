@@ -1,3 +1,9 @@
+import {
+  marketDisplay,
+  deliDisplay,
+  takeaway,
+  mapleTrim,
+} from './store-displays'
 import { boxedMeals, islandTop } from './merchandise'
 import type * as T from 'three'
 import type { Box } from './boxes'
@@ -10,6 +16,7 @@ import {
   deli,
   kiosk,
   rollsShop,
+  mealTable,
   eastShops,
 } from './store-layout'
 import {
@@ -211,8 +218,13 @@ function supermarket(face: Front) {
   for (const [variant, x] of [14.94, 16.5, 18.67].entries()) {
     const top = 0.3 + (2 + variant) * 0.336
     const island = face(x, [-13.27, -13.88, -13.53][variant], south)
-    for (const z of [0, -1.39]) shelves(island, 1.26, z, false, variant)
-    islandTop(island, top, variant)
+    shelves(island, 1.26, -1.39, false, variant)
+    if (variant === 2) deliDisplay(island)
+    else {
+      shelves(island, 1.26, 0, false, variant)
+      islandTop(island, top, variant)
+      if (variant === 0) marketDisplay(island, top)
+    }
     island.add(0, 0.137, 0.14, 1.46, 0.274, 0.701, 0xaf8354, 'wood')
     island.add(0, 0.071, 0.462, 1.445, 0.053, 0.06, 0xffc06b, 'light')
   }
@@ -472,6 +484,8 @@ function southRow(face: Front) {
   wall.add(0, 3.45, -0.13, deli.w, 1.9, 0.19, 0xd5c6af)
   const salad = face(9.102, 6, north)
   const rice = face(12.792, 6, north)
+  takeaway(face(mealTable.x, mealTable.z, north))
+  mapleTrim(rice)
   const poultry = face(16.111, 6, north)
   const sushi = face(19.146, 6, north)
   const end = face(20.6, 8.7, east)
