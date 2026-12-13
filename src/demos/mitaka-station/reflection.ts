@@ -74,3 +74,34 @@ export function sunDepth(renderer: T.WebGLRenderer, scene: T.Scene) {
   draw()
   return { texture: target.depthTexture, matrix, draw }
 }
+
+// 建築の映り込みだけを環境ごとに保存する。列車や人が生成される前に撮り、反射同士の循環を避ける。
+export function captureSurroundings(
+  renderer: T.WebGLRenderer,
+  scene: T.Scene,
+  material: T.ShaderMaterial,
+  type: T.TextureDataType,
+) {
+  const locations: [string, number, number, number][] = [
+    ['insideMap', -19, 7.56, -4.8],
+    ['outsideMap', -54, 1.6, 3],
+  ]
+  const maps = locations.map(([slot, x, y, z]) => {
+    const target = new T.WebGLCubeRenderTarget(256, {
+      type,
+      generateMipmaps: true,
+      minFilter: T.LinearMipmapLinearFilter,
+    })
+    const camera = new T.CubeCamera(0.08, 210, target)
+    camera.position.set(x, y, z)
+    return { slot, camera, target }
+  })
+  function draw() {
+    for (const { slot } of maps) material.uniforms[slot].value = null
+    for (const { camera } of maps) camera.update(renderer, scene)
+    for (const { slot, target } of maps)
+      material.uniforms[slot].value = target.texture
+  }
+  draw()
+  renderer.domElement.addEventListener('webglcontextrestored', draw)
+}

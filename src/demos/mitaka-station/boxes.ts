@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { architecture } from './render'
 import { bake } from './irradiance'
 
@@ -38,7 +39,13 @@ export function boxes(
       h < 0.15 &&
       Math.max(w, d) > 2 &&
       Math.min(w, d) < 0.2
-    const key = Math.floor((x + 36) / 72) * 4 + (rail ? (w > d ? 1 : 2) : 0)
+    const gate =
+      y > 6 &&
+      y < 7.21 &&
+      ((x < -26.99 && x > -29 && Math.abs(z) < 7.3) ||
+        (z > 24 && Math.abs(x) < 2))
+    const profile = rail ? (w > d ? 1 : 2) : gate ? 3 : 0
+    const key = Math.floor((x + 36) / 72) * 4 + profile
     let items = groups.get(key)
     if (!items) {
       items = []
@@ -54,9 +61,11 @@ export function boxes(
     for (const [key, items] of groups) {
       const profile = (key + 400) % 4
       const shape =
-        profile === 0
-          ? new T.BoxGeometry()
-          : new T.CylinderGeometry(0.5, 0.5, 1, 16)
+        profile === 3
+          ? new RoundedBoxGeometry(1, 1, 1, 2, 0.105)
+          : profile === 0
+            ? new T.BoxGeometry()
+            : new T.CylinderGeometry(0.5, 0.5, 1, 16)
       if (profile === 1) shape.rotateZ(Math.PI / 2)
       if (profile === 2) shape.rotateX(Math.PI / 2)
       const finish = new Float32Array(items.length * 2)

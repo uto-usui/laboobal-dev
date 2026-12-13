@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { createFullscreenScene, FULLSCREEN_VERTEX } from '../../shared/gl'
-import { reflection, sunDepth } from './reflection'
+import { patinaGLSL, residue, trafficWear } from './patina'
+import { captureSurroundings, reflection, sunDepth } from './reflection'
 import { probeOrigin, probeSize } from './irradiance'
 import { scuffs, surface, surfaceGLSL } from './surface'
 import { blocks, height, ramps, run } from './layout'
@@ -80,6 +81,10 @@ export function architecture() {
       viewport: { value: new T.Vector2() },
       surfaceMap: { value: surface() },
       scuffMap: { value: scuffs() },
+      depositMap: { value: residue() },
+      travelMap: { value: trafficWear() },
+      insideMap: { value: null },
+      outsideMap: { value: null },
       baked: { value: 1 },
       fieldOrigin: { value: probeOrigin },
       fieldSize: { value: probeSize },
@@ -88,7 +93,7 @@ export function architecture() {
       platformShade: { value: floorShade(false) },
     },
     vertexShader: /* glsl */ `
-      varying vec3 p, n, tint;
+      varying vec3 p, n, tint, localPos, extent;
       varying vec2 coating;
       attribute vec2 finish;
       void main(){
@@ -97,13 +102,15 @@ export function architecture() {
         p=(world*vec4(position,1.)).xyz;
         mat3 basis=mat3(world);
         vec3 squareScale=vec3(dot(basis[0],basis[0]),dot(basis[1],basis[1]),dot(basis[2],basis[2]));
+        extent=sqrt(squareScale);
+        localPos=position;
         n=normalize(basis*(normal/squareScale));
         tint=instanceColor;
         gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
       }
     `,
     fragmentShader: /* glsl */ `
-      varying vec3 p, n, tint;
+      varying vec3 p, n, tint, localPos, extent;
       varying vec2 coating;
       uniform sampler2D hallShade, platformShade;
       uniform vec3 feet[2];
@@ -112,6 +119,7 @@ export function architecture() {
       uniform vec2 viewport;
       ${surfaceGLSL}
       ${hash}
+      ${patinaGLSL}
       float lane(float x,float period){return abs(mod(x+period*.5,period)-period*.5);}
       float soft(float x,float width){return exp2(-x*x/(width*width));}
       float tiles(vec2 point,float size){
@@ -138,17 +146,27 @@ export function architecture() {
         vec2 plane=abs(n.y)>.7?p.xz:(abs(n.x)>.7?p.zy:p.xy);
         vec4 micro=texture2D(surfaceMap,plane*1.08);
         vec4 wear=texture2D(surfaceMap,plane*.104);
+        bool hall=p.y>5.92 && abs(p.z)<26. && p.x<26.1 && p.x>-39.;
         bool stone=n.y>.99&&(abs(p.y-6.)<.004||abs(p.y)<.004);
         float metal=coating.x;
+        vec4 dust=texture2D(surfaceMap,plane*.317);
+        vec3 marks=texture2D(depositMap,plane/7.23+.131*wear.rg*.06).rgb;
+        vec3 borders=max(vec3(0.),.5-abs(localPos))*extent;
+        float margin=max(min(borders.x,borders.z),min(max(borders.x,borders.z),borders.y));
+        float bevel=1.-smoothstep(.0,.012,margin);
+        float used=stone?wornPath(p,hall):0.;
+        float wet=hall?texture(travelMap,p.xz/64.+.5).g:smoothstep(3.16,5.,lane(p.z,19.));
+        float track=clamp(used*(.97+.51*(wear.a-.5))+.25*(dust.b-.5),0.,1.);
+        float rain=clamp(wet*3.3*marks.g,0.,1.);
         vec2 slopes=(micro.rg-.5)*mix(.06,.19,float(stone))+(wear.rg-.5)*.028;
         vec3 N=normalize(n+(abs(n.y)>.7?vec3(slopes.x,0.,slopes.y):(abs(n.x)>.7?vec3(0.,slopes.y,slopes.x):vec3(slopes,0.))));
         float roughness=clamp(coating.y+(wear.a-.5)*.48+(micro.a-.5)*.23,.19,.94);
+        if(stone)roughness=clamp(roughness-.205*track-.1*rain+.135*(dust.g-.5),.18,.91);
         vec3 f0=mix(vec3(.04),tint,metal);
         vec3 warm=vec3(1.,.692,.39);
         vec3 cool=vec3(.47,.64,.87);
         vec3 ivory=vec3(1.,.894,.726);
         vec3 color;
-        bool hall=p.y>5.92 && abs(p.z)<26. && p.x<26.1 && p.x>-39.;
         float edge=pow(1.-max(0.,dot(n,view)),4.);
         if(hall){
           float y=p.y-6.;
@@ -168,7 +186,7 @@ export function architecture() {
             float shade=texture2D(hallShade,p.xz/64.+.5).r;
             vec2 q=p.xz/.48;
             float scratch=grain(floor(p.xz*128.))-.5;
-            float tile=tiles(p.xz,.48);
+            float tile=paving(p.xz,.48,micro,dust);
             // 反射方向と天井の交点。石の表面の小さな凹凸で映り込みがにじむ。
             vec2 hit=p.xz-view.xz*4.2/max(.07,view.y);
             hit+=.043*(grain(floor(q))-.5)+slopes*1.45;
@@ -185,9 +203,9 @@ export function architecture() {
             color+=warm*(.35+.1*sin(p.z*4.))*shop;
             vec2 uv=gl_FragCoord.xy/viewport;
             uv.y=1.-uv.y;
-            float blur=1.75+roughness*2.5;
+            float blur=.96+roughness*4.9;
             vec3 reflection=textureLod(mirror,uv+slopes*.042,blur).rgb;
-            float reflectance=.035+.24*edge;
+            float reflectance=(.038+.26*edge)*(.46+1.5*track+.79*rain);
             color+=min(reflection,vec3(1.45))*reflectance*(1.5-wear.a);
             color*=shade*shade;
           }else if(abs(n.y)<.1){
@@ -220,7 +238,7 @@ export function architecture() {
           color=tint*light+edge*.034*cool;
           if(abs(p.y)<.004 && n.y>.99){
             float shade=texture2D(platformShade,p.xz/vec2(256.,64.)+.5).r;
-            color*=tiles(p.xz,.32)*shade;
+            color*=paving(p.xz,.32,micro,dust)*shade;
             color+=warm*pow(sunward,15.)*(.04+sky*.24)*shade;
           }
           if(p.y>4. && n.y<-.95 && tint.r>.86)color=ivory*3.;
@@ -247,21 +265,42 @@ export function architecture() {
           color=mix(color,color*(hall?.62:.69)+bounced,baked);
         }
         if(stone){
-          float pavement=texture2D(scuffMap,plane/8.65).r;
-          float fine=texture2D(surfaceMap,plane*.43).b;
-          float blotch=smoothstep(.52,.73,wear.b);
-          float path=hall?soft(abs(p.z)-5.,1.08):soft(lane(p.z,19.)-3.,1.3);
-          float stain=clamp((1.-pavement)*1.6,0.,.79);
-          color*=1.-stain*(.58+.4*path)-blotch*.11+(.33+path*.15)*(fine-.5);
-          if(hall&&p.x<-26.)color*=.62+.38*smoothstep(1.45,1.51,abs(p.x+27.97));
+          float mark=1.-texture2D(scuffMap,plane/8.65).r;
+          float gum=smoothstep(.05,.52,marks.r);
+          float trackDark=.35*track+.13*rain;
+          float residue=clamp(mark*2.5*(.64+track),0.,.77);
+          color*=1.-trackDark-.1*smoothstep(.51,.72,wear.b)+.41*(dust.b-.5);
+          color*=1.-residue;
+          color=mix(color,vec3(.029,.022,.019)*(.64+micro.a),.81*gum);
+          if(hall&&p.x<-26.)color*=.61+.39*smoothstep(1.45,1.51,abs(p.x+27.97));
+        }
+        if(!emits&&abs(n.y)<.5){
+          float h=hall?p.y-6.:p.y;
+          float toe=(1.-smoothstep(.0,.46,h))*(.53+.53*wear.a);
+          float streak=texture(surfaceMap,plane*vec2(.27,.009)).b;
+          float salt=smoothstep(.51,.77,streak+.15*(dust.a-.5));
+          color*=.97-.24*toe-.09*salt+.16*(dust.b-.5)-.08*marks.g;
+          // 人が当たる隅と設備の下端では塗膜が途切れ、地金が見える。
+          float chip=bevel*smoothstep(.56,.74,dust.b+.5*(micro.b-.5))*(.35+toe);
+          color=mix(color,vec3(.26,.235,.198),chip*fade);
+          color+=.055*bevel*max(0.,n.z*.3-n.x*.2+.5)*fade;
         }
         if(metal>.75){
-          float scratch=texture2D(surfaceMap,vec2(plane.x*.035,plane.y*3.14)).b;
-          color*=.91+.33*(scratch-.5)+.21*(wear.b-.5);
-          vec3 R=reflect(-view,N);
-          float ribbon=soft(lane(R.z*6.+p.z,3.47),.23)+.6*soft(R.y-.46,.15);
-          color+=ivory*(.34+.52*edge)*ribbon*(.52+wear.b)*smoothstep(-.3,.44,R.y);
-          color+=cool*max(0.,R.y)*.069;
+          vec3 R=reflect(-view,normalize(mix(n,N,.32)));
+          float brushed=texture2D(surfaceMap,vec2(plane.x*.018,plane.y*.92)).b;
+          float scratch=marks.b*fade;
+          float polish=clamp(roughness+.14+.09*(brushed-.5)-.07*bevel,.21,.57);
+          vec3 env=surroundings(p,R,polish,hall);
+          vec3 strip=ivory*soft(lane(R.z*6.+p.z,3.47),.1+polish*.57)*smoothstep(-.04,.35,R.y);
+          vec3 sheen=env*(.43+.26*edge)+strip*.46;
+          vec3 grad=mix(vec3(.042,.032,.025),vec3(.18,.205,.236),smoothstep(-.09,.19,R.y));
+          color=color*.29+sheen*.75+grad*(.75+.63*edge);
+          color*=.96+.32*(brushed-.5)+.19*(wear.b-.5);
+          color+=vec3(.18*scratch+.09*bevel);
+        }
+        if(abs(n.y)>.92&&stone==false&&tint.r>.41&&p.y<6.05){
+          float scraped=smoothstep(.54,.695,dust.b+micro.b*.12);
+          color=mix(color,vec3(.114,.102,.083),fade*scraped*.52);
         }
         if(n.y>.85){
           float across=lane(p.z,19.);
@@ -342,6 +381,7 @@ export function lighting(
   scene.add(key)
   const hdr = renderer.extensions.has('EXT_color_buffer_float')
   const type = hdr ? T.HalfFloatType : T.UnsignedByteType
+  if (!software) captureSurroundings(renderer, scene, material, type)
   const reflected = reflection(renderer, scene, camera, type)
   const frame = new T.WebGLRenderTarget(1, 1, {
     type,
