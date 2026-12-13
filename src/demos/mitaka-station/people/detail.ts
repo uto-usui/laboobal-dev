@@ -19,14 +19,28 @@ export function detail(
   if (name === 'HairCards') {
     // 短髪は細い帯の集まり。途中で切らず、束ごとの間隔を広げる。
     const uv = source.attributes.uv
+    const bob = mesh.name.includes('__bob__')
     let strand = 0
-    for (let i = 0; i < index.length; i += 6) {
+    for (let i = 0; i < index.length; i += 3) {
       const a = index[i],
         b = index[i + 1],
         c = index[i + 2]
-      if (Math.max(uv.getY(a), uv.getY(b), uv.getY(c)) > 0.98) strand++
-      if (strand % [1, 4, 7, 14][level] === 0)
-        for (let k = 0; k < 6; k++) triangles.push(index[i + k])
+      const va = uv.getY(a),
+        vb = uv.getY(b),
+        vc = uv.getY(c)
+      const root = Math.max(va, vb, vc)
+      if (i % 6 === 0 && root > 0.98) strand++
+      if (strand % [1, 4, 7, 14][level] !== 0) {
+        // ボブの長い束は頭頂から毛先まで26段。地肌を覆う帯は残し、浮いた細い毛だけ減らす。
+        // アトラスは濃淡2組、各4列の末尾が細い毛。圧縮後も頂点番号によらず判別する。
+        if (
+          !bob ||
+          root - Math.min(va, vb, vc) > 0.05 ||
+          Math.floor(uv.getX(a) * 8) % 4 === 3
+        )
+          continue
+      }
+      triangles.push(a, b, c)
     }
   } else {
     const cell = [0, 0.005, 0.016, 0.033][level] * (name === 'Skin' ? 0.7 : 1)

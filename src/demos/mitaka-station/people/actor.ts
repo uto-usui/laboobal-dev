@@ -83,6 +83,7 @@ export function actors(
     })
     // 同じスキンの服・肌・髪には、1人分の骨行列を送ればよい。
     const rig = meshes[0].skeleton
+    const bob = meshes.some((mesh) => mesh.name.includes('__bob__'))
     const parts = meshes.map((mesh) => {
       if (
         mesh.skeleton.bones.length === rig.bones.length &&
@@ -95,10 +96,33 @@ export function actors(
       const original = mat.onBeforeCompile.bind(mat)
       const key = mat.customProgramCacheKey()
       const masked = mat.alphaTest > 0
-      mat.customProgramCacheKey = () => `westLight-${masked}-${key}`
+      const nape = bob && mesh.name.split('__').at(-1) === 'Skin'
+      mat.customProgramCacheKey = () => `westLight-${masked}-${nape}-${key}`
       mat.onBeforeCompile = (program, context) => {
         original(program, context)
         westLight(program, shadows)
+        // えり足で長い束の間から見える短い下毛。首を振ってもずれないよう変形前の座標を使う。
+        if (nape) {
+          program.vertexShader =
+            'varying float underHair;\n' +
+            program.vertexShader.replace(
+              '#include <begin_vertex>',
+              `
+            #include <begin_vertex>
+            float side=smoothstep(.049,.084,abs(position.x));
+            underHair=smoothstep(1.477,1.504,position.y-side*.043)*(1.-smoothstep(.006,.04,position.z));
+          `,
+            )
+          program.fragmentShader =
+            'varying float underHair;\n' +
+            program.fragmentShader.replace(
+              '#include <color_fragment>',
+              `
+            #include <color_fragment>
+            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.008,.005,.004),underHair);
+          `,
+            )
+        }
         // 毛束の切り抜きには元のテクスチャだけを使う。残った画素を肌や服と同じ濃さで合成する。
         if (masked) {
           program.fragmentShader = program.fragmentShader
