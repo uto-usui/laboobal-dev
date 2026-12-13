@@ -17,6 +17,25 @@ TARGETS = {
     "head/head-age-incr": 0.13,
 }
 
+# 首から上の造形が身長の正規化を通じて指や背骨の長さに波及しないよう、
+# 基準体の関節を確定した後で、表面だけに差分を反映する。
+PORTRAIT = {
+    "head/head-oval": -0.16,
+    "chin/chin-height-decr": -0.08,
+    "head/head-rectangular": 0.29,
+    "chin/chin-width-incr": 0.29,
+    "chin/chin-height-incr": 0.16,
+    "head/head-age-incr": 0.35,
+    "chin/chin-prominent-incr": 0.26,
+    "nose/nose-flaring-incr": 0.22,
+    "nose/nose-volume-incr": 0.15,
+    "neck/neck-scale-horiz-incr": 0.30,
+    "neck/neck-scale-depth-incr": 0.18,
+    **{f"cheek/{side}-cheek-bones-incr": 0.37 for side in "lr"},
+    **{f"cheek/{side}-cheek-volume-decr": 0.32 for side in "lr"},
+    **{f"eyes/{side}-eye-bag-incr": 0.19 for side in "lr"},
+}
+
 
 def load(folder):
     root = Path(folder) / "core/src/mpfb/data"
@@ -32,19 +51,25 @@ def load(folder):
             if name == "body":
                 faces.append(face)
     points = np.array(vertices)
-    for target, strength in TARGETS.items():
-        with gzip.open(root / f"targets/{target}.target.gz") as f:
-            data = np.loadtxt(f)
-            points[data[:, 0].astype(int)] += strength * data[:, 1:]
+
+    def apply_targets(targets, scale):
+        for target, strength in targets.items():
+            with gzip.open(root / f"targets/{target}.target.gz") as f:
+                data = np.loadtxt(f)
+                points[data[:, 0].astype(int)] += scale * strength * data[:, 1:]
+
+    apply_targets(TARGETS, 1)
     body = points[list(groups["body"])]
     points[:, 1] -= body[:, 1].min()
-    points *= 1.676 / np.ptp(body[:, 1])
+    scale = 1.676 / np.ptp(body[:, 1])
+    points *= scale
     points[:, 1] += 0.022
     joint = {
         k[6:]: points[list(ids)].mean(axis=0)
         for k, ids in groups.items()
         if k.startswith("joint-")
     }
+    apply_targets(PORTRAIT, scale)
     weights = defaultdict(dict)
     for name, pairs in json.loads(
         (root / "rigs/standard/weights.game_engine.json").read_text()

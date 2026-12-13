@@ -31,6 +31,7 @@ bpy.ops.export_scene.gltf(
     export_animations=False,
     export_skins=True,
     export_morph=True,
+    export_vertex_color="ACTIVE",
     export_tangents=True,
     export_image_format="AUTO",
 )

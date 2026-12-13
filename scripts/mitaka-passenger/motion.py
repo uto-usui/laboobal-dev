@@ -227,7 +227,7 @@ def pack(folder, target, rig):
             meta["contact"] = {"l": [0, 45], "r": [40, 6]}
     for mat in g["materials"]:
         if mat["name"] == "HairCards":
-            mat.update(alphaMode="MASK", alphaCutoff=0.34)
+            mat.update(alphaMode="MASK", alphaCutoff=0.29)
     g["buffers"][0]["byteLength"] = len(binary)
     info = json.dumps(g, separators=(",", ":")).encode()
     info += b" " * (-len(info) % 4)

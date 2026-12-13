@@ -11,7 +11,7 @@ pnpm install --frozen-lockfile
 node node_modules/.pnpm/vite@*/node_modules/vite/bin/vite.js --port 5317 --strictPort
 ```
 
-別の端末で次のように撮影します。正投影の高さは 1.92 m です。照明は駅の render.ts と同じ半球光と平行光 2 灯です。駅の遮蔽物による影や露出補正は含めていません。URL の末尾に ?station を付けるとアンチエイリアスを切ります。
+別の端末で次のように撮影します。正投影の高さは 1.92 m です。単体表示では駅の render.ts にある半球光と平行光 2 灯の初期値を使います。URL の末尾に ?station を付けるとアンチエイリアスを切ります。
 
 ```sh
 function passenger_browser() { agent-browser --session mitaka-human --webgpu "$@"; }
@@ -29,6 +29,20 @@ passenger_browser eval 'twins()'
 - `testWalk(fps, "walk")` は 1.3 m/s で 5.25 秒、`"turn"` は発進、90 度の旋回、停止です。slip は踵、足裏、つま先の支点ごとに、同じ足の固定区間の先頭から駅座標で何 m 動いたかの最大値です。靴底全体の変形量は含めません。dy は腰の 1 フレームあたりの最大上下動です。samples は時刻（秒）、腰、胸、頭の向き（度）、腰の高さ（m）の順です。
 - `step(秒, "walk", 90)` で途中の姿勢、`feet(秒, 0.43)` でカメラを Z = 0.43 m に固定した足元を表示します。足元は 900 × 400 px を想定しています。床の目盛りは 10 cm 刻みです。
 - `twins()` は複製した 2 人の形状の共有と、材質、骨、モーフの独立を検査します。`measure()` は各部の範囲を mm で返します。Shirt は高さ 1.29 m 以上、Skin は 1.48 m 以上に絞っています。
+
+## 改札前とホームの光で比べる
+
+確認ページの URL に `?station&location` を付けると、駅舎と駅の照明、影、反射、露出補正を使います。改札前の座標は (−21, 6, −4.8)、ホームは (−54, 0, 3) です。西日が斜め前から当たるようにホームでは人物を西寄りに向けています。背景に列車や他の乗客は出しません。
+
+```sh
+passenger_browser set viewport 960 640
+passenger_browser open 'http://localhost:5317/scripts/mitaka-passenger/?station&location'
+passenger_browser wait --fn '!!window.atStation'
+passenger_browser eval 'atStation("gate", 0, 0.72, 1.461)'
+passenger_browser eval 'atStation("platform", 0, 0.72, 1.461)'
+```
+
+`atStation(場所, 角度, 距離, 注視点の高さ)` の角度は人物の正面から測った度数、距離と高さは m です。駅のページには影響しません。ホームの西日を確認するため、station-preview.js は cloth.ts の西日と床の照り返しの計算を、骨で変形した後の頂点位置に適用します。
 
 ## 駅につなぐ
 
@@ -63,6 +77,6 @@ blender -b --factory-startup --python-exit-code 1 --python scripts/mitaka-passen
 pnpm exec biome format --write src/demos/mitaka-station/people/passenger.json
 ```
 
-body.py が MPFB の頂点と関節を同じ比率で変形し、portrait.py が肌と毛束を作ります。tailor.py では身頃と袖を縫い、体と衝突させて 14 フレーム布を落とします。袖口と襟の形は別に作ります。動かす格子の間隔を 2 倍にし、細かい格子との差を接空間法線に焼きます。服の重みは各関節からの距離に合わせて指定しています。
+body.py が MPFB の基準体から関節を決めた後、顔と首の表面にだけ体型差を加えます。portrait.py は頭皮の密度と毛束を、features.py はまぶたと眼球、肌の色、法線、粗さを作ります。tailor.py では身頃と袖を縫い、体と衝突させて 14 フレーム布を落とします。袖と身頃は腕ぐりの各点をそろえて曲率をならし、袖口と襟は別に作ります。動かす格子の間隔を 2 倍にし、細かい格子との差を接空間法線に焼きます。服の重みは各関節からの距離に合わせて指定しています。
 
 motion.py で各頂点の重みが 4 骨以内で合計 1 になることを検査し、静止と歩行のクリップを追加します。JSON の contact は歩行周期内の開始と終了フレームの目安です。右足は周期をまたぎます。実際の支持時間は gait.ts が速度から決めます。

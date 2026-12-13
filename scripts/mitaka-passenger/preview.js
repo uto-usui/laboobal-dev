@@ -165,3 +165,10 @@ window.measure = () => {
   })
   return extents
 }
+
+// 駅舎や反射用の画像は単体の測定には不要。
+if (new URLSearchParams(location.search).has('location')) {
+  const { stationPreview } = await import('./station-preview.js')
+  window.atStation = stationPreview(renderer, library)
+  window.atStation()
+}
