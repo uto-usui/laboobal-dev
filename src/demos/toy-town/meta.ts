@@ -10,8 +10,8 @@ export default defineDemo({
   credits: [],
   webgl: true,
   interaction: 'drag',
-  created: '2026-12-12',
-  added: '2026-12-12',
+  created: '2026-12-13',
+  added: '2026-12-13',
   description:
     'ドラッグや矢印キーでおもちゃの街を歩き、ボールを蹴ったりスペースキーでジャンプしたりする。',
   tags: ['3d', 'drag', 'physics', 'random'],
