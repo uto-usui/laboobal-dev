@@ -1,8 +1,9 @@
 import * as T from 'three'
 import { clamp, damp } from '../../shared/math'
-import { along, halfWidth, height, ramps, run } from './layout'
+import { along, elevation, halfWidth, height, ramps, run } from './layout'
 import { passBy, type Walker, type Obstacle } from './movement'
 import { passengers, walk } from './passengers'
+import { spacing } from './spacing'
 import { service } from './traffic'
 import type { ActorFactory } from './people/actor'
 
@@ -44,6 +45,8 @@ export function crowd(
   create: ActorFactory,
 ) {
   const people = passengers()
+  const separate = spacing(people)
+  const headings = new Float64Array(people.length)
   const capacity = people.length
   const actors: ReturnType<ActorFactory>[] = []
   const matrix = new T.Matrix4()
@@ -110,15 +113,32 @@ export function crowd(
         Math.abs(p.z - player.z) < 3
       )
         waiting.push(p)
+      headings[i] = passBy(p, player, dt, vx, vz)
+    }
+    separate(dt, player)
+    for (const [i, p] of people.entries()) {
       if ((!lower && p.y < height - 1.8) || Math.abs(p.x - player.x) > 73)
         continue
       if (player.y === 0 && p.y === height) continue
-      const facing = passBy(p, player, dt, vx, vz)
-      const x = p.x + (p.offsetX ?? 0),
-        z = p.z + (p.offsetZ ?? 0)
-      const alpha = visibility(camera.position, player, x, p.y, z)
+      const facing = headings[i] + (p.spaceTurn ?? 0)
+      const x = p.x + (p.offsetX ?? 0) + (p.spaceX ?? 0),
+        z = p.z + (p.offsetZ ?? 0) + (p.spaceZ ?? 0)
+      const ramp =
+        p.y > 0 && p.y < height
+          ? ramps.find(
+              (r) =>
+                !r.belt &&
+                Math.abs(p.z - r.z) < r.width / 2 &&
+                along(r, p.x) >= 0 &&
+                along(r, p.x) <= run,
+            )
+          : undefined
+      // 階段に入った直後に横よけの分が残っていても、靴の高さは実際の位置で求める。
+      const y = ramp ? elevation(clamp(along(ramp, x), 0, run)) : p.y
+      const footing = y > 0 && y < height ? ramp : undefined
+      const alpha = visibility(camera.position, player, x, y, z)
       if (!alpha) continue
-      body.center.set(x, p.y + 0.9, z)
+      body.center.set(x, y + 0.9, z)
       const distance = camera.position.distanceTo(body.center)
       // 画面の外でも、近くの人がホームへ落とす影は残す。
       if (
@@ -127,26 +147,16 @@ export function crowd(
       )
         continue
       if (player.y === height && p.y === 0 && distance > 12) continue
-      const ramp =
-        p.y > 0 && p.y < height
-          ? ramps.find(
-              (r) =>
-                !r.belt &&
-                Math.abs(z - r.z) < r.width / 2 &&
-                along(r, x) >= 0 &&
-                along(r, x) <= run,
-            )
-          : undefined
       let actor = actors[i]
       if (!actor) {
         actor = create((i * 0.347) % 1, i)
         actors[i] = actor
         scene.add(actor.root)
       }
-      actor.update(x, p.y, z, facing, dt, ramp, undefined, p.speed)
+      actor.update(x, y, z, facing, dt, footing, undefined, p.speed)
       actor.show(distance, alpha)
-      if (p.y === 0 || p.y === height) {
-        matrix.makeRotationY(facing).setPosition(x, p.y + 0.046, z)
+      if (y === 0 || y === height) {
+        matrix.makeRotationY(facing).setPosition(x, y + 0.046, z)
         shadow.setMatrixAt(shadow.count++, matrix)
       }
     }

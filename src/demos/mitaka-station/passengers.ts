@@ -15,6 +15,9 @@ export interface Passenger {
   speed: number
   offsetX?: number
   offsetZ?: number
+  spaceX?: number
+  spaceZ?: number
+  spaceTurn?: number
   phone: boolean
   stop?: { track: number; exchange: ReturnType<typeof ride> }
 }

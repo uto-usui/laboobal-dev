@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { gait, stride } from '../src/demos/mitaka-station/gait'
+import { spacing } from '../src/demos/mitaka-station/spacing'
 import { passengers, walk } from '../src/demos/mitaka-station/passengers'
 import { boardingDoors, ride } from '../src/demos/mitaka-station/exchange'
 import {
@@ -307,6 +308,47 @@ test('mitaka-station の広場で進路が交差しても、乗客はよける�
     expect(fastest).toBeLessThanOrEqual(1.151)
     expect(steered).toBeGreaterThan(0.13)
     expect(Math.hypot(p.offsetX, p.offsetZ)).toBeLessThan(0.001)
+  }
+})
+
+test('mitaka-station で広場の誘導線を横切る乗客同士が重ならない', () => {
+  for (const fps of [20, 60]) {
+    const people = passengers(),
+      separate = spacing(people)
+    const player = { x: -1, y: height, z: -5 }
+    let nearest = Infinity,
+      fastest = 0
+    for (let frame = 0; frame <= 30 * fps; frame++) {
+      const time = frame / fps,
+        dt = frame ? 1 / fps : 0
+      player.z = -5 + Math.min(time * 1.7, 10)
+      const timetable = Array.from({ length: 6 }, (_, i) =>
+        service(i + 1, time),
+      )
+      for (const p of people) {
+        walk(p, dt, timetable)
+        passBy(p, player, dt, 0, time < 6 ? 1.7 : 0)
+      }
+      const old = people.map((p) => [p.spaceX ?? 0, p.spaceZ ?? 0])
+      separate(dt, player)
+      const nearby: { x: number; z: number }[] = []
+      for (const [i, p] of people.entries()) {
+        if (dt)
+          fastest = Math.max(
+            fastest,
+            Math.hypot(p.spaceX! - old[i][0], p.spaceZ! - old[i][1]) / dt,
+          )
+        const x = p.x + p.offsetX! + p.spaceX!,
+          z = p.z + p.offsetZ! + p.spaceZ!
+        if (p.y !== height || x <= -8 || x >= 7 || Math.abs(z) >= 9) continue
+        for (const q of nearby)
+          nearest = Math.min(nearest, Math.hypot(x - q.x, z - q.z))
+        nearby.push({ x, z })
+      }
+    }
+    expect(nearest).toBeLessThan(Infinity)
+    expect(nearest).toBeGreaterThan(0.62)
+    expect(fastest).toBeLessThanOrEqual(1.151)
   }
 })
 
