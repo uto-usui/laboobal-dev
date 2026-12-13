@@ -137,7 +137,7 @@ function labels({ ctx, rect, text }: Surface, board: (typeof boards)[number]) {
   }
 }
 
-function dial({ ctx, rect, text }: Surface) {
+function dial({ ctx, rect, text }: Surface, minute: number) {
   const ink = '#222418'
   ctx.translate(160, 160)
   rect(-160, -160, 320, 320, '#bac438')
@@ -155,10 +155,9 @@ function dial({ ctx, rect, text }: Surface) {
     if (i % 5 === 0)
       text(String(i / 5), 115 * Math.sin(a), -115 * Math.cos(a), 30, 52, ink)
   }
-  // 写真と同じ針の位置。発車時刻から現在時刻は求められない。
   for (const [minutes, length, w] of [
-    [25.83, 85, 12],
-    [10, 128, 7],
+    [(minute % 720) / 12, 85, 12],
+    [minute % 60, 128, 7],
   ]) {
     ctx.save()
     ctx.rotate((minutes * Math.PI) / 30)
@@ -261,7 +260,9 @@ function faces(
   }
 }
 
-export function departures(scene: T.Scene): (rows: Row[]) => void {
+export function departures(
+  scene: T.Scene,
+): (rows: Row[], minute: number) => void {
   const group = new T.Group()
   group.position.set(-24, 9.1, 0)
   scene.add(group)
@@ -326,7 +327,7 @@ export function departures(scene: T.Scene): (rows: Row[]) => void {
     faces(screens, led, z, 0.058, w - 0.057, 0.51, 0.122, top, 320)
   })
   fixed.ctx.setTransform(1, 0, 0, 1, 0, 960)
-  dial(fixed)
+  let shownMinute = -1
   hanger(1.09, 0.414)
   box(1.09, 0.144, 0.54, 0.54, 0.22, 0x393b3d)
   faces(print, fixed, 1.09, 0.144, 0.453, 0.453, 0.112, 960, 320, 320)
@@ -348,7 +349,13 @@ export function departures(scene: T.Scene): (rows: Row[]) => void {
 
   // 呼び出し元が同じ配列を使い回しても表示の変更を拾う。
   let previous = ''
-  return (rows) => {
+  return (rows, minute) => {
+    if (minute !== shownMinute) {
+      shownMinute = minute
+      fixed.ctx.setTransform(1, 0, 0, 1, 0, 960)
+      dial(fixed, minute)
+      fixed.map.needsUpdate = true
+    }
     const key = JSON.stringify(rows)
     if (previous === key) return
     previous = key

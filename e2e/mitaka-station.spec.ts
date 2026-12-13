@@ -81,6 +81,7 @@ test('mitaka-station のホーム端で内側を向いても肩越しの距離�
     expect(look(edge, (-side * Math.PI) / 2, 0.12, 1 / 60, false)).toBeCloseTo(
       3,
     )
+    expect(Math.abs(camera.position.z)).toBeLessThan(halfWidth + 0.1)
   }
 })
 
@@ -96,4 +97,15 @@ test('mitaka-station で動きを減らすと階段の入口で俯角が変わ�
   look(p, 0, 0.12, 1 / 60, true)
   expect(camera.position.y - p.y).toBeCloseTo(before, 5)
   expect(camera.rotation.x).toBeCloseTo(pitch, 5)
+})
+
+test('mitaka-station は階段の手すり越しに人物を追い、案内板の下を通る', () => {
+  const camera = new PerspectiveCamera()
+  const look = follow(camera)
+  const p: Walker = { x: eastStair - 0.1, y: height, z: 1.62 }
+  move(p, 6, 0)
+  for (let i = 0; i < 50; i++)
+    expect(look(p, -0.3, 0.12, 1 / 60, false)).toBeGreaterThan(2)
+  look({ x: -12, y: height, z: -5 }, 0, 0.8, 1 / 60, false)
+  expect(camera.position.y).toBeLessThan(height + 2.5)
 })

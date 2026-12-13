@@ -5,8 +5,11 @@ import { clamp, damp } from '../../shared/math'
 import { autoplayLoop, onReducedMotion } from '../../shared/motion'
 import { touchGate } from '../../shared/touch'
 import { onRunningChange } from '../../shared/visibility'
+import { crowd } from './crowd'
+import { traffic } from './traffic'
+import { hud } from './hud'
 import { follow } from './camera'
-import { height } from './layout'
+import { height, ramps } from './layout'
 import { move, type Walker } from './movement'
 import { character } from './people'
 import { lighting } from './render'
@@ -25,15 +28,29 @@ if (gl) start(gl)
 
 function start(renderer: T.WebGLRenderer) {
   const scene = new T.Scene()
-  const { updateBelts, material } = station(scene)
+  // ソフトウェア描画では反射用の2回目の描画が操作を数秒止めてしまう。
+  const context = renderer.getContext()
+  const info = context.getExtension('WEBGL_debug_renderer_info')
+  const software =
+    !!info &&
+    /SwiftShader|llvmpipe|software rasterizer/i.test(
+      context.getParameter(info.UNMASKED_RENDERER_WEBGL),
+    )
+  const maxPixels = software ? 200000 : 3200000
+  const { updateBelts, below, material } = station(scene)
   let time = 0
   autoplayLoop((dt) => {
     time += dt
     updateBelts(time)
   })
   const camera = new T.PerspectiveCamera(55, 1, 0.045, 220)
-  const render = lighting(renderer, scene, camera, material)
+  const render = lighting(renderer, scene, camera, material, software)
   const updateCamera = follow(camera)
+  const updateTrains = traffic(scene)
+  const updateCrowd = crowd(scene)
+  const updateHud = hud(stage, () => {
+    dirty = true
+  })
   const player = character()
   scene.add(player.root)
   player.root.rotation.y = Math.PI / 2 - 0.065
@@ -72,7 +89,7 @@ function start(renderer: T.WebGLRenderer) {
   window.addEventListener('keyup', (e) => keys.delete(e.code))
   touchGate(stage)
   stage.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 || drag) return
+    if (e.button !== 0 || drag || e.target !== canvas) return
     stage.setPointerCapture(e.pointerId)
     drag = e
   })
@@ -96,7 +113,7 @@ function start(renderer: T.WebGLRenderer) {
     camera.fov = 55 + Math.max(0, 1 - camera.aspect) * 26
     camera.updateProjectionMatrix()
     renderer.setPixelRatio(
-      Math.min(pixelRatio(), Math.sqrt(1800000 / (width * height))),
+      Math.min(pixelRatio(), Math.sqrt(maxPixels / (width * height))),
     )
     renderer.setSize(width, height, false)
     dirty = true
@@ -130,6 +147,18 @@ function start(renderer: T.WebGLRenderer) {
     actor.position.set(p.x, p.y, p.z)
     const distance = updateCamera(p, yaw, pitch, dt, reduced)
     player.pose(p, travel, dt, reduced, distance)
+    // 3階で開口から離れたとき、足元のホームや車両は床に隠れている。
+    const lower =
+      !software ||
+      p.y < height ||
+      ramps.some(
+        (r) =>
+          Math.abs(r.z - p.z) < 4 && Math.abs(r.top + r.sign * 6 - p.x) < 10,
+      )
+    below.visible = lower
+    const { passing, chime } = updateTrains(time, p, lower)
+    updateCrowd(reduced ? 0 : dt, time, p, camera, lower)
+    updateHud(p, yaw, time, reduced, dt, passing, chime)
     render()
     dirty = false
   })

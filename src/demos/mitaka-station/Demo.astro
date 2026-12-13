@@ -1,16 +1,39 @@
 <div class="mitaka stage">
   <canvas
+    class="view"
     aria-label="三鷹駅を歩く。WASD か矢印で移動、Shift で走る。ドラッグで見回す。"
   ></canvas>
-  <p class="demo-hint" data-capture-hide>
-    WASD / 矢印で歩く　Shift で走る　ドラッグで見回す
-  </p>
+  <div class="hud" data-capture-hide>
+    <div class="place" role="status"></div>
+    <aside aria-label="現在地">
+      <canvas class="map" aria-label="上が北の構内図"></canvas>
+      <div class="bar">
+        <span class="level">3F</span><span>三鷹</span><time>17:10</time>
+      </div>
+    </aside>
+    <p class="demo-hint">WASD / 矢印で歩く　Shift で走る　ドラッグで見回す</p>
+    <button type="button" aria-pressed="false">
+      <svg
+        viewBox="0 0 18 18"
+        width="16"
+        height="16"
+        aria-hidden="true"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.5"
+        stroke-linecap="round"
+      >
+        <path d="M2 7h3l4-4v12l-4-4H2Z" />
+        <path class="waves" d="M12 6q2 3 0 6 M14 3q5 6 0 12" />
+        <path class="mute" d="m12 7 4 4m0-4-4 4" />
+      </svg
+      >環境音
+    </button>
+  </div>
 </div>
-
 <script>
   import './main'
 </script>
-
 <style>
   .mitaka {
     position: absolute;
@@ -19,28 +42,117 @@
     background: #34485e;
     touch-action: pan-y;
     user-select: none;
+    --inset: clamp(16px, 2.25cqw, 42px);
   }
-  canvas {
+  .view {
     display: block;
     width: 100%;
     height: 100%;
     cursor: grab;
   }
-  canvas:active {
+  .view:active {
     cursor: grabbing;
   }
-  p {
+  .hud {
     position: absolute;
-    top: 18px;
-    left: 20px;
-    color: white;
-    font-size: clamp(11px, 1.1cqw, 15px);
-    text-shadow: 0 1px 4px black;
+    inset: 0;
+    color: #fff;
+    font:
+      500 12px / 1.4 system-ui,
+      sans-serif;
     pointer-events: none;
+    background: linear-gradient(0deg, #0d182538, transparent 20%);
   }
-  @media (pointer: coarse) {
-    p {
+  aside {
+    position: absolute;
+    left: var(--inset);
+    bottom: var(--inset);
+    width: clamp(110px, min(15cqw, 24cqh), 180px);
+    box-shadow: 0 4px 20px #08172440;
+    border: 1px solid #fff4;
+    border-radius: 4px;
+    background: #102024d9;
+    backdrop-filter: blur(7px);
+    overflow: hidden;
+  }
+  .map {
+    width: 100%;
+    aspect-ratio: 1;
+    height: auto;
+  }
+  .bar {
+    display: flex;
+    align-items: center;
+    background: #0a1519bd;
+    padding: 6px 8px;
+    gap: 7px;
+    font-size: clamp(10px, 1cqw, 13px);
+    font-variant-numeric: tabular-nums;
+  }
+  .level {
+    color: #b5f6ec;
+  }
+  time {
+    margin-left: auto;
+  }
+  .place {
+    position: absolute;
+    top: 6%;
+    left: 50%;
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: 70%;
+    text-align: center;
+    letter-spacing: 0.15em;
+    font-weight: 550;
+    font-size: clamp(15px, 1.62cqw, 28px);
+    text-shadow:
+      0 1px 4px #000,
+      0 3px 15px #0009;
+  }
+  .demo-hint {
+    position: absolute;
+    inset: auto auto var(--inset) 50%;
+    white-space: nowrap;
+    transform: translateX(-50%);
+    color: white;
+    font-size: clamp(10px, 1.02cqw, 15px);
+    text-shadow:
+      0 1px 4px #000,
+      0 1px 8px #000;
+  }
+  button {
+    position: absolute;
+    left: var(--inset);
+    top: var(--inset);
+    background: #0c1d22b8;
+    border: 1px solid #fff4;
+    padding: 7px 10px;
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    border-radius: 4px;
+    color: white;
+    font: inherit;
+    pointer-events: auto;
+    cursor: pointer;
+  }
+  button[aria-pressed="true"] {
+    color: #a4f9e4;
+  }
+  button[aria-pressed="false"] .waves,
+  button[aria-pressed="true"] .mute {
+    display: none;
+  }
+  @media (pointer: coarse), (max-width: 640px) {
+    .demo-hint {
       display: none;
+    }
+    .place {
+      top: 13%;
+    }
+    button {
+      top: 44px;
     }
   }
 </style>

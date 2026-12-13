@@ -13,9 +13,9 @@ export function platforms(box: Box, sign: Sign) {
     for (const side of [-1, 1]) {
       const edge = z + side * halfWidth
       const track = edge + side * 1.75
-      box(0, 0.01, edge - side * 0.65, 2 * end, 0.02, 0.37, 0xd5ad49)
+      box(0, 0.01, edge - side * 0.77, 2 * end, 0.02, 0.32, 0xd5ad49)
       box(0, 0.01, edge - side * 0.14, 2 * end, 0.025, 0.24, 0xeae1cc)
-      box(0, 0.012, edge - side * 0.29, 2 * end, 0.018, 0.06, 0xdd5039)
+      box(0, 0.012, edge - side * 0.29, 2 * end, 0.018, 0.091, 0xdd5039)
       for (const k of [-1, 1]) {
         box(0, -0.97, track + k * 0.535, 410, 0.16, 0.075, steel)
         box(0, -0.88, track + k * 0.535, 410, 0.025, 0.1, rim)

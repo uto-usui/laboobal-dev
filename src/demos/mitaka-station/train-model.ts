@@ -76,7 +76,7 @@ function body() {
 
 type Body = ReturnType<typeof body>
 
-function indicators(local: boolean) {
+function indicators(local: boolean, special: boolean) {
   const canvas = document.createElement('canvas')
   canvas.width = 512
   canvas.height = 256
@@ -91,10 +91,15 @@ function indicators(local: boolean) {
   ctx.fillRect(175, 5, 135, 86)
   ctx.fillStyle = '#fffbe4'
   ctx.font = 'bold 40px sans-serif'
-  ctx.fillText(local ? '各駅停車' : '快 速', 242, 51, 124)
+  ctx.fillText(
+    local ? '各駅停車' : special ? '中央特快' : '快 速',
+    242,
+    51,
+    124,
+  )
   ctx.fillText(local ? '中央・総武線' : '中央線', 408, 51, 182)
   ctx.font = 'bold 23px sans-serif'
-  ctx.fillText(local ? 'Local' : 'Rapid', 242, 79)
+  ctx.fillText(local ? 'Local' : special ? 'Special Rapid' : 'Rapid', 242, 79)
   ctx.fillText(local ? 'Chuo-Sobu Line' : 'Chuo Line', 408, 79)
   ctx.fillStyle = '#10111c'
   for (let i = 0; i < 512; i += 4) ctx.fillRect(i, 0, 1, 96)
@@ -921,10 +926,10 @@ function pantograph(shell: Body) {
   box(6.33, 4.12, 0, 0.293, 0.074, 0.98, seal)
 }
 
-export function trainModel(local: boolean): T.Group {
+export function trainModel(local: boolean, special = false): T.Group {
   const train = new T.Group()
   const count = local ? 10 : 12
-  const map = indicators(local)
+  const map = indicators(local, special)
   const solid = surface(map, false)
   const glass = surface(map, true)
   function add(shape: Body, material: T.Material, cars: number[]) {
@@ -937,6 +942,7 @@ export function trainModel(local: boolean): T.Group {
       // 同じ形の先頭車を両端で使うため、号車の添字と尾灯の切り替えを渡す。
       mesh.setColorAt(i, new T.Color(car - 1, car === count ? 1 : 0, 0))
     })
+    if (cars[0] === 1) mesh.name = 'cab'
     train.add(mesh)
   }
   function build(cars: number[], cab = false, deck = false) {
@@ -956,4 +962,19 @@ export function trainModel(local: boolean): T.Group {
   pantograph(collector)
   add(collector, solid, local ? [2, 5, 8] : [2, 6, 10])
   return train
+}
+
+// 号車の並びを維持したまま、折り返しと上下線で前照灯と尾灯を交換する。
+export function headlights(group: T.Group, east: boolean) {
+  for (const mesh of group.children) {
+    if (
+      mesh.name !== 'cab' ||
+      !(mesh instanceof T.InstancedMesh) ||
+      !mesh.instanceColor
+    )
+      continue
+    mesh.instanceColor.setY(0, east ? 0 : 1)
+    mesh.instanceColor.setY(1, east ? 1 : 0)
+    mesh.instanceColor.needsUpdate = true
+  }
 }

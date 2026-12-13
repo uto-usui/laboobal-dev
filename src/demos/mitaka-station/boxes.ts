@@ -16,6 +16,7 @@ export function stationParts() {
 export function boxes(
   scene: T.Object3D,
   parts: ReturnType<typeof stationParts>,
+  fixed = scene instanceof T.Scene,
 ) {
   const { material, grid } = parts
   const groups = new Map<number, { color: number; matrix: T.Matrix4 }[]>()
@@ -31,8 +32,7 @@ export function boxes(
     tilt = 0,
     cross = 0,
   ) {
-    if (scene instanceof T.Scene && !tilt && !cross)
-      grid.sample(x, y, z, w, h, d, color)
+    if (fixed && !tilt && !cross) grid.sample(x, y, z, w, h, d, color)
     const key = Math.floor((x + 36) / 72)
     let items = groups.get(key)
     if (!items) {

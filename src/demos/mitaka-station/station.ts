@@ -2,6 +2,7 @@ import * as T from 'three'
 import { boxes, stationParts } from './boxes'
 import { hall, height, ramps, run } from './layout'
 import { concourse } from './concourse'
+import { fixtures } from './fixtures'
 import { platforms } from './platforms'
 import { createSigns } from './signs'
 
@@ -11,7 +12,12 @@ export function station(scene: T.Scene) {
   const { box } = batch
   const signs = createSigns(scene)
   concourse(box, signs.sign)
-  platforms(box, signs.sign)
+  const below = new T.Group()
+  scene.add(below)
+  const ground = boxes(below, parts, true)
+  platforms(ground.box, signs.sign)
+  ground.finish()
+  fixtures(box, signs.sign)
   const belts: T.Group[] = []
   const steel = 0x4c606e
   const stone = 0xaaa6a0
@@ -65,9 +71,9 @@ export function station(scene: T.Scene) {
           height + 1.09,
           z,
           inset,
-          0.06,
-          0.13,
-          steel,
+          0.095,
+          0.156,
+          0xaeb2ae,
         )
       }
       if (!r.belt) {
@@ -91,7 +97,7 @@ export function station(scene: T.Scene) {
       }
       const end = r.top + r.sign * inset
       box(end, height + 0.53, r.z, 0.14, 1.06, r.width, trim)
-      box(end, height + 1.09, r.z, 0.16, 0.06, r.width, steel)
+      box(end, height + 1.09, r.z, 0.16, 0.095, r.width, 0xaeb2ae)
     }
     const steps = 36
     const group = new T.Group()
@@ -186,5 +192,5 @@ export function station(scene: T.Scene) {
         0,
       )
   }
-  return { updateBelts, material: parts.material }
+  return { updateBelts, below, material: parts.material }
 }

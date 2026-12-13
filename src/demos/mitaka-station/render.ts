@@ -291,6 +291,7 @@ export function lighting(
   scene: T.Scene,
   camera: T.PerspectiveCamera,
   material: T.ShaderMaterial,
+  software: boolean,
 ) {
   const depth = sunDepth(renderer, scene)
   const common = material.uniforms
@@ -389,7 +390,7 @@ export function lighting(
     texel.set(1 / width, 1 / height)
     common.viewport.value.set(width, height)
     common.mirror.value = null
-    common.mirror.value = reflected()
+    if (!software) common.mirror.value = reflected()
     renderer.setRenderTarget(frame)
     renderer.render(scene, camera)
     renderer.setRenderTarget(bloom)

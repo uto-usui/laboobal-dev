@@ -6,6 +6,8 @@ import {
   elevation,
   hall,
   height,
+  halfWidth,
+  nearestIsland,
   inside,
   ramps,
   run,
@@ -26,7 +28,13 @@ function obstructed(x: number, y: number, z: number) {
   for (const r of ramps) {
     const s = along(r, x)
     if (s < 0 || s > run || Math.abs(z - r.z) > r.width / 2 + 0.06) continue
-    if (Math.abs(z - r.z) > r.width / 2 - 0.12 && y < height + 1.26) return true
+    const rail = Math.abs(z - r.z) > r.width / 2 - 0.12
+    if (
+      rail &&
+      (y < elevation(s) + 1.12 ||
+        (!r.belt && y > height - 0.51 && y < height + 1.21))
+    )
+      return true
     if (s > run - 0.2 && y > height - 0.55 && y < height + 1.25) return true
     return y < elevation(s) + 0.2
   }
@@ -53,12 +61,38 @@ export function follow(camera: PerspectiveCamera) {
     const dz = Math.sin(yaw)
     const targetSlope = p.ramp ? dx * p.ramp.sign * 0.32 : 0
     slope = reduce ? 0 : damp(slope, targetSlope, 6, dt)
-    const angle = clamp(pitch + slope, -0.45, 0.92)
+    // 案内板の下にいる間は、カメラを板の下端より低く保つ。
+    const maximum = Math.asin(clamp((height + 2.33 - p.y - 1.24) / 3, 0, 1))
+    let angle = clamp(pitch + slope, -0.45, Math.min(0.92, maximum))
     const side = Math.min(0.45, camera.aspect * 0.4)
     const back = Math.cos(angle) * 3
-    const vx = -dx * back - dz * side
-    const vz = -dz * back + dx * side
-    const vy = 3 * Math.sin(angle)
+    let vx = -dx * back - dz * side
+    let vz = -dz * back + dx * side
+    let viewYaw = yaw
+    // 階段では手すり側に寄せた肩を先に引き、開口の縁に視点が刺さらないようにする。
+    if (p.ramp && Math.abs(dx) > 0.55) {
+      const half = p.ramp.width / 2 - 0.19
+      const local = p.z - p.ramp.z
+      if (Math.abs(local + vz) > half) {
+        vz = clamp(vz, -half - local, half - local)
+        vx = -Math.sign(dx) * Math.sqrt(back * back + side * side - vz * vz)
+        viewYaw = Math.atan2(-vz, -vx) + Math.atan2(side, back)
+      }
+    }
+    let vy = 3 * Math.sin(angle)
+    // 線路に出る手前でホームに沿わせる。真横を向くときは左右が急に反転しないよう上に逃がす。
+    if (p.y < 0.05 && !p.ramp) {
+      const local = p.z - nearestIsland(p.z)
+      const edge = halfWidth + 0.08
+      if (Math.abs(local + vz) > edge) {
+        vz = clamp(local + vz, -edge, edge) - local
+        const span = Math.sqrt(Math.max(0, back * back + side * side - vz * vz))
+        vx = span * Math.tanh(1.23 * vx)
+        vy = Math.sqrt(Math.max(0, 9 + side * side - vx * vx - vz * vz))
+        angle = Math.atan2(vy, Math.hypot(vx, vz))
+        viewYaw = Math.atan2(-vz, -vx) + Math.atan2(side, back)
+      }
+    }
     const base = p.y + 1.24
     let limit = p.ramp && !reduce ? 2.75 : 3
     for (let i = 1; i <= 36; i++) {
@@ -79,7 +113,7 @@ export function follow(camera: PerspectiveCamera) {
       base + (vy * distance) / 3,
       p.z + (vz * distance) / 3,
     )
-    camera.rotation.set(-angle, -yaw - Math.PI / 2, 0, 'YXZ')
+    camera.rotation.set(-angle, -viewYaw - Math.PI / 2, 0, 'YXZ')
     return distance
   }
 }

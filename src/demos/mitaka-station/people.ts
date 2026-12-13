@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { clamp, damp } from '../../shared/math'
 import { feet } from './render'
-import { height, run } from './layout'
+import { along, height, run } from './layout'
 import type { Walker } from './movement'
 
 type Ring = [
@@ -13,7 +13,7 @@ type Ring = [
 ]
 
 // 断面を縫い合わせ、関節ごとに一つのメッシュにする。人物の正面は +z。
-function piece(
+export function piece(
   parent: T.Object3D,
   material: T.Material,
   x: number,
@@ -400,7 +400,17 @@ export function character() {
         gait *
         Math.sin(Math.PI * lift) *
         (0.112 + running * 0.23 + Math.abs(grade) * 0.16)
-      const down = hips.position.y - 0.079 - rise - forward * grade
+      // 階段を横切る姿勢では左右の靴が別の段に載る。足首ごとに踏面の高さを求める。
+      let floor = forward * grade
+      if (p.ramp && !p.ramp.belt) {
+        const x =
+          p.x +
+          0.109 * s * Math.cos(root.rotation.y) +
+          forward * Math.sin(root.rotation.y)
+        const index = Math.floor((along(p.ramp, x) * 36) / run)
+        floor = clamp(height - ((index + 0.5) * height) / 36, 0, height) - p.y
+      }
+      const down = hips.position.y - 0.079 - rise - floor
       const bend = Math.acos(clamp(Math.hypot(forward, down) / 0.832, 0.08, 1))
       hip.rotation.x = -Math.atan2(forward, down) - bend
       knee.rotation.x = 2 * bend
@@ -418,7 +428,10 @@ export function character() {
     // 壁際で背中が画面を塞がないよう、カメラが近づいた分だけ薄くする。
     const alpha = clamp((distance - 0.42) / 1.14, 0, 1)
     mat.opacity = alpha
-    mat.transparent = alpha < 1
+    if (mat.transparent !== alpha < 1) {
+      mat.transparent = alpha < 1
+      mat.needsUpdate = true
+    }
     root.visible = alpha > 0
   }
   return { root, pose }

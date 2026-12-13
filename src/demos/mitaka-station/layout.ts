@@ -38,7 +38,15 @@ export interface Block {
   d: number
   bottom: number
   h: number
-  kind: 'shop' | 'lift' | 'wall' | 'column' | 'gate' | 'upper'
+  kind:
+    | 'shop'
+    | 'lift'
+    | 'wall'
+    | 'column'
+    | 'gate'
+    | 'upper'
+    | 'bench'
+    | 'drinks'
 }
 export const blocks: Block[] = []
 function block(
@@ -64,10 +72,14 @@ for (const side of [-1, 1]) {
   block('shop', 13, 10.5 * side, 11, 9)
   block('column', -11, 9.5 * side, 0.8, 0.8)
 }
+block('drinks', -18, -24.2, 1.22, 0.91, height, 1.84)
+block('drinks', -16.7, -24.2, 1.22, 0.91, height, 1.84)
 block('upper', 11.5, -3.8, 9, 2.2)
 block('wall', 0, -25, 4, 0.4)
 block('shop', -24, -22, 8, 6)
 for (const z of islands) {
+  for (const x of [-60, 60]) block('bench', x, z, 3.12, 1.2, 0, 1.05)
+  block('drinks', -44, z, 1.22, 0.91, 0, 1.84)
   block('lift', 23, z, 2, 2.4, 0, height + 3.2)
   for (let x = -halfLength(z) + 5; x < halfLength(z); x += 8) {
     if (x < -38 || x > 40) block('column', x, z, 0.45, 0.55, 0, 4.4)

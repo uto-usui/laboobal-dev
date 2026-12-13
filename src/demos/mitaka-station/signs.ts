@@ -103,6 +103,13 @@ export function createSigns(scene: T.Scene) {
         ctx.quadraticCurveTo(x + 10, y - 3, x + 23, y - 4)
         ctx.stroke()
       }
+    } else if (id === 'odd' || id === 'even') {
+      const left = id === 'even'
+      rect(0, 0, w, h, '#424649')
+      rect(left ? 234 : 515, 6, 27, 145, l.color)
+      text(String(l.first + (left ? 1 : 0)), left ? 114 : 654, 75, 122, 169)
+      text(l.heading, left ? 507 : 259, 48, 54, 446)
+      text(l.english, left ? 507 : 259, 111, 32, 441, white, 400)
     } else if (id === 'route') {
       rect(0, 0, w, h, z === 19 ? '#f0ba1c' : '#dc5317')
       const font = z === 19 ? ink : white
@@ -116,12 +123,19 @@ export function createSigns(scene: T.Scene) {
       text(l.type, 384, 47, 40, 310)
       text(l.heading, 384, 109, 37, 321)
       text(`${l.first} →`, 660, 76, 89, 188, l.color)
-    } else if (id === 'guide') {
+    } else if (id === 'guide' || id === 'south-guide') {
       for (const [i, n] of islands.entries()) {
         const a = line(n)
         const x = i * 256
         rect(x + 1, 0, 254, 9, a.color)
-        text(['↖', '↑', '↗'][i], x + 43, 58, 54, 72, a.color)
+        text(
+          (id === 'guide' ? ['↰', '↱', '↱'] : ['↰', '↰', '↱'])[i],
+          x + 43,
+          58,
+          54,
+          72,
+          a.color,
+        )
         text(a.pair, x + 160, 55, 66, 158)
         text(a.heading, x + 128, 122, 28, 240)
         rect(x, 22, 1, 112, '#738490')
@@ -130,7 +144,7 @@ export function createSigns(scene: T.Scene) {
       rect(0, 0, w, h, white)
       text('三　鷹', 384, 46, 59, 300, ink)
       text('M I T A K A', 384, 111, 26, 300, ink)
-      rect(0, 139, w, 17, l.color)
+      rect(0, 139, w, 17, '#15753b')
       text(z === 19 ? '始発' : '武蔵境', 110, 91, 34, 205, ink)
       text('吉祥寺', 658, 91, 34, 205, ink)
     } else if (id === 'exit' || id === 'ic' || id === 'up') {
