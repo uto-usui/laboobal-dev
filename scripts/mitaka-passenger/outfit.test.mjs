@@ -213,9 +213,9 @@ test('配布用の全 GLB を共有バッファと合わせて展開できる', 
       if (baseRig) assert.deepEqual(rig, baseRig)
       else baseRig = rig
     }
-    for (const view of doc.bufferViews) {
+    function decode(view) {
       const c = view.extensions?.[ext]
-      if (!c) continue
+      if (!c) return source(view)
       assert.equal(c.count * c.byteStride, view.byteLength)
       const target = new Uint8Array(view.byteLength)
       MeshoptDecoder.decodeGltfBuffer(
@@ -226,6 +226,46 @@ test('配布用の全 GLB を共有バッファと合わせて展開できる', 
         c.mode,
         c.filter,
       )
+      return target
+    }
+    for (const view of doc.bufferViews) {
+      if (view.extensions?.[ext]) decode(view)
+    }
+    if (file === '../../people/hero.glb') {
+      assert.ok(bytes.length < 100_000_000)
+      const hair = doc.materials.find((m) => m.name === 'HairCards')
+      assert.equal(doc.images[hair.extras.bundleFlow].name, 'BundleFlow')
+      assert.equal(doc.images[hair.extras.bundleId].name, 'Strands-ID')
+      for (const name of ['Strands-Cards', 'Iris', 'FlameNormal'])
+        assert.ok(doc.images.some((image) => image.name === name))
+
+      // 1 枚の途中で間引かないよう、各三角形の 3 頂点は同じ束に属する。
+      const card = doc.meshes
+        .flatMap((mesh) => mesh.primitives)
+        .find((p) => p.attributes._BUNDLE !== undefined)
+      function array(id, componentType, Type) {
+        const a = doc.accessors[id]
+        assert.equal(a.componentType, componentType)
+        const raw = decode(doc.bufferViews[a.bufferView])
+        return new Type(
+          raw.buffer,
+          raw.byteOffset + (a.byteOffset ?? 0),
+          a.count,
+        )
+      }
+      const index = array(card.indices, 5125, Uint32Array)
+      const ids = array(card.attributes._BUNDLE, 5126, Float32Array)
+      const bundles = new Map()
+      for (let i = 0; i < index.length; i += 3) {
+        const id = ids[index[i]]
+        assert.ok(Number.isInteger(id))
+        assert.equal(ids[index[i + 1]], id)
+        assert.equal(ids[index[i + 2]], id)
+        bundles.set(id, (bundles.get(id) ?? 0) + 1)
+      }
+      assert.ok(bundles.size > 0)
+      for (let id = 0; id < bundles.size; id++)
+        assert.equal(bundles.get(id), 48)
     }
     for (const image of doc.images ?? []) {
       const data = source(doc.bufferViews[image.bufferView])

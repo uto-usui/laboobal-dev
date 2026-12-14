@@ -18,6 +18,7 @@ export function detail(
   const name = mesh.name.split('__').at(-1)
   if (name === 'HairCards') {
     // 短髪は細い帯の集まり。途中で切らず、束ごとの間隔を広げる。
+    const bundle = source.getAttribute('_bundle')
     const uv = source.attributes.uv
     const bob = mesh.name.includes('__bob__')
     let strand = 0
@@ -25,6 +26,11 @@ export function detail(
       const a = index[i],
         b = index[i + 1],
         c = index[i + 2]
+      // 主人公のカードは根のVがタイルごとに異なる。束単位で残し、面の途中で切らない。
+      if (bundle) {
+        if (bundle.getX(a) % [1, 2, 4, 8][level] === 0) triangles.push(a, b, c)
+        continue
+      }
       const va = uv.getY(a),
         vb = uv.getY(b),
         vc = uv.getY(c)
