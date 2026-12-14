@@ -25,6 +25,7 @@ def lid_height(u, v):
 def gaze(hull, arm, complexion):
     rng = np.random.default_rng(238)
     white, lids, brows, tear, lash = [Surface() for _ in range(5)]
+    cornea = Surface()
     feather = []
     for side in (-1, 1):
         # 眼球のうち見える範囲だけを張る。虹彩を球の上に重ねて白目から浮くのを防ぐ。
@@ -33,17 +34,28 @@ def gaze(hull, arm, complexion):
             dy = lid_height(u, v) * 0.001
             # 目尻は奥へ回り込み、瞳の前の角膜だけが光を鋭く返す。
             z = (
-                0.13992
+                0.13942
                 - 0.145 * a
                 - 0.0039 * (a / 0.0134) ** 2
                 - 0.00063 * ((dy - 0.0006) / 0.004) ** 2
             )
-            z += 0.00105 * exp(
+            z += 0.00050 * exp(
                 -(((a + 0.00045) / 0.0057) ** 2) - ((dy - 0.00075) / 0.0057) ** 2
             )
             z += socket(0.0315 + a, 1.5835 + dy)
             return np.array([side * (0.0315 + a), 1.5835 + dy, z])
 
+        # 虹彩の上だけ角膜が前へ出る。縁の厚みをなくしてまぶたの内側に収める。
+        def dome(u, v, side=side):
+            pos = lens(u, v)
+            r = np.hypot(pos[0] - side * 0.031, pos[1] - 1.58463)
+            cap = 0.00016 + 0.00082 * exp(-((r / 0.0058) ** 2))
+            pos[2] += 0.00003 + cap * ease(min(u, 1 - u) / 0.25) * ease(
+                min(v, 1 - v) / 0.19
+            )
+            cornea.add(pos, HEAD, (u, v))
+
+        cornea.grid(52, 18, dome, side < 0)
         for i in range(87):
             for j in range(27):
                 u, v = i / 86, j / 26
@@ -52,12 +64,18 @@ def gaze(hull, arm, complexion):
                 shade = (0.31 + 0.69 * sin(pi * (0.74 * v + 0.26))) * (
                     0.69 + 0.31 * sin(pi * u)
                 )
-                sclera = np.array([0.303, 0.258, 0.231]) * shade
+                # 目頭・目尻に寄るほど血色が増し、上まぶたの直下には影が落ちる。
+                shade *= 1 - 0.62 * ease((v - 0.61) / 0.38)
+                tint = ease((abs(u - 0.5) - 0.25) / 0.25)
+                sclera = (
+                    np.array([0.43, 0.392, 0.35])
+                    + tint * np.array([-0.06, -0.18, -0.16])
+                ) * shade
                 angle = np.arctan2(p[1] - 1.58463, p[0] - side * 0.031)
-                pigment = np.array([0.063, 0.031, 0.014]) * (
+                pigment = np.array([0.083, 0.043, 0.019]) * (
                     0.86 + 0.14 * sin(63 * angle + 710 * r)
                 )
-                pigment *= 0.43 + 0.57 * ease((0.00595 - r) / 0.00155)
+                pigment *= 0.24 + 0.76 * ease((0.00592 - r) / 0.00145)
                 pigment *= 0.15 + 0.85 * ease((r - 0.00215) / 0.00038)
                 t = ease((r - 0.00538) / 0.00048)
                 color = (1 - t) * pigment * shade + t * sclera
@@ -127,48 +145,78 @@ def gaze(hull, arm, complexion):
             if sign < 0:
 
                 def liquid(u, v):
-                    p = lens(u, v * 0.034)
-                    p[2] += 0.00029 + 0.00014 * sin(pi * v)
+                    p = lens(u, v * 0.065)
+                    p[2] += 0.00035 + 0.00021 * sin(pi * v)
                     tear.add(p, HEAD)
 
                 tear.grid(64, 5, liquid, side < 0)
-            for _ in range(66 if sign > 0 else 26):
-                root = rng.uniform(0.105, 0.97)
-                length = rng.uniform(0.0017, 0.00325) * (1 if sign > 0 else 0.49)
+            # 同じ根元の周りに長さと向きの違う毛を束ね、先端だけ外へ反らす。
+            for center in np.linspace(0.13, 0.95, 31 if sign > 0 else 15):
+                for fan in (-1, 0, 1):
+                    root = center + rng.uniform(-0.007, 0.007)
+                    length = rng.uniform(0.0025, 0.0046) * (1 if sign > 0 else 0.49)
+                    slant = 0.06 + 0.52 * center + 0.14 * fan
+                    base = np.array(rim(root, 0.022))
 
-                def cilium(u, v, root=root, length=length, sign=sign, side=side):
-                    p = np.array(rim(root, 0.03))
-                    p[0] += side * (
-                        v * length * (0.18 + 0.48 * root)
-                        + (u - 0.5) * 0.00011 * (1 - 0.9 * v)
-                    )
-                    p[1] += sign * length * (0.44 * v * v - 0.13 * sin(pi * v))
-                    p[2] += length * v
-                    lash.add(p, HEAD)
+                    def cilium(
+                        u,
+                        v,
+                        base=base,
+                        length=length,
+                        sign=sign,
+                        side=side,
+                        slant=slant,
+                    ):
+                        width = (u - 0.5) * 0.00021 * (1 - 0.94 * v)
+                        rise = sign * length * (0.57 * v * v - 0.11 * sin(pi * v))
+                        pos = base + [
+                            side * (v * length * slant + width),
+                            rise,
+                            length * v,
+                        ]
+                        lash.add(pos, HEAD, (u, v))
 
-                lash.grid(1, 4, cilium, side < 0)
+                    lash.grid(1, 4, cilium, side < 0)
         tear.oval(lens(0.04, 0.45), (0.00135, 0.00079, 0.00048), HEAD)
-        # 眉頭から眉尻へ一本ずつ寝かせ、外側を薄くする。
-        for _ in range(475):
-            offset = rng.uniform(0.002, 0.948)
-            h = rng.normal(0, 0.00144) * sin(pi * offset) ** 0.4
-            size = rng.uniform(0.00019, 0.00049)
+        # 眉頭では毛を立て、眉山を越えるとこめかみへ寝かせる。
+        for _ in range(123):
+            root = rng.uniform(0.018, 0.907)
+            spread = sin(pi * root) ** 0.45
+            band = rng.normal(0, 0.00122) * spread
+            for strand in (-1, 0, 1):
+                start = root + rng.uniform(-0.006, 0.006)
+                h = band + strand * 0.00019
+                size = rng.uniform(0.00016, 0.00029)
+                length = rng.uniform(0.068, 0.13) * (0.38 + 0.62 * ease(root / 0.38))
+                lift = 0.0033 * (1 - 1.37 * root) + 0.00051 * strand - 0.34 * h
 
-            def hair(u, v, side=side, offset=offset, h=h, size=size):
-                t = offset + v * (0.024 + 0.053 * offset)
-                x = side * (0.011 + 0.041 * t)
-                y = (
-                    1.596
-                    + 0.00315 * sin(pi * t)
-                    - 0.0031 * t * t
-                    + h
-                    + 0.002 * v * (1 - 1.44 * t)
-                    + size * (u - 0.5) * (1 - 0.82 * v)
-                )
-                p = hull.ray_cast((x, y, 0.24), (0, 0, -1))[0]
-                brows.add((x, y, p.z + 0.00029 + 0.00032 * sin(pi * v)), HEAD)
+                def hair(
+                    u,
+                    v,
+                    side=side,
+                    start=start,
+                    h=h,
+                    size=size,
+                    length=length,
+                    lift=lift,
+                ):
+                    t = start + length * v
+                    x = side * (0.011 + 0.041 * t)
+                    y = (
+                        1.5954
+                        + 0.00315 * sin(pi * t)
+                        - 0.0031 * t * t
+                        + h
+                        + v * lift
+                        + 0.00053 * sin(pi * v)
+                        + size * (u - 0.5) * (1 - 0.91 * v)
+                    )
+                    p = hull.ray_cast((x, y, 0.24), (0, 0, -1))[0]
+                    brows.add(
+                        (x, y, p.z + 0.00015 + 0.00040 * sin(pi * v)), HEAD, (u, v)
+                    )
 
-            brows.grid(1, 3, hair, side > 0)
+                brows.grid(1, 4, hair, side > 0)
     lid_mesh = lids.build("Lid", complexion, arm).data
     # 接合部の法線を頬・眉弓に近づけ、別メッシュの輪郭に沿った暗い線を防ぐ。
     normals = []
@@ -193,10 +241,14 @@ def gaze(hull, arm, complexion):
 
     mouth.grid(48, 4, opening)
     mouth.build("OralShadow", material("OralShadow", (0.049, 0.011, 0.009), 0.8), arm)
+    glass = material("Cornea", (0.008, 0.009, 0.011), 0.082)
+    glass.use_backface_culling = True
+    glass.node_tree.nodes["Principled BSDF"].inputs["Alpha"].default_value = 0.16
+    cornea.build("Cornea", glass, arm)
     for mesh, name, c, r in [
-        (white, "Eye", None, 0.125),
+        (white, "Eye", None, 0.48),
         (lash, "Lash", (0.032, 0.017, 0.011), 0.62),
         (brows, "Brow", (0.035, 0.018, 0.012), 0.76),
-        (tear, "Tear", (0.473, 0.289, 0.227), 0.125),
+        (tear, "Tear", (0.298, 0.136, 0.111), 0.125),
     ]:
         mesh.build(name, material(name, c or (1, 1, 1), r, vertex=c is None), arm)

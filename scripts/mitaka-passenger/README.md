@@ -81,7 +81,7 @@ blender -b --factory-startup --python-exit-code 1 --python scripts/mitaka-passen
 pnpm exec biome format --write src/demos/mitaka-station/people/run.json
 ```
 
-body.py が MPFB の基準体から関節を決めた後、顔と首の表面にだけ体型差を加えます。portrait.py は肌の面を 2 回細分割してから頭皮の密度と毛束を作ります。features.py はまぶた、角膜、まつげと涙の縁を作ります。complexion.py は同梱の架空の顔画像とモデルの正面で、目頭、目尻、鼻先、口角、顎先など 30 点の位置を対応させます。左右の眉と眼球は別に作るため元画像から除き、肌の色、法線、粗さをそれぞれ 2048 × 2048 で焼きます。
+body.py が MPFB の基準体から関節を決めた後、顔と首の表面にだけ体型差を加えます。portrait.py は肌の面を 2 回細分割してから頭皮の密度と毛束を作ります。features.py はまぶた、角膜、まつげと涙の縁を作ります。complexion.py は同梱の架空の顔画像とモデルの正面で、目頭、目尻、鼻先、口角、顎先など 30 点の位置を対応させます。左右の眉と眼球は別に作るため元画像から除き、肌の色、法線、粗さをそれぞれ 3072 × 3072 で焼きます。
 
 anatomy.py では細分割した肌に頬骨、眼窩、鼻唇溝と口元の起伏を付けます。首と肩は [AIST/HQL 人体寸法・形状データベース 2003](https://www.airc.aist.go.jp/dhrt/fbodydb/2003_Statistics.pdf) の青年男性群の平均を参考に、首の付け根幅を 142.3 mm、首の側面の付け根から肩峰までの高低差を 68.1 mm としました。[AIST 人体寸法データベース 1997–98](https://www.airc.aist.go.jp/dhrt/97-98_Statistics.pdf) の全頭高も参考にし、顎先から頭頂までの距離を決めています。胸鎖乳突筋と喉を成形した後、台襟の内側を首の表面に沿わせます。
 
