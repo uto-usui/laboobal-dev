@@ -151,8 +151,10 @@ test('変形は同じ形状で共有し、元の形状と他の体型に影響�
 test('配布用の全 GLB を共有バッファと合わせて展開できる', async () => {
   await MeshoptDecoder.ready
   const common = new Map()
+  let baseRig
   const models = [
     '../../people/passenger.glb',
+    '../../people/hero.glb',
     ...entries.map((p) => p.file).filter((file) => file?.endsWith('.glb')),
   ]
   for (const file of models) {
@@ -177,6 +179,38 @@ test('配布用の全 GLB を共有バッファと合わせて展開できる', 
       const data = buffers[buffer].subarray(byteOffset, byteOffset + byteLength)
       assert.equal(data.length, byteLength)
       return data
+    }
+    if (file.startsWith('../../people/')) {
+      // 主人公の服や顔を差し替えても基準体の接地と手の動きを保つ。
+      const skin = doc.skins[0]
+      const data = (id) => source(doc.bufferViews[doc.accessors[id].bufferView])
+      const rig = {
+        bones: skin.joints.map((id) => {
+          const node = doc.nodes[id]
+          return [
+            node.name,
+            node.translation,
+            node.rotation,
+            node.children?.map((i) => doc.nodes[i].name),
+          ]
+        }),
+        bind: data(skin.inverseBindMatrices),
+        actions: doc.animations.map((clip) => [
+          clip.name,
+          clip.channels.map(({ target, sampler }) => {
+            const channel = clip.samplers[sampler]
+            return [
+              doc.nodes[target.node].name,
+              target.path,
+              data(channel.input),
+              data(channel.output),
+            ]
+          }),
+        ]),
+      }
+      assert.equal(rig.bones.length, 56)
+      if (baseRig) assert.deepEqual(rig, baseRig)
+      else baseRig = rig
     }
     for (const view of doc.bufferViews) {
       const c = view.extensions?.[ext]

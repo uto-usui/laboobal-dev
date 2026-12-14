@@ -9,7 +9,8 @@ import { gait, stride } from '../gait'
 import { commuter } from './commute'
 import type { Passenger } from '../passengers'
 import type { Ramp } from '../layout'
-import url from './passenger.glb?url'
+import baseUrl from './passenger.glb?url'
+import heroUrl from './hero.glb?url'
 import motion from './passenger.json'
 import running from './run.json'
 import type { Grip, Posture } from './outfit'
@@ -202,12 +203,12 @@ interface Dress {
   attach(root: T.Object3D): void
 }
 
-export async function loadPassenger() {
-  const rig = await loadPassengerRig()
+export async function loadPassenger(model: 'hero' | 'base' = 'hero') {
+  const rig = await loadPassengerRig(model === 'hero' ? heroUrl : baseUrl)
   return { create: (seed = 0) => rig.create(seed), dispose: rig.dispose }
 }
 
-export async function loadPassengerRig() {
+export async function loadPassengerRig(url = baseUrl) {
   const { loader, dispose } = passengerDecoder()
   const gltf = await loader
     .loadAsync(new URL(url, document.baseURI).href)

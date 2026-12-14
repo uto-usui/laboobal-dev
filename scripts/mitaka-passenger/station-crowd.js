@@ -29,7 +29,7 @@ const software =
   )
 const start = performance.now()
 const library = params.has('base')
-  ? await loadPassenger()
+  ? await loadPassenger('base')
   : await loadStationPassengers()
 const loaded = performance.now()
 const scene = new T.Scene()

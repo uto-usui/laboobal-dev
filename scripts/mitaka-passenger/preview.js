@@ -18,7 +18,9 @@ scene.add(rim)
 const key = new T.DirectionalLight(0xc5dbff, 1.36)
 key.position.set(4, 3, 1.5)
 scene.add(key)
-const library = await loadPassenger()
+const library = await loadPassenger(
+  new URLSearchParams(location.search).has('base') ? 'base' : 'hero',
+)
 let person = library.create()
 scene.add(person.root)
 person.update(0, 0, 0, 0, 0)

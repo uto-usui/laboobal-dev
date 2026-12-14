@@ -8,6 +8,7 @@ import { gzipSync } from 'node:zlib'
 import { MeshoptEncoder as encoder } from 'meshoptimizer'
 
 const input = process.argv[2]
+const hero = process.argv[3] === '--hero'
 assert(input, 'Missing folder containing passenger.glb and passengers/')
 const station = 'src/demos/mitaka-station'
 const cache = join(input, 'basis')
@@ -49,9 +50,11 @@ function encodeImage(image, data) {
 }
 const ext = 'EXT_meshopt_compression'
 const basis = 'KHR_texture_basisu'
-const entries = JSON.parse(readFileSync(join(input, 'passengers/index.json')))
+const entries = hero
+  ? []
+  : JSON.parse(readFileSync(join(input, 'passengers/index.json')))
 const files = [
-  'passenger.glb',
+  hero ? 'hero.glb' : 'passenger.glb',
   ...entries.filter((p) => p.file).map((p) => `passengers/${p.file}`),
 ]
 const models = []
@@ -203,7 +206,7 @@ function save(path, data) {
   writeFileSync(path, data)
   console.log(path, data.length)
 }
-save(`public${uri}`, common)
+if (!hero) save(`public${uri}`, common)
 function glb(doc, binary) {
   const json = Buffer.from(JSON.stringify(doc))
   const padded = (json.length + 3) & ~3
@@ -246,7 +249,7 @@ for (const { file, doc, views } of models) {
   ]
   if (external) doc.buffers.push({ uri, byteLength: common.length })
   save(
-    join(station, file === 'passenger.glb' ? 'people' : 'assets', file),
+    join(station, file.startsWith('passengers/') ? 'assets' : 'people', file),
     glb(doc, binary),
   )
 }
@@ -254,18 +257,20 @@ for (const file of files.filter((f) => f.endsWith('.bin'))) {
   const bytes = readFileSync(join(input, file))
   save(join(station, 'assets', file), gzipSync(bytes, { level: 9 }))
 }
-save(
-  join(station, 'people/passenger.json'),
-  readFileSync(join(input, 'passenger.json')),
-)
-function metadata(file, data) {
+if (!hero) {
   save(
-    join(station, 'assets/passengers', file),
-    `${JSON.stringify(data, null, 2)}\n`,
+    join(station, 'people/passenger.json'),
+    readFileSync(join(input, 'passenger.json')),
   )
+  function metadata(file, data) {
+    save(
+      join(station, 'assets/passengers', file),
+      `${JSON.stringify(data, null, 2)}\n`,
+    )
+  }
+  for (const part of entries) {
+    if (part.grid) part.grid.compression = 'gzip'
+    metadata(part.file?.replace(/\.[^.]+$/, '.json') ?? `${part.id}.json`, part)
+  }
+  metadata('index.json', entries)
 }
-for (const part of entries) {
-  if (part.grid) part.grid.compression = 'gzip'
-  metadata(part.file?.replace(/\.[^.]+$/, '.json') ?? `${part.id}.json`, part)
-}
-metadata('index.json', entries)

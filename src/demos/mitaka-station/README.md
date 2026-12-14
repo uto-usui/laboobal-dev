@@ -44,7 +44,7 @@ WASD か矢印キーで歩き、Shift を押しながら走る。ドラッグで
 
 [全身の動き](people/cycle.ts)を収録時の移動距離でそろえ、上体はループの境をまたいで回転をならす。歩くときは踵が着く前から腰を下げ、浮いている脚が伸び切っても腰を引き下げない。減速しても、いったん離した足を次の着地より前に床に固定し直さない。
 
-主人公と[乗客](crowd.ts)は[同じ骨格](people/passenger.ts)を使い、移動距離に合わせて歩行の記録を再生する。主人公には白いシャツの基準体を使う。乗客は[体格、顔、髪、服、靴、鞄の組み合わせ](people/outfit.ts)を一人ずつ決め、同じ部品の形と画像を共有する。遠くから見るときは、骨の動きは残したまま[近くの頂点をまとめる](people/detail.ts)。降りた人は階段に向かい、主人公のそばで少し横によける。曲がり角でもよけた分まで体と一緒に回らないよう、ずらした距離は東西と南北に分けて持つ。
+主人公と[乗客](crowd.ts)は[同じ骨格](people/passenger.ts)を使い、移動距離に合わせて歩行の記録を再生する。主人公だけは[専用のモデル](people/hero.glb)を読み、乗客の基準体は白いシャツの人物のままにした。乗客は[体格、顔、髪、服、靴、鞄の組み合わせ](people/outfit.ts)を一人ずつ決め、同じ部品の形と画像を共有する。遠くから見るときは、骨の動きは残したまま[近くの頂点をまとめる](people/detail.ts)。降りた人は階段に向かい、主人公のそばで少し横によける。曲がり角でもよけた分まで体と一緒に回らないよう、ずらした距離は東西と南北に分けて持つ。
 
 [鞄の位置](people/luggage.ts)は着せた服の外形を高さと向きごとに測り、肩紐と袋を外側へ寄せる。服と紐の余裕は約 11 mm、斜め掛けの袋は約 19 mm と仮定した。コートの肩では最大 17 mm 上へ、袋の底では最大 13 mm 前へ余裕を加える。動いている間は胸元の紐の両縁を追い、そこから手首を約 14 cm 戻して肘の位置を決める。手提げは腕ごと裾の外へ出し、手首を身体の中心から約 26 cm、スカートの場合は約 30 cm 離す。数値は身長 170 cm の基準体での目安。布の動きを物理計算しているわけではない。
 
@@ -115,10 +115,12 @@ WASD か矢印キーで歩き、Shift を押しながら走る。ドラッグで
 - 線路の上の梁と配線棚: https://www.youtube.com/watch?v=pRcjWGZAD_8&t=213s
 - 階段の手すりと取付金具: https://www.youtube.com/watch?v=AevVdDC8bzI&t=1188s
 
-### 骨付きの乗客
+### 主人公と乗客の素材
+
+主人公は作者が用意した架空の人物の生成画像（設定画 11）をもとに作った。顔はこの設定画を参照して作った正面・斜め・横の画像を使い、目、角膜、眉と髪は立体で描く。フードと前立てを持つ上着、グレーの T シャツ、カーゴパンツ、スニーカーは[主人公の生成手順](../../../scripts/mitaka-passenger/README.md#設定画-11-の主人公)に記録した。設定画の原本は配布しない。
 
 [人物データの圧縮と再出力](../../../scripts/mitaka-passenger/README.md#配布用の圧縮)には meshoptimizer と Basis Universal を使っています。[デコーダーの許諾と著作権表示](../../../public/mitaka-station/passengers/LICENSES.txt)を同梱しています。
 
-白い長袖シャツの乗客を[単体で確認できます](../../../scripts/mitaka-passenger/README.md)。体と顔には [MPFB のコア素材](https://static.makehumancommunity.org/mpfb/faq/can_i_sell_models.html)（CC0）を使いました。
+主人公と白い長袖シャツの基準体を[単体で確認できます](../../../scripts/mitaka-passenger/README.md)。体と顔には [MPFB のコア素材](https://static.makehumancommunity.org/mpfb/faq/can_i_sell_models.html)（CC0）を使いました。
 
 歩行モーションには [The 100STYLE Dataset](https://www.ianxmason.com/100style/)（Ian Mason、Sebastian Starke、Taku Komura、[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)）を使用しました。[配布元](https://zenodo.org/records/8127870) の BVH から歩行、走行、静止、旋回の区間を切り出し、人物の骨格に合わせました。走行は直進する一周期の骨盤の上下と全身の回転を取り出し、速さに応じて前傾と腕の振りを調整しました。歩行と静止は移動を取り除いて glTF に変換し、旋回は胸と首の角度を取り出しました。移動距離と足の接地は駅側で調整します。[素材の出所と変更点](people/passenger.md) に使用区間と許諾を載せています。

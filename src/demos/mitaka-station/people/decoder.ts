@@ -10,7 +10,7 @@ export function configurePassengerTextures(gl: WebGLRenderer) {
   renderer = gl
 }
 
-export function passengerDecoder() {
+function createTextures() {
   // Vite が変換したファイル名で、three と同じ版の Basis を同じオリジンから読む。
   const manager = new LoadingManager().setURLModifier((url) => {
     if (url === './basis_transcoder.js') return script
@@ -26,8 +26,19 @@ export function passengerDecoder() {
     gl.dispose()
     gl.forceContextLoss()
   }
+  return { renderer, textures, users: 0 }
+}
+
+let shared: ReturnType<typeof createTextures> | undefined
+export function passengerDecoder() {
+  // 主人公と乗客を並行で読む。描画先が同じなら Basis のワーカーを共有し、
+  // 一方の読み込みに失敗しても、残る側が使い終わるまでは破棄しない。
+  if (!shared || shared.renderer !== renderer) shared = createTextures()
+  const pool = shared
+  pool.users++
+  let disposed = false
   const loader = new GLTFLoader()
-    .setKTX2Loader(textures)
+    .setKTX2Loader(pool.textures)
     .setMeshoptDecoder(MeshoptDecoder)
   // GLTFLoader のキャッシュは GLB ごとに独立している。外部の共通バッファと、
   // 同じ設定で使う画像の展開結果だけを、この乗客ライブラリ内で共有する。
@@ -63,7 +74,12 @@ export function passengerDecoder() {
   return {
     loader,
     dispose() {
-      textures.dispose()
+      if (disposed) return
+      disposed = true
+      if (--pool.users === 0) {
+        pool.textures.dispose()
+        if (pool === shared) shared = undefined
+      }
       buffers.clear()
       images.clear()
     },
