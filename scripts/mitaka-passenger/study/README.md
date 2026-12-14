@@ -45,3 +45,23 @@ blender -b --factory-startup --python-exit-code 1 -P "$study/build.py" -- .work/
 blender -b --factory-startup "$out/strands.blend" --python-exit-code 1 -P "$study/render.py" -- "$out/no-relief" --size 960 --samples 160 --angles eye cheek
 blender -b --factory-startup "$out/strands.blend" --python-exit-code 1 -P "$study/render.py" -- "$out/relief" --size 960 --samples 160 --angles cheek --skin "$out/relief.blend"
 ```
+
+## 3 方向で共有した中立形状に合わせる（R10）
+
+[顔の比較](../../../src/demos/mitaka-station/progress/m75/heads.webp)と[全身の比較](../../../src/demos/mitaka-station/progress/m75/full.webp)の上段は R9、下段は R10 です。元の中立形状、表情付きの形状、カメラ、設定画は配布しません。
+
+1. [頭の移し替え](transfer.py)では、Y が上、鼻先が +Z のメートル単位として読み、頭頂から顎までが従来の約 230 mm になるように拡大しました。耳の外周は左右別に合わせ、鼻孔や口の中など対応面を取りにくい部分では、近くの皮膚の移動量を使います。首へ向けて変位を弱めます。
+2. [肌の投影](projection.py)では、中立形状上の三角形と重心座標から各表情の同じ点を求めます。表情付きの座標には別に保存された 6 次元回転と平行移動が必要です。各カメラから最初に見える面を選び、顔の切り出し座標を拡大版の画素に戻して色を読みます。笑顔の影を弱めるため、頬と口元では横顔に重みを置き、写っていない側の頬にも反転して使っています。
+3. 生え際は前側だけを上げ、もみあげと襟足は R7c と同じ方位ごとの境界を使います。額に残っていた下毛の色も新しい境界に合わせます。眉は毛の幅と毛束の厚みを減らし、色を明るくしました。
+
+上記の手順で作った R9 の `body.blend` から始めます。撮影は前回と同じ照明、画角、姿勢です。
+
+```sh
+study=scripts/mitaka-passenger/study
+out="$PWD/.work/r10"
+mkdir -p "$out"
+blender -b --factory-startup .work/r9/body.blend --python-exit-code 1 -P "$study/transfer.py" -- .work/colab/out-flame/x "$out" "$PWD/.work/people-sheets/hires/11.jpg"
+blender -b --factory-startup "$out/body.blend" --python-exit-code 1 -P "$study/assemble.py" -- --raised "$out"
+blender -b --factory-startup "$out/strands.blend" --python-exit-code 1 -P "$study/render.py" -- "$out/heads" --size 1280 --samples 256 --save
+blender -b --factory-startup "$out/strands.blend" --python-exit-code 1 -P "$study/render.py" -- "$out/full" --size 2048 --samples 96 --full
+```

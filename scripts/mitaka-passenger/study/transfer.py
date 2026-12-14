@@ -105,7 +105,10 @@ def deform(mesh, tree, target_mesh):
     aligned = coarse(v)
     target, _ = nearest(tree, aligned[use])
     shift = np.zeros_like(v)
-    shift[use] = (target - aligned[use]) * detail[use, None]
+    # MPFB の口腔の奥には中立面上の対応点がない。遠い頬や顎へ吸着させない。
+    distance = np.linalg.norm(target - aligned[use], axis=1)
+    confidence = ramp((0.030 - distance) / 0.014)
+    shift[use] = (target - aligned[use]) * (detail[use] * confidence)[:, None]
     # 頂点を直接吸着すると鼻翼や耳が一つの辺に潰れるため、変位だけを隣接面でならす。
     edges = np.empty((len(mesh.edges), 2), np.int32)
     mesh.edges.foreach_get("vertices", edges.ravel())
@@ -175,6 +178,7 @@ def deform(mesh, tree, target_mesh):
             np.percentile(np.linalg.norm(hit - p[active], axis=1) * 1000, [50, 90, 95]),
         )
     assert np.array_equal(result[~use], v[~use])
+    assert np.max(np.linalg.norm(result - v, axis=1)) < 0.035
     return result
 
 
