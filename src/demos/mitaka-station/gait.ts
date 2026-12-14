@@ -31,6 +31,8 @@ function leg(side: number) {
   return {
     side,
     planted: false,
+    phase: 0,
+    release: 0,
     anchorX: 0,
     anchorZ: 0,
     facing: 0,
@@ -56,6 +58,8 @@ export function gait(seed = 0) {
     stairs: false,
     phase: seed % 1,
     stepLength: 0,
+    rhythm: 0,
+    distance: seed * 29,
     speed: 0,
     waist: 0.89,
     sway: 0,
@@ -119,8 +123,13 @@ function floorFoot(
 ) {
   const { amount, run: running } = pose
   const a = (pose.phase + (foot.side < 0 ? 0.5 : 0)) % 1
-  const support = a < contact
-  const swing = clamp((a - contact) / (1 - contact), 0, 1)
+  // 減速中に支持時間を延ばすと、蹴った足が地面に戻り腰を引き下げる。
+  // 次の着地までは離す時点を前へ動かすだけにする。
+  if (reset || !amount || a < foot.phase) foot.release = contact
+  else foot.release = Math.min(foot.release, contact)
+  foot.phase = a
+  const support = a < foot.release
+  const swing = clamp((a - foot.release) / (1 - foot.release), 0, 1)
   // 足を前に出し切る時期を少し遅らせ、着地前に腰が急に下がるのを防ぐ。
   const u = ease(swing) - 1.48 * (1 - swing) ** 2 * swing ** 4
   const sin = Math.sin(yaw),
@@ -149,7 +158,7 @@ function floorFoot(
   // 踵で着地し、つま先を残して蹴り出す。回転の中心を靴底に移す。
   const pitch = support
     ? heel * (1 - ease(clamp(a / 0.102, 0, 1))) +
-      toe * ease(clamp((a / contact - (1 - push)) / push, 0, 1))
+      toe * ease(clamp((a / foot.release - (1 - push)) / push, 0, 1))
     : lerp(toe, heel, ease(swing)) + (0.24 - 0.14 * running) * rise
   const pivot = pitch < 0 ? -0.064 : 0.12
   const c = Math.cos(pitch),
@@ -224,8 +233,18 @@ export function stride(
     clamp(runCycle(pace), 1.48, 2.94),
     pose.run,
   )
+  // 二つの長い周期を重ねる。足が着く度に乱数で歩幅を選ぶと接地直前に靴が跳ぶ。
+  pose.distance += distance / scale
+  pose.rhythm =
+    0.62 * Math.sin(pose.distance * 1.63) +
+    0.38 * Math.sin(pose.distance * 0.81 + 0.6)
   const step =
-    0.5 * length * scale * (1 - 0.46 * pose.pivot) * (body.paceScale ?? 1)
+    0.5 *
+    length *
+    scale *
+    (1 - 0.46 * pose.pivot) *
+    (body.paceScale ?? 1) *
+    (1 + 0.018 * pose.rhythm)
   pose.stepLength = step / scale
   const contact = lerp(
     clamp(0.6 - (pace - 1.1) * 0.07, 0.55, 0.62),

@@ -2,7 +2,8 @@ import { configurePassengerTextures } from './people/decoder'
 import * as T from 'three'
 import { loop, onResize, pixelRatio, showFallback } from '../../shared/dom'
 import { createGlStage } from '../../shared/gl'
-import { clamp, damp } from '../../shared/math'
+import { controller } from './control'
+import { clamp } from '../../shared/math'
 import { autoplayLoop, onReducedMotion } from '../../shared/motion'
 import { touchGate } from '../../shared/touch'
 import { onRunningChange } from '../../shared/visibility'
@@ -68,9 +69,7 @@ async function start(
   const updateTrains = traffic(scene, material.uniforms.bridgeMap)
   const p: Walker = { x: -23, y: height, z: -5 }
   let yaw = 0.065,
-    pitch = 0.12,
-    vx = 0,
-    vz = 0
+    pitch = 0.12
   onResize(stage, ({ width, height }) => {
     if (!width || !height) return
     camera.aspect = width / height
@@ -91,7 +90,7 @@ async function start(
   let updateCrowd: ReturnType<typeof crowd> | undefined
   let player: ReturnType<ActorFactory> | undefined
   // まだ姿がない間も移動方向とカメラを更新する。靴の影は人物を追加してから描く。
-  let heading = Math.PI / 2 - yaw
+  const drive = controller(Math.PI / 2 - yaw)
   for (const foot of feet) foot.set(0, -100, 0)
   const updateHud = hud(stage, () => {
     dirty = true
@@ -102,7 +101,7 @@ async function start(
   const reset = () => {
     keys.clear()
     drag = undefined
-    vx = vz = 0
+    drive.stop()
     dirty = true
   }
   window.addEventListener('blur', reset)
@@ -165,28 +164,25 @@ async function start(
   loop((dt) => {
     const forward = pressed('KeyW', 'ArrowUp') - pressed('KeyS', 'ArrowDown')
     const right = pressed('KeyD', 'ArrowRight') - pressed('KeyA', 'ArrowLeft')
-    if (reduced && !dirty && !forward && !right && !vx && !vz) return
+    if (reduced && !dirty && !forward && !right && !drive.x && !drive.z) return
     const speed =
       (pressed('ShiftLeft', 'ShiftRight') ? 4.6 : 1.7) /
       Math.max(1, Math.hypot(forward, right))
     const dx = (forward * Math.cos(yaw) - right * Math.sin(yaw)) * speed
     const dz = (forward * Math.sin(yaw) + right * Math.cos(yaw)) * speed
-    vx = reduced ? dx : damp(vx, dx, 16, dt)
-    vz = reduced ? dz : damp(vz, dz, 16, dt)
+    drive.steer(dx, dz, dt, reduced)
     const { x, z } = p
-    if (Math.hypot(vx, vz) > 0.001) move(p, vx * dt, vz * dt, waiting)
+    if (Math.hypot(drive.x, drive.z) > 0.001)
+      move(p, drive.x * dt, drive.z * dt, waiting)
     const travel = Math.hypot(p.x - x, p.z - z)
+    if (travel > 0.0001) drive.face(p.x - x, p.z - z, dt, reduced)
     if (!reduced && p.ramp?.belt) move(p, -p.ramp.sign * beltSpeed * dt, 0)
-    if (travel > 0.0001) {
-      const turn = Math.atan2(p.x - x, p.z - z) - heading
-      heading += damp(0, Math.atan2(Math.sin(turn), Math.cos(turn)), 18, dt)
-    }
     const distance = updateCamera(p, yaw, pitch, dt, reduced)
     const footing = p.ramp?.belt
       ? { ...p.ramp, shift: beltShift(time) }
       : p.ramp
     if (player) {
-      player.update(p.x, p.y, p.z, heading, dt, footing, travel)
+      player.update(p.x, p.y, p.z, drive.heading, dt, footing, travel)
       // 階段の壁際で案内を見上げると、カメラが背中に寄って文字と重なる。
       const close =
         0.42 + 0.68 * (1 - T.MathUtils.smoothstep(pitch, -0.2, -0.035))

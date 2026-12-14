@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { controller } from '../src/demos/mitaka-station/control'
 import { gait, stride } from '../src/demos/mitaka-station/gait'
 import { spacing } from '../src/demos/mitaka-station/spacing'
 import { passengers, walk } from '../src/demos/mitaka-station/passengers'
@@ -516,10 +517,8 @@ test('mitaka-station で左右に切り返して後退するときは、前の�
     const pose = gait()
     let x = 0,
       z = 0,
-      vx = 0,
-      vz = 0,
-      yaw = Math.PI / 2,
       reach = 0
+    const drive = controller(Math.PI / 2)
     const dt = 1 / fps
     for (const [dx, dz, ticks] of [
       [0, 1, 19],
@@ -529,14 +528,12 @@ test('mitaka-station で左右に切り返して後退するときは、前の�
       [-1, 0, 48],
     ]) {
       for (let frame = 0; frame < Math.round((fps * ticks) / 60); frame++) {
-        vx += (dx * 1.7 - vx) * (1 - Math.exp(-16 * dt))
-        vz += (dz * 1.7 - vz) * (1 - Math.exp(-16 * dt))
-        x += vx * dt
-        z += vz * dt
-        const turn = Math.atan2(vx, vz) - yaw
-        yaw +=
-          Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-18 * dt))
-        stride(pose, body, x, height, z, yaw, dt)
+        drive.steer(dx * 1.7, dz * 1.7, dt, false)
+        x += drive.x * dt
+        z += drive.z * dt
+        if (Math.hypot(drive.x, drive.z) * dt > 0.0001)
+          drive.face(drive.x, drive.z, dt, false)
+        stride(pose, body, x, height, z, drive.heading, dt)
         for (const foot of pose.legs) reach = Math.max(reach, Math.abs(foot.x))
       }
     }

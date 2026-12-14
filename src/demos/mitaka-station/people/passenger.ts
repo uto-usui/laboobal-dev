@@ -1,9 +1,10 @@
 import * as T from 'three'
+import { Spring } from '../control'
 import { prepareCycle } from './cycle'
 import { faceMaterial } from './face-material'
 import { passengerDecoder } from './decoder'
 import { clone } from 'three/addons/utils/SkeletonUtils.js'
-import { clamp, damp } from '../../../shared/math'
+import { clamp } from '../../../shared/math'
 import { gait, stride } from '../gait'
 import { commuter } from './commute'
 import type { Passenger } from '../passengers'
@@ -34,6 +35,7 @@ function leg(find: (name: string) => T.Bone, side: string) {
   const lastStep = new T.Vector3()
   let support = false
   let settling = 0
+  let liftAngle = 0
   let atRest = true
   const boot = new T.Euler()
   const shin = new T.Quaternion()
@@ -71,6 +73,7 @@ function leg(find: (name: string) => T.Bone, side: string) {
       Math.hypot(target.x - f.x, target.z - f.z) > 0.015
     ) {
       lastStep.copy(target)
+      liftAngle = boot.x
       settling = 1
     }
     atRest = stopped
@@ -81,7 +84,12 @@ function leg(find: (name: string) => T.Bone, side: string) {
       target.y += 0.037 * Math.sin(Math.PI * settling)
       f.planted = settling === 0
     }
-    const pitch = f.pitch
+    // 足を前後に開いて止まるとき、後ろの踵を先に倒すと膝が届かなくなる。
+    // 支点を離すまで角度を保ち、足をそろえる間に靴底を水平に戻す。
+    let pitch = f.pitch
+    if (locked && f.planted && !reset && !stairs && boot.x > 0)
+      pitch = Math.max(pitch, boot.x)
+    if (settling > 0) pitch = liftAngle * T.MathUtils.smoothstep(settling, 0, 1)
     // ごく短い前進の繰り返しでは、同じ足が何度も支持脚になる。
     // 停止後の一歩で前の支点を引きずらない。切り返しでつま先が後ろを向いた場合も踏み直す。
     // 急な方向転換中は足首を約17度ひねったところで次の支点に移す。
@@ -380,9 +388,14 @@ export async function loadPassengerRig() {
       rotation: b.quaternion.clone(),
       position: b.position.clone(),
     }))
+    const recovery = new Spring()
+    const acceleration = new Spring()
+    const bank = new Spring()
+    const look = new Spring()
+    const runBlend = new Spring()
+    const walkBlend = new Spring()
     let elapsed = 0,
-      yawLast = 0,
-      turn = 0
+      yawLast = 0
     function update(
       x: number,
       y: number,
@@ -397,19 +410,9 @@ export async function loadPassengerRig() {
     ) {
       const reset = !(Math.hypot(x - state.x, z - state.z) < 0.8)
       const angle = yaw - yawLast
-      turn =
-        reset || !dt
-          ? 0
-          : damp(
-              turn,
-              clamp(
-                Math.atan2(Math.sin(angle), Math.cos(angle)) / (dt * 1.57),
-                -1,
-                1,
-              ),
-              10,
-              dt,
-            )
+      const angularSpeed =
+        dt && !reset ? Math.atan2(Math.sin(angle), Math.cos(angle)) / dt : 0
+      const previousSpeed = state.speed
       yawLast = yaw
       root.position.set(x, y, z)
       root.rotation.y = yaw
@@ -420,11 +423,36 @@ export async function loadPassengerRig() {
       idle.time =
         (elapsed + seed * idle.getClip().duration) % idle.getClip().duration
       walk.time = state.phase
-      const sprint = state.stairs ? 0 : state.run
+      const snap = reset || !dt || !!ramp
+      const target = state.stairs ? 0 : state.run
+      const sprint = snap
+        ? runBlend.reset(target)
+        : runBlend.follow(target, 24, dt)
+      const weight = snap
+        ? walkBlend.reset(state.amount)
+        : walkBlend.follow(state.amount, 32, dt)
+      // 曲がり始めは視線、次に体幹が追う。加減速では支持脚の上で体を前後に預ける。
+      const tilt = snap
+        ? acceleration.reset()
+        : acceleration.follow(
+            clamp((state.speed - previousSpeed) / dt, -10, 12),
+            14,
+            dt,
+          )
+      const roll = snap
+        ? bank.reset()
+        : bank.follow(
+            clamp(-state.speed * angularSpeed * 0.041, -0.235, 0.235),
+            14,
+            dt,
+          )
+      const turn = snap
+        ? look.reset()
+        : look.follow(clamp(angularSpeed / 1.57, -1, 1), 24, dt)
       run.time = state.phase
-      idle.setEffectiveWeight(1 - state.amount)
-      walk.setEffectiveWeight(state.amount * (1 - sprint))
-      run.setEffectiveWeight(state.amount * sprint)
+      idle.setEffectiveWeight(1 - weight)
+      walk.setEffectiveWeight(weight * (1 - sprint))
+      run.setEffectiveWeight(weight * sprint)
       // ミキサーは前回と値が同じだと書き戻さないので補正前の姿勢から毎回解く。
       corrected.forEach((bone, i) => {
         bone.quaternion.copy(beforeIK[i].rotation)
@@ -440,8 +468,8 @@ export async function loadPassengerRig() {
       const pace = state.speed / scale
       const brisk = clamp((pace - 1.1) / 0.6, 0, 1)
       const fast = clamp((pace - 2.5) / 2.1, 0, 1)
-      const walking = state.amount * (1 - sprint)
-      const runningWeight = state.amount * sprint
+      const walking = weight * (1 - sprint)
+      const runningWeight = weight * sprint
       const swing = Math.cos(state.phase * 2 * Math.PI - 0.22)
       for (const [i, { upper, elbow, center }] of joints.entries()) {
         const side = i === 0 ? -1 : 1
@@ -476,8 +504,23 @@ export async function loadPassengerRig() {
             (-0.009 * Math.cos(2 * angle) + 0.003 * Math.sin(2 * angle)) +
           runningWeight * 0.008 * Math.cos(2 * angle)
       }
-      pelvis.position.x += state.sway
-      const follow = turn * state.amount
+      // 踏み直しを終えて靴底を置くときも膝を伸ばしきらない。
+      pelvis.position.y -=
+        0.006 * (1 - weight) + 0.0026 * Math.abs(tilt) + 0.023 * Math.abs(roll)
+      pelvis.position.x += state.sway - 0.22 * roll
+      const follow = turn * weight
+      const lean =
+        0.017 * tilt + weight * (0.018 + 0.017 * sprint) * state.rhythm
+      const twist =
+        weight * (0.049 + 0.054 * sprint) * swing +
+        0.026 * state.rhythm * weight
+      pelvis.rotateZ(roll * 0.19)
+      chest.rotateX(lean)
+      chest.rotateZ(roll * 0.81)
+      chest.rotateY(twist)
+      neck.rotateX(-0.82 * lean)
+      neck.rotateZ(-0.8 * roll)
+      neck.rotateY(-0.78 * twist)
       chest.rotateY(rad * motion.turn.chest[0] * follow)
       chest.rotateZ(rad * motion.turn.chest[2] * follow)
       neck.rotateY(rad * motion.turn.neck[0] * follow)
@@ -505,7 +548,11 @@ export async function loadPassengerRig() {
         const swing = state.legs[0].planted ? 1 : 0
         passSupport(legs[swing], legs[1 - swing], state.legs[swing].side)
       }
-      const dy = Math.min(0, legs[0].hipLimit(), legs[1].hipLimit())
+      const limit = Math.min(0, legs[0].hipLimit(), legs[1].hipLimit())
+      // 止まる最後の一歩で足を浮かせても腰は徐々に静止姿勢へ戻す。
+      if (snap) recovery.reset(limit)
+      else if (limit < recovery.follow(0, 20, dt)) recovery.reset(limit)
+      const dy = recovery.value
       pelvis.position.y += dy
       for (const [i, limb] of legs.entries()) {
         const bend = limb.solve(pelvis, dy)
