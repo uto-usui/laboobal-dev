@@ -96,6 +96,8 @@ export function actors(
       const original = mat.onBeforeCompile.bind(mat)
       const key = mat.customProgramCacheKey()
       const masked = mat.alphaTest > 0
+      const coverage = masked && material.uniforms.coverage.value
+      if (coverage) mat.defines = { ...mat.defines, HAIR_COVERAGE: 1 }
       const nape = bob && mesh.name.split('__').at(-1) === 'Skin'
       mat.customProgramCacheKey = () => `westLight-${masked}-${nape}-${key}`
       mat.onBeforeCompile = (program, context) => {
@@ -132,7 +134,19 @@ export function actors(
             )
             .replace(
               '#include <alphatest_fragment>',
-              '#include <alphatest_fragment>\ndiffuseColor.a = opacity;',
+              `
+              #ifdef ALPHA_TO_COVERAGE
+                float width=clamp(fwidth(diffuseColor.a),.13,.42);
+                diffuseColor.a=smoothstep(alphaTest-width*.48,alphaTest+width*.56,diffuseColor.a);
+                if(diffuseColor.a<=0.)discard;
+              #elif defined(HAIR_COVERAGE)
+                // 全身のフェード時は先に描いた深度のサンプルだけで抜き、色は肌と同じ割合で混ぜる。
+                diffuseColor.a = opacity;
+              #else
+                #include <alphatest_fragment>
+                diffuseColor.a = opacity;
+              #endif
+              `,
             )
         }
       }
@@ -165,6 +179,7 @@ export function actors(
           return
         }
         const fading = alpha < 1
+        mat.alphaToCoverage = coverage && !fading
         if (mat.transparent !== fading) {
           mat.transparent = fading
           mat.forceSinglePass = true
@@ -176,6 +191,7 @@ export function actors(
         if (fading && !depth) depth = depthOf(mesh, mat)
         if (depth) {
           depth.visible = fading
+          depth.material.alphaToCoverage = coverage
           depth.material.opacity = alpha
           depth.geometry = mesh.geometry
         }

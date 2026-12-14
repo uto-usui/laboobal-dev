@@ -6,7 +6,7 @@ import numpy as np
 from complexion import HEIGHT, ORIGIN, SKIN, WIDTH, bilinear
 from features import OPENING, lid_height
 from mathutils.bvhtree import BVHTree
-from mesh import Surface, material, texture
+from mesh import texture
 from portrait import skin
 
 
@@ -38,7 +38,7 @@ PROFILES = {
         chin=9,
         cheek=3.4,
         nose=-3.5,
-        corner=1.8,
+        corner=2.4,
         spacing=1,
         tilt=1.55,
         opening=8.15,
@@ -186,10 +186,10 @@ def shape(x, y, z, p):
         dz += 1.15 * patch(6, upper - 2.1, 13, 2.9) + 1.4 * patch(
             3, bottom + 2.6, 15, 3.7
         )
-        dy += front * 0.26 * (y - center) * patch(0, center, 18, 10)
+        dy += front * -0.12 * (y - center) * patch(0, center, 18, 10)
         dz -= 0.95 * patch(26, 1480, 16, 16) + 1.6 * patch(46, 1558, 19, 15)
         dz += 1.3 * patch(5, 1497, 20, 6)
-        dy += front * (1.5 * patch(5, 1546, 15, 11) - 0.9 * patch(4, 1505, 14, 6))
+        dy += front * (1.5 * patch(5, 1546, 15, 11) - 0.16 * patch(4, 1505, 14, 6))
     dz += (-3.2 if female else 0.8) * patch(32, 1599, 29, 10)
     dz += (1.9 if female else -0.6) * patch(7, 1625, 44, 23)
 
@@ -207,6 +207,9 @@ def shape(x, y, z, p):
     )
     dz -= 0.74 * p.crease * patch(32, eyelid(a), 13, 1.02)
     dz += (0.2 + 0.38 * p.crease) * patch(32, 1589.3, 14, 1.35)
+    # 顎角から口の外側へつながる稜を残し、頬骨の下を斜めに絞る。
+    dx -= lower * (1.4 if female else 0.9) * patch(55, 1520, 17, 28)
+    dz -= (0.58 if older else 1.64) * patch(44 + 0.28 * (y - 1534), 1534, 14, 17)
     if older:
         # 頬の脂肪が下がった分を口元の外と下顎に残す。
         dy -= (3.6 if female else 5.1) * patch(46, 1527, 20, 37) * lower
@@ -225,7 +228,7 @@ def shape(x, y, z, p):
         dz -= 0.53 * neck
         dy -= 3.2 * patch(77, 1543, 11, 16) * bell(z - 28, 18)
     else:
-        dz += 0.62 * patch(fold_path(y), 1526, 4, 16)
+        dz += 0.25 * patch(fold_path(y), 1526, 4, 16)
 
     # 左右の口角と眉頭はわずかにずらす。髪と接する側頭部は動かさない。
     dy += (
@@ -348,7 +351,7 @@ def complexion(mat, p):
     # 虹彩の周りが白く浮かないよう、目のくぼみから眉の下にかけて陰をつなぐ。
     orbit = bell(a - 32, 21) * bell(y - 1587, 10)
     color -= orbit[:, :, None] * [0.035, 0.048, 0.042]
-    color -= under[:, :, None] * [0.041, 0.058, 0.046] * (1.55 if older else 0.63)
+    color -= under[:, :, None] * [0.041, 0.058, 0.046] * (0.85 if older else 0.38)
     if female:
         color += beard[:, :, None] * [0.036, 0.025, 0.014]
         normal[:, :, :2] *= 1 - 0.65 * beard[:, :, None]
@@ -457,8 +460,13 @@ def eyes(name, mesh, x, y, z, u, v, w, p):
             1 - 0.43 * ramp((abs(abs(x) - 31) - 6) / 6)
         )
         colors[:, :3] = (
-            iris * (1 - edge[:, None]) + edge[:, None] * [0.30, 0.26, 0.23]
+            iris * (1 - edge[:, None]) + edge[:, None] * [0.41, 0.37, 0.33]
         ) * shade[:, None]
+        t = (abs(x) - 18.1) / 26.8
+        tint = ramp((abs(t - 0.5) - 0.25) / 0.25)
+        colors[:, :3] *= 1 - tint[:, None] * [0.13, 0.46, 0.47]
+        lid = 1583.5 + lid_height(t, 1)
+        colors[:, :3] *= 1 - 0.64 * ramp((y - lid + 2.7) / 2.6)[:, None]
         mesh.color_attributes["Color"].data.foreach_set("color", colors.ravel())
     if name == "Lash" and p.sex == "f":
         # 上まつげを外へ反らせ、根元にごく細いアイラインを残す。
@@ -570,7 +578,6 @@ def build(ctx, key):
     if p.sex == "f":
         refine_brow(objects["Brow"].data, hull, p)
     upper_lid(objects["Lid"].data, p)
-    scatter(body, ctx.arm)
     return hull
 
 
@@ -591,49 +598,3 @@ def refine_brow(mesh, hull, p):
         hit = hull.ray_cast((x, y, 0.24), (0, 0, -1))[0]
         vert.co = (x, -hit.z - 0.00035, y)
     mesh.update()
-
-
-def scatter(body, arm):
-    # 光の当たる裏面を、耳の縁と鼻先だけに赤く薄く重ねる。
-    # 逆向きの法線で光を拾うので、向きに応じて透け方が変わる。
-    mesh = body.data
-    co = np.empty((len(mesh.vertices), 3), np.float32)
-    mesh.vertices.foreach_get("co", co.ravel())
-    x, y, z = abs(co[:, 0]) * 1000, co[:, 2] * 1000, -co[:, 1] * 1000
-    ear = ramp((x - 70) / 12) * bell(y - 1566, 36) * bell(z - 28, 24)
-    tip = ramp((z - 146) / 10) * bell(y - 1546, 10) * bell(x, 15)
-    depth = 0.26 * ear + 0.145 * tip
-    layer = Surface()
-    ids = {}
-    normals = []
-    alpha = []
-    triangles = np.empty((len(mesh.loop_triangles), 3), np.int32)
-    mesh.loop_triangles.foreach_get("vertices", triangles.ravel())
-    for tri in triangles[depth[triangles].max(axis=1) > 0.002]:
-        face = []
-        for i in tri.tolist():
-            if i not in ids:
-                v = mesh.vertices[i]
-                weights = {body.vertex_groups[g.group].name: g.weight for g in v.groups}
-                point = v.co + 0.00014 * v.normal
-                ids[i] = layer.add(
-                    (point.x, point.z, -point.y),
-                    weights,
-                    (x[i] / 100, y[i] / 1700),
-                    (1, 0.085, 0.035),
-                )
-                normals.append(-v.normal)
-                alpha.append(depth[i])
-            face.append(ids[i])
-        layer.f.append(face)
-    mat = material("Scatter", (1, 1, 1), 0.96, vertex=True)
-    mat.use_backface_culling = True
-    tree = mat.node_tree
-    pigment = next(n for n in tree.nodes if n.type == "VERTEX_COLOR")
-    tree.links.new(
-        pigment.outputs["Alpha"], tree.nodes["Principled BSDF"].inputs["Alpha"]
-    )
-    shell = layer.build("Scatter", mat, arm).data
-    shell.normals_split_custom_set_from_vertices(normals)
-    for item, value in zip(shell.color_attributes["Color"].data, alpha, strict=True):
-        item.color[3] = value

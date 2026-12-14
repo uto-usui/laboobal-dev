@@ -521,6 +521,17 @@ function sky(scene: T.Scene) {
   return dome
 }
 
+// 色と奥行きで共通に使えるサンプル数を選ぶ。浮動小数点の描画先は機種によって上限が違う。
+function frameSamples(renderer: T.WebGLRenderer, hdr: boolean) {
+  const gl = renderer.getContext()
+  if (!('getInternalformatParameter' in gl)) return []
+  const supported = (format: number): Int32Array =>
+    gl.getInternalformatParameter(gl.RENDERBUFFER, format, gl.SAMPLES) ?? []
+  const color = supported(hdr ? gl.RGBA16F : gl.RGBA8)
+  const depth = supported(gl.DEPTH_COMPONENT24)
+  return [4, 2].filter((n) => color.includes(n) && depth.includes(n))
+}
+
 export function lighting(
   renderer: T.WebGLRenderer,
   scene: T.Scene,
@@ -556,6 +567,8 @@ export function lighting(
   const type = hdr ? T.HalfFloatType : T.UnsignedByteType
   if (!software) captureSurroundings(renderer, scene, material, type)
   const reflected = reflection(renderer, scene, camera, type)
+  const samples = software ? [] : frameSamples(renderer, hdr)
+  common.coverage = { value: samples.length > 0 }
   const frame = new T.WebGLRenderTarget(1, 1, {
     type,
     depthTexture: new T.DepthTexture(1, 1),
@@ -678,6 +691,9 @@ export function lighting(
     }
     fill.intensity = onPlatform ? 1.31 : 1.63
     rim.intensity = onPlatform ? 2.12 : 1.32
+    // 高解像度ではサンプル用の色と深度だけで100MBを超えるので、対応していれば2点で描く。
+    frame.samples =
+      (width * height > 1600000 ? samples.at(-1) : samples[0]) ?? 0
     frame.setSize(width, height)
     bloom.setSize(Math.ceil(width / 4), Math.ceil(height / 4))
     texel.set(1 / width, 1 / height)

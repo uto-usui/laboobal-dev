@@ -135,7 +135,7 @@ def sample_portrait(x, y):
 
 
 def face_material():
-    size = 2048
+    size = 3072
     rng = np.random.default_rng(392)
     axis = (np.arange(size, dtype=np.float32) + 0.5) / size
     y = ORIGIN + axis[:, None] * HEIGHT
@@ -166,7 +166,13 @@ def face_material():
     dark = patch(0.032, 1.574, 0.017, 0.0055)
     beard = patch(0.031, 1.485, 0.034, 0.016) + patch(0.012, 1.522, 0.015, 0.004)
     line = 1.510 - 0.0023 * (a / 0.023) ** 2 + 0.00058 * np.sin(205 * a)
-    lips = patch(0.002, line, 0.022, 0.0062)
+    # 上唇は中央が少しくぼみ、下唇は両端で急に細くなる。
+    taper = ramp((0.024 - a) / 0.018)
+    top = line + taper * (0.0049 + 0.0016 * patch(0.005, 1.515, 0.0033, 0.009))
+    bottom = line - 0.0067 * taper
+    lips = ramp((top - y + 0.001) / 0.002) * ramp((y - bottom + 0.001) / 0.002)
+    lips *= ramp((0.024 - a) / 0.005)
+    wet = lips * (0.37 + 0.63 * patch(0.006, line - 0.0034, 0.015, 0.0023))
     furrow = (
         lips
         * np.maximum(0, np.sin(4160 * x + 1.2 * np.sin(y * 582) + 2 * np.sin(x * 530)))
@@ -187,9 +193,9 @@ def face_material():
         uv = axis * size / step
         return bilinear(data, uv[None, :], uv[:, None])[:, :, 0]
 
-    grain = field(4)
-    mottling = field(13)
-    blood = 0.65 * field(37) + 0.35 * field(83)
+    grain = field(6)
+    mottling = field(21)
+    blood = 0.65 * field(52) + 0.35 * field(118)
     face = ramp((y - 1.445) / 0.025) * ramp((1.676 - y) / 0.035)
     pores_mask = face * (0.68 + 0.32 * red) * (1 - 0.61 * lips)
     pits = ramp((-pores - 1.2) / 0.93) * pores_mask
@@ -197,7 +203,7 @@ def face_material():
     color += (
         blush[..., None] * [0.019, -0.013, -0.010]
         - dark[..., None] * [0.016, 0.025, 0.018]
-        - lips[..., None] * [0.038, 0.086, 0.065]
+        - lips[..., None] * [0.041, 0.092, 0.072]
         - beard[..., None] * [0.048, 0.025, 0.008]
     )
     # 眉弓の下、鼻翼の際、唇の合わせ目には周囲からの光が届きにくい。
@@ -207,18 +213,41 @@ def face_material():
     corner = patch(0.023, 1.508, 0.004, 0.003)
     seam = patch(0, line, 0.021, 0.00155)
     upper = patch(0.006, line + 0.003, 0.014, 0.0026)
+    # 個々の眉毛より小さく映る距離でも、毛と毛の間に落ちる影は残る。
+    brow_t = np.clip((a - 0.011) / 0.041, 0, 1)
+    brow_y = 1.596 + 0.00315 * np.sin(np.pi * brow_t) - 0.0031 * brow_t**2
+    brow = patch(0.029, brow_y, 0.022, 0.0028) * ramp((a - 0.009) / 0.009)
+    color *= 1 - (0.20 * brow)[..., None]
     # 鼻孔の縁は小鼻の外へ向かうほど高く、鼻柱の下は肌色を残す。
     nostril = patch(0.0095, 1.5379 + 0.23 * (a - 0.0095), 0.0046, 0.0016)
+    # 眼窩、目頭、鼻翼と口角は隣の面が環境光を遮る。細い溝と周りの広い陰を分ける。
+    orbit = patch(0.026, 1.589 - 0.012 * a, 0.018, 0.0067)
+    tear = patch(0.019, 1.581, 0.006, 0.009)
+    nose = patch(0.0175, 1.544, 0.0028, 0.0056)
+    fold = 0.017 + 0.014 * ramp((1.546 - y) / 0.042)
+    groove = patch(fold, 1.527, 0.0024, 0.015)
+    contour = (
+        patch(0.009, top, 0.011, 0.00053) + patch(0.009, bottom, 0.011, 0.00068)
+    ) * taper
+    color *= (
+        1
+        - 0.068 * orbit
+        - 0.086 * tear
+        - 0.12 * nose
+        - 0.058 * groove
+        - 0.069 * contour
+        - 0.091 * patch(0.022, 1.508, 0.0031, 0.0015)
+    )[..., None]
     color *= (
         1
         - (
-            0.102 * socket
+            0.089 * socket
             + 0.076 * bridge
-            + 0.19 * ala
-            + 0.33 * nostril
+            + 0.15 * ala
+            + 0.32 * nostril
             + 0.12 * corner
-            + 0.23 * seam
-            + 0.102 * upper
+            + 0.18 * seam
+            + 0.072 * upper
         )[..., None]
     )
     color += (
@@ -227,27 +256,37 @@ def face_material():
         - 0.15 * stubble
         - 0.044 * furrow
         + face * (0.009 * grain + 0.008 * mottling)
-        - 0.081 * pits
+        - 0.076 * pits
     )[..., None]
     relief_map = (
         0.000006 * pores
         + 0.00019 * coverage * high
         + 0.000056 * stubble
-        - 0.000059 * furrow
-        + pores_mask * (0.000022 * grain + 0.000044 * mottling)
-        - 0.000041 * pits
+        - 0.000078 * furrow
+        + pores_mask * (0.000018 * grain + 0.000036 * mottling)
+        - 0.000043 * pits
     )
+    # 毛穴に加えて目尻のしわと唇の縦じわを高さから接空間の法線へ変換する。
+    crease = np.zeros_like(pores)
+    for slope in (-0.44, -0.17, 0.20):
+        edge = 1.583 + slope * (a - 0.045) + 0.00021 * np.sin(613 * x)
+        crease += patch(0.050, edge, 0.0053, 0.00039)
+    crease += patch(0.033, 1.575 + 14 * (a - 0.032) ** 2, 0.013, 0.00055)
+    relief_map -= 0.000092 * crease + 0.000075 * groove - 0.000093 * contour
+    color -= (0.038 * crease + 0.012 * groove)[..., None]
     for h in (1.612, 1.621, 1.628):
         relief_map -= 0.000052 * patch(
             0.012, h + 0.001 * np.sin(165 * a), 0.035, 0.00053
         )
-    rough = 0.576 + 0.017 * pores - 0.13 * coverage * high + 0.058 * stubble
-    rough -= 0.21 * patch(0.003, 1.558, 0.014, 0.024) + 0.114 * patch(
+    rough = 0.591 + 0.017 * pores - 0.13 * coverage * high + 0.058 * stubble
+    rough -= 0.28 * patch(0.003, 1.558, 0.014, 0.032) + 0.19 * patch(
         0.008, 1.622, 0.047, 0.024
     )
-    rough += 0.065 * dark - 0.145 * lips + 0.056 * furrow
-    rough += 0.081 * pits + face * (0.033 * mottling - 0.042 * blood)
-    rough += 0.04 * red - 0.079 * patch(0.025, 1.564, 0.014, 0.012)
+    rough += 0.065 * dark - 0.308 * wet + 0.056 * furrow
+    rough += 0.076 * pits + face * (0.033 * mottling - 0.042 * blood)
+    rough += 0.10 * patch(0.044, 1.548, 0.021, 0.021) - 0.115 * patch(
+        0.025, 1.564, 0.014, 0.012
+    )
     mat = material("Skin", (1, 1, 1), 0.6, relief("Pores", relief_map, WIDTH, HEIGHT))
     tree = mat.node_tree
     for name, slot, texels in [
