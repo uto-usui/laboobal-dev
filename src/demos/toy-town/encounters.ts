@@ -21,6 +21,7 @@ export const names = {
   home: '家の人',
   warehouse: '倉庫の人',
   dog: '犬',
+  cat: '猫',
   bird: '鳥',
   sign: '標識',
   post: 'ポスト',
@@ -136,6 +137,8 @@ export function nearest(town: Town, passage: Passage, p: Vector2) {
           boat ? 7.4 : 2.45,
         )
       }
+      const c = b.cat
+      if (c) consider('cat', key(c.x, c.z), b.x + c.x, b.z + c.z, 2.08, 2.65)
       const a = b.animal
       if (a)
         consider(

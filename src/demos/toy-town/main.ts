@@ -185,7 +185,9 @@ function run(renderer: T.WebGLRenderer) {
       return
     }
     const goal = input()
-    const alive = passage.inside ? false : town.neighbors(p, dt, reduced)
+    const alive = passage.inside
+      ? false
+      : town.neighbors(p, dt, reduced, player.landed && !goal.lengthSq())
     elapsedIdle += dt
     if (goal.lengthSq() || !player.landed) {
       settling = 1

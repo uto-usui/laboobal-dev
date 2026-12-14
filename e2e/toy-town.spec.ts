@@ -134,6 +134,32 @@ test('toy-town の犬と鳥は動きを減らすとその場で止まる', () =>
   }
 })
 
+test('toy-town でカフェの裏に回ると猫が耳を動かし、立ち止まると伸びをする', () => {
+  const town = new Town()
+  const p = new Vector2(-2, -14.5)
+  town.rebase(p, p.clone())
+  const passage = new Passage()
+  const cat = town.blocks.find((b) => !b.i && !b.j)!.cat!
+  const target = nearest(town, passage, p)!
+  expect(target.topic).toBe('cat')
+  town.neighbors(p, 0.1, false)
+  expect(cat.ear).toBeGreaterThan(0)
+  expect(cat.rest).toBe(0)
+  for (let i = 0; i < 16; i++) town.neighbors(p, 0.1, false, true)
+  expect(cat.rest).toBeGreaterThan(1)
+  const before = { ...cat }
+  town.neighbors(p, 0.1, true, true)
+  expect(cat).toEqual(before)
+  p.set(0, 0)
+  for (let i = 0; i < 16; i++) town.neighbors(p, 0.1, false)
+  expect(cat.rest).toBe(0)
+  expect(cat.ear).toBe(0)
+  p.set(-36, 0)
+  town.rebase(p, p.clone())
+  p.set(34, -14.5)
+  expect(nearest(town, passage, p)?.seed).toBe(target.seed)
+})
+
 test('toy-town の間口は道に沿い、建物と備品は車道にはみ出さない', () => {
   let wrong = 0
   for (let i = -8; i <= 8; i++)

@@ -9,6 +9,7 @@ import {
   type Point,
   type Item,
 } from './lanes'
+import { perch } from './cat'
 import { neighbor } from './neighbors'
 import { toy, type Toy } from './toys'
 import { residents } from './residents'
@@ -49,6 +50,7 @@ export function plan(i: number, j: number) {
   let ball = false,
     xBall = 0,
     zBall = 0
+  let cat: ReturnType<typeof perch> | undefined
   let animal: ReturnType<typeof neighbor> | undefined
   const areas = nearby(i, j)
   const ground = groundFor(areas, originX, originZ)
@@ -159,9 +161,10 @@ export function plan(i: number, j: number) {
             fixtures.push(box(x, z, 1.54, 1.03, 1.41, a))
           else if (o.kind === 'stall')
             fixtures.push(box(x, z, 2.1, 1.56, 3.3, a))
-          else if (o.kind === 'wall')
+          else if (o.kind === 'wall') {
             fixtures.push(box(x, z, 1.8, 0.22, 0.82, a))
-          else if (o.kind === 'step') {
+            if (o.variant && !cat) cat = perch(x, z, a, o.variant - 1)
+          } else if (o.kind === 'step') {
             for (let k = 0; k < 3; k++)
               fixtures.push(
                 box(
@@ -217,6 +220,7 @@ export function plan(i: number, j: number) {
     xBall,
     zBall,
     animal,
+    cat,
     population,
   }
 }

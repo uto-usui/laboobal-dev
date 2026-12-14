@@ -7,6 +7,7 @@ import { shop } from './shops'
 import { tree, park } from './garden'
 import { landmark } from './harbor'
 import { drawToy } from './toys'
+import { drawCat } from './cat'
 import { drawNeighbor } from './neighbors'
 import { drawResidents } from './residents'
 
@@ -49,6 +50,7 @@ export function drawBlock(
   m.detailLayer(true)
   for (const toy of b.toys) drawToy(m, b, toy)
   drawNeighbor(m, b, time, reduced)
+  if (b.cat) drawCat(m, b.cat, b.x, b.z, reduced)
   drawResidents(m, b)
   m.detailLayer(false)
 }

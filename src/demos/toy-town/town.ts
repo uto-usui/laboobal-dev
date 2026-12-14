@@ -5,6 +5,7 @@ import { half, waterfront, size, contains, pt } from './lanes'
 import { distance, gap } from './fixtures'
 import { strike, tumble } from './toys'
 import { animateResidents } from './residents'
+import { approach } from './cat'
 import { visit } from './neighbors'
 import type { Play } from './sound'
 
@@ -123,6 +124,8 @@ export class Town {
           r + (person.role === 'cart' ? 0.58 : 0.29),
         )
       }
+      if (b.cat && feet < 1.85)
+        this.push(p, p.x - b.x - b.cat.x, p.y - b.z - b.cat.z, r + 0.48)
       const a = b.animal
       if (a && feet < (a.dog ? 1.42 : 0.79) && a.flight < 0.71)
         this.push(
@@ -246,10 +249,21 @@ export class Town {
     this.move(p, 0.39, feet)
   }
 
-  neighbors(p: Vector2, dt: number, reduced: boolean) {
+  neighbors(p: Vector2, dt: number, reduced: boolean, stopped = false) {
     if (!reduced) this.time += dt
     let changed = false
     for (const b of this.blocks) {
+      if (
+        b.cat &&
+        !reduced &&
+        approach(
+          b.cat,
+          Math.hypot(b.x + b.cat.x - p.x, b.z + b.cat.z - p.y),
+          stopped,
+          dt,
+        )
+      )
+        changed = true
       if (animateResidents(b, p, dt, reduced)) changed = true
       if (
         !b.animal ||

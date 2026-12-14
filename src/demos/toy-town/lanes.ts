@@ -205,6 +205,7 @@ export function generate(i: number, j: number): Plan {
   const road = (a: Point, b: Point, rank: Rank, bridge = false) => {
     out.roads.push({ a, b, rank, w: breadth[rank], bridge })
   }
+  let hasCat = i === -1 && j === -1
   const item = (kind: string, p: Point, r: number, angle = 0, variant = 0) => {
     if (out.items.every((o) => length(o.p, p) > r + o.r + 0.03))
       out.items.push({ kind, p, r, angle, variant })
@@ -501,7 +502,12 @@ export function generate(i: number, j: number): Plan {
             const width = length(a, b)
             if (width > 4.6 && score(i + k, j + n, 431) > 0.32) {
               const m = shift(middle, f.v, dir * 0.46)
-              if (contains(lot, m, 0.39)) item('wall', m, 0.37, f.angle)
+              if (contains(lot, m, 0.39)) {
+                const seed = hash(i * 64 + k * 12 + n, j * 2 + side, 741)
+                const cat = !hasCat && seed % 10 === 0
+                item('wall', m, 0.37, f.angle, cat ? 1 + (seed % 3) : 0)
+                if (cat) hasCat = true
+              }
               const spot = shift(middle, f.v, -dir * 0.51)
               if (width > 5.5 && score(i * 31 + k, j * 7 + side, 418) > 0.62)
                 item('cycle', spot, 0.35, f.angle)
@@ -639,6 +645,14 @@ export function generate(i: number, j: number): Plan {
             if (contains(lot, spot, 0.38)) item(shop, spot, 0.37, angle)
           }
           if (cafe) {
+            // 通りからカフェの角を回ると、裏庭の塀の端に猫が見える。
+            item(
+              'wall',
+              f.at(f.len - 1.38, -setback - 2 * depth - 3.55),
+              0.37,
+              angle,
+              1,
+            )
             item('parasol', f.at(f.len - 1.34, -1.16), 1.13, angle)
             item('post', f.at(f.len - 0.96, walk[sides[2]] - 0.47), 0.43, angle)
           }
