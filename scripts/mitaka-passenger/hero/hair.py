@@ -11,27 +11,35 @@ from parts.hair import FINE, LOCK, WISP, Groom, direction, strands
 
 def outline(a):
     a = (a + pi) % tau - pi
+    # 耳輪の上だけ下げ幅を小さくし、もみあげと襟足へ回り込む。
     edge = np.interp(
         abs(a),
-        [0, 0.25, 0.55, 0.78, 0.95, 1.10, 1.18, 1.29, 1.47, 1.75, 1.94, 2.16, 2.56, pi],
+        [0, 0.25, 0.55, 0.78, 0.95, 1.06, 1.16, 1.26, 1.46, 1.8, 1.94, 2.16, 2.56, pi],
         [
-            0.395,
-            0.422,
-            0.48,
-            0.41,
-            0.24,
-            0.055,
-            -0.22,
+            0.247,
+            0.259,
+            0.276,
+            0.111,
             -0.11,
-            -0.05,
-            -0.054,
-            -0.20,
-            -0.67,
-            -0.855,
-            -0.89,
+            -0.289,
+            -0.496,
+            -0.334,
+            -0.137,
+            -0.19,
+            -0.393,
+            -0.908,
+            -0.966,
+            -0.985,
         ],
     )
-    return edge - 0.065 * sin(3 * a) + 0.033 * sin(8 * a) + 0.014 * cos(19 * a)
+    # 襟足は首に沿って角度が急変する。額の細かな凹凸を後ろまで引き延ばさない。
+    fringe = -0.049 * sin(3 * a) + 0.025 * sin(8 * a) + 0.011 * cos(19 * a)
+    nape = 0.013 * sin(13 * a) + 0.009 * cos(22 * a)
+    return (
+        edge
+        + fringe * np.clip((1.52 - abs(a)) / 0.55, 0, 1)
+        + nape * np.clip((abs(a) - 2) / 0.45, 0, 1)
+    )
 
 
 def grow(hull, arm):
@@ -50,7 +58,10 @@ def grow(hull, arm):
             for j in range(9):
                 t = j / 8
                 angle = a + shift + turn * t * length + curl * t * t
-                lat = b + shift * 0.56 - drop * t * length + spread * sin(pi * t)
+                lat = max(
+                    -0.975 + 0.018 * sin(23 * angle),
+                    b + shift * 0.56 - drop * t * length + spread * sin(pi * t),
+                )
                 lift = 0.00065 + arch * sin((1.74 if loose else 2.70) * t)
                 path.append(groom.scalp(direction(angle, lat), lift))
             groom.ribbon(
@@ -96,7 +107,7 @@ def grow(hull, arm):
         a = r.uniform(-0.75, 0.48)
         turn = r.uniform(0.31, 0.73) if a > -0.54 else r.uniform(-0.51, -0.13)
         end = a + turn
-        tip = max(0.28, outline(end) + r.uniform(-0.008, 0.37))
+        tip = max(0.12, outline(end) + r.uniform(-0.008, 0.37))
         b = r.uniform(max(0.71, tip + 0.15), 1.45)
         rise = r.uniform(0.013, 0.026) * (1 - 0.42 * ease((abs(end) - 0.54) / 0.55))
         tuft(a, b, turn, b - tip, rise, r.uniform(0.012, 0.11), i % 3 == 0)
@@ -112,21 +123,36 @@ def grow(hull, arm):
             True,
         )
     # 生え際を太い束で切り揃えず、根元に沿う短い毛を異なる長さで残す。
-    for _ in range(1500):
+    for i in range(1500):
         a = r.uniform(-pi, pi)
         front = ease((cos(a) - 0.49) / 0.39)
         edge = outline(a)
         turn = r.normal(0.07, 0.038) + front * (0.33 if a > -0.5 else -0.19)
         height = r.uniform(0.001, 0.005) + front * r.uniform(0.002, 0.010)
-        start = edge + r.uniform(0.14, 0.33)
-        finish = edge - r.uniform(-0.065, 0.062)
+        # 短い産毛は下毛の縁で生やし、長い束の下からのぞかせる。
+        short = i % 3 == 0
+        if short:
+            turn *= 0.27
+            height *= 0.28
+        root = outline(a - turn)
+        start = (
+            root + r.uniform(0.006, 0.09)
+            if short
+            else max(root, edge) + r.uniform(0.14, 0.33)
+        )
+        # 首のくびれに向けて毛が急に伸びるため、襟足だけ先端の振れ幅を絞る。
+        finish = edge - r.uniform(-0.025, 0.044) * (0.37 if edge < -0.92 else 1)
         path = []
         for j in range(7):
             t = j / 6
             n = direction(a - turn * (1 - t), start + (finish - start) * t)
-            path.append(groom.scalp(n, 0.0005 + height * sin(2.72 * t)))
+            path.append(groom.scalp(n, 0.0007 + height * sin(2.72 * t)))
         groom.ribbon(
-            path, r.uniform(0.0014, 0.0035), FINE if _ % 3 else WISP, 0.51, 0.96
+            path,
+            r.uniform(0.0014, 0.0035),
+            FINE if short or i % 2 or edge < -0.85 else WISP,
+            0.51,
+            0.96,
         )
     # 頭皮から離れる前髪は額の曲面をなぞらず、根元から毛先まで弧を描く。
     for _ in range(135):
@@ -134,7 +160,7 @@ def grow(hull, arm):
         end = Vector(
             (
                 0.065 * side,
-                1.661 + r.uniform(-0.016, 0.015) - 0.032 * side,
+                1.649 + r.uniform(-0.016, 0.015) - 0.032 * side,
                 0.16 - 0.034 * side**2 + r.uniform(-0.008, 0.009),
             )
         )
