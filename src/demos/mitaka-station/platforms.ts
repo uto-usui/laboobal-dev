@@ -1,13 +1,14 @@
 import type { Box } from './boxes'
+import { surface } from './finishes'
 import { halfLength, halfWidth, islands } from './layout'
 import { skyline } from './skyline'
 import type { Sign } from './signs'
 
 export function platforms(box: Box, sign: Sign) {
   skyline(box)
-  const steel = 0x435462
-  const rim = 0xb2b6ae
-  const concrete = 0x9a9997
+  const steel = surface(0x435462, 'metal')
+  const rim = surface(0xb2b6ae, 'metal')
+  const concrete = surface(0x9a9997, 'paving')
   box(0, -1.2, 0, 684, 0.2, 200, 0x534c49)
   for (const z of islands) {
     const end = halfLength(z)

@@ -3,8 +3,19 @@ import { liftGlass } from './lift-displays'
 import { stores } from './interiors'
 import { posters } from './posters'
 import * as T from 'three'
-import { boxes, stationParts } from './boxes'
-import { beltShift, hall, height, ramps, run, openingLength } from './layout'
+import { boxes, stationParts, type Box } from './boxes'
+import { surface } from './finishes'
+import {
+  beltShift,
+  hall,
+  height,
+  ramps,
+  run,
+  openingLength,
+  enclosed,
+  westEnclosure,
+  type Ramp,
+} from './layout'
 import { concourse } from './concourse'
 import { fittings } from './fittings'
 import { lettering } from './lettering'
@@ -13,6 +24,75 @@ import { structure } from './structure'
 import { fixtures } from './fixtures'
 import { platforms } from './platforms'
 import { createSigns } from './signs'
+
+function encloseWestStair(
+  r: Ramp,
+  box: Box,
+  poster: ReturnType<typeof posters>,
+) {
+  const { length, thickness, lintel, beamAt, beamDepth } = westEnclosure
+  const center = r.top - length / 2
+  const span = r.width
+  const panel = surface(0xe4dfd2, 'panel')
+  const frame = surface(0xa29c8d, 'metal')
+  for (const side of [-1, 1]) {
+    const z = r.z + (side * span) / 2
+    box(center, height / 2, z, length, height, thickness, panel)
+    // 段鼻に沿う幅木と、ホーム側の端を巻く見切り。
+    box(
+      center,
+      height - length / 4 + 0.102,
+      z - side * (thickness / 2 + 0.007),
+      Math.hypot(length, length / 2),
+      0.245,
+      0.026,
+      0x544f46,
+      Math.atan(0.5),
+    )
+    box(r.top - length, height / 2, z, 0.077, height, 0.137, 0x8f887d)
+    box(
+      center,
+      0.09,
+      z + side * (thickness / 2 + 0.005),
+      length,
+      0.18,
+      0.028,
+      0x514d46,
+    )
+    // 上から下りるときに両壁の額の高さが手すりと平行に下がる。
+    for (const [i, offset] of [5.9, 8.2, 10.05].entries()) {
+      const x = r.top - offset
+      const y = height - offset / 2 + 1.82
+      const inner = z - side * (thickness / 2 + 0.02)
+      box(x, y, inner, 1.32, 0.91, 0.035, frame)
+      poster(
+        (i + (side > 0 ? 0 : 3)) % 6,
+        x,
+        y,
+        inner - side * 0.021,
+        1.268,
+        0.86,
+        side > 0 ? 2 : 0,
+      )
+    }
+  }
+  // 下段の案内の裏まで梁を回し込み、両端から屋根と線路が透ける隙間を閉じる。
+  const top = height - 0.4
+  box(
+    r.top - beamAt,
+    (top + lintel) / 2,
+    r.z,
+    beamDepth,
+    top - lintel,
+    span,
+    panel,
+  )
+  box(r.top - 9.96, top - 0.035, r.z, 2.08, 0.07, span, 0xb2afa5)
+  for (const dz of [-1.18, 1.18]) {
+    box(r.top - 9.95, top - 0.134, r.z + dz, 1.64, 0.13, 0.18, 0x56524a)
+    box(r.top - 9.95, top - 0.205, r.z + dz, 1.55, 0.032, 0.129, 0xfff7db)
+  }
+}
 
 export function station(scene: T.Scene) {
   const parts = stationParts()
@@ -36,9 +116,11 @@ export function station(scene: T.Scene) {
   fittings(box, labels.put)
   labels.finish()
   const belts: T.Group[] = []
-  const steel = 0x4c606e
-  const stone = 0xaaa6a0
+  const steel = surface(0x4c606e, 'metal')
+  const stone = surface(0xaaa6a0, 'stone')
   const trim = 0xe1ded2
+  // ホームに面した固定壁は踏段の種類によらず同じ仕上げ。
+  const cladding = surface(0xcac5ba, 'panel')
   // 開口を横切る床が残らないよう、階段の端で床を分割する。
   const cuts = [
     ...new Set([
@@ -90,7 +172,7 @@ export function station(scene: T.Scene) {
           inset,
           0.14,
           0.176,
-          0xaeb2ae,
+          surface(0xaeb2ae, 'cap'),
           0,
           0,
           'cap',
@@ -116,8 +198,20 @@ export function station(scene: T.Scene) {
       }
       const end = r.top + r.sign * inset
       box(end, height + 0.53, r.z, 0.14, 1.06, r.width, trim)
-      box(end, height + 1.09, r.z, 0.172, 0.14, r.width, 0xaeb2ae, 0, 0, 'cap')
+      box(
+        end,
+        height + 1.09,
+        r.z,
+        0.172,
+        0.14,
+        r.width,
+        surface(0xaeb2ae, 'cap'),
+        0,
+        0,
+        'cap',
+      )
     }
+    if (enclosed(r)) encloseWestStair(r, box, poster)
     const steps = 36
     const group = new T.Group()
     const moving = r.belt ? boxes(group, parts) : undefined
@@ -133,7 +227,7 @@ export function station(scene: T.Scene) {
         run / steps,
         Math.max(0.04, y - 0.18),
         r.width,
-        steel,
+        cladding,
       )
       tread(
         x,
@@ -171,7 +265,7 @@ export function station(scene: T.Scene) {
           Math.hypot(height, run),
           0.93,
           0.13,
-          0x899aa0,
+          surface(0x899aa0, 'metal'),
           -r.sign * Math.atan(height / run),
         )
         box(

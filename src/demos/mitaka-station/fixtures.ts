@@ -1,4 +1,5 @@
 import type { Box } from './boxes'
+import { surface } from './finishes'
 import {
   blocks,
   halfLength,
@@ -10,14 +11,14 @@ import {
 import type { Sign } from './signs'
 import { leafletRack, vending } from './vending'
 
-const alloy = 0xaeb2ae
+const alloy = surface(0xaeb2ae, 'metal')
 const enamel = 0xd1cdc1
 const rubber = 0x28292b
 
 function bench(box: Box, x: number, z: number) {
   for (const side of [-1, 1]) {
     box(x + side * 1.13, 0.215, z, 0.096, 0.43, 0.83, rubber)
-    box(x, 0.39, z + side * 0.28, 3, 0.085, 0.09, alloy)
+    box(x, 0.39, z + side * 0.28, 3, 0.085, 0.09, alloy, 0, 0, 'pipe')
     for (let i = -2; i <= 2; i++) {
       box(
         x + i * 0.6,
@@ -212,6 +213,6 @@ export function fixtures(box: Box, sign: Sign) {
     for (let x = -20.5; x < 7; x += 1.4) {
       box(x, 10.91, z, 0.035, 0.71, 0.035, alloy)
     }
-    box(-7, 11.25, z, 28, 0.043, 0.046, alloy)
+    box(-7, 11.25, z, 28, 0.043, 0.046, alloy, 0, 0, 'pipe')
   }
 }

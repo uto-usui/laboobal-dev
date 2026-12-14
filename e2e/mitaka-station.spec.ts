@@ -15,6 +15,7 @@ import {
   beltSpeed,
   blocks,
   eastStair,
+  westStair,
   eastDrinks,
   halfWidth,
   height,
@@ -122,6 +123,15 @@ test('mitaka-station は階段の手すり越しに人物を追い、案内板�
     expect(look(p, -0.3, 0.12, 1 / 60, false)).toBeGreaterThan(2)
   look({ x: -12, y: height, z: -5 }, 0, 0.8, 1 / 60, false)
   expect(camera.position.y).toBeLessThan(height + 2.5)
+
+  // 西階段の中段では、肩の高さから横を向いても視点を囲いの内側に残す。
+  const west: Walker = { x: westStair + 0.1, y: height, z: 19 }
+  move(west, -6.1, 0)
+  expect(west.ramp).toBeDefined()
+  for (const direction of [-1, 1]) {
+    look(west, (direction * Math.PI) / 2, 0, 1 / 60, true)
+    expect(Math.abs(camera.position.z - west.z)).toBeLessThan(1.95)
+  }
 })
 
 test('mitaka-station の電車は停車中に位置が変わらず、各駅停車だけ折り返す', () => {

@@ -105,8 +105,8 @@ export function architecture() {
     },
     vertexShader: /* glsl */ `
       varying vec3 p, faceNormal, tint, localPos, extent;
-      varying vec2 coating;
-      attribute vec2 finish;
+      flat varying vec3 coating;
+      attribute vec3 finish;
       void main(){
         coating=finish;
         mat4 world=modelMatrix*instanceMatrix;
@@ -122,7 +122,7 @@ export function architecture() {
     `,
     fragmentShader: /* glsl */ `
       varying vec3 p, faceNormal, tint, localPos, extent;
-      varying vec2 coating;
+      flat varying vec3 coating;
       vec3 n;
       uniform sampler2D hallShade, platformShade;
       uniform vec3 feet[2];
@@ -162,7 +162,7 @@ export function architecture() {
         vec4 micro=texture2D(surfaceMap,plane*1.08);
         vec4 wear=texture2D(surfaceMap,plane*.104);
         bool hall=p.y>5.92 && abs(p.z)<26. && p.x<26.1 && p.x>-39.;
-        bool stone=n.y>.99&&(abs(p.y-6.)<.004||abs(p.y)<.004);
+        bool stone=coating.z==1. && n.y>.99&&(abs(p.y-6.)<.004||abs(p.y)<.004);
         float metal=coating.x;
         vec4 dust=texture2D(surfaceMap,plane*.317);
         vec3 marks=texture2D(depositMap,plane/7.23+.131*wear.rg*.06).rgb;
@@ -231,7 +231,7 @@ export function architecture() {
           }else if(abs(n.y)<.1){
             color*=.3+.7*smoothstep(0.,1.,y);
             color+=edge*.052*cool;
-            if(tint.r>.65 && y>1.2 && y<4.){
+            if(coating.z==2. && y>1.2 && y<4.){
               float horizontal=abs(n.z)>.5?p.x:p.z;
               color*=.74*tiles(vec2(horizontal,y),1.25);
             }
@@ -388,6 +388,21 @@ export function architecture() {
           float chip=bevel*smoothstep(.56,.74,dust.b+.5*(micro.b-.5))*(.35+toe);
           color=mix(color,vec3(.26,.235,.198),chip*fade);
           color+=.055*bevel*max(0.,n.z*.3-n.x*.2+.5)*fade;
+        }
+        // 目地のある化粧板、乳白ガラス、木目。面の色が同じでも光の戻り方を変える。
+        if(coating.z==2. && !hall && abs(n.y)<.1){
+          float gap=min(lane(plane.x,1.2),lane(plane.y,.9));
+          float aa=max(.001,fwidth(gap));
+          float seam=1.-smoothstep(.001,.004+aa,gap);
+          color*=1.-.36*seam*min(1.,.012/aa);
+          color+=tint*vec3(.13,.12,.10)*smoothstep(.0,1.1,p.y);
+        }else if(coating.z==3.){
+          vec3 reflection=surroundings(p,reflect(-view,n),.46,hall);
+          color=color*.65+tint*.14+min(reflection,vec3(1.4))*(.16+.32*edge);
+        }else if(coating.z==4.){
+          vec2 grainUV=vec2(plane.x*3.2+.012*sin(plane.y*2.8),plane.y*.15);
+          float fiber=texture2D(surfaceMap,grainUV).b;
+          color*=1.+.48*(fiber-.5)+.06*(wear.g-.5);
         }
         if(metal>.75){
           vec3 R=reflect(-view,normalize(mix(n,N,.32)));

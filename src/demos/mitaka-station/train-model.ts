@@ -867,10 +867,10 @@ function chassis(shell: Body, cab: boolean, deck: boolean) {
           m * z,
         ]
         for (let i = 0; i < 16; i++) {
-          for (const [a, b, z, w, c] of [
-            [0.41, 0.41, 0.469, 0.609, steel],
-            [0.41, 0.344, 0.609, 0.61, frame],
-            [0.344, 0, 0.61, 0.632, seal],
+          for (const [a, b, z, w, c, finish] of [
+            [0.41, 0.41, 0.469, 0.609, steel, metal],
+            [0.41, 0.344, 0.609, 0.61, frame, 0],
+            [0.344, 0, 0.61, 0.632, seal, 0],
           ]) {
             quad(
               rim(i, a, z),
@@ -878,7 +878,7 @@ function chassis(shell: Body, cab: boolean, deck: boolean) {
               rim(i + 1, b, w),
               rim(i, b, w),
               c,
-              c === steel ? metal : 0,
+              finish,
             )
           }
         }

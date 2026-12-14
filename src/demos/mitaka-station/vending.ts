@@ -1,9 +1,10 @@
 import type { Box } from './boxes'
+import { surface, type Coating } from './finishes'
 import { eastDrinks, eastPost, type Block } from './layout'
 
 // 駅舎の白い壁に使うタイル目地の対象から、塗装面を外す。
 const paint = 0xd2d4d2
-const steel = 0xaeb2ae
+const steel = surface(0xaeb2ae, 'metal')
 const black = 0x22252b
 const rubber = 0x10151a
 
@@ -57,10 +58,26 @@ export function vending(box: Box, b: Block) {
     const center = z - 0.444
     for (const side of [-1, 1]) {
       box(x, 0.028, center + side * 0.122, 0.879, 0.056, 0.116, black)
-      box(x + 0.39, 0.94, center + side * 0.186, 0.034, 1.68, 0.018, 0xbfc4c1)
+      box(
+        x + 0.39,
+        0.94,
+        center + side * 0.186,
+        0.034,
+        1.68,
+        0.018,
+        surface(0xbfc4c1, 'metal'),
+      )
     }
     box(x, 0.932, center, 0.767, 1.723, 0.39, steel)
-    box(x + 0.384, 0.94, center, 0.019, 1.665, 0.356, 0xbfc4c1)
+    box(
+      x + 0.384,
+      0.94,
+      center,
+      0.019,
+      1.665,
+      0.356,
+      surface(0xbfc4c1, 'metal'),
+    )
     box(x + 0.399, 0.47, center, 0.009, 0.528, 0.012, 0xe5e4df)
     for (const [i, y] of [1.17, 1.049, 0.946].entries()) {
       const d = [0.115, 0.093, 0.076][i]
@@ -71,7 +88,7 @@ export function vending(box: Box, b: Block) {
         d + 0.017,
         0.013,
         d + 0.017,
-        0x869ba7,
+        surface(0x869ba7, 'metal'),
         Math.PI / 2,
         0,
         'post',
@@ -143,7 +160,7 @@ function machine(
     w: number,
     diameter: number,
     depth: number,
-    color: number,
+    color: Coating,
   ) {
     part(u, v, w, diameter, depth, diameter, color, 0, Math.PI / 2, 'post')
   }

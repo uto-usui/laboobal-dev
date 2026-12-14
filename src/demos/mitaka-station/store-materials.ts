@@ -6,8 +6,8 @@ export const west = -Math.PI / 2
 export const east = Math.PI / 2
 export const north = Math.PI
 export const south = 0
-export const steel = 0xb8b7b0
-export const gold = 0xc59848
+export const steel = { color: 0xb8b7b0, finish: 'metal' } as const
+export const gold = { color: 0xc59848, finish: 'metal' } as const
 
 const shapes = {
   slab: () => new T.BoxGeometry(),
@@ -101,8 +101,8 @@ export function shopParts(scene: T.Scene, cube: T.IUniform) {
       w: number,
       h: number,
       d: number,
-      color: number,
-      finish: Surface = color === steel || color === gold ? 'metal' : 'paint',
+      coating: number | { color: number; finish: Surface },
+      finish: Surface = typeof coating === 'number' ? 'paint' : coating.finish,
       shape: Shape = 'slab',
       pitch = 0,
       roll = 0,
@@ -116,7 +116,7 @@ export function shopParts(scene: T.Scene, cube: T.IUniform) {
       }
       group.push({
         matrix: part.matrix.clone(),
-        color,
+        color: typeof coating === 'number' ? coating : coating.color,
         finish: surfaceIndex[finish],
         recess: Math.max(0, -v),
       })

@@ -1,8 +1,9 @@
 import type { Box } from './boxes'
+import { surface } from './finishes'
 import type { Label } from './lettering'
 import { blocks, halfWidth, height, islands, ramps } from './layout'
 
-const steel = 0xaeb2ae
+const steel = surface(0xaeb2ae, 'metal')
 const dark = 0x26292b
 
 function recycling(box: Box, label: Label, x: number, y: number, z: number) {

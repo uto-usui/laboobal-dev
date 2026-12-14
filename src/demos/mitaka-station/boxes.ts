@@ -2,20 +2,8 @@ import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { architecture } from './render'
 import { bake } from './irradiance'
+import { surface, finishes, type Finish, type Coating } from './finishes'
 
-export const handrailSteel = 0xb4afa2
-const metalColors = new Set([
-  handrailSteel,
-  0x4c606e,
-  0x738591,
-  0x9b9c97,
-  0xbfc4c1,
-  0x899aa0,
-  0x435462,
-  0xb2b6ae,
-  0xaeb2ae,
-  0x869ba7,
-])
 export function stationParts() {
   const material = architecture()
   const grid = bake()
@@ -29,7 +17,10 @@ export function boxes(
   fixed = scene instanceof T.Scene,
 ) {
   const { material, grid } = parts
-  const groups = new Map<number, { color: number; matrix: T.Matrix4 }[]>()
+  const groups = new Map<
+    number,
+    { color: number; finish: Finish; matrix: T.Matrix4 }[]
+  >()
   const part = new T.Object3D()
   function box(
     x: number,
@@ -38,17 +29,14 @@ export function boxes(
     w: number,
     h: number,
     d: number,
-    color: number,
+    coating: Coating,
     tilt = 0,
     cross = 0,
     shape?: 'pipe' | 'round' | 'post' | 'cap',
   ) {
+    const { color, finish } =
+      typeof coating === 'number' ? surface(coating, 'paint') : coating
     if (fixed && !tilt && !cross) grid.sample(x, y, z, w, h, d, color)
-    const rail =
-      color === 0xaeb2ae &&
-      h < 0.15 &&
-      Math.max(w, d) > 2 &&
-      Math.min(w, d) < 0.2
     const gate =
       y > 6 &&
       y < 7.21 &&
@@ -61,7 +49,7 @@ export function boxes(
           : 6
         : shape === 'post'
           ? 4
-          : rail || shape === 'pipe'
+          : shape === 'pipe'
             ? w > d
               ? 1
               : 2
@@ -78,7 +66,7 @@ export function boxes(
     part.scale.set(w, h, d)
     part.rotation.set(cross, 0, tilt)
     part.updateMatrix()
-    items.push({ color, matrix: part.matrix.clone() })
+    items.push({ color, finish, matrix: part.matrix.clone() })
   }
   function finish() {
     for (const [key, items] of groups) {
@@ -107,24 +95,12 @@ export function boxes(
       }
       if (profile === 1 || profile === 5) shape.rotateZ(Math.PI / 2)
       if (profile === 2 || profile === 6) shape.rotateX(Math.PI / 2)
-      const finish = new Float32Array(items.length * 2)
+      const finish = new Float32Array(items.length * 3)
       const mesh = new T.InstancedMesh(shape, material, items.length)
-      shape.setAttribute('finish', new T.InstancedBufferAttribute(finish, 2))
+      shape.setAttribute('finish', new T.InstancedBufferAttribute(finish, 3))
       const tint = new T.Color()
-      items.forEach(({ matrix, color }, i) => {
-        finish[i * 2] =
-          profile >= 5
-            ? 0.96
-            : color === handrailSteel
-              ? 0.875
-              : metalColors.has(color)
-                ? 0.81
-                : 0
-        finish[i * 2 + 1] = metalColors.has(color)
-          ? 0.31
-          : color === 0xaaa6a0
-            ? 0.5
-            : 0.73
+      items.forEach(({ matrix, color, finish: kind }, i) => {
+        finish.set(finishes[kind], i * 3)
         mesh.setMatrixAt(i, matrix)
         mesh.setColorAt(i, tint.setHex(color))
       })

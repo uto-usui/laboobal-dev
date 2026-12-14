@@ -1,0 +1,20 @@
+// 数値だけを渡す小物はつや消し塗装。色を共用しても仕上げは部材ごとに選ぶ。
+// インスタンス属性は金属度、粗さ、表面の模様の順。
+export const finishes = {
+  paint: [0, 0.73, 0],
+  stone: [0, 0.5, 1],
+  paving: [0, 0.73, 1],
+  panel: [0, 0.65, 2],
+  glass: [0, 0.28, 3],
+  wood: [0, 0.62, 4],
+  metal: [0.81, 0.31, 0],
+  handrail: [0.875, 0.31, 0],
+  cap: [0.96, 0.31, 0],
+} as const
+export type Finish = keyof typeof finishes
+export const surface = (color: number, finish: Finish) => ({
+  color,
+  finish,
+})
+export type Coating = number | ReturnType<typeof surface>
+export const handrailSteel = surface(0xb4afa2, 'handrail')

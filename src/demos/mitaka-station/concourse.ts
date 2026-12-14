@@ -1,5 +1,6 @@
 import { northEnd, upperEntrance } from './amenities'
 import type { Box } from './boxes'
+import { surface, type Coating } from './finishes'
 import {
   blocks,
   hall,
@@ -12,8 +13,8 @@ import {
 import type { Sign } from './signs'
 
 const navy = 0x233443
-const steel = 0x9b9c97
-const cream = 0xe3e1db
+const steel = surface(0x9b9c97, 'metal')
+const cream = surface(0xe3e1db, 'panel')
 const dark = 0x333943
 const amber = 0xddb84b
 
@@ -30,7 +31,7 @@ function gates(b: Block, box: Box, sign: Sign) {
       w: number,
       h: number,
       d: number,
-      color: number,
+      color: Coating,
     ) {
       if (west) box(b.x + x, floor + y, b.z + off + z, w, h, d, color)
       else box(b.x + off + z, floor + y, b.z - x, d, h, w, color)
@@ -54,12 +55,20 @@ function gates(b: Block, box: Box, sign: Sign) {
     }
     part(0.944, 0.647, 0, 0.004, 0.085, 0.044, 0x5cffe9)
     part(0.933, 0.532, 0, 0.008, 0.008, 0.147, 0x849f92)
-    part(0.915, 0.42, 0, 0.013, 0.062, 0.108, 0x9b9c97)
+    part(0.915, 0.42, 0, 0.013, 0.062, 0.108, surface(0x9b9c97, 'metal'))
     part(0.922, 0.425, 0, 0.006, 0.027, 0.068, 0x252f31)
     part(0.88, 0.28, 0, 0.075, 0.11, 0.272, 0x1b1d20)
     part(0.656, 0.996, 0, 0.41, 0.038, 0.267, 0x0b1519)
     for (const s of [-1, 1]) {
-      part(0.12, 0.516, 0.153 * s, 1.25, 0.61, 0.011, 0xbfc4c1)
+      part(
+        0.12,
+        0.516,
+        0.153 * s,
+        1.25,
+        0.61,
+        0.011,
+        surface(0xbfc4c1, 'metal'),
+      )
       part(0.187, 0.792, 0.16 * s, 1.27, 0.021, 0.012, 0x323838)
       for (let j = 0; j < 3; j++)
         part(-0.5, 0.31 + j * 0.032, 0.16 * s, 0.24, 0.009, 0.015, 0x353c3e)
@@ -115,11 +124,44 @@ export function concourse(box: Box, sign: Sign) {
     if (b.kind === 'gate') gates(b, box, sign)
     else if (b.kind === 'upper') upperEntrance(box, sign)
     else if (b.kind === 'lift') {
-      box(x, h / 2, z, w, h, d, steel)
+      box(x, h / 2, z, w, h, d, surface(0xd0ccc0, 'panel'))
+      // 広い囲いと細いサッシを分け、掲示のない側も乳白のガラスで受ける。
+      for (const side of [-1, 1]) {
+        if (side > 0 && z <= 0) continue
+        const face = z + side * (d / 2 + 0.012)
+        box(
+          x,
+          floor + 1.56,
+          face,
+          w - 0.07,
+          3.1,
+          0.022,
+          surface(0xb9c6b9, 'glass'),
+        )
+        for (const i of [-1, 0, 1])
+          box(
+            x + i * (w / 2 - 0.03),
+            floor + 1.56,
+            face + side * 0.017,
+            0.047,
+            3.12,
+            0.048,
+            steel,
+          )
+        box(x, floor + 0.076, face + side * 0.019, w, 0.152, 0.05, navy)
+      }
       if (z <= 0) {
         // 横通路を北へ進むと、エレベーターの側面に発車標、下に掲示枠が見える。
         const front = z + d / 2
-        box(x, floor + 1.56, front + 0.014, w, 3.12, 0.024, 0xb0b7ae)
+        box(
+          x,
+          floor + 1.56,
+          front + 0.014,
+          w,
+          3.12,
+          0.024,
+          surface(0xb0b7ae, 'glass'),
+        )
         for (const k of [-1, 1]) {
           box(
             x + k * 0.959,
@@ -256,7 +298,7 @@ export function concourse(box: Box, sign: Sign) {
               0.06,
               2.2,
               0.72,
-              0xbfc4c1,
+              surface(0xbfc4c1, 'metal'),
             )
           box(
             front + side * 0.07,
@@ -302,7 +344,7 @@ export function concourse(box: Box, sign: Sign) {
         w,
         h,
         d,
-        column ? (bottom ? steel : 0xd1cdc1) : cream,
+        column ? 0xd1cdc1 : cream,
         0,
         0,
         column ? 'post' : undefined,
@@ -527,7 +569,7 @@ function ceiling(box: Box, sign: Sign) {
         box(9.13, 13.81, -5 + i, 0.22, 0.07, 0.22, 0xffce7b, 0, 0, 'post')
         box(7.11, 12.04, -5 + i, 0.053, 1.55, 0.055, 0x69675e)
       }
-      box(7.1, 12.79, -5, 0.088, 0.054, 9.98, 0xaeb2ae)
+      box(7.1, 12.79, -5, 0.088, 0.054, 9.98, surface(0xaeb2ae, 'metal'))
     }
     box(x, 11.3, -5, 0.3, 0.54, 10, 0xe4d5bb)
   }

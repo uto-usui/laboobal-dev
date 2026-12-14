@@ -1,5 +1,6 @@
 import { CatmullRomCurve3, Vector3 } from 'three'
 import type { Box } from './boxes'
+import { surface } from './finishes'
 import { islands } from './layout'
 
 const start = -43,
@@ -284,7 +285,15 @@ function junction(box: Box, z: number, k: number) {
     box(0.091, 3.09 - j * 0.027, side(0.15), 0.009, 0.012, 0.128, beam)
   box(0.044, 2.209, side(0.556), 0.088, 0.136, 1.085, 0x4d514e)
   box(-0.002, 2.127, side(0.556), 0.085, 0.042, 1.088, rubber)
-  box(-0.009, 2.075, side(0.556), 0.056, 0.048, 1.044, 0x9b9c97)
+  box(
+    -0.009,
+    2.075,
+    side(0.556),
+    0.056,
+    0.048,
+    1.044,
+    surface(0x9b9c97, 'metal'),
+  )
   for (const d of [0.066, 1.028]) {
     box(0.013, 1.11, side(d), 0.052, 2.01, 0.045, beam)
     for (const y of [0.27, 1.82]) {

@@ -41,6 +41,16 @@ for (const z of islands) {
 }
 ramps.push({ top: -23, sign: -1, z: 19, width: 2, belt: -1 })
 
+// 1・2番線西階段の囲いは最後の約3段を残す想定。描画とカメラで共有する。
+export const westEnclosure = {
+  length: run - 1,
+  thickness: 0.1,
+  lintel: 4.63,
+  beamAt: 8.66,
+  beamDepth: 0.58,
+}
+export const enclosed = (r: Ramp) => r.top === westStair && r.z === 19
+
 // 3・4番線の東階段は途中から売り場の下にもぐる。歩く距離は他の階段と同じ。
 export const openingLength = (r: Ramp) =>
   r.top === eastStair && r.z === 0 ? 6 : run

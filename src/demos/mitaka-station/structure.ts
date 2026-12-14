@@ -1,11 +1,12 @@
-import { type Box, handrailSteel } from './boxes'
+import type { Box } from './boxes'
+import { handrailSteel, surface } from './finishes'
 import { halfLength, islands, ramps, height, run } from './layout'
 
 const steel = 0xa59f93
 const black = 0x333437
 const ivory = 0xe3e1db
 const paintColor = 0xc1beb2
-const silver = 0xaeb2ae
+const silver = surface(0xaeb2ae, 'metal')
 const cable = 0x232327
 
 export function structure(box: Box) {

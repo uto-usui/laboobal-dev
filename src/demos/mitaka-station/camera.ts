@@ -4,6 +4,8 @@ import {
   along,
   blocks,
   elevation,
+  enclosed,
+  westEnclosure,
   hall,
   height,
   halfWidth,
@@ -29,6 +31,21 @@ function obstructed(x: number, y: number, z: number) {
   for (const r of ramps) {
     const s = along(r, x)
     if (s < 0 || s > run || Math.abs(z - r.z) > r.width / 2 + 0.06) continue
+    if (enclosed(r)) {
+      const { length, thickness, lintel, beamAt, beamDepth } = westEnclosure
+      if (
+        s < length + 0.12 &&
+        y < height &&
+        Math.abs(z - r.z) > (r.width - thickness) / 2 - 0.09
+      )
+        return true
+      if (
+        Math.abs(s - beamAt) < beamDepth / 2 + 0.15 &&
+        y > lintel - 0.12 &&
+        y < height
+      )
+        return true
+    }
     const end = openingLength(r)
     if (s > end - 0.2 && y > height - 0.55 && y < height + 1.25) return true
     const rail = Math.abs(z - r.z) > r.width / 2 - 0.12

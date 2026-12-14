@@ -1,11 +1,12 @@
 import * as T from 'three'
 import type { Box } from './boxes'
+import { surface } from './finishes'
 import type { Sign } from './signs'
 import { height as floor } from './layout'
 
-const metal = 0x9b9c97,
+const metal = surface(0x9b9c97, 'metal'),
   frame = 0x3f3b38,
-  wood = 0x674335,
+  wood = surface(0x674335, 'wood'),
   ivory = 0xe4d6bf,
   glowing = 0xfff9e5
 
@@ -74,7 +75,15 @@ export function northEnd(box: Box, sign: Sign) {
   box(stall, floor + 2.195, z - 1.18, 1.86, 0.072, 1.91, 0x6b422e)
   for (const s of [-1, 1]) {
     const jamb = stall + s * 0.86
-    box(jamb, floor + 1.045, z - 0.33, 0.32, 2.09, 0.78, 0xba976d)
+    box(
+      jamb,
+      floor + 1.045,
+      z - 0.33,
+      0.32,
+      2.09,
+      0.78,
+      surface(0xba976d, 'wood'),
+    )
     for (let i = -1; i <= 1; i++)
       box(
         jamb + i * 0.098,
