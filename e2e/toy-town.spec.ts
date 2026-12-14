@@ -633,6 +633,62 @@ test('toy-town は調べた相手の会話だけを読み、閉じたあとま�
   await expect(dialog).not.toBeVisible()
 })
 
+test.describe('toy-town のスマホ操作', () => {
+  test.use({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+  })
+  test('札の上から引くと歩き、短く押すと会話の相手に印が付く', async ({
+    page,
+  }) => {
+    test.setTimeout(60000)
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.goto('/toy-town/')
+    const prompt = page.getByRole('button', { name: 'ポストを調べる' })
+    const dialog = page.getByRole('dialog')
+    const mark = page.locator('.speaker-mark')
+    // ブラウザが縦のドラッグをスクロールとして取り消す場合も検出する。
+    const session = await page.context().newCDPSession(page)
+    const touch = (
+      type: 'touchStart' | 'touchMove' | 'touchEnd',
+      x = 0,
+      y = 0,
+    ) =>
+      session.send('Input.dispatchTouchEvent', {
+        type,
+        touchPoints: type === 'touchEnd' ? [] : [{ x, y }],
+      })
+    await touch('touchStart', 195, 422)
+    await touch('touchMove', 109, 396)
+    await prompt.waitFor({ timeout: 20000 })
+    await touch('touchEnd')
+    await expect(dialog).toBeHidden()
+    // 札の内側で指を少し動かしてから戻す場合もタップにはしない。
+    const start = (await prompt.boundingBox())!
+    const u = start.x + start.width / 2
+    const v = start.y + start.height / 2
+    await touch('touchStart', u, v)
+    await touch('touchMove', u + 17, v)
+    await touch('touchMove', u, v)
+    await touch('touchEnd')
+    await expect(dialog).toBeHidden()
+    await prompt.tap()
+    await expect(dialog).toBeVisible()
+    await expect(mark).toBeVisible()
+    await dialog.getByRole('button', { name: '会話を閉じる' }).tap()
+    await expect(mark).toBeHidden()
+    const box = (await prompt.boundingBox())!
+    const x = box.x + box.width / 2
+    const y = box.y + box.height / 2
+    await touch('touchStart', x, y)
+    await touch('touchMove', x, y + 84)
+    await prompt.waitFor({ state: 'hidden', timeout: 15000 })
+    await touch('touchEnd')
+    await expect(dialog).toBeHidden()
+  })
+})
+
 test('toy-town で庭が接する境目の芝を削らず、道側の独立した角は丸める', () => {
   let joins = 0
   let corners = 0

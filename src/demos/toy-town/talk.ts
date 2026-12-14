@@ -1,4 +1,5 @@
-import { Vector3, type Camera } from 'three'
+import { Vector3, type OrthographicCamera, type Vector2 } from 'three'
+import { clamp } from '../../shared/math'
 import {
   names,
   storybook,
@@ -35,6 +36,7 @@ export function conversation(
   resume: () => void,
 ) {
   const prompt = document.querySelector<HTMLButtonElement>('.talk-prompt')!
+  const marker = document.querySelector<HTMLElement>('.speaker-mark')!
   const action = prompt.querySelector('span')!
   const dialog = document.querySelector<HTMLDialogElement>('.conversation')!
   const label = dialog.querySelector('strong')!
@@ -50,7 +52,22 @@ export function conversation(
   let pages: string[] = []
   let letters: string[] = []
   let reduced = false
-  function mark(target: Target | undefined, camera: Camera) {
+  function pointAtSpeaker(camera: OrthographicCamera, view: Vector2) {
+    if (!current) return
+    point.set(current.x, current.height, current.z).project(camera)
+    point.x = ((1 + point.x) * view.x) / 2
+    point.y = ((1 - point.y) * view.y) / 2
+    marker.style.left = `${clamp(point.x, 12, view.x - 12)}px`
+    marker.style.top = `${clamp(point.y - 3, 16, view.y - 16)}px`
+  }
+  let side = 1
+  function mark(
+    target: Target | undefined,
+    camera: OrthographicCamera,
+    view: Vector2,
+    actor: Vector2,
+    hat: number,
+  ) {
     if (!target) {
       current = undefined
       prompt.hidden = true
@@ -72,9 +89,29 @@ export function conversation(
       )
     }
     current = target
-    point.set(target.x, target.height, target.z).project(camera)
-    prompt.style.left = `clamp(58px, ${50 + point.x * 50}%, 100% - 58px)`
-    prompt.style.top = `clamp(56px, ${50 - point.y * 50}% - 12px, 100% - 72px)`
+    pointAtSpeaker(camera, view)
+    const x = point.x
+    const y = clamp(point.y - 12, 56, view.y - 72)
+    // 帽子と札が重なるときだけ横に逃がす。真上を通るときの左右の振れを抑える。
+    point.set(actor.x, hat, actor.y).project(camera)
+    const headX = ((1 + point.x) * view.x) / 2
+    const headY = ((1 - point.y) * view.y) / 2
+    const radius = (0.68 * view.y) / (2 * camera.top)
+    let left = clamp(x, 58, view.x - 58)
+    if (
+      Math.abs(left - headX) < radius + 54 &&
+      y + 8 > headY - radius &&
+      y - 44 < headY + radius
+    ) {
+      if (Math.abs(x - headX) > 10) side = Math.sign(x - headX)
+      const gap = radius + 54
+      if (Math.abs(headX + side * gap - view.x / 2) > view.x / 2 - 58)
+        side *= -1
+      left = clamp(headX + side * gap, 58, view.x - 58)
+    }
+    prompt.style.setProperty('--tip', `${clamp(x - left, -18, 18)}px`)
+    prompt.style.left = `${left}px`
+    prompt.style.top = `${y}px`
     prompt.hidden = false
   }
   function write(count: number) {
@@ -143,7 +180,6 @@ export function conversation(
       write(Infinity)
     }
   }
-  prompt.addEventListener('click', open)
   next.addEventListener('click', () => advance())
   line.addEventListener('click', () => advance())
   cancel.addEventListener('click', close)
@@ -170,7 +206,10 @@ export function conversation(
     }
   })
   return {
+    prompt,
+    open,
     mark,
+    pointAtSpeaker,
     tick(dt: number, reduce: boolean) {
       reduced = reduce
       if (!dialog.open) return false

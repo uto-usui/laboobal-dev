@@ -9,8 +9,12 @@ export function controls(
   unlock: () => void,
   jump: () => void,
   releaseJump: () => void,
+  prompt: HTMLButtonElement,
+  talk: () => void,
 ) {
-  touchGate(canvas)
+  // 記事の中では、札と街のどちらを触っても同じ条件で縦スクロールを通す。
+  touchGate(canvas.parentElement!)
+  if (window === window.top) prompt.style.touchAction = 'pinch-zoom'
   const keys = new Set<string>()
   // 仮想キーボードなどで物理キーの位置が届かないときはキー名を使う。
   const keyCode = ({ code, key }: KeyboardEvent) =>
@@ -18,7 +22,10 @@ export function controls(
   const drag = new Vector2()
   const down = new Vector2()
   let id: number | undefined
+  let tapUntil = 0
+  const slop = 6
   function release() {
+    tapUntil = 0
     id = undefined
     drag.set(0, 0)
   }
@@ -32,16 +39,28 @@ export function controls(
   })
   window.addEventListener('blur', reset)
   canvas.addEventListener('blur', reset)
-  canvas.addEventListener('pointerdown', (e) => {
+  function press(e: PointerEvent) {
     if (e.button !== 0 || id !== undefined) return
+    if (e.currentTarget === prompt) {
+      e.preventDefault()
+      tapUntil = e.timeStamp + 400
+    }
     unlock()
     canvas.focus({ preventScroll: true })
     id = e.pointerId
     canvas.setPointerCapture(id)
     down.set(e.clientX, e.clientY)
+  }
+  canvas.addEventListener('pointerdown', press)
+  prompt.addEventListener('pointerdown', press)
+  prompt.addEventListener('click', (e) => {
+    if (!e.detail) talk()
   })
   canvas.addEventListener('pointermove', (e) => {
-    if (e.pointerId === id) drag.set(e.clientX, e.clientY).sub(down)
+    if (e.pointerId !== id) return
+    drag.set(e.clientX, e.clientY).sub(down)
+    // 一度歩き出したら、指を元の位置に戻しても話しかけない。
+    if (drag.length() > slop) tapUntil = 0
   })
   for (const type of [
     'pointerup',
@@ -49,7 +68,13 @@ export function controls(
     'lostpointercapture',
   ] as const) {
     canvas.addEventListener(type, (e) => {
-      if (e.pointerId === id) release()
+      if (e.pointerId !== id) return
+      const tapped =
+        type === 'pointerup' &&
+        e.timeStamp < tapUntil &&
+        Math.hypot(e.clientX - down.x, e.clientY - down.y) <= slop
+      release()
+      if (tapped) talk()
     })
   }
   const jumpButton = document.querySelector<HTMLButtonElement>('.jump')!
@@ -107,7 +132,7 @@ export function controls(
     let speed = 1
     if (!direction.lengthSq()) {
       direction.copy(drag)
-      speed = clamp((drag.length() - 6) / 66, 0, 1)
+      speed = clamp((drag.length() - slop) / 66, 0, 1)
     }
     // 見下ろした分だけ奥行きが縮むので、画面上で指と同じ方向に進むよう戻す。
     direction.y /= Math.sin(elevation)

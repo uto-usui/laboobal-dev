@@ -59,6 +59,10 @@ function run(renderer: T.WebGLRenderer) {
   const town = new Town()
   const audio = effects(document.querySelector<HTMLButtonElement>('.audio')!)
   player.play = town.play = audio.play
+  const talk = conversation(canvas, audio.play, audio.unlock, () => {
+    player.velocity.set(0, 0)
+    dirty = true
+  })
   const input = controls(
     canvas,
     audio.unlock,
@@ -67,11 +71,9 @@ function run(renderer: T.WebGLRenderer) {
       dirty = true
     },
     () => player.release(),
+    talk.prompt,
+    talk.open,
   )
-  const talk = conversation(canvas, audio.play, audio.unlock, () => {
-    player.velocity.set(0, 0)
-    dirty = true
-  })
   const p = player.position
   if (import.meta.env.DEV && location.search.includes('walk-inspect')) {
     const q = new URLSearchParams(location.search)
@@ -95,8 +97,10 @@ function run(renderer: T.WebGLRenderer) {
     reduced = player.reduced = value
     dirty = true
   })
+  const viewport = new T.Vector2()
   onResize(canvas, ({ width, height }) => {
     if (!width || !height) return
+    viewport.set(width, height)
     const aspect = width / height
     const h = Math.min(26, Math.max(15, 12 / aspect), 27 / aspect)
     camera.top = h / 2
@@ -113,6 +117,7 @@ function run(renderer: T.WebGLRenderer) {
   const exterior = new T.Vector2()
   const interior = new T.Vector2()
   const actor = new T.Vector2()
+  let actorBase = 0
   const pull = new T.Vector2()
   const frame = (position: T.Vector2, inside: boolean) => {
     scene.background = inside ? interiorColor : exteriorColor
@@ -153,7 +158,8 @@ function run(renderer: T.WebGLRenderer) {
     }
     for (const ball of town.balls) ball.draw(art)
 
-    hero.lift(passage.inside ? 0 : town.level(p))
+    actorBase = passage.inside ? 0 : town.level(p)
+    hero.lift(actorBase)
     actor.copy(p)
     if (passage.inside) actor.sub(interior).add(exterior)
     player.draw(hero, actor)
@@ -166,6 +172,7 @@ function run(renderer: T.WebGLRenderer) {
     const room = passage.room!
     frame(interior, true)
     drawRoom(art, room)
+    actorBase = passage.inside && room.seat ? 0.2 : 0
     hero.lift(0)
     actor.copy(p)
     if (!passage.inside) actor.sub(exterior).add(interior)
@@ -181,6 +188,7 @@ function run(renderer: T.WebGLRenderer) {
         dirty = false
         if (passage.inside) drawInside()
         else drawOutside()
+        talk.pointAtSpeaker(camera, viewport)
       }
       return
     }
@@ -261,7 +269,13 @@ function run(renderer: T.WebGLRenderer) {
       composite(passage.progress, reduced, drawOutside, drawInside)
     else if (passage.inside) drawInside()
     else drawOutside()
-    talk.mark(player.landed ? nearest(town, passage, p) : undefined, camera)
+    talk.mark(
+      player.landed ? nearest(town, passage, p) : undefined,
+      camera,
+      viewport,
+      actor,
+      actorBase + player.height + 1.93,
+    )
   })
   if (import.meta.env.DEV && location.search.includes('walk-inspect')) {
     Object.assign(window, {

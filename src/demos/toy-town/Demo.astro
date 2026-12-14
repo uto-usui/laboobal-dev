@@ -1,8 +1,14 @@
-<canvas
-  class="stage"
-  aria-label="おもちゃの街。ドラッグか矢印キー、WASDで歩きます。スペースキーでジャンプします。相手のそばで E キーで話します。"
-  tabindex="0"
-></canvas>
+<div class="walk-area">
+  <canvas
+    class="stage"
+    aria-label="おもちゃの街。ドラッグか矢印キー、WASDで歩きます。スペースキーでジャンプします。相手のそばで E キーで話します。"
+    tabindex="0"
+  ></canvas>
+  <button class="talk-prompt" hidden type="button" data-capture-hide>
+    <span>話す</span><kbd>E</kbd>
+  </button>
+  <span class="speaker-mark" aria-hidden="true" data-capture-hide></span>
+</div>
 <p class="demo-hint" data-capture-hide>ドラッグか矢印キーで歩く</p>
 
 <button type="button" class="audio" aria-pressed="true" data-capture-hide>
@@ -11,9 +17,6 @@
 <button type="button" class="jump" data-capture-hide>
   <span aria-hidden="true">↑</span>
   ジャンプ
-</button>
-<button class="talk-prompt" hidden type="button" data-capture-hide>
-  <span>話す</span><kbd>E</kbd>
 </button>
 <dialog
   class="conversation"
@@ -31,13 +34,18 @@
 </script>
 
 <style>
+  .walk-area {
+    position: absolute;
+    inset: 0;
+    touch-action: pan-y;
+  }
   canvas {
     position: absolute;
     inset: 0;
     width: 100%;
     height: 100%;
     background: #b3d6ce;
-    touch-action: pan-y;
+    touch-action: inherit;
     cursor: grab;
     user-select: none;
     -webkit-user-select: none;
@@ -100,7 +108,7 @@
     padding: 9px 11px;
     border: 2px solid #fff5d8;
     font-size: 14px;
-    min-height: 39px;
+    min-height: 44px;
     min-width: 70px;
     white-space: nowrap;
     box-shadow: 0 3px 6px #25253b38;
@@ -113,7 +121,20 @@
     border: 7px solid transparent;
     border-top-color: #155859;
     top: 100%;
-    left: calc(50% - 7px);
+    left: calc(50% - 7px + var(--tip, 0px));
+  }
+  .speaker-mark {
+    display: none;
+    position: absolute;
+    transform: translate(-50%, -100%);
+    pointer-events: none;
+    border: 9px solid transparent;
+    border-top: 13px solid #ffc04a;
+    border-bottom: 0;
+    filter: drop-shadow(0 2px #214b4d) drop-shadow(0 -1px #fffae8);
+  }
+  :global(body:has(.conversation[open])) .speaker-mark {
+    display: block;
   }
   .talk-prompt kbd {
     display: inline-block;
