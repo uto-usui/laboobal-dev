@@ -40,6 +40,9 @@ function leg(find: (name: string) => T.Bone, side: string) {
     relative = new T.Quaternion(),
     orient = new T.Quaternion()
   const anchor = new T.Vector3()
+  const lastStep = new T.Vector3()
+  let settling = 0
+  let atRest = true
   const boot = new T.Euler()
   const shin = new T.Quaternion()
   const restThigh = calf.position.clone().normalize()
@@ -57,6 +60,7 @@ function leg(find: (name: string) => T.Bone, side: string) {
     stairs: boolean,
     stopped: boolean,
     turning: boolean,
+    dt: number,
   ) {
     hip
       .copy(thigh.position)
@@ -66,7 +70,25 @@ function leg(find: (name: string) => T.Bone, side: string) {
       .copy(calf.position)
       .applyQuaternion(thigh.quaternion)
       .applyQuaternion(pelvis.quaternion)
+    // 停止姿勢に切り替わる瞬間に支持脚を足元へ飛ばさず、もう片足が降りてから踏み直す。
+    if (reset || !stopped || stairs || !dt) settling = 0
+    else if (
+      !atRest &&
+      locked &&
+      f.planted &&
+      Math.hypot(target.x - f.x, target.z - f.z) > 0.015
+    ) {
+      lastStep.copy(target)
+      settling = 1
+    }
+    atRest = stopped
     target.set(f.x, f.y, f.z)
+    if (settling > 0) {
+      settling = Math.max(0, settling - dt / 0.235)
+      target.lerp(lastStep, T.MathUtils.smoothstep(settling, 0, 1))
+      target.y += 0.037 * Math.sin(Math.PI * settling)
+      f.planted = settling === 0
+    }
     const pitch = f.pitch
     // ごく短い前進の繰り返しでは、同じ足が何度も支持脚になる。
     // 停止後の一歩で前の支点を引きずらない。切り返しでつま先が後ろを向いた場合も踏み直す。
@@ -75,12 +97,11 @@ function leg(find: (name: string) => T.Bone, side: string) {
       !f.planted ||
       reset ||
       stairs ||
-      stopped ||
       Math.cos(facing - yaw) < (turning ? Math.cos(17 * rad) : 0.26)
     )
       locked = false
     // 発進と停止で gait が両足を静止位置に寄せる間も、支持脚の支点は床に残す。
-    if (f.planted && !stairs && !stopped) {
+    if (f.planted && !stairs) {
       const pivot = pitch < 0 ? -0.064 : 0.12
       const forward = 0.078 * Math.sin(pitch) + pivot * (1 - Math.cos(pitch))
       if (!locked) {
@@ -428,6 +449,7 @@ export async function loadPassengerRig() {
           !!ramp,
           !state.amount,
           state.pivot > 0,
+          dt,
         )
       }
       if (
