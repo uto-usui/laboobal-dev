@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { loadPassengerRig } from './passenger'
 import { catalog, slots, type Outfit, type Part, type Slot } from './outfit'
+import { luggageFits } from './luggage'
 import { bodyShape } from './shape'
 
 function baseSlot(name: string): Slot {
@@ -70,6 +71,7 @@ export async function loadWardrobe(
   const rig = await loadPassengerRig()
   const scenes = new Map<string, T.Group>()
   const shapes = new Map<string, ReturnType<typeof bodyShape>>()
+  const bags = luggageFits()
   const pending = new Map<string, Promise<void>>()
   let disposed = false
   async function load(part: Part, file: string) {
@@ -162,6 +164,20 @@ export async function loadWardrobe(
             if (fitting) fitting.push(fit)
             else fit()
           })
+        if (
+          outfit.bag.id === 'bag/shoulder' ||
+          outfit.bag.id === 'bag/backpack'
+        ) {
+          const key = [
+            outfit.bag.id,
+            outfit.shape.id,
+            outfit.top.id,
+            outfit.bottom.id,
+          ].join(':')
+          const fit = () => bags.fit(root, key, outfit.top.category === 'coat')
+          if (fitting) fitting.push(fit)
+          else fit()
+        }
       },
     })
     // 各人の材質が複製されるのは rig.create の中。色を決めるのはその後。
@@ -182,6 +198,7 @@ export async function loadWardrobe(
       disposed = true
       await Promise.allSettled(pending.values())
       for (const field of shapes.values()) field.dispose()
+      bags.dispose()
       rig.dispose()
       shapes.clear()
       scenes.clear()

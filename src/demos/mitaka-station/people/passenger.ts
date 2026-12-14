@@ -565,10 +565,12 @@ export async function loadPassengerRig() {
         const bend = limb.solve(pelvis, dy)
         const joint = joints[i]
         for (const set of joint.kneeFolds) set(clamp(bend / 1.2, 0, 1))
-        for (const set of joint.elbowFolds)
-          set(clamp(0.32 + Math.abs(joint.elbow.quaternion.x) * 2, 0, 1))
       }
       root.updateMatrixWorld(true)
+      activity?.hold()
+      for (const joint of joints)
+        for (const set of joint.elbowFolds)
+          set(clamp(0.32 + Math.abs(joint.elbow.quaternion.x) * 2, 0, 1))
     }
     return {
       root,

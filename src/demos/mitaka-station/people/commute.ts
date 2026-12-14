@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { clamp, damp, lerp } from '../../../shared/math'
+import { strapGrip, toteClearance } from './luggage'
 import { height, nearestIsland } from '../layout'
 import type { Passenger } from '../passengers'
 import type { gait } from '../gait'
@@ -64,6 +65,20 @@ export function commuter(root: T.Object3D, seed: number, load: Load) {
     strap: load.strap === 'both' || load.strap === side,
     grip: load.grip?.side === side,
   }))
+  const tote =
+    load.grip?.side === 'l'
+      ? toteClearance(root, arms[1].upper, arms[1].wrist)
+      : undefined
+  const right = arms[0]
+  const gripStrap = load.strap
+    ? strapGrip(
+        root,
+        load.strap === 'both',
+        right.upper,
+        right.lower,
+        right.wrist,
+      )
+    : undefined
   const fingers = ['index', 'middle', 'ring', 'pinky'].map((f) =>
     [1, 2, 3].map((i) => joint(`${f}_0${i}_r`)),
   )
@@ -262,6 +277,10 @@ export function commuter(root: T.Object3D, seed: number, load: Load) {
   return {
     bones,
     pose,
+    hold() {
+      gripStrap?.(grasp)
+      tote?.()
+    },
     show(alpha: number, level: number) {
       mobile?.show(alpha > 0.85 && reading > 0.12 && level < 3)
     },
