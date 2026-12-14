@@ -7,8 +7,7 @@ import bpy
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from hero.hair import outline
-from study.groom import grow
+from study.groom import boundary, grow
 
 
 def positions(obj):
@@ -40,9 +39,10 @@ def check(obj, azimuth, border):
         modifier.show_viewport = True
 
 
-grow()
+raised = "--raised" in sys.argv
+grow(raised)
 a = np.linspace(-np.pi, np.pi, 8193)
-b = np.array([outline(x) for x in a])
+b = np.array([boundary(x, raised) for x in a])
 for obj in bpy.context.scene.objects:
     if obj.type == "CURVES":
         check(obj, a, b)

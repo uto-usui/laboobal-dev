@@ -121,7 +121,19 @@ def hair_material():
     return mat
 
 
-def grow():
+def boundary(a, raised):
+    base = hairline(a)
+    if not raised:
+        return base
+    # こめかみより前だけ持ち上げる。耳と襟足は従来の方位ごとの角度を保つ。
+    a = (a + pi) % tau - pi
+    t = np.clip((0.97 - abs(a)) / 0.37, 0, 1)
+    return base + t * t * (3 - 2 * t) * (
+        0.223 + 0.044 * np.cos(6 * a) - 0.046 * np.sin(4 * a)
+    )
+
+
+def grow(raised=False):
     skin = bpy.data.objects["Skin"].data
     hull = BVHTree.FromPolygons(
         [(v.co.x, v.co.z, -v.co.y) for v in skin.vertices],
@@ -137,7 +149,7 @@ def grow():
         return s * s * (3 - 2 * s)
 
     angles = np.linspace(-pi, pi, 8193)
-    border = np.array([hairline(a) for a in angles])
+    border = np.array([boundary(a, raised) for a in angles])
 
     def outline(a):
         return np.interp((a + pi) % tau - pi, angles, border)
@@ -151,7 +163,7 @@ def grow():
 
     def neckline():
         # 首のくびれは頭の中心から死角になる。水平に交点を取り直し、元の仰角の内側だけに植える。
-        locks, count = 4200, 5
+        locks, count = (5700 if raised else 4200), 5
         az = rng.uniform(1.88, tau - 1.88, locks * 3)
         y = rng.uniform(1.465, 1.565, len(az))
 
@@ -161,7 +173,9 @@ def grow():
             )
             points = np.array(
                 [
-                    hull.ray_cast((0, v, 0.036), n)[0]
+                    hull.ray_cast(np.array([0, v, 0.036]) + 0.22 * n, -n)[0]
+                    if raised
+                    else hull.ray_cast((0, v, 0.036), n)[0]
                     for n, v in zip(direction.reshape(-1, 3), h.ravel(), strict=True)
                 ]
             )
@@ -239,6 +253,9 @@ def grow():
         length *= 1 - 0.37 * forehead * (1 - top)
         length *= 1 - 0.78 * nape
         lift *= 1 - 0.59 * nape
+        if raised:
+            length *= 1 - 0.26 * forehead
+            lift *= 1 - 0.18 * top
         if loose:
             lift *= 1.34
             length *= 0.83
@@ -268,6 +285,8 @@ def grow():
         guide[:, :, 0:1] += part * top * 0.0017 * t * t
         guide[:, :, 2:3] += forehead * top * 0.008 * t * t
         tip = np.clip(noise(), -0.8, 1.8)
+        if raised:
+            guide[:, :, 0:1] += forehead * 0.012 * t * t
         guide[:, :, 1:2] += crest * (0.008 + 0.004 * tip) * t * t
         guide[:, :, 2:3] += crest * (0.008 + 0.005 * noise()) * t * t
         guide[:, :, 0:1] += crest * (0.013 + 0.004 * noise()) * t * t
@@ -307,7 +326,7 @@ def grow():
         # 分け目から右へ流す表層。額に沿う前半と頭皮から離れる後半を分ける。
         locks, count = 520, 6
         a = rng.uniform(-0.82, 0.25, (locks, 1, 1))
-        b = rng.uniform(0.52, 1.13, (locks, 1, 1))
+        b = rng.uniform(0.64 if raised else 0.52, 1.13, (locks, 1, 1))
         normals = np.concatenate(
             [np.sin(a) * np.cos(b), np.sin(b), np.cos(a) * np.cos(b)], axis=2
         )
@@ -320,7 +339,11 @@ def grow():
             - 0.035 * (endx / 0.07) ** 2
             + 0.009 * np.sin(244 * endx)
         )
+        if raised:
+            endy -= 0.002
         endz = 0.150 - 0.039 * (endx / 0.07) ** 2 + rng.normal(0, 0.008, a.shape)
+        if raised:
+            endz -= 0.004
         point = np.concatenate([endx, endy, endz], axis=2)
         arc = base + normals * 0.017
         arc[:, :, 1:2] = np.maximum(arc[:, :, 1:2], 1.675) + 0.007

@@ -1,0 +1,170 @@
+"""中立形の三角形上の位置を表情ごとの対応点に移し、既存の UV に肌色を焼く。"""
+
+import bpy
+import numpy as np
+from mathutils.bvhtree import BVHTree
+
+from complexion import bilinear, texture
+from study.transfer import nearest, ply, ramp, read
+
+
+def camera(folder, key, faces):
+    v, f = ply(folder / f"posed_{key}.ply")
+    assert np.array_equal(f, faces)
+    data = read(folder / f"camera_{key}.json")
+    pose, cam = data["flame"], data["camera"]
+    # posed は表情込みだが剛体回転は別。6D の2行を正規直交化してからビュー変換する。
+    a, b = np.array(pose["R"]).reshape(2, 3)
+    a /= np.linalg.norm(a)
+    b -= a * (a @ b)
+    b /= np.linalg.norm(b)
+    v = v @ np.array([a, b, np.cross(a, b)]).T + pose["t"][0]
+    v = v @ np.array(cam["R_base_0"][0]).T + cam["t_base_0"][0]
+    return v, cam
+
+
+def project(q, cam, crop, box, size):
+    uv = (
+        q[:, :2] / -q[:, 2:] * cam["fl"][0][0] * [1, -1]
+        + np.array(cam["pp"][0]) * [0.5, -0.5]
+        + 0.5
+    )
+    start = np.array([crop["xmin"], crop["ymin"]])
+    span = np.array([crop["xmax"], crop["ymax"]]) - start
+    return box[:2] + (start + uv * span) / size * (box[2:] - box[:2])
+
+
+def correspondence(tree, target, surface, points):
+    hit, indices = nearest(tree, points)
+    ids = surface[indices]
+    a, b, c = target[ids].transpose(1, 0, 2)
+    edges = np.stack([b - a, c - a], axis=1)
+    # 三角形内の重心座標を、撮影時の変形前に保存する。
+    gram = edges @ edges.transpose(0, 2, 1)
+    uv = (np.linalg.solve(gram, (edges @ (hit - a)[:, :, None])))[:, :, 0]
+    return ids, np.column_stack([1 - uv.sum(1), uv])
+
+
+def image_colors(folder, path, points, target, surface, faces, tree):
+    source = bpy.data.images.load(str(path.resolve()))
+    source.colorspace_settings.name = "Non-Color"
+    w, h = source.size
+    pixels = np.empty((h, w, 4), "f")
+    source.pixels.foreach_get(pixels.ravel())
+    bpy.data.images.remove(source)
+    sheet = pixels[::-1, :, :3]
+    crop = read(folder / "crop.json")
+    boxes = read(folder / "crops.json")["boxes_xyxy_in_sheet"]
+    x, y, _ = points.T
+    neutral = ramp((1.576 - y) / 0.032) * ramp((y - 1.462) / 0.026)
+    cheeks = ramp((abs(x) - 0.014) / 0.026)
+    rgb = np.zeros_like(points)
+    total = np.zeros(len(points))
+    ids, bary = correspondence(tree, target, surface, points)
+    for key, name in read(folder / "views.json").items():
+        vertices, cam = camera(folder, key, faces)
+        profile = name == "profile"
+        if profile:
+            # 見えている片頬を反対側にも使う。鼻の中心線は正面の色を残す。
+            mirror = points.copy()
+            mirror[:, 0] = -abs(x)
+            ids, bary = correspondence(tree, target, surface, mirror)
+        abc = vertices[ids]
+        q = np.sum(abc * bary[:, :, None], axis=1)
+        n = np.cross(abc[:, 1] - abc[:, 0], abc[:, 2] - abc[:, 0])
+        n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
+        facing = -(n * q).sum(1) / np.linalg.norm(q, axis=1)
+        # 最初に当たる面との距離で、鼻の裏、口の内側や遠い側の輪郭を除く。
+        ztree = BVHTree.FromPolygons(vertices, faces, all_triangles=True)
+        depth = np.array([ztree.ray_cast((0, 0, 0), v)[3] or 0 for v in q])
+        weight = ramp((facing - 0.06) / 0.54) * ramp(
+            1 - abs(depth - np.linalg.norm(q, axis=1)) / 0.0018
+        )
+        if profile:
+            weight *= neutral * (1 + 6 * cheeks) * ramp((abs(x) - 0.003) / 0.013)
+        else:
+            weight *= (0.63 if name == "three_quarter" else 1) * (
+                1 - 0.74 * neutral * cheeks
+            )
+        box = np.array(boxes[f"face_{name}.jpg"])
+        uv = project(q, cam, crop, box, 1024)
+        color = bilinear(sheet, *uv.T)
+        weight *= ramp((color[:, 0] - 0.25) / 0.17)
+        rgb += weight[:, None] * color
+        total += weight
+        print(name, "visible", np.count_nonzero(weight > 0.01))
+    return rgb / np.maximum(total[:, None], 1e-6), ramp(total / 0.4)
+
+
+def bake(folder, path, mesh, result, target, surface, faces, tree):
+    # UV の折り返しはループごとに扱う。表側から最初に見える肌だけを対象にする。
+    uv = np.empty((len(mesh.loops), 2), "f")
+    mesh.uv_layers.active.data.foreach_get("uv", uv.ravel())
+    loops = np.empty(len(uv), np.int32)
+    mesh.loops.foreach_get("vertex_index", loops)
+    tris = np.array([tri.loops[:] for tri in mesh.loop_triangles])
+    xyz = result[loops]
+    valid = (xyz[:, 2] > 0.04) & (xyz[:, 1] > 1.446) & (xyz[:, 1] < 1.68)
+    faces_uv = tris[valid[tris].all(1)]
+    # 原画の顔幅に合わせて UV 上を細かく標本化し、三角形上で対応を取り直す。
+    space = BVHTree.FromPolygons(
+        np.column_stack([uv, xyz[:, 2]]), faces_uv, all_triangles=True
+    )
+    size = 1024
+    rows, cols = np.mgrid[144:876, 108:916]
+    coords = np.column_stack(
+        [
+            ((cols + 0.5) / size).ravel(),
+            ((rows + 0.5) / size).ravel(),
+            np.ones(rows.size),
+        ]
+    )
+    hits = [space.ray_cast(p, (0, 0, -1)) for p in coords]
+    use = np.array([h[2] is not None for h in hits])
+    idx = faces_uv[[h[2] for h in hits if h[2] is not None]]
+    a, b, c = uv[idx].transpose(1, 0, 2)
+    coeff = np.linalg.solve(
+        np.stack([b - a, c - a], axis=2), (coords[use, :2] - a)[:, :, None]
+    )[:, :, 0]
+    pos = np.sum(
+        xyz[idx] * np.column_stack([1 - coeff.sum(1), coeff])[:, :, None], axis=1
+    )
+    x, y, z = pos.T
+    eye = np.exp(-(((abs(x) - 0.032) / 0.024) ** 4) - ((y - 1.588) / 0.016) ** 2)
+    alpha = (
+        ramp((y - 1.47) / 0.022)
+        * ramp((1.599 - y) / 0.024)
+        * ramp((z - 0.064) / 0.041)
+        * (1 - eye)
+    )
+    # まぶた・眉・鼻孔の影を肌に二重に焼かない。
+    nose = np.exp(-(((y - 1.541) / 0.009) ** 2) - (x / 0.020) ** 4)
+    alpha *= 1 - 0.88 * nose
+    active = alpha > 0.001
+    colors, confidence = image_colors(
+        folder, path, pos[active], target, surface, faces, tree
+    )
+    # 落ちる光は Cycles に任せ、肌の色差だけを緩やかに残す。
+    lut = np.zeros((size, size, 4), "f")
+    weight = alpha[active] * confidence * 0.84
+    write = np.flatnonzero(use)[active]
+    lut[rows.ravel()[write], cols.ravel()[write]] = np.column_stack(
+        [weight[:, None] * colors, weight]
+    )
+    # 視線が輪郭をかすめるところの信頼度を数画素でなじませる。
+    for axis in (0, 1, 0, 1):
+        lut = (np.roll(lut, 1, axis) + 2 * lut + np.roll(lut, -1, axis)) * 0.25
+    mat = bpy.data.materials["Skin"]
+    old = bpy.data.images["Complexion"]
+    w, h = old.size
+    data = np.empty((h, w, 4), "f")
+    old.pixels.foreach_get(data.ravel())
+    for top in range(0, h, 128):
+        y, x = np.mgrid[top : min(top + 128, h), :w]
+        layer = bilinear(lut, (x + 0.5) * size / w - 0.5, (y + 0.5) * size / h - 0.5)
+        part = data[top : top + 128, :, :3]
+        part[:] = part * (1 - layer[:, :, 3:]) + layer[:, :, :3]
+    fresh = texture("Neutral", data[:, :, :3])
+    for n in mat.node_tree.nodes:
+        if n.type == "TEX_IMAGE" and n.image == old:
+            n.image = fresh
