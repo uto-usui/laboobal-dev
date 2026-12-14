@@ -104,7 +104,7 @@ export function architecture() {
       platformShade: { value: floorShade(false) },
     },
     vertexShader: /* glsl */ `
-      varying vec3 p, n, tint, localPos, extent;
+      varying vec3 p, faceNormal, tint, localPos, extent;
       varying vec2 coating;
       attribute vec2 finish;
       void main(){
@@ -115,14 +115,15 @@ export function architecture() {
         vec3 squareScale=vec3(dot(basis[0],basis[0]),dot(basis[1],basis[1]),dot(basis[2],basis[2]));
         extent=sqrt(squareScale);
         localPos=position;
-        n=normalize(basis*(normal/squareScale));
+        faceNormal=normalize(basis*(normal/squareScale));
         tint=instanceColor;
         gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
       }
     `,
     fragmentShader: /* glsl */ `
-      varying vec3 p, n, tint, localPos, extent;
+      varying vec3 p, faceNormal, tint, localPos, extent;
       varying vec2 coating;
+      vec3 n;
       uniform sampler2D hallShade, platformShade;
       uniform vec3 feet[2];
       uniform sampler2D mirror,sunShadow,scuffMap;
@@ -151,6 +152,8 @@ export function architecture() {
         return shadow/9.;
       }
       void main(){
+        // MSAA で細い部材の輪郭を描くとき、三角形の外まで法線が補間されることがある。
+        n=faceNormal*inversesqrt(max(dot(faceNormal,faceNormal),1e-8));
         vec3 toEye=cameraPosition-p;
         float dist=length(toEye);
         vec3 view=toEye/max(.001,dist);
@@ -179,7 +182,7 @@ export function architecture() {
         vec3 cool=vec3(.47,.64,.87);
         vec3 ivory=vec3(1.,.894,.726);
         vec3 color;
-        float edge=pow(1.-max(0.,dot(n,view)),4.);
+        float edge=pow(1.-clamp(dot(n,view),0.,1.),4.);
         if(hall){
           float y=p.y-6.;
           float strip=lane(p.z-2.5,5.);
