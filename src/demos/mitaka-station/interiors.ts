@@ -521,8 +521,22 @@ function southRow(face: Front) {
     }
     if (kind !== 'salad') {
       const depth = 11.21 - z
-      f.add(w / 2 - 0.039, 1.25, -depth / 2, 0.07, 2.5, depth, steel)
-      f.add(w / 2 - 0.039, 1.25, -0.014, 0.085, 2.5, 0.066, 0x493729, 'wood')
+      // 手元は腰壁で隠し、上は通路から隣の作業台まで見通せる透明板にする。
+      const divider = w / 2 - 0.039
+      f.add(divider, 0.5, -depth / 2, 0.07, 1, depth, 0x724b36, 'wood')
+      f.add(divider, 1.018, -depth / 2, 0.101, 0.037, depth, 0xb78f59, 'wood')
+      f.add(divider, 1.25, -0.014, 0.067, 2.5, 0.066, 0x493729, 'wood')
+      for (const angle of [east, west])
+        face(left + 0.039, z + depth / 2, angle).glass(
+          0,
+          1.37,
+          0.005,
+          depth - 0.06,
+          0.67,
+        )
+      for (const edge of [-0.04, -depth + 0.04, -depth / 2])
+        f.add(divider, 1.37, edge, 0.022, 0.687, 0.027, steel)
+      f.add(divider, 1.716, -depth / 2, 0.024, 0.016, depth, steel)
     }
     if (kind === 'sushi') {
       lintel(f, w, '千代田鮨')
@@ -577,6 +591,14 @@ function southRow(face: Front) {
       f.add(0, 1.846, -0.421, w - 0.12, 0.024, 0.047, 0xffcf82, 'light')
       f.add(0, 0.949, -0.666, w - 0.186, 0.041, 0.336, 0x783f27, 'wood')
       boxedMeals(f, kind === 'chicken')
+      // 奥の下ごしらえ台に積み重ねた包材と、棚下の手元灯。
+      f.add(0, 1.91, -2.99, w - 0.36, 0.045, 0.38, 0x715339, 'wood')
+      f.add(0, 1.873, -2.82, w - 0.48, 0.024, 0.054, 0xffe4b0, 'light')
+      for (let j = 0; j < (kind === 'chicken' ? 4 : 7); j++) {
+        const x = kind === 'chicken' ? 1.23 : -1.08
+        f.add(x, 1.1 + 0.039 * j, -2.9, 0.34, 0.035, 0.28, 0xe0c9a8)
+        f.add(x, 1.12 + 0.039 * j, -2.9, 0.353, 0.007, 0.29, 0x8f6942, 'wood')
+      }
       for (let i = -1; i <= 1; i++) {
         f.add(
           i * 1.011,

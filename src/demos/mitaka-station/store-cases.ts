@@ -60,7 +60,53 @@ function tray(
         x + w * (((k % count) + 0.5) / count - 0.5) + 0.015 * (rand() - 0.5),
       v = z + (k < count ? -0.057 : 0.057) + 0.021 * (rand() - 0.5)
     const tint = [0xed9e3d, 0x823829, 0xffe3a2, 0xde8091, 0x986538][index % 5]
-    if (kind === 'chicken' && menu % 2 === 0) {
+    if (kind === 'bento') {
+      const shape = menu % 2 ? 'slab' : 'drum'
+      const rim = menu % 2 ? 0xb69462 : 0x932e25
+      add(u, y + 0.029, v, 0.136, 0.038, 0.115, 0x3c2520, 'paint', shape)
+      add(u, y + 0.047, v, 0.139, 0.007, 0.118, rim, 'wood', shape)
+      add(
+        u,
+        y + 0.054,
+        v,
+        0.123,
+        0.015,
+        0.103,
+        [0xe3bc7c, 0xf3deb4, 0xb35c43][menu % 3],
+        'food',
+        shape,
+      )
+      for (let m = 0; m < 6; m++) {
+        const a = m * 2.4 + seed
+        add(
+          u + 0.038 * Math.cos(a),
+          y + 0.063 + rand() * 0.009,
+          v + 0.027 * Math.sin(a),
+          0.024,
+          0.013,
+          0.018,
+          [0x6c823b, 0xa95024, 0xe4b44a, 0x834527][(m + menu) % 4],
+          'food',
+          'globe',
+          a,
+        )
+      }
+      if (k % 3 === 1)
+        add(
+          u,
+          y + 0.084,
+          v,
+          0.137,
+          0.112,
+          1,
+          0xffffff,
+          'paint',
+          'pane',
+          -Math.PI / 2,
+        )
+      continue
+    }
+    if (kind === 'chicken' && index % 3 === 1) {
       add(u, y + 0.042, v, 0.009, 0.012, 0.158, 0xb8915a, 'wood')
       for (let i = -1; i <= 1; i++)
         add(
@@ -144,7 +190,6 @@ function tray(
           0.12,
         )
         break
-      case 'bento':
       case 'chicken':
       case 'salad': {
         const colors =
@@ -152,8 +197,20 @@ function tray(
             ? [0x39722c, 0x85ac29, 0xb8321e, 0xe3b962, 0xffecbc]
             : [0xe7cd9b, 0x722f14, 0xbd5823, 0x697e31, 0xcc7027]
         const portion = Math.round(fill * (3 + rand() * 4))
-        if (kind === 'bento')
-          add(u, y + 0.021, v, 0.123, 0.018, 0.11, 0x632b21, 'paint')
+        if (kind === 'chicken') {
+          add(
+            u,
+            y + 0.023,
+            v,
+            0.106,
+            0.025,
+            0.101,
+            menu % 2 ? 0x8e3721 : 0xd7b775,
+            'paint',
+            'drum',
+          )
+          add(u, y + 0.037, v, 0.112, 0.008, 0.108, 0xe4a153, 'paint', 'drum')
+        }
         for (let j = 0; j < portion; j++) {
           const a = seed + 2.4 * j
           add(
@@ -163,9 +220,7 @@ function tray(
             0.065 + 0.018 * Math.sin(seed + j),
             0.021 + 0.01 * (j % 3),
             0.071 + 0.02 * Math.cos(seed + j),
-            kind === 'bento' && j < 2
-              ? [0xf2d9a3, 0xd1ae86, 0xdc9987][menu % 3]
-              : colors[(menu + ((seed + j) % 3)) % 5],
+            colors[(menu + ((seed + j) % 3)) % 5],
             'food',
             'globe',
             a,

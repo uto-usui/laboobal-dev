@@ -263,6 +263,67 @@ export function islandTop(f: Face, top: number, group: number) {
   }
 }
 
+// 商品名と価格は実際の販売情報ではなく、陳列を見比べるための仮の組み合わせ。
+const riceCards = [
+  ['季節のおこわ', 648],
+  ['五目おこわ', 540],
+  ['山菜弁当', 972],
+  ['赤飯', 486],
+  ['幕の内弁当', 1188],
+  ['おこわ二種', 756],
+] as const
+const chickenCards = [
+  ['唐揚げ弁当', 864],
+  ['鶏そぼろ', 756],
+  ['焼鳥重', 1080],
+  ['手羽先', 540],
+  ['鶏めし', 702],
+  ['つくね串', 324],
+] as const
+function mealPrice(
+  f: Face,
+  x: number,
+  rise: number,
+  item: readonly [string, number],
+  chicken: boolean,
+) {
+  const y = 0.968 + rise,
+    z = -0.447,
+    w = 0.204,
+    h = 0.106
+  f.add(x, 0.969, z, 0.085, 0.009, 0.058, 0x413129)
+  f.add(x, 0.969 + rise / 2, z, 0.008, rise, 0.008, steel)
+  f.add(x, y + h / 2, z, w + 0.009, h + 0.009, 0.01, 0x4d392e, 'wood')
+  f.picture(
+    x,
+    y + h / 2,
+    z + 0.006,
+    w,
+    h,
+    (c) => {
+      c.scale(w / 204, h / 106)
+      c.fillStyle = '#fff5df'
+      c.fillRect(0, 0, 204, 106)
+      c.fillStyle = chicken ? '#4f3326' : '#8a241a'
+      c.fillRect(0, 0, 204, 8)
+      c.font = 'bold 27px "Hiragino Mincho ProN",serif'
+      c.fillText(item[0], 10, 41, 184)
+      c.fillStyle = '#ac2c1d'
+      c.textAlign = 'right'
+      c.font = 'bold 40px Georgia,serif'
+      c.fillText(item[1].toLocaleString('ja-JP'), 163, 89)
+      c.font = 'bold 20px sans-serif'
+      c.fillText('円', 191, 89)
+      c.textAlign = 'left'
+      c.font = '16px sans-serif'
+      c.fillStyle = '#42352c'
+      c.fillText('税込', 10, 89)
+    },
+    0.94,
+    1450,
+  )
+}
+
 // 弁当箱は台の上に一列にそろえず、空いた場所を残しながら銘柄ごとに積む。
 export function boxedMeals(f: Face, chicken: boolean) {
   const { add } = f
@@ -270,7 +331,7 @@ export function boxedMeals(f: Face, chicken: boolean) {
   const piles = chicken
     ? [-0.81, -0.48, 0.04, 0.52, 0.884, 1.19]
     : [-0.87, -0.43, -0.014, 0.286, 0.86, 1.23]
-  const heights = chicken ? [2, 4, 1, 3, 1, 2] : [3, 1, 4, 2, 2, 5]
+  const heights = chicken ? [1, 3, 2, 1, 4, 2] : [2, 1, 4, 2, 1, 3]
   // 作業台のさらに奥。鶏の売場は焼き台とソース、米の売場にはせいろとしゃもじ。
   if (chicken) {
     add(0.51, 1.19, -2.793, 1.07, 0.198, 0.39, 0x35322d, 'metal')
@@ -342,8 +403,12 @@ export function boxedMeals(f: Face, chicken: boolean) {
     }
   }
   piles.forEach((x, i) => {
-    const w = (chicken ? 0.257 : 0.29) + rand() * 0.036
-    const round = !chicken && (i === 1 || i === 3)
+    const w = (
+      chicken
+        ? [0.236, 0.259, 0.327, 0.264, 0.235, 0.213]
+        : [0.278, 0.308, 0.247, 0.236, 0.32, 0.242]
+    )[i]
+    const round = chicken ? i === 1 || i === 4 : i === 1 || i === 3
     const tint = chicken
       ? [0xbf8b43, 0x472b21, 0x963e1b][i % 3]
       : [0x552219, 0x8b352a, 0xb89755][i % 3]
@@ -369,7 +434,30 @@ export function boxedMeals(f: Face, chicken: boolean) {
         0,
         pitch,
       )
-      if (!round)
+      if (round) {
+        add(
+          px,
+          y + h * 0.51,
+          depth,
+          w * 0.81,
+          0.008,
+          0.19,
+          i % 2 ? 0xb24a2a : 0x5b311f,
+          'wrap',
+          'drum',
+        )
+        add(
+          px,
+          y - h * 0.17,
+          depth,
+          w + 0.004,
+          0.008,
+          0.237,
+          0xefbc75,
+          'paint',
+          'drum',
+        )
+      } else
         add(
           px,
           y,
@@ -385,15 +473,13 @@ export function boxedMeals(f: Face, chicken: boolean) {
           pitch,
         )
     }
-    if (i !== 2)
-      ticket(
-        f,
-        x,
-        0.969,
-        -0.451,
-        chicken ? 0x814428 : 0xab2431,
-        rand,
-        i === 1 || i === 4,
-      )
+    const item = (chicken ? chickenCards : riceCards)[i]
+    mealPrice(
+      f,
+      x,
+      [0.014, 0.067, 0.015, 0.021, 0.094, 0.024][i],
+      item,
+      chicken,
+    )
   })
 }

@@ -140,10 +140,11 @@ export function shopParts(scene: T.Scene, cube: T.IUniform) {
       h: number,
       draw: (ctx: CanvasRenderingContext2D) => void,
       bright = 1,
+      density = 430,
     ) {
       const canvas = document.createElement('canvas')
-      canvas.width = Math.min(3072, Math.ceil(w * 430))
-      canvas.height = Math.ceil(h * 430)
+      canvas.width = Math.min(3072, Math.ceil(w * density))
+      canvas.height = Math.ceil(h * density)
       const ctx = canvas.getContext('2d')!
       ctx.scale(canvas.width / w, canvas.height / h)
       draw(ctx)

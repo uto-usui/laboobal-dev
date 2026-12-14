@@ -373,7 +373,7 @@ export function takeaway(f: Face) {
   add(0, 1.522, -0.158, 1.31, 0.014, 0.018, iron)
   for (const x of [-0.423, 0.431]) {
     add(x, 1.31, -0.146, 0.236, 0.421, 0.013, 0xe9d395)
-    // 縦書きの紙は判読できないため、列の濃淡とかすれを描く。
+    // 季節札の文面は陳列見本。店の写真で判読できれば差し替える。
     f.picture(
       x,
       1.31,
@@ -386,25 +386,39 @@ export function takeaway(f: Face) {
         paper.addColorStop(1, '#ceab63')
         c.fillStyle = paper
         c.fillRect(0, 0, 0.236, 0.421)
-        c.filter = 'blur(1.1px)'
-        for (let i = -1; i <= 1; i++) {
-          c.fillStyle = i > 0 ? '#98382c' : '#46301d'
-          for (let j = 0; j < (i === 0 ? 8 : 6); j++) {
-            const u = 0.115 + i * 0.065,
-              v = 0.07 + j * 0.041 - i * 0.015
-            for (let k = 0; k < 9; k++) {
-              const w = k % 2 ? 0.005 : 0.026
-              c.fillRect(
-                u + 0.023 * (rand() - 0.5) - w / 2,
-                v + rand() * 0.027,
-                w,
-                0.03 - w,
-              )
-            }
-          }
+        c.scale(0.001, 0.001)
+        c.strokeStyle = '#9c7848'
+        c.lineWidth = 2
+        c.strokeRect(9, 10, 218, 401)
+        c.textAlign = 'center'
+        c.textBaseline = 'middle'
+        c.font = 'bold 44px "Hiragino Mincho ProN",serif'
+        c.fillStyle = '#4b2a1d'
+        Array.from(x < 0 ? '山菜おこわ' : '五目おこわ').forEach((text, i) =>
+          c.fillText(text, 116, 85 + 50 * i),
+        )
+        c.font = '24px "Hiragino Mincho ProN",serif'
+        c.fillStyle = '#8a251e'
+        Array.from('せいろ蒸し').forEach((text, i) =>
+          c.fillText(text, 185, 53 + 29 * i),
+        )
+        c.fillStyle = '#597439'
+        for (let i = 0; i < 3; i++) {
+          c.beginPath()
+          c.ellipse(
+            40 + 21 * i,
+            350 + 12 * (i % 2),
+            11,
+            27,
+            0.79 - 0.57 * i,
+            0,
+            Math.PI * 2,
+          )
+          c.fill()
         }
       },
       0.74,
+      1350,
     )
     for (const side of [-1, 1])
       add(x + side * 0.071, 1.519, -0.14, 0.018, 0.03, 0.036, steel)
