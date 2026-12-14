@@ -2,10 +2,11 @@ from math import atan2, cos, exp, pi, sin
 
 import bpy
 import numpy as np
+from mathutils.bvhtree import BVHTree
+
 from anatomy import collar_top, neck_section, sculpt
 from complexion import face_material, project_uv
 from features import gaze
-from mathutils.bvhtree import BVHTree
 from mesh import Surface, ease, material
 
 HEAD = {"head": 1}
@@ -36,7 +37,9 @@ def edge(a):
     return line + 0.021 * sin(4 * a) + 0.013 * sin(9 * a) + 0.006 * cos(17 * a)
 
 
-def skin(points, faces, weights, arm, *, complexion=face_material, hair_edge=edge):
+def skin(
+    points, faces, weights, arm, *, complexion=face_material, hair_edge=edge, eyes=None
+):
     # 眉弓、眼窩、鼻翼、頬骨の高さを別々に整える。目の開口の外側は残す。
     x, y, z = points.T
     a = np.abs(x)
@@ -168,7 +171,7 @@ def skin(points, faces, weights, arm, *, complexion=face_material, hair_edge=edg
         [(v.co.x, v.co.z, -v.co.y) for v in obj.data.vertices],
         [tuple(f.vertices) for f in obj.data.polygons],
     )
-    gaze(hull, arm, obj.data.materials[0])
+    gaze(hull, arm, obj.data.materials[0], eyes)
     return hull
 
 

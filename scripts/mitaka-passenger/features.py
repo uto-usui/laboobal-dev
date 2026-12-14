@@ -3,9 +3,10 @@
 from math import exp, pi, sin
 
 import numpy as np
+from mathutils import Vector
+
 from anatomy import socket
 from complexion import project_uv
-from mathutils import Vector
 from mesh import Surface, ease, material, xyz
 
 HEAD = {"head": 1}
@@ -22,16 +23,18 @@ def lid_height(u, v):
     return slope + (OPENING * v - 3.35 - 1.65 * (u - 0.5)) * width
 
 
-def gaze(hull, arm, complexion):
+def gaze(hull, arm, complexion, eyes=None):
     rng = np.random.default_rng(238)
     white, lids, brows, tear, lash = [Surface() for _ in range(5)]
     cornea = Surface()
     feather = []
     for side in (-1, 1):
+        shape = eyes[side] if eyes else None
+
         # 眼球のうち見える範囲だけを張る。虹彩を球の上に重ねて白目から浮くのを防ぐ。
-        def lens(u, v, side=side):
+        def lens(u, v, side=side, shape=shape):
             a = (u - 0.5) * 0.0268
-            dy = lid_height(u, v) * 0.001
+            dy = (shape.lid(u, v) if shape else lid_height(u, v)) * 0.001
             # 目尻は奥へ回り込み、瞳の前の角膜だけが光を鋭く返す。
             z = (
                 0.13942
@@ -179,16 +182,21 @@ def gaze(hull, arm, complexion):
                     lash.grid(1, 4, cilium, side < 0)
         tear.oval(lens(0.04, 0.45), (0.00135, 0.00079, 0.00048), HEAD)
         # 眉頭では毛を立て、眉山を越えるとこめかみへ寝かせる。
-        for _ in range(123):
+        for _ in range(275 if shape else 123):
             root = rng.uniform(0.018, 0.907)
             spread = sin(pi * root) ** 0.45
-            band = rng.normal(0, 0.00122) * spread
+            sigma = shape.brow(root)[2] * 0.36 if shape else 0.00122
+            band = rng.normal(0, sigma) * spread
             for strand in (-1, 0, 1):
                 start = root + rng.uniform(-0.006, 0.006)
                 h = band + strand * 0.00019
                 size = rng.uniform(0.00016, 0.00029)
                 length = rng.uniform(0.068, 0.13) * (0.38 + 0.62 * ease(root / 0.38))
                 lift = 0.0033 * (1 - 1.37 * root) + 0.00051 * strand - 0.34 * h
+
+                if shape:
+                    lift += rng.normal(0, 0.00064)
+                    size *= 0.83
 
                 def hair(
                     u,
@@ -199,13 +207,17 @@ def gaze(hull, arm, complexion):
                     size=size,
                     length=length,
                     lift=lift,
+                    shape=shape,
                 ):
                     t = start + length * v
-                    x = side * (0.011 + 0.041 * t)
+                    if shape:
+                        bx, by, _ = shape.brow(t)
+                        x = side * bx
+                    else:
+                        x = side * (0.011 + 0.041 * t)
+                        by = 1.5954 + 0.00315 * sin(pi * t) - 0.0031 * t * t
                     y = (
-                        1.5954
-                        + 0.00315 * sin(pi * t)
-                        - 0.0031 * t * t
+                        by
                         + h
                         + v * lift
                         + 0.00053 * sin(pi * v)

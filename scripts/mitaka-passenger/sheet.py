@@ -40,19 +40,6 @@ def sample_views(views, front_points, masks, cheek_start, profile_start):
             t * np.clip((1.574 - y) / 0.021, 0, 1) * np.clip((y - 1.472) / 0.026, 0, 1)
         )
         color += (0.56 * cheek + 0.44 * profile - color) * blend[..., None]
-        # 元の頬のきめを残し、色を平滑化する共通の照明補正に合わせて弱い濃淡を戻す。
-        neutral = np.array([0.824, 0.673, 0.586], np.float32)
-        color = neutral + (color - neutral) * 1.38
-        # 毛穴・無精髭は明るさの細かい成分を元の画素間隔で拾う。
-        fine = (
-            bilinear(front, sx, sy)
-            - sum(
-                bilinear(front, sx + dx, sy + dy)
-                for dx, dy in [(2, 0), (-2, 0), (0, 2), (0, -2)]
-            )
-            / 4
-        )
-        color += fine * (1 - t[..., None]) * 1.45
-        return np.clip(color, 0.02, 1.12), clean
+        return color, clean
 
     return sample

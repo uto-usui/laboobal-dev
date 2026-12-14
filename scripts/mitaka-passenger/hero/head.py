@@ -149,7 +149,19 @@ def profile(arm, fit):
     return hull
 
 
-def build(points, faces, weights, arm, *, sample, fit=None, edge=outline, hair=grow):
+def build(
+    points,
+    faces,
+    weights,
+    arm,
+    *,
+    sample,
+    fit=None,
+    edge=outline,
+    hair=grow,
+    eyes=None,
+    photo_relief=0.00019,
+):
     # 頬と下顎の丸みを足す。目の周りと関節位置は動かさない。
     x, y, z = points.T
 
@@ -171,7 +183,10 @@ def build(points, faces, weights, arm, *, sample, fit=None, edge=outline, hair=g
         faces,
         weights,
         arm,
-        complexion=lambda: face_material(sample),
+        complexion=lambda: face_material(
+            sample, photo_relief=photo_relief, measured_brows=eyes is not None
+        ),
+        eyes=eyes,
         hair_edge=edge,
     )
     hull = profile(arm, fit or solve())

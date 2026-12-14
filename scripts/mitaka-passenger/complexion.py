@@ -4,6 +4,7 @@ from pathlib import Path
 
 import bpy
 import numpy as np
+
 from mesh import ease, material, relief, texture
 
 WIDTH, HEIGHT = 0.210, 0.310
@@ -134,7 +135,9 @@ def sample_portrait(x, y):
     return bilinear(pixels, sx, sy), clean
 
 
-def face_material(sample=sample_portrait):
+def face_material(
+    sample=sample_portrait, *, photo_relief=0.00019, measured_brows=False
+):
     size = 3072
     rng = np.random.default_rng(392)
     axis = (np.arange(size, dtype=np.float32) + 0.5) / size
@@ -217,7 +220,8 @@ def face_material(sample=sample_portrait):
     brow_t = np.clip((a - 0.011) / 0.041, 0, 1)
     brow_y = 1.596 + 0.00315 * np.sin(np.pi * brow_t) - 0.0031 * brow_t**2
     brow = patch(0.029, brow_y, 0.022, 0.0028) * ramp((a - 0.009) / 0.009)
-    color *= 1 - (0.20 * brow)[..., None]
+    if not measured_brows:
+        color *= 1 - (0.20 * brow)[..., None]
     # 鼻孔の縁は小鼻の外へ向かうほど高く、鼻柱の下は肌色を残す。
     nostril = patch(0.0095, 1.5379 + 0.23 * (a - 0.0095), 0.0046, 0.0016)
     # 眼窩、目頭、鼻翼と口角は隣の面が環境光を遮る。細い溝と周りの広い陰を分ける。
@@ -260,7 +264,7 @@ def face_material(sample=sample_portrait):
     )[..., None]
     relief_map = (
         0.000006 * pores
-        + 0.00019 * coverage * high
+        + photo_relief * coverage * high
         + 0.000056 * stubble
         - 0.000078 * furrow
         + pores_mask * (0.000018 * grain + 0.000036 * mottling)
