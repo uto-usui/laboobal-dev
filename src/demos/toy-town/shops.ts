@@ -224,8 +224,10 @@ export function shop(m: Models, b: House, district: number, opening = 0) {
       : trim[(b.trim + district + (b.n % 3)) % 4]
   const wall = walls[Math.floor(b.trim / 4) % 4]
   const tile = b.cafe ? 0xd97550 : roofs[(district + (b.n >>> 7)) % 4]
-  place('box', wall, 0, h / 2, 0, 2 * w, h, d * 2)
-  place('box', color, 0, 0.16, 0, 2 * w, 0.32, 2 * d + 0.035)
+  // 帯を壁にかぶせると側面が同じ深さになる。帯の上から軒までを壁にする。
+  const base = 0.32
+  place('box', wall, 0, (h + base) / 2, 0, 2 * w, h - base, d * 2)
+  place('box', color, 0, base / 2, 0, 2 * w, base, 2 * d + 0.035)
   place('box', cream, -w + 0.85, 1.014, d, 1.2, 2.04, 0.1)
   place('tube', cream, -w + 0.85, 1.98, d, 1.2, 0.12, 1.2, Math.PI / 2)
   place(
