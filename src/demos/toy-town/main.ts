@@ -7,7 +7,7 @@ import { controls } from './input'
 import { models } from './models'
 import { Passage } from './rooms'
 import { doorway } from './doorway'
-import { drawRoom } from './interior'
+import { drawRoom, visitor } from './interior'
 import { Walker } from './walker'
 import { drawBlock, elevation, heading } from './street'
 import { groundPlane } from './pavement'
@@ -59,10 +59,17 @@ function run(renderer: T.WebGLRenderer) {
   const town = new Town()
   const audio = effects(document.querySelector<HTMLButtonElement>('.audio')!)
   player.play = town.play = audio.play
-  const talk = conversation(canvas, audio.play, audio.unlock, () => {
-    player.velocity.set(0, 0)
-    dirty = true
-  })
+  const talk = conversation(
+    canvas,
+    audio.play,
+    audio.unlock,
+    () => {
+      player.velocity.set(0, 0)
+      dirty = true
+    },
+    town,
+    passage,
+  )
   const input = controls(
     canvas,
     audio.unlock,
@@ -158,6 +165,7 @@ function run(renderer: T.WebGLRenderer) {
     }
     for (const ball of town.balls) ball.draw(art)
 
+    talk.route?.draw(art, false, visitor)
     actorBase = passage.inside ? 0 : town.level(p)
     hero.lift(actorBase)
     actor.copy(p)
@@ -172,6 +180,7 @@ function run(renderer: T.WebGLRenderer) {
     const room = passage.room!
     frame(interior, true)
     drawRoom(art, room)
+    talk.route?.draw(art, true, visitor)
     actorBase = passage.inside && room.seat ? 0.2 : 0
     hero.lift(0)
     actor.copy(p)
@@ -218,6 +227,7 @@ function run(renderer: T.WebGLRenderer) {
     for (let i = 0; i < steps; i++) {
       p.addScaledVector(velocity, dt / steps)
       const tick = dt / steps
+      talk.route?.avoid(p)
       if (passage.inside) {
         const room = passage.room!
         player.fall(tick, room.floor(p, player.height))
@@ -254,6 +264,7 @@ function run(renderer: T.WebGLRenderer) {
       settling = 1
     }
     passage.advance(dt, reduced)
+    talk.route?.update()
     // 窓の縁が人を横切る間も、両方の絵で同じ画素に人を描く。
     exterior.copy(outsideFocus)
     interior.copy(insideFocus)

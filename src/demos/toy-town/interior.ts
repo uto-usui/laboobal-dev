@@ -10,7 +10,12 @@ const wood = 0xb47148,
   teal = 0x388e89
 const colors = [0xdb7349, 0x469485, 0xeeb442, 0x567ea6, 0xfff3d7]
 
-function visitor({ place }: Models, c: number, apron: boolean, seed: number) {
+export function visitor(
+  { place }: Models,
+  c: number,
+  apron: boolean,
+  seed: number,
+) {
   const hair = [0x5c3830, 0xa75433, 0x3a3440, 0x895132][seed % 4]
   const skin = [0xffbe86, 0xd39263, 0xffcc97][(seed >>> 8) % 3]
   for (const s of [-1, 1]) {

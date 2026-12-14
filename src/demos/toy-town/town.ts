@@ -20,6 +20,13 @@ export class Town {
   balls: Ball[] = []
   origin = new Vector2()
 
+  readonly size = size
+  doorsAt(i: number, j: number) {
+    return (
+      this.blocks.find((b) => b.i === i && b.j === j)?.doors ?? plan(i, j).doors
+    )
+  }
+
   // 端を越えた列だけを反対側へ送る。斜めに越えたときも角を二重に作らない。
   rebase(p: Vector2, focus: Vector2) {
     const dx = Math.round(p.x / size)

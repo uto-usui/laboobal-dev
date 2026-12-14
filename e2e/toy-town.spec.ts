@@ -17,11 +17,8 @@ import { plan } from '../src/demos/toy-town/district'
 import { Walker } from '../src/demos/toy-town/walker'
 import { Passage, Room } from '../src/demos/toy-town/rooms'
 import { distance } from '../src/demos/toy-town/fixtures'
-import {
-  nearest,
-  storybook,
-  type Target,
-} from '../src/demos/toy-town/encounters'
+import { nearest, type Target } from '../src/demos/toy-town/encounters'
+import { storybook } from '../src/demos/toy-town/storybook'
 import { Town } from '../src/demos/toy-town/town'
 
 test('toy-town は遠くから引き返すと同じ街に戻る', () => {

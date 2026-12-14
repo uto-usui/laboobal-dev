@@ -8,6 +8,9 @@
     <span>話す</span><kbd>E</kbd>
   </button>
   <span class="speaker-mark" aria-hidden="true" data-capture-hide></span>
+  <div hidden class="story-guide" data-capture-hide></div>
+  <div hidden class="story-pin" aria-hidden="true" data-capture-hide></div>
+  <div hidden class="story-arrow" aria-hidden="true" data-capture-hide></div>
 </div>
 <p class="demo-hint" data-capture-hide>ドラッグか矢印キーで歩く</p>
 
@@ -18,16 +21,35 @@
   <span aria-hidden="true">↑</span>
   ジャンプ
 </button>
+<button type="button" class="pocket" data-capture-hide>
+  <svg
+    aria-hidden="true"
+    width="18"
+    height="18"
+    viewBox="0 0 20 20"
+    fill="none"
+    stroke="currentColor"
+    stroke-linejoin="round"
+    stroke-width="1.8"
+  >
+    <path d="M3 3h14v11l-7 4-7-4zM3 7h14"></path>
+  </svg>
+  ポケット
+</button>
 <dialog
   class="conversation"
   aria-labelledby="speaker"
   aria-describedby="words"
   data-capture-hide
 >
-  <strong id="speaker"></strong>
+  <div class="byline">
+    <strong id="speaker"></strong><span class="chapter" hidden></span>
+  </div>
   <p id="words"></p>
   <button class="advance" type="button">次へ</button>
   <button class="dismiss" type="button" aria-label="会話を閉じる">×</button>
+  <div class="options"></div>
+  <span class="received" hidden></span>
 </dialog>
 <script>
   import './main'
@@ -133,7 +155,7 @@
     border-bottom: 0;
     filter: drop-shadow(0 2px #214b4d) drop-shadow(0 -1px #fffae8);
   }
-  :global(body:has(.conversation[open])) .speaker-mark {
+  :global(body:has(.conversation[open]:not(.contents))) .speaker-mark {
     display: block;
   }
   .talk-prompt kbd {
@@ -145,12 +167,33 @@
     padding: 2px 5px;
     border-radius: 5px;
   }
+  .pocket {
+    left: 126px;
+    bottom: max(18px, env(safe-area-inset-bottom));
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    padding: 12px 14px;
+    color: #185656;
+  }
+  .pocket.filled,
+  .talk-prompt.guest {
+    box-shadow:
+      0 0 0 3px #ffbd45,
+      0 4px 6px #25253b38;
+  }
+  .pocket.filled svg {
+    fill: #ffcf69;
+  }
   .conversation {
+    max-height: calc(100% - 40px);
+    overflow: auto;
     position: fixed;
     margin: auto auto max(18px, env(safe-area-inset-bottom));
     inset: auto 0 0;
     width: min(calc(100% - 36px), 510px);
     box-sizing: border-box;
+    outline: none;
     background: #fffae8;
     padding: 8px 10px 17px 20px;
     border: 3px solid #225757;
@@ -214,7 +257,16 @@
     outline-offset: 2px;
   }
   :global(body:has(.conversation[open]))
-    :is(.audio, .jump, .demo-hint, .talk-prompt) {
+    :is(
+      .audio,
+      .jump,
+      .pocket,
+      .demo-hint,
+      .talk-prompt,
+      .story-guide,
+      .story-pin,
+      .story-arrow
+    ) {
     visibility: hidden;
   }
   .talk-prompt:active {
@@ -225,6 +277,9 @@
     box-shadow: none;
   }
   :global(body:has(.info-panel:not([hidden]))) button,
+  :global(body:has(.info-panel:not([hidden])))
+    .walk-area
+    :is(.story-guide, .story-arrow, .story-pin),
   :global(body:has(.info-panel:not([hidden]))) .demo-hint {
     visibility: hidden;
   }

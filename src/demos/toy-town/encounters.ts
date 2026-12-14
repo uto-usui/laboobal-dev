@@ -37,6 +37,8 @@ export type Target = {
   x: number
   z: number
   height: number
+  district?: { i: number; j: number }
+  guest?: string
 }
 export type Pages = Record<'a' | 'b', Record<'first' | 'again', string[][]>>
 
@@ -50,42 +52,12 @@ function hash(x: number, z: number, seed = 0) {
   return (n ^ (n >>> 16)) >>> 0
 }
 
-export function storybook() {
-  const seen = new Map<string, number[]>()
-  const last = new Map<string, number>()
-  return ({ topic, seed }: Target, data: Pages) => {
-    const id = topic + seed
-    const voice = seed % 2 ? 'a' : 'b'
-    const remaining = seen.get(id)
-    const visit = remaining ? 'again' : 'first'
-    const pool = data[voice][visit]
-    const group = topic + voice + visit
-    const start = (seed >>> 1) % pool.length
-    let index: number
-    if (!remaining) {
-      index = start === last.get(group) ? (start + 1) % pool.length : start
-      // どこまで歩いても記録を増やし続けない。
-      if (seen.size >= 256) seen.delete(seen.keys().next().value!)
-      seen.set(id, [])
-    } else {
-      if (!remaining.length) {
-        for (let i = 0; i < pool.length; i++)
-          remaining.push((start + i) % pool.length)
-      }
-      // 直前の相手と同じ話なら、未読の話がほかにもある間は順番だけ入れ替える。
-      const skip = remaining.length > 1 && remaining[0] === last.get(group)
-      index = remaining.splice(skip ? 1 : 0, 1)[0]
-    }
-    last.set(group, index)
-    return pool[index]
-  }
-}
-
 const local = new Vector2()
 export function nearest(town: Town, passage: Passage, p: Vector2) {
   if (passage.transitioning) return
   let best: Target | undefined
   let score = Infinity
+  let district: Target['district']
   const consider = (
     topic: Topic,
     seed: number,
@@ -97,10 +69,11 @@ export function nearest(town: Town, passage: Passage, p: Vector2) {
     const dist = Math.hypot(p.x - x, p.y - z)
     if (dist > reach || dist / reach >= score) return
     score = dist / reach
-    best = { topic, seed, x, z, height }
+    best = { topic, seed, x, z, height, district }
   }
   if (passage.inside) {
     const room = passage.room!
+    const owner = town.blocks.find((b) => b.doors.includes(room.door))
     for (const o of room.furniture) {
       if (o.kind !== 'clerk' && o.kind !== 'shelf' && o.kind !== 'lamp')
         continue
@@ -110,6 +83,7 @@ export function nearest(town: Town, passage: Passage, p: Vector2) {
             ? 'warehouse'
             : room.door.shop
           : o.kind
+      district = o.kind === 'clerk' ? owner : undefined
       const q = room.toWorld(local.set(o.x, o.z))
       consider(
         topic,
@@ -125,6 +99,7 @@ export function nearest(town: Town, passage: Passage, p: Vector2) {
       if (Math.max(Math.abs(b.x - p.x), Math.abs(b.z - p.y)) > 31) continue
       const key = (x: number, z: number, seed = 0) =>
         hash(b.i * size + x, b.j * size + z, seed)
+      district = b
       for (const a of b.population) {
         const role = a.role === 'rest' ? 'bench' : a.role
         const boat = role === 'boat'
@@ -137,6 +112,7 @@ export function nearest(town: Town, passage: Passage, p: Vector2) {
           boat ? 7.4 : 2.45,
         )
       }
+      district = undefined
       const c = b.cat
       if (c) consider('cat', key(c.x, c.z), b.x + c.x, b.z + c.z, 2.08, 2.65)
       const a = b.animal
