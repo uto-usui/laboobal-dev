@@ -1,0 +1,305 @@
+"""評価済みの毛の束を、曲がったカードと固有のアトラスに投影する。"""
+
+import bpy
+import numpy as np
+from mathutils.bvhtree import BVHTree
+
+from complexion import bilinear
+from mesh import Surface, material, texture, xyz
+from study.transfer import coordinates, nearest, ramp
+
+COLS = 64
+W, H = 32, 80
+# ミップの境界が隣の毛先を拾わないよう、束の上下左右に透明な余白を置く。
+PAD = 4
+
+
+def unit(v):
+    return v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-10)
+
+
+def clusters(features, indices, count):
+    # 根元だけで選ぶと、分け目の反対側の毛まで同じ板に乗る。
+    # 根・中間・先端の9次元で分散の大きな方向を順に分ける。
+    if count == 1:
+        yield indices
+        return
+    a = features[indices]
+    a = a - a.mean(0)
+    direction = np.linalg.eigh(a.T @ a)[1][:, -1]
+    if direction[np.argmax(abs(direction))] < 0:
+        direction = -direction
+    left = count // 2
+    n = round(len(indices) * left / count)
+    order = indices[np.argpartition(a @ direction, n)]
+    yield from clusters(features, order[:n], left)
+    yield from clusters(features, order[n:], count - left)
+
+
+def bundles(name, levels):
+    obj = bpy.data.objects[name]
+    curves = obj.evaluated_get(bpy.context.evaluated_depsgraph_get()).data
+    guides = np.empty(len(curves.curves), np.int32)
+    curves.attributes["guide"].data.foreach_get("value", guides)
+    count = np.count_nonzero(guides == 0)
+    assert np.all(guides == np.arange(len(guides)) // count * count)
+    pos = np.empty((len(curves.points), 3), "f")
+    curves.position_data.foreach_get("vector", pos.ravel())
+    radius = np.empty(len(pos), "f")
+    curves.attributes["radius"].data.foreach_get("value", radius)
+    pos = (pos[:, [0, 2, 1]] * [1, 1, -1]).reshape(-1, count, 13, 3)
+    radius = radius.reshape(-1, count, 13)
+    guide = pos.mean(axis=1)
+    features = guide[:, [0, 6, 12]].reshape(len(guide), 9)
+    # 短い毛を内側に残し、長い輪郭の束は細かく分ける。
+    length = np.linalg.norm(np.diff(guide, axis=1), axis=2).sum(axis=1)
+    split = round(len(guide) * 0.56)
+    for layer, num in enumerate(levels):
+        if not num:
+            continue
+        ids = np.arange(len(guide))
+        if name == "Crop":
+            order = np.argsort(length)
+            ids = order[:split] if layer == 0 else order[split:]
+        for members in clusters(features, ids, num):
+            yield (
+                layer,
+                pos[members].reshape(-1, 13, 3),
+                radius[members].reshape(-1, 13),
+            )
+
+
+def frame(paths):
+    center = paths.mean(0)
+    tangent = unit(np.gradient(center, axis=0))
+    # 頭皮の外向きに板を曲げる。根から先へ平行移動してねじれと反転を避ける。
+    up = unit((center - [0, 1.604, 0.034]) * [1.1, 0.86, 0.85])
+    across = unit(np.cross(up, tangent))
+    for i in range(1, len(center)):
+        prev = across[i - 1]
+        projected = unit(prev - tangent[i] * (tangent[i] @ prev))
+        axis = across[i]
+        if projected @ axis < 0:
+            axis = -axis
+        across[i] = unit(0.73 * projected + 0.27 * axis)
+    normal = unit(np.cross(tangent, across))
+    offset = paths - center
+    u = np.sum(offset * across, axis=2)
+    depth = np.sum(offset * normal, axis=2)
+    width = 2 * np.maximum(0.00135, np.percentile(abs(u), 97, axis=0) + 0.00021)
+    width = np.clip(width, 0.0027, 0.021)
+    width *= 1 - 0.38 * np.linspace(0, 1, len(width)) ** 3
+    width[1:-1] = 0.5 * width[1:-1] + 0.25 * (width[:-2] + width[2:])
+    return center, across, normal, up, width, u, depth
+
+
+def raster(center, width, u, depth, radii, layer, name):
+    # 各線と画素の交差を根元から先まで積分する。線の太さは評価後の半径から測る。
+    # 1画素より細い線にも被覆量を残し、二値化は描画時のMSAAに任せる。
+    length = np.cumsum(np.r_[0, np.linalg.norm(np.diff(center, axis=0), axis=1)])
+    axis = np.arange(PAD, H - PAD)
+    v = (axis - PAD + 0.5) / (H - 2 * PAD)
+    row = v * 12
+    i = row.astype(int)
+    t = row - i
+
+    def sample(a):
+        return a[..., i] * (1 - t) + a[..., i + 1] * t
+
+    span = sample(width)
+    col = sample(u) / span + 0.5
+    z = sample(depth)
+    du = np.gradient(u, axis=1)
+    ds = np.maximum(np.gradient(length), 0.00006)
+    slope = np.clip(sample(du) / sample(ds), -4, 4)
+    dx = slope / np.sqrt(1 + slope * slope)
+    thickness = sample(radii) * 2 * (W - 2 * PAD) / span
+    x = PAD + col * (W - 2 * PAD) - 0.5
+    base = np.floor(x).astype(int)
+    image = np.zeros((H, W, 4), "f")
+    # 奥の毛にも色を持たせ、密な中心とまばらな境界の明るさを変える。
+    tone = np.clip(0.92 + z / 0.028, 0.52, 1.32)
+    for step in (-1, 0, 1):
+        j = base + step
+        hits = np.maximum(0, 1 - abs(x - j)) * thickness
+        hits *= np.logical_and(j >= PAD, j < W - PAD)
+        idx = (j.clip(0, W - 1) + axis * W).ravel()
+        for k, values in enumerate((hits, hits * dx, hits * z, hits * tone)):
+            image[:, :, k] += np.bincount(idx, values.ravel(), minlength=W * H).reshape(
+                H, W
+            )
+    coverage = image[:, :, 0]
+    mean = image[:, :, 1:] / np.maximum(coverage[:, :, None], 1e-8)
+    # 透明画素のRGBも髪色にして、縮小時の黒い縁を防ぐ。
+    # 耳や襟足のごく短い毛は根元を地肌にも焼く。板の端が黒い点にならないよう
+    # 毛の長さで色と被覆率を連続的に変える。
+    short = 1 - ramp((length[-1] - 0.005) / 0.021)
+    shift = np.where(coverage > 0, mean[:, :, 2], 0.9)
+    pigment = (0.76 + 0.32 * np.sin(np.pi * (np.arange(H) + 0.5) / H))[:, None] * shift
+    rgba = np.empty_like(image)
+    color = np.array([0.166, 0.142, 0.131]) + short * np.array([0.132, 0.100, 0.082])
+    rgba[:, :, :3] = pigment[:, :, None] * color
+    # 明るい額やもみあげの根元ではベースの色との段差を避ける。
+    x, y, z = center[0]
+    boundary = ramp((1.657 - y) / 0.035) * ramp((z - 0.02) / 0.05)
+    rgba[:, :, :3] += (
+        np.exp(-((np.arange(H)[:, None, None] / 22) ** 2))
+        * boundary
+        * np.array([0.141, 0.096, 0.067])
+    )
+    envelope = np.clip((np.arange(H) - PAD + 0.5) / 2, 0, 1) * np.clip(
+        (H - PAD - np.arange(H) - 0.5) / 6, 0, 1
+    )
+    envelope *= ramp((np.arange(H) - PAD + 0.5) / (9 + short * 13))
+    envelope *= ramp((H - PAD - np.arange(H) - 0.5) / 15)
+    # 細い毛は色を薄く、根元と先端の間には切り抜きに十分な被覆率を残す。
+    gain = {"Flyaway": 2.15, "Fringe": 1.85, "Tips": 0.95}.get(name, 1)
+    if layer == 2:
+        rgba[:, :, :3] *= 1 + 0.43 * np.linspace(0, 1, H)[:, None, None]
+    opacity = 1 - np.exp(-coverage * (1.28, 1.22, 0.88)[layer] * gain)
+    opacity = 0.65 * opacity + 0.175 * (
+        np.roll(opacity, -1, 1) + np.roll(opacity, 1, 1)
+    )
+    # 帯の直線が見えないよう、縁の数画素で被覆率を連続的に落とす。
+    edge = ramp((np.minimum(np.arange(W), W - 1 - np.arange(W)) - PAD + 0.5) / 3)
+    rgba[:, :, 3] = opacity * envelope[:, None] * (1 - 0.89 * short) * edge
+    field = np.empty_like(image)
+    field[:, :, 0] = 0.5 + 0.5 * mean[:, :, 0]
+    field[:, :, 1] = 0.5 + 0.5 * np.sqrt(np.maximum(0, 1 - mean[:, :, 0] ** 2))
+    field[:, :, 2] = np.clip(0.5 + mean[:, :, 1] / 0.024, 0, 1)
+    field[:, :, 3] = np.clip((np.arange(H) - PAD + 0.5) / (H - 2 * PAD), 0, 1)[:, None]
+    return rgba, field
+
+
+def undergrowth(groups):
+    # 表面に近い短い毛を同じ肌の UV に落とす。面の裏側や手首の UV には描かない。
+    skin = bpy.data.objects["Skin"].data
+    v = coordinates(skin)
+    f = np.array([tri.vertices[:] for tri in skin.loop_triangles])
+    loops = np.array([tri.loops[:] for tri in skin.loop_triangles])
+    uv = np.empty((len(skin.loops), 2), "f")
+    skin.uv_layers.active.data.foreach_get("uv", uv.ravel())
+    tree = BVHTree.FromPolygons(v, f, all_triangles=True)
+    size = 1024
+    area = np.zeros(size * size)
+    for points, radii in groups:
+        sample = points[:, ::2].reshape(-1, 3)
+        radius = radii[:, ::2].ravel()
+        hit, i = nearest(tree, sample)
+        a, b, c = v[f[i]].transpose(1, 0, 2)
+        axes = np.stack([b - a, c - a], axis=1)
+        coeff = np.linalg.solve(
+            axes @ axes.transpose(0, 2, 1) + np.eye(2) * 1e-15,
+            axes @ (hit - a)[:, :, None],
+        )[:, :, 0]
+        st = np.sum(
+            uv[loops[i]] * np.column_stack([1 - coeff.sum(1), coeff])[:, :, None],
+            axis=1,
+        )
+        allowed = (hit[:, 1] > 1.47) & (np.linalg.norm(hit - sample, axis=1) < 0.006)
+        allowed &= ~((st[:, 0] < 0.12) & (st[:, 1] > 0.88))
+        cols, rows = (np.floor(st[allowed] * size).astype(int) % size).T
+        area += np.bincount(
+            rows * size + cols, weights=radius[allowed] * 1e4, minlength=size * size
+        )
+    density = area.reshape(size, size)
+    fine = density.copy()
+    for axis in (0, 1):
+        fine = (np.roll(fine, 1, axis) + 2 * fine + np.roll(fine, -1, axis)) * 0.25
+    for radius in [1, 2, 3, 5, 8]:
+        for axis in (0, 1):
+            density = (
+                np.roll(density, radius, axis)
+                + 2 * density
+                + np.roll(density, -radius, axis)
+            ) * 0.25
+    # 首筋と耳の後ろを透かすため濃さには上限を設ける。
+    opacity = 0.39 * (1 - np.exp(-density * 1.35)) + 0.29 * (1 - np.exp(-fine * 1.1))
+    # 分け目はカードを間引いた状態でも根元の影を残す。
+    tint = skin.color_attributes["Color"].data
+    for i in np.flatnonzero(v[:, 1] > 1.635):
+        x, y, z = v[i]
+        factor = ramp((y - 1.635) / 0.038) * ramp((0.137 - z) / 0.054)
+        tint[i].color = (*((1 - 0.69 * factor) * np.array(tint[i].color[:3])), 1)
+    source = bpy.data.images["Neutral"]
+    w, h = source.size
+    source.colorspace_settings.name = "Non-Color"
+    pixels = np.empty((h, w, 4), "f")
+    source.pixels.foreach_get(pixels.ravel())
+    for top in range(0, h, 128):
+        y, x = np.mgrid[top : min(top + 128, h), :w]
+        blend = bilinear(
+            opacity[:, :, None], (x + 0.5) * size / w - 0.5, (y + 0.5) * size / h - 0.5
+        )
+        pixels[top : top + 128, :, :3] *= 1 - blend
+    source.pixels.foreach_set(pixels.ravel())
+    source.update()
+    source.pack()
+
+
+def bake(arm):
+    cards = Surface()
+    tiles = []
+    normals = []
+    bundle_ids = []
+    # ID 順に下毛、中間、輪郭。頭頂と前髪には長い束を多く割り当てる。
+    layout = {
+        "Crop": (722, 978, 0),
+        "Nape": (178, 0, 0),
+        "Fringe": (0, 160, 0),
+        "Tips": (0, 0, 276),
+        "Flyaway": (0, 0, 120),
+    }
+    short = []
+    for name, counts in layout.items():
+        for layer, paths, radii in bundles(name, counts):
+            near = np.linalg.norm(np.diff(paths, axis=1), axis=2).sum(axis=1) < 0.028
+            if near.any():
+                short.append((paths[near], radii[near]))
+            center, across, normal, up, width, u, depth = frame(paths)
+            rgba, field = raster(center, width, u, depth, radii, layer, name)
+            if rgba[:, :, 3].max() > 0.185:
+                tiles.append((layer, center, across, normal, up, width, rgba, field))
+        print(name, len(tiles), "cards so far")
+    undergrowth(short)
+    rows = (len(tiles) + COLS - 1) // COLS
+    atlas = np.zeros((rows * H, COLS * W, 4), "f")
+    flow = np.zeros_like(atlas)
+    ids = np.ones((rows, COLS, 3), "f")
+    for j, (layer, center, across, normal, up, width, rgba, field) in enumerate(
+        sorted(tiles, key=lambda tile: tile[0])
+    ):
+        y, x = divmod(j, COLS)
+        tile = np.s_[y * H : (y + 1) * H, x * W : (x + 1) * W]
+        atlas[tile], flow[tile] = rgba, field
+        ids[y, x] = [j % 256 / 255, j // 256 / 255, layer / 255]
+        for k in range(13):
+            for edge in [-1, 0, 1]:
+                p = (
+                    center[k]
+                    + across[k] * width[k] * edge * 0.5
+                    - normal[k] * width[k] * edge**2 * 0.053
+                )
+                uv = (
+                    (x * W + PAD + (W - 2 * PAD) * (edge + 1) * 0.5) / (W * COLS),
+                    (y * H + PAD + (H - 2 * PAD) * k / 12) / (H * rows),
+                )
+                index = cards.add(p, {"head": 1}, uv)
+                normals.append(xyz(unit(up[k] + across[k] * edge * 0.12)))
+                bundle_ids.append(j)
+                if k and edge > -1:
+                    cards.f.append((index - 4, index - 1, index, index - 3))
+    assert len(tiles) <= 3000 and np.isfinite(atlas).all()
+    for obj in list(bpy.context.scene.objects):
+        if obj.type == "CURVES":
+            bpy.data.objects.remove(obj, do_unlink=True)
+    hair = texture("Strands-Cards", atlas)
+    hair.alpha_mode = "CHANNEL_PACKED"
+    mesh = cards.build(
+        "HairCards", material("HairCards", (1, 1, 1), 0.56, hair=hair), arm
+    ).data
+    mesh.normals_split_custom_set_from_vertices(normals)
+    mesh.attributes.new("_bundle", "FLOAT", "POINT").data.foreach_set(
+        "value", np.array(bundle_ids, "f")
+    )
+    return flow, ids

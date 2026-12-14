@@ -110,7 +110,11 @@ def image_colors(folder, path, points, target, surface, faces, tree):
     return (rgb / np.maximum(total[:, None], 1e-6)) ** (1 / 2.2), ramp(total / 0.4)
 
 
-def bake(folder, path, mesh, result, target, surface, faces, tree):
+UV_SIZE = 1024
+
+
+def uv_samples(mesh, result):
+    size = UV_SIZE
     # UV の折り返しはループごとに扱う。表側から最初に見える肌だけを対象にする。
     uv = np.empty((len(mesh.loops), 2), "f")
     mesh.uv_layers.active.data.foreach_get("uv", uv.ravel())
@@ -124,7 +128,6 @@ def bake(folder, path, mesh, result, target, surface, faces, tree):
     space = BVHTree.FromPolygons(
         np.column_stack([uv, xyz[:, 2]]), faces_uv, all_triangles=True
     )
-    size = 1024
     rows, cols = np.mgrid[144:876, 108:916]
     coords = np.column_stack(
         [
@@ -140,9 +143,14 @@ def bake(folder, path, mesh, result, target, surface, faces, tree):
     coeff = np.linalg.solve(
         np.stack([b - a, c - a], axis=2), (coords[use, :2] - a)[:, :, None]
     )[:, :, 0]
-    pos = np.sum(
-        xyz[idx] * np.column_stack([1 - coeff.sum(1), coeff])[:, :, None], axis=1
-    )
+    bary = np.column_stack([1 - coeff.sum(1), coeff])
+    pos = np.sum(xyz[idx] * bary[:, :, None], axis=1)
+    return pos, idx, bary, rows.ravel()[use], cols.ravel()[use]
+
+
+def bake(folder, path, mesh, result, target, surface, faces, tree):
+    size = UV_SIZE
+    pos, _, _, rows, cols = uv_samples(mesh, result)
     x, y, z = pos.T
     eye = np.exp(-(((abs(x) - 0.032) / 0.024) ** 4) - ((y - 1.588) / 0.016) ** 2)
     alpha = (
@@ -161,8 +169,7 @@ def bake(folder, path, mesh, result, target, surface, faces, tree):
     # 落ちる光は Cycles に任せ、肌の色差だけを緩やかに残す。
     lut = np.zeros((size, size, 4), "f")
     weight = alpha[active] * confidence * 0.84
-    write = np.flatnonzero(use)[active]
-    lut[rows.ravel()[write], cols.ravel()[write]] = np.column_stack(
+    lut[rows[active], cols[active]] = np.column_stack(
         [weight[:, None] * colors, weight]
     )
     # 視線が輪郭をかすめるところの信頼度を数画素でなじませる。

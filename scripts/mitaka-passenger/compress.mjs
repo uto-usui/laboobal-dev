@@ -10,7 +10,9 @@ import { MeshoptEncoder as encoder } from 'meshoptimizer'
 const input = process.argv[2]
 const option = process.argv[3]
 assert(
-  [undefined, '--hero', '--sheet18', '--hero-face'].includes(option),
+  [undefined, '--hero', '--sheet18', '--hero-face', '--hero-cards'].includes(
+    option,
+  ),
   'Unknown model option',
 )
 const single =
@@ -26,7 +28,7 @@ function encodeImage(image, data) {
   // 毛先の透過判定が数画素ずれるので、髪だけ元の PNG を残す。
   if (image.name.startsWith('Strands')) return data
   // 顔の色と毛穴は UASTC、粗さだけ ETC1S にする。
-  const color = /^(Complexion|SkinGloss)/.test(image.name)
+  const color = /^(Complexion|SkinGloss|Iris)/.test(image.name)
   const options = [
     '-ktx2',
     '-mipmap',
@@ -77,6 +79,23 @@ for (const file of files.filter((f) => f.endsWith('.glb'))) {
       end + 8 + (v.byteOffset ?? 0) + v.byteLength,
     ),
   )
+  if (option === '--hero-cards') {
+    // 今は未使用の流れ・深さ・束IDは追加画像として保持し、描画時にGPUへは送らない。
+    const hair = doc.materials.find((m) => m.name === 'HairCards')
+    const skin = doc.materials.find((m) => m.name === 'Skin')
+    const append = (name) => {
+      const data = readFileSync(join(input, `${name}.png`))
+      const bufferView =
+        doc.bufferViews.push({ buffer: 0, byteLength: data.length }) - 1
+      views[bufferView] = data
+      return doc.images.push({ name, mimeType: 'image/png', bufferView }) - 1
+    }
+    hair.extras = {
+      bundleFlow: append('BundleFlow'),
+      bundleId: append('Strands-ID'),
+    }
+    skin.extras = { cavity: append('Cavity'), microNormal: append('Micro') }
+  }
   const images = (doc.images ?? []).map((i) =>
     encodeImage(i, views[i.bufferView]),
   )
