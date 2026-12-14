@@ -187,7 +187,10 @@ async function start(
       : p.ramp
     if (player) {
       player.update(p.x, p.y, p.z, heading, dt, footing, travel)
-      player.show(distance, clamp((distance - 0.42) / 1.14, 0, 1))
+      // 階段の壁際で案内を見上げると、カメラが背中に寄って文字と重なる。
+      const close =
+        0.42 + 0.68 * (1 - T.MathUtils.smoothstep(pitch, -0.2, -0.035))
+      player.show(distance, clamp((distance - close) / (1.56 - close), 0, 1))
       player.feet.forEach((foot, i) => foot.getWorldPosition(feet[i]))
     }
     // 3階で開口から離れたとき、足元のホームや車両は床に隠れている。

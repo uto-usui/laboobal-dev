@@ -1,6 +1,8 @@
 import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { localBoards } from './layout'
+import { localDirection } from './wayfinding'
 
 interface Row {
   track: number
@@ -242,6 +244,7 @@ function faces(
   top: number,
   pixels: number,
   span = width,
+  reverseTop = top,
 ) {
   for (const side of [-1, 1]) {
     const face = new T.PlaneGeometry(w, h)
@@ -251,7 +254,10 @@ function faces(
         i,
         (2 + uv.getX(i) * (span - 4)) / width,
         1 -
-          (top + 2 + (1 - uv.getY(i)) * (pixels - 4)) / sheet.ctx.canvas.height,
+          ((side > 0 ? reverseTop : top) +
+            2 +
+            (1 - uv.getY(i)) * (pixels - 4)) /
+            sheet.ctx.canvas.height,
       )
     }
     face.rotateY((side * Math.PI) / 2)
@@ -260,9 +266,85 @@ function faces(
   }
 }
 
-export function departures(
-  scene: T.Scene,
-): (rows: Row[], minute: number) => void {
+// 1・2番線の西階段。時計は広場の文字盤を共有し、番線ごとに次の2本を出す。
+function localDisplays(scene: T.Scene, clock: Surface) {
+  const { x, y, z, offset, width: w } = localBoards
+  const group = new T.Group()
+  group.position.set(x, y, z)
+  scene.add(group)
+  const dialParts: T.BufferGeometry[] = [],
+    titles: T.BufferGeometry[] = [],
+    screens: T.BufferGeometry[] = []
+  faces(dialParts, clock, 0, 0, 0.504, 0.504, 0.112, 960, 320, 320)
+  const fixed = surface(4 * 180)
+  const led = surface(2 * 288)
+  for (const i of [0, 1]) {
+    const at = i ? -offset : offset
+    const top = i * 360
+    for (const side of [0, 1]) {
+      const left = side !== i
+      fixed.ctx.setTransform(1, 0, 0, 1, 0, top + side * 180)
+      fixed.rect(0, 0, width, 180, '#444648')
+      fixed.text(String(i + 1), left ? 107 : 1429, 90, 158, 144)
+      const line = left ? 468 : 1068
+      const destination = left ? 1152 : 384
+      fixed.text('中央・総武線', line, 37, 57, 425)
+      fixed.text('（各駅停車）', line, 97, 54, 425)
+      fixed.text('Chūō・Sōbu Line (Local)', line, 150, 33, 430)
+      fixed.rect(left ? 695 : 790, 0, 51, 180, '#edc630')
+      fixed.text(localDirection[0], destination, 36, 48, 692)
+      fixed.text(localDirection[1], destination, 85, 29, 692)
+      fixed.text('地下鉄東西線　Subway Tōzai Line', destination, 140, 38, 674)
+    }
+    faces(
+      titles,
+      fixed,
+      at,
+      0.23,
+      w - 0.065,
+      0.28,
+      0.123,
+      top,
+      180,
+      width,
+      top + 180,
+    )
+    faces(screens, led, at, -0.134, w - 0.092, 0.416, 0.123, i * 288, 288)
+  }
+  group.add(
+    new T.Mesh(
+      mergeGeometries(dialParts),
+      new T.MeshBasicMaterial({ map: clock.map }),
+    ),
+    new T.Mesh(
+      mergeGeometries(titles),
+      new T.MeshBasicMaterial({ map: fixed.map }),
+    ),
+    new T.Mesh(mergeGeometries(screens), ledMaterial(led.map)),
+  )
+  let previous = ''
+  return (rows: Row[], following: Row[]) => {
+    const key = rows
+      .slice(0, 2)
+      .map((r) => r.time)
+      .join()
+    if (key === previous) return
+    previous = key
+    led.rect(0, 0, width, 576, '#101116')
+    for (const i of [0, 1]) {
+      for (const [j, row] of [rows[i], following[i]].entries()) {
+        const y = i * 288 + 76 + j * 137
+        led.text('総武線', 204, y, 97, 300, amber)
+        led.text('各駅停車', 566, y, 99, 398, green)
+        led.text(row.destination, 955, y, 111, 340, amber)
+        led.text(row.time, 1320, y, 117, 336, green)
+      }
+    }
+    led.map.needsUpdate = true
+  }
+}
+
+export function departures(scene: T.Scene) {
   const group = new T.Group()
   group.position.set(-24, 9.1, 0)
   scene.add(group)
@@ -327,6 +409,7 @@ export function departures(
     faces(screens, led, z, 0.058, w - 0.057, 0.51, 0.122, top, 320)
   })
   fixed.ctx.setTransform(1, 0, 0, 1, 0, 960)
+  const showLocal = localDisplays(scene, fixed)
   let shownMinute = -1
   hanger(1.09, 0.414)
   box(1.09, 0.144, 0.54, 0.54, 0.22, 0x393b3d)
@@ -349,7 +432,8 @@ export function departures(
 
   // 呼び出し元が同じ配列を使い回しても表示の変更を拾う。
   let previous = ''
-  return (rows, minute) => {
+  return (rows: Row[], minute: number, following: Row[]) => {
+    showLocal(rows, following)
     if (minute !== shownMinute) {
       shownMinute = minute
       fixed.ctx.setTransform(1, 0, 0, 1, 0, 960)

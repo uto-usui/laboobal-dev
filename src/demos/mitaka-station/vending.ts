@@ -1,5 +1,5 @@
 import type { Box } from './boxes'
-import type { Block } from './layout'
+import { eastDrinks, eastPost, type Block } from './layout'
 
 // 駅舎の白い壁に使うタイル目地の対象から、塗装面を外す。
 const paint = 0xd2d4d2
@@ -8,10 +8,24 @@ const black = 0x22252b
 const rubber = 0x10151a
 
 // 正面から見て右を +x、手前を +z とする。幅広の区画は右の回収箱まで含む。
-export function vendingPosition(b: Block) {
+export function vendingPositions(b: Block) {
+  if (b === eastDrinks)
+    return [
+      { x: b.x, z: b.z + 1, scale: 0.92, east: true, side: 1, bin: false },
+      { x: b.x, z: b.z - 1.1, scale: 0.74, east: true, side: 1, bin: false },
+    ]
   const side = b.z > 0 ? -1 : 1
   const bin = b.w >= 1.62
-  return { x: b.x - (bin ? 0.21 * side : 0), side, bin }
+  return [
+    {
+      x: b.x - (bin ? 0.21 * side : 0),
+      z: b.z,
+      scale: 1,
+      east: false,
+      side,
+      bin,
+    },
+  ]
 }
 
 export const shelfX = -0.075
@@ -21,20 +35,108 @@ export const productX = (i: number) => shelfX + (i - 4.5) * 0.091
 export const openings = [1.18, 0.981]
 
 export function vending(box: Box, b: Block) {
-  const { x, side, bin } = vendingPosition(b)
-  const part: Box = (u, v, w, width, h, d, color, tilt = 0, cross = 0, shape) =>
+  if (b === eastDrinks) {
+    const { x, z } = b
+    const post = eastPost
+    box(post.x, post.h / 2, z, post.w, post.h, post.d, 0xd1cdc1, 0, 0, 'post')
     box(
-      x + side * u,
-      b.bottom + v,
-      b.z + side * w,
-      width,
-      h,
-      d,
-      color,
-      tilt * side,
-      cross * side,
-      shape,
+      post.x,
+      0.44,
+      z,
+      post.w + 0.028,
+      0.88,
+      post.d + 0.028,
+      0x947b68,
+      0,
+      0,
+      'post',
     )
+    box(x - 0.43, 0.932, z, 0.05, 1.79, 3.09, 0xbebbb6)
+    box(x - 0.397, 0.122, z, 0.028, 0.073, 3.08, steel)
+    // 2番線側の細い機体の隣。扉の縁と投入口の内側を別々に立ち上げる。
+    const center = z - 0.444
+    for (const side of [-1, 1]) {
+      box(x, 0.028, center + side * 0.122, 0.879, 0.056, 0.116, black)
+      box(x + 0.39, 0.94, center + side * 0.186, 0.034, 1.68, 0.018, 0xbfc4c1)
+    }
+    box(x, 0.932, center, 0.767, 1.723, 0.39, steel)
+    box(x + 0.384, 0.94, center, 0.019, 1.665, 0.356, 0xbfc4c1)
+    box(x + 0.399, 0.47, center, 0.009, 0.528, 0.012, 0xe5e4df)
+    for (const [i, y] of [1.17, 1.049, 0.946].entries()) {
+      const d = [0.115, 0.093, 0.076][i]
+      box(
+        x + 0.398,
+        y,
+        center,
+        d + 0.017,
+        0.013,
+        d + 0.017,
+        0x869ba7,
+        Math.PI / 2,
+        0,
+        'post',
+      )
+      box(x + 0.405, y, center, d, 0.009, d, rubber, Math.PI / 2, 0, 'post')
+      box(
+        x + 0.411,
+        y + 0.006,
+        center,
+        d - 0.021,
+        0.005,
+        d - 0.021,
+        0x05060a,
+        Math.PI / 2,
+        0,
+        'post',
+      )
+    }
+  }
+  for (const pos of vendingPositions(b)) machine(box, b, pos)
+}
+
+function machine(
+  box: Box,
+  b: Block,
+  { x, z, side, bin, scale, east }: ReturnType<typeof vendingPositions>[number],
+) {
+  // 本体の金具と展示窓を同じ軸で回す。東向きでは正面から見て右が北（-z）。
+  const part: Box = (
+    u,
+    v,
+    w,
+    width,
+    h,
+    d,
+    color,
+    tilt = 0,
+    cross = 0,
+    shape,
+  ) =>
+    east
+      ? box(
+          x + w,
+          b.bottom + v,
+          z - u * scale,
+          d,
+          h,
+          width * scale,
+          color,
+          -cross,
+          tilt,
+          shape,
+        )
+      : box(
+          x + side * u,
+          b.bottom + v,
+          z + side * w,
+          width,
+          h,
+          d,
+          color,
+          tilt * side,
+          cross * side,
+          shape,
+        )
   function disc(
     u: number,
     v: number,
@@ -70,7 +172,8 @@ export function vending(box: Box, b: Block) {
     part(shelfX + s * 0.473, 1.32, 0.38, 0.013, 0.83, 0.033, paint)
     part(s * 0.593, 1.01, -0.097, 0.01, 1.43, 0.529, steel)
   }
-  if (b.bottom === 0) part(shelfX, 1.789, 0.392, 0.866, 0.102, 0.033, black)
+  if (b.bottom === 0 && !east)
+    part(shelfX, 1.789, 0.392, 0.866, 0.102, 0.033, black)
   for (let j = 0; j < 3; j++) {
     const y = shelfY + j * pitch
     part(shelfX, y, 0.335, 0.924, 0.057, 0.126, paint)

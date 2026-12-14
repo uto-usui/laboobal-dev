@@ -1,5 +1,12 @@
 import type { Box } from './boxes'
-import { blocks, halfLength, height, islands } from './layout'
+import {
+  blocks,
+  halfLength,
+  height,
+  islands,
+  localBoards,
+  eastDrinks,
+} from './layout'
 import type { Sign } from './signs'
 import { leafletRack, vending } from './vending'
 
@@ -76,7 +83,35 @@ function bench(box: Box, x: number, z: number) {
   }
 }
 
+function boardCases(box: Box) {
+  const { x, y, z, offset, width } = localBoards
+  const frame = 0x38393a
+  box(x, y, z, 0.22, 0.59, 0.59, frame)
+  box(x, 4.34, z, 0.055, 2.2, 0.055, frame)
+  for (const side of [-1, 1]) {
+    const center = z + side * offset
+    box(x, y, center, 0.24, 0.79, width, frame)
+    for (const s of [-1, 1]) {
+      const mount = center + s * 0.93
+      box(x, 4.42, mount, 0.047, 2.13, 0.042, frame)
+      box(x, 3.38, mount, 0.146, 0.09, 0.11, alloy)
+      box(x, 5.48, mount, 0.185, 0.13, 0.179, frame)
+      box(x, y, center + s * (width / 2 - 0.015), 0.256, 0.79, 0.03, 0x55585b)
+      box(
+        x + s * 0.124,
+        y - 0.364,
+        center,
+        0.022,
+        0.026,
+        width - 0.06,
+        0x55585b,
+      )
+    }
+  }
+}
+
 export function fixtures(box: Box, sign: Sign) {
+  boardCases(box)
   for (const b of blocks) {
     const { x, z, kind, bottom } = b
     if (kind === 'bench') bench(box, x, z)
@@ -95,10 +130,20 @@ export function fixtures(box: Box, sign: Sign) {
   }
   for (const z of islands) {
     const end = halfLength(z)
+    const local = z === 19
+    // 東側はエスカレーターの斜めの覆いより手前に出し、両側から数字が見えるようにする。
     for (const s of [-1, 1]) {
-      for (const x of [-84, -35, -4, 34, 68, 92]) {
-        const at = z + s * 2.19
-        box(x, 3.02, at, 0.15, 0.72, 1.83, 0x363738)
+      for (const x of [-84, -35, -4, local ? eastDrinks.x : 34, 68, 92]) {
+        const at = z + s * (local ? 2.47 : 2.19)
+        box(
+          x,
+          3.02,
+          at,
+          0.15,
+          local ? 0.86 : 0.72,
+          1.83,
+          local ? 0x5b5147 : 0x363738,
+        )
         for (const k of [-1, 1]) {
           box(
             x,
@@ -109,7 +154,21 @@ export function fixtures(box: Box, sign: Sign) {
             0.05,
             0x494c4c,
           )
-          sign(s > 0 ? 'odd' : 'even', z, x + k * 0.08, 3.02, at, 1.78, 0.65, k)
+          const id = s > 0 ? 'odd' : 'even'
+          sign(
+            local && k > 0 ? `${id}-back` : id,
+            z,
+            x + k * 0.08,
+            3.02,
+            at,
+            1.78,
+            local ? 0.8 : 0.65,
+            k,
+          )
+          if (local) {
+            box(x, 2.599, at + k * 0.89, 0.187, 0.036, 0.052, alloy)
+            box(x, 3.47, at + k * 0.68, 0.124, 0.069, 0.109, alloy)
+          }
         }
       }
       for (let x = -end + 8; x < end; x += 8) {

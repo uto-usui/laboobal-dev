@@ -121,7 +121,8 @@ export function traffic(scene: T.Scene, env: T.IUniform) {
     if (Math.floor(time) !== previous) {
       previous = Math.floor(time)
       const minute = Math.floor((time + clockStart) / 60)
-      show(rows, minute)
+      const following = [1, 2].map((track) => service(track, time + period).row)
+      show(rows, minute, following)
       updateLifts(rows, until, minute)
     }
     return { passing, chime, door }

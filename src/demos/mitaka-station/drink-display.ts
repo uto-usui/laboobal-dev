@@ -7,7 +7,7 @@ import {
   productX,
   shelfX,
   shelfY,
-  vendingPosition,
+  vendingPositions,
 } from './vending'
 
 type Paint = (c: CanvasRenderingContext2D) => void
@@ -562,7 +562,8 @@ function display() {
       varying vec2 st;
       void main(){
         st=uv;
-        eye=cameraPosition-(modelMatrix*vec4(position,1.)).xyz;
+        // 東向きの機体でも正面から見たときは反射を弱くする。
+        eye=(cameraPosition-(modelMatrix*vec4(position,1.)).xyz)*mat3(modelMatrix);
         gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
       }`,
     fragmentShader: `
@@ -647,17 +648,46 @@ function binFace() {
   return group
 }
 
+// 東の2台は掲示の色と飲料のシルエットだけを描く。
+function drinkCard(wide: boolean) {
+  const card = panel(
+    320,
+    192,
+    (c) => {
+      c.fillStyle = wide ? '#baca5d' : '#f7ebbd'
+      c.fillRect(0, 0, 320, 192)
+      for (let i = 0; i < (wide ? 1 : 5); i++) {
+        const x = wide ? 235 : 21 + i * 59
+        const h = wide ? 134 : 96 + (i % 3) * 10
+        c.fillStyle = ['#ebf0dd', '#f3bf90', '#eedbcd', '#f7c8c6', '#e8dda6'][i]
+        c.fillRect(x, 173 - h, wide ? 57 : 41, h)
+        c.fillRect(x + 9, 150 - h, 22, 24)
+        c.fillStyle = wide ? '#76913f' : '#c47555'
+        c.fillRect(x, 112, wide ? 57 : 41, 35)
+      }
+    },
+    0.85,
+  )
+  card.position.set(-0.296, 0.72, 0.375)
+  card.scale.set(0.486, 0.287, 1)
+  return card
+}
+
 export function drinkDisplays(scene: T.Scene) {
   const machine = display()
   const panels = [cabinet(false), cabinet(true)]
   const bin = binFace()
+  const cards = [drinkCard(true), drinkCard(false)]
   return (b: Block) => {
-    const pos = vendingPosition(b)
-    const model = machine.clone()
-    model.add(panels[Number(b.bottom === 0)].clone())
-    if (pos.bin) model.add(bin.clone())
-    model.position.set(pos.x, b.bottom, b.z)
-    if (pos.side < 0) model.rotation.y = Math.PI
-    scene.add(model)
+    for (const pos of vendingPositions(b)) {
+      const model = machine.clone()
+      model.add(panels[Number(b.bottom === 0 && !pos.east)].clone())
+      if (pos.east) model.add(cards[Number(pos.z < b.z)])
+      if (pos.bin) model.add(bin.clone())
+      model.position.set(pos.x, b.bottom, pos.z)
+      model.scale.x = pos.scale
+      model.rotation.y = pos.east ? Math.PI / 2 : pos.side < 0 ? Math.PI : 0
+      scene.add(model)
+    }
   }
 }

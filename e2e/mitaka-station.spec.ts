@@ -15,6 +15,7 @@ import {
   beltSpeed,
   blocks,
   eastStair,
+  eastDrinks,
   halfWidth,
   height,
   islands,
@@ -199,6 +200,25 @@ test('mitaka-station の柱と備品は重ならず、両側に通路が残る',
       move(walker, 192, 0)
       expect(walker.x).toBeCloseTo(96)
     }
+  }
+})
+
+test('mitaka-station の1・2番線で東の自販機と回収箱をよけて上り口に回れる', () => {
+  const { x, z, w, d } = eastDrinks
+  // 東から見て左の機体、中央寄りの回収箱、右の機体の前まで歩く。
+  for (const offset of [1, -0.44, -1.1]) {
+    const p = { x: x + 3, y: 0, z: z + offset }
+    move(p, -5, 0)
+    expect(p.x - x - w / 2).toBeGreaterThanOrEqual(radius)
+    expect(p.x - x - w / 2).toBeLessThan(radius + 0.061)
+  }
+  for (const side of [-1, 1]) {
+    const p: Walker = { x: x + 3, y: 0, z: z + side * (d / 2 + radius + 0.1) }
+    move(p, 39 - p.x, 0)
+    move(p, 0, z - p.z)
+    move(p, -2, 0)
+    expect(p.ramp?.belt).toBe(-1)
+    expect(p.y).toBeCloseTo(0.5)
   }
 })
 

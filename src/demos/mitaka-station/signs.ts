@@ -28,13 +28,15 @@ export function line(z: number) {
 export function createSigns(scene: T.Scene) {
   const canvas = document.createElement('canvas')
   const w = 768,
-    h = 156
+    h = 156,
+    rows = 13
   canvas.width = w * 4
-  canvas.height = h * 12
+  canvas.height = h * rows
   const ctx = canvas.getContext('2d')!
   const cells = new Map<string, number>()
   const vertices: number[] = [],
     uv: number[] = [],
+    colors: number[] = [],
     indices: number[] = []
   function rect(
     x: number,
@@ -142,12 +144,15 @@ export function createSigns(scene: T.Scene) {
     width: number,
     height: number,
     turn: number,
+    gain = 1,
+    ceiling = false,
   ) {
-    const key = `${id}/${zLine}`
+    const key = `${id}/${id === 'up' ? 0 : zLine}`
     const cell = cells.get(key) ?? cells.size
     const col = cell % 4,
       row = Math.floor(cell / 4)
     if (!cells.has(key)) {
+      if (row >= rows) throw new Error('案内板のテクスチャが不足しています')
       cells.set(key, cell)
       ctx.setTransform(1, 0, 0, 1, w * col, h * row)
       draw(id, zLine)
@@ -161,14 +166,18 @@ export function createSigns(scene: T.Scene) {
       [0, 1],
     ]) {
       const side = (u - 0.5) * width
+      const rise = (v - 0.5) * height
       vertices.push(
         x + side * Math.cos(angle),
-        y + (v - 0.5) * height,
-        z - side * Math.sin(angle),
+        y + (ceiling ? 0 : rise),
+        z - side * Math.sin(angle) + (ceiling ? rise : 0),
       )
+      colors.push(gain, gain, gain)
+      // 縦看板も長辺に768画素を使い、縦書きの文字がつぶれないようにする。
+      const [across, down] = id === 'tempura' ? [1 - v, 1 - u] : [u, 1 - v]
       uv.push(
-        (col + 0.005 + u * 0.99) / 4,
-        1 - (row + 0.015 + (1 - v) * 0.97) / 12,
+        (col + 0.005 + across * 0.99) / 4,
+        1 - (row + 0.015 + down * 0.97) / rows,
       )
     }
     indices.push(base, base + 1, base + 2, base, base + 2, base + 3)
@@ -177,11 +186,17 @@ export function createSigns(scene: T.Scene) {
     const geometry = new T.BufferGeometry()
     geometry.setAttribute('position', new T.Float32BufferAttribute(vertices, 3))
     geometry.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
+    geometry.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
     geometry.setIndex(indices)
     const map = new T.CanvasTexture(canvas)
     map.colorSpace = T.SRGBColorSpace
     map.anisotropy = 4
-    scene.add(new T.Mesh(geometry, new T.MeshBasicMaterial({ map })))
+    scene.add(
+      new T.Mesh(
+        geometry,
+        new T.MeshBasicMaterial({ map, vertexColors: true }),
+      ),
+    )
   }
   return { sign, finish }
 }
