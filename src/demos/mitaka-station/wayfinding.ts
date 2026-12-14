@@ -4,13 +4,14 @@ const ink = '#24252b',
   orange = '#ed5914',
   yellow = '#ffcd23',
   blue = '#0874b4'
+export const localDirection = [
+  '中野・新宿・西船橋・千葉方面',
+  'for Nakano, Shinjuku, Nishi-Funabashi & Chiba',
+]
 const destinations = [
   ['中野・新宿・東京方面', 'for Nakano, Shinjuku & Tōkyō'],
   ['立川・八王子・高尾方面', 'for Tachikawa, Hachiōji & Takao'],
-  [
-    '中野・新宿・西船橋・千葉方面',
-    'for Nakano, Shinjuku, Nishi-Funabashi & Chiba',
-  ],
+  localDirection,
 ]
 
 export function wayfinding(c: CanvasRenderingContext2D, id: string, z: number) {
@@ -131,7 +132,40 @@ export function wayfinding(c: CanvasRenderingContext2D, id: string, z: number) {
     text('出口  나가는 곳', x + w * 0.63, 124, 16, w * 0.59, ink, 400)
   }
   const [heading] = destinations[line]
-  if (id === 'stairs-east' || id === 'stairs-west') {
+  if (line === 2 && ['odd', 'even', 'odd-back', 'even-back'].includes(id)) {
+    const even = id.startsWith('even')
+    const left = even !== id.endsWith('-back')
+    const paint = c.createLinearGradient(0, 0, 0, 156)
+    paint.addColorStop(0, '#414244')
+    paint.addColorStop(0.25, '#555657')
+    paint.addColorStop(1, '#45474a')
+    c.fillStyle = paint
+    c.fillRect(0, 0, 768, 156)
+    // 数字は線路側に寄せ、反対から見たときも路線名が島の内側にくる。
+    box(left ? 187 : 507, 14, 74, 142, '#f4cb35')
+    text(even ? '2' : '1', left ? 93 : 675, 63, 107, 161, white, 450)
+    c.save()
+    c.translate(left ? 282 : 486, 0)
+    c.scale(2.16, 1)
+    c.textAlign = left ? 'left' : 'right'
+    c.fillStyle = white
+    for (const [i, value] of [
+      '中央・総武線（各駅停車）',
+      'Chūō・Sōbu Line (Local)',
+      ...localDirection,
+      '地下鉄東西線',
+      'Subway Tōzai Line',
+    ].entries()) {
+      c.font =
+        i % 2
+          ? '450 14px system-ui,sans-serif'
+          : '500 21px system-ui,sans-serif'
+      c.fillText(value, 0, [26, 45, 67, 84, 111, 129][i], 211)
+    }
+    c.restore()
+    box(0, 141, 768, 15, '#dfe4e046')
+    box(left ? 680 : 24, 130, 64, 9, '#d4ceba')
+  } else if (id === 'stairs-east' || id === 'stairs-west') {
     const local = line === 2
     box(0, 0, 768, 156, local ? white : orange)
     box(330, 0, 108, 156, white)
@@ -233,6 +267,33 @@ export function wayfinding(c: CanvasRenderingContext2D, id: string, z: number) {
     )
     for (const [i, label] of ['バス', 'タクシー', 'コインロッカー'].entries())
       text(label, south ? 720 : 55, 32 + 46 * i, 23, 88)
+  } else if (id === 'wc-light') {
+    box(0, 0, 768, 156, '#fffaff')
+  } else if (id === 'wc-screen') {
+    const shade = c.createLinearGradient(0, 0, 0, 156)
+    shade.addColorStop(0, '#fff9f5')
+    shade.addColorStop(0.6, '#e6dfd9')
+    shade.addColorStop(1, '#c2b6ab')
+    c.fillStyle = shade
+    c.fillRect(0, 0, 768, 156)
+    // 白い部分にも目地が続き、奥へ回り込む側だけ色が変わる。
+    for (let j = 0; j < 38; j++) {
+      for (let i = 0; i < 38; i++) {
+        const palette =
+          i < 6
+            ? ['#ec9b9f', '#e697a6', '#df8594']
+            : i >= 32
+              ? ['#92bad9', '#7faccb', '#9bc0ce']
+              : ['#ffffff58', '#fff8fa33', '#fffaf748']
+        box(
+          i * 20 + 4,
+          j * 4 + 2,
+          17,
+          3.35,
+          palette[(i * 3 + j * 17 + i * j + Math.floor(i / 4)) % 3],
+        )
+      }
+    }
   } else if (id === 'wc-wall' || id === 'wc-arrow') {
     const wall = id === 'wc-wall'
     box(0, 0, 768, 156, wall ? '#684135' : white)
@@ -347,16 +408,37 @@ export function wayfinding(c: CanvasRenderingContext2D, id: string, z: number) {
     text('精算機', 315, 47, 58, 238)
     text('Fare Adjustment Machine', 460, 109, 34, 529, ink, 470)
   } else if (id === 'soba') {
-    box(0, 0, 768, 156, '#4b3024')
-    text('いろり庵きらく', 384, 76, 92, 715, '#fff1bb', 650)
+    c.save()
+    const light = c.createLinearGradient(0, 0, 0, 156)
+    light.addColorStop(0, '#b29d82')
+    light.addColorStop(0.3, '#fff6dc')
+    light.addColorStop(0.77, '#efe2ce')
+    light.addColorStop(1, '#baa991')
+    c.fillStyle = light
+    c.fillRect(0, 0, 768, 156)
+    box(48, 28, 672, 101, '#775746')
+    box(51, 31, 666, 95, '#c6b299')
+    c.shadowColor = '#543224'
+    c.shadowBlur = 9
+    c.shadowOffsetY = 5
+    c.font = '600 85px "Hiragino Mincho ProN",serif'
+    c.textBaseline = 'middle'
+    c.textAlign = 'center'
+    c.fillStyle = '#fffcf6'
+    c.fillText('いろり庵きらく', 384, 78, 636)
+    c.restore()
   } else if (id === 'tempura') {
     box(0, 0, 768, 156, '#e6c28a')
     const label = '自家製かき揚げ'
     for (let i = 0; i < label.length; i++) {
       c.save()
-      c.translate(384, 18 + 20 * i)
-      c.scale(5.2, 0.19)
-      text(label[i], 0, 0, 83, 90, ink, 520)
+      c.translate(83 + 100 * i, 78)
+      c.rotate(-Math.PI / 2)
+      c.font = '550 81px "Hiragino Mincho ProN", serif'
+      c.fillStyle = '#442b20'
+      c.textAlign = 'center'
+      c.textBaseline = 'middle'
+      c.fillText(label[i], 0, 0)
       c.restore()
     }
   } else if (id === 'upper-name' || id === 'south-name') {

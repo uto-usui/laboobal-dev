@@ -9,6 +9,14 @@ export const halfLength = (z: number) => (z === 19 ? 104 : 125)
 export const westStair = -8
 export const eastStair = 7
 export const run = 12
+// 西階段の下端と上りエスカレーターの間。左右に発車標、中央に角時計を吊る。
+export const localBoards = {
+  x: westStair - run - 1.86,
+  y: 2.94,
+  z: 19,
+  offset: 1.56,
+  width: 2.42,
+}
 export const radius = 0.32
 export const beltSpeed = 0.55
 // 左右の足が元の順番に戻る2段で一周。ベルトの形だけは1段で繰り返す。
@@ -100,13 +108,35 @@ block('upper', 11.24, -3.93, 9.52, 3.45)
 block('wall', 0, -25, 4, 0.4)
 block('amenity', -24.7, -22.8, 6, 4.4)
 block('amenity', -26.12, -11.04, 3.49, 1.42)
+// 東の上り口の先で、柱を背にした2台。間の隙間には背板があり通り抜けられない。
+export const eastPost: Block = {
+  kind: 'support',
+  x: 40,
+  z: 19,
+  w: 0.48,
+  d: 0.58,
+  bottom: 0,
+  h: 3.78,
+}
+export const eastDrinks: Block = {
+  kind: 'drinks',
+  x: eastPost.x + 0.83,
+  z: eastPost.z,
+  w: 0.92,
+  d: 3.12,
+  bottom: 0,
+  h: 1.84,
+}
 for (const z of islands) {
   for (const x of [-60, 60]) block('bench', x, z, 3.12, 1.2, 0, 1.05)
   block('drinks', -44, z, 1.22, 0.91, 0, 1.84)
   block('bins', -42.54, z, 1.38, 0.61, 0, 1.08)
   block('fire', -45.14, z, 0.43, 0.42, 0, 1.58)
-  block('drinks', 52.5, z, 1.22, 0.91, 0, 1.84)
-  block('bins', 53.96, z, 1.38, 0.61, 0, 1.08)
+  if (z === eastDrinks.z) blocks.push(eastPost, eastDrinks)
+  else {
+    block('drinks', 52.5, z, 1.22, 0.91, 0, 1.84)
+    block('bins', 53.96, z, 1.38, 0.61, 0, 1.08)
+  }
   block('fire', 51.36, z, 0.43, 0.42, 0, 1.58)
   block('support', 0.92, z, 1.85, 2.21, 0, 5.52)
   block('lift', 23, z, 2, 2.4, 0, height + 3.2)

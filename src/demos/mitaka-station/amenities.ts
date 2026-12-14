@@ -34,29 +34,37 @@ export function northEnd(box: Box, sign: Sign) {
   }
   box(x, floor + 0.008, z - 2, 3.55, 0.016, 4.11, 0xdcccb8)
   box(x, floor + 2.405, z - 2, 3.55, 0.116, 4.1, ivory)
-  for (const k of [-1, 1])
-    box(x + 0.57 * k, floor + 2.334, z - 1.24, 1.087, 0.051, 1.88, glowing)
+  for (const k of [-1, 1]) {
+    box(x + 0.57 * k, floor + 2.334, z - 1.24, 1.087, 0.051, 1.88, metal)
+    sign(
+      'wc-light',
+      0,
+      x + 0.57 * k,
+      floor + 2.306,
+      z - 1.24,
+      1.052,
+      1.84,
+      0,
+      2.65,
+      true,
+    )
+    // 入口からは目隠しの両端のモザイクと、その奥の色帯が少しずれて見える。
+    box(
+      x + k * 1.135,
+      floor + 1.16,
+      z - 3.44,
+      0.23,
+      2.32,
+      0.1,
+      k < 0 ? 0xd35469 : 0x4f8cb8,
+    )
+    box(x + k * 1.603, floor + 1.15, z - 0.345, 0.182, 2.3, 0.066, wood)
+    box(x + k * 1.603, floor + 1.29, z - 0.308, 0.056, 1.98, 0.023, glowing)
+    box(x + k * 1.603, floor + 2.21, z - 0.268, 0.201, 0.086, 0.073, frame)
+  }
   box(x, floor + 1.16, z - 2.43, 2.12, 2.32, 0.13, 0xf8ece0)
   box(x, floor + 0.088, z - 2.33, 2.13, 0.176, 0.078, 0x998572)
-  for (const s of [-1, 1]) {
-    box(x + s * 0.826, floor + 1.23, z - 2.355, 0.46, 2.12, 0.041, 0xfbf1dc)
-    for (let i = 0; i < 6; i++)
-      for (let j = 0; j < 30; j++) {
-        const palette =
-          s > 0
-            ? [0x609cbe, 0x658daf, 0x8eb5cd]
-            : [0xd47885, 0xcd6071, 0xe892a1]
-        box(
-          x + s * (0.65 + i * 0.07),
-          floor + 0.213 + 0.07 * j,
-          z - 2.325,
-          0.064,
-          0.065,
-          0.017,
-          palette[(i + j * 2 + i * j) % 3],
-        )
-      }
-  }
+  sign('wc-screen', 0, x, floor + 1.248, z - 2.36, 2.12, 2.144, 0, 1.3)
   // 茶色の縦桟に挟まれたそば店の入口。奥のカウンターは見えるところまで。
   const stall = x - 2.99
   box(stall, floor + 3.31, z - 0.11, 2.04, 2.38, 0.33, 0xc5ad86)
@@ -91,8 +99,28 @@ export function northEnd(box: Box, sign: Sign) {
       'post',
     )
   }
-  box(stall, floor + 2.16, z + 0.071, 2.04, 0.36, 0.22, metal)
-  sign('soba', 0, stall, floor + 2.16, z + 0.189, 1.91, 0.284, 0)
+  box(stall, floor + 2.16, z + 0.071, 2.04, 0.41, 0.22, 0xe0c8a4)
+  for (const side of [-1, 1]) {
+    box(
+      stall,
+      floor + 2.16 + side * 0.172,
+      z + 0.183,
+      2.043,
+      0.032,
+      0.041,
+      metal,
+    )
+    box(
+      stall + side * 0.94,
+      floor + 2.16,
+      z + 0.189,
+      0.013,
+      0.276,
+      0.017,
+      metal,
+    )
+  }
+  sign('soba', 0, stall, floor + 2.16, z + 0.189, 1.91, 0.3, 0, 1.78)
   sign('tempura', 0, stall + 0.839, floor + 1.062, z + 0.102, 0.28, 1.65, 0)
   // 精算機の傾いた画面、読取面と投入口。
   const machines = -26.12
