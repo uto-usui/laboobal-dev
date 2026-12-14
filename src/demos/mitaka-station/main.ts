@@ -11,7 +11,8 @@ import { crowd } from './crowd'
 import { traffic } from './traffic'
 import { hud } from './hud'
 import { follow } from './camera'
-import { beltShift, beltSpeed, height, ramps } from './layout'
+import { board, carry, type Ride } from './rider'
+import { height, ramps } from './layout'
 import { move, type Walker, type Obstacle } from './movement'
 import { preparePeople } from './people/prepare'
 import { actors, type ActorFactory } from './people/actor'
@@ -90,6 +91,7 @@ async function start(
   let updateCrowd: ReturnType<typeof crowd> | undefined
   let player: ReturnType<ActorFactory> | undefined
   // まだ姿がない間も移動方向とカメラを更新する。靴の影は人物を追加してから描く。
+  let riding: Ride | undefined
   const drive = controller(Math.PI / 2 - yaw)
   for (const foot of feet) foot.set(0, -100, 0)
   const updateHud = hud(stage, () => {
@@ -170,17 +172,28 @@ async function start(
       Math.max(1, Math.hypot(forward, right))
     const dx = (forward * Math.cos(yaw) - right * Math.sin(yaw)) * speed
     const dz = (forward * Math.sin(yaw) + right * Math.cos(yaw)) * speed
-    drive.steer(dx, dz, dt, reduced)
     const { x, z } = p
-    if (Math.hypot(drive.x, drive.z) > 0.001)
-      move(p, drive.x * dt, drive.z * dt, waiting)
-    const travel = Math.hypot(p.x - x, p.z - z)
-    if (travel > 0.0001) drive.face(p.x - x, p.z - z, dt, reduced)
-    if (!reduced && p.ramp?.belt) move(p, -p.ramp.sign * beltSpeed * dt, 0)
+    let travel = 0
+    if (reduced) riding = undefined
+    if (!reduced && p.ramp?.belt) {
+      const ride = (riding ??= board(p.ramp, time, p))
+      const { done, walking } = carry(p, ride, time)
+      drive.face(-ride.r.sign, 0, dt, false)
+      if (walking) travel = Math.abs(p.x - x)
+      if (done) riding = undefined
+    } else {
+      drive.steer(dx, dz, dt, reduced)
+      if (Math.hypot(drive.x, drive.z) > 0.001)
+        move(p, drive.x * dt, drive.z * dt, waiting)
+      travel = Math.hypot(p.x - x, p.z - z)
+      if (travel > 0.0001) drive.face(p.x - x, p.z - z, dt, reduced)
+      if (!reduced && p.ramp?.belt) {
+        drive.stop()
+        riding = board(p.ramp, time, p)
+      }
+    }
     const distance = updateCamera(p, yaw, pitch, dt, reduced)
-    const footing = p.ramp?.belt
-      ? { ...p.ramp, shift: beltShift(time) }
-      : p.ramp
+    const footing = p.ramp
     if (player) {
       player.update(p.x, p.y, p.z, drive.heading, dt, footing, travel)
       // 階段の壁際で案内を見上げると、カメラが背中に寄って文字と重なる。

@@ -1,8 +1,9 @@
+import { treadWidth } from './belt'
 import { clamp, damp } from '../../shared/math'
 import {
   along,
   blocks,
-  elevation,
+  rampHeight,
   hall,
   halfLength,
   halfWidth,
@@ -12,7 +13,7 @@ import {
   openingLength,
   radius,
   ramps,
-  run,
+  rampSpan,
   type Ramp,
 } from './layout'
 
@@ -23,15 +24,17 @@ export interface Walker {
   ramp?: Ramp
 }
 
+const clearance = (r: Ramp) => (r.belt ? treadWidth : r.width) / 2 - radius
+
 function step(p: Walker, x: number, z: number) {
   if (p.ramp) {
     const r = p.ramp
-    if (Math.abs(z - r.z) > r.width / 2 - radius) return
+    if (Math.abs(z - r.z) > clearance(r)) return
     const s = along(r, x)
-    if (s <= 0 || s >= run) {
+    if (s <= 0 || s >= rampSpan(r)) {
       p.y = s <= 0 ? height : 0
       p.ramp = undefined
-    } else p.y = elevation(s)
+    } else p.y = rampHeight(r, s)
   } else {
     const up = p.y === height
     // 手すりの横から斜面へ乗り移らないよう、入口の線を横切ったときだけ階を離れる。
@@ -39,11 +42,11 @@ function step(p: Walker, x: number, z: number) {
     for (const r of ramps) {
       const dz = Math.abs(z - r.z)
       if (dz >= r.width / 2 + radius) continue
-      const to = up ? along(r, x) : run - along(r, x)
-      if (to <= -radius || to >= (up ? openingLength(r) : run) + radius)
+      const to = up ? along(r, x) : rampSpan(r) - along(r, x)
+      if (to <= -radius || to >= (up ? openingLength(r) : rampSpan(r)) + radius)
         continue
-      const from = up ? along(r, p.x) : run - along(r, p.x)
-      if (dz > r.width / 2 - radius || from > 0) return
+      const from = up ? along(r, p.x) : rampSpan(r) - along(r, p.x)
+      if (dz > clearance(r) || from > 0) return
       if (to > 0) {
         if (up && r.belt) return
         entering = r
@@ -71,7 +74,7 @@ function step(p: Walker, x: number, z: number) {
     }
     if (entering) {
       p.ramp = entering
-      p.y = elevation(along(entering, x))
+      p.y = rampHeight(entering, along(entering, x))
     }
   }
   p.x = x
@@ -171,7 +174,7 @@ export function passBy(p: Passer, player: Walker, dt: number, vx = 0, vz = 0) {
               (r) =>
                 Math.abs(nz - r.z) < r.width / 2 - 0.4 &&
                 along(r, nx) >= 0 &&
-                along(r, nx) <= run,
+                along(r, nx) <= rampSpan(r),
             ))
       if (
         clear &&

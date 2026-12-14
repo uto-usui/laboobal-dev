@@ -185,16 +185,7 @@ export function northEnd(box: Box, sign: Sign) {
 
 export function upperEntrance(box: Box, sign: Sign) {
   const z = -3.93
-  const slope = Math.atan(0.5)
   for (const side of [-1, 1]) {
-    const lane = z + 0.858 * side
-    for (let i = 0; i < 27; i++) {
-      const h = (i + 1) / 6
-      const x = 7 + (i + 0.5) / 3
-      box(x, floor + h / 2, lane, 1 / 3, h, 1.49, 0x403f3b)
-      box(x - 0.147, floor + h + 0.004, lane, 0.034, 0.012, 1.33, 0xe1b641)
-    }
-    box(6.76, floor + 0.016, lane, 0.49, 0.033, 1.46, metal)
     const rail = z + 1.62 * side
     for (let j = 0; j <= 6; j++)
       box(
@@ -211,50 +202,6 @@ export function upperEntrance(box: Box, sign: Sign) {
       )
     box(6.16, floor + 0.866, rail, 0.78, 0.055, 0.055, metal, 0, 0, 'pipe')
     box(6.16, floor + 0.133, rail, 0.78, 0.038, 0.038, metal, 0, 0, 'pipe')
-  }
-  for (const offset of [-1.64, 0, 1.64]) {
-    const u = z + offset
-    box(11.5, floor + 2.66, u, 10.06, 0.978, 0.14, 0xabbcaf, slope)
-    box(11.5, floor + 3.18, u, 10.06, 0.097, 0.157, 0x392e31, slope)
-    box(11.5, floor + 2.28, u, 10.06, 0.148, 0.204, metal, slope)
-    box(7.04, floor + 0.52, u, 0.78, 0.9, 0.16, 0xa9bbaf, 0, 0, 'round')
-    box(7.07, floor + 1.01, u, 0.84, 0.104, 0.198, 0x382d2e, 0, 0, 'pipe')
-    box(
-      6.91,
-      floor + 0.612,
-      u,
-      0.816,
-      0.182,
-      0.836,
-      0x392e31,
-      0,
-      Math.PI / 2,
-      'post',
-    )
-    box(
-      6.91,
-      floor + 0.612,
-      u,
-      0.723,
-      0.188,
-      0.761,
-      metal,
-      0,
-      Math.PI / 2,
-      'post',
-    )
-    box(
-      6.91,
-      floor + 0.612,
-      u,
-      0.659,
-      0.19,
-      0.682,
-      0xabc4ae,
-      0,
-      Math.PI / 2,
-      'post',
-    )
   }
   // 上階の店名案内は右柱、館名は上の梁に付く。
   box(7.12, floor + 2.21, -2.32, 0.51, 4.42, 0.57, frame)

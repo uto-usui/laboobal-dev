@@ -7,7 +7,7 @@ import { probeOrigin, probeSize } from './irradiance'
 import { scuffs, surface, surfaceGLSL } from './surface'
 import { shadeGLSL } from './bridge'
 import { meter, lensGLSL } from './lens'
-import { blocks, height, ramps, run, openingLength } from './layout'
+import { blocks, height, ramps, rampSpan, openingLength } from './layout'
 
 // 柱や壁からの距離は不変なので、床の陰を上から一度だけ描いておく。
 function floorShade(upper: boolean) {
@@ -58,7 +58,7 @@ function floorShade(upper: boolean) {
       shadow(b.x, b.z, b.w, b.d)
   }
   for (const r of ramps) {
-    const length = upper ? openingLength(r) : run
+    const length = upper ? openingLength(r) : rampSpan(r)
     shadow(r.top + (r.sign * length) / 2, r.z, length, r.width)
   }
   const texture = new T.CanvasTexture(canvas)

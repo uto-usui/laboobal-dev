@@ -86,7 +86,6 @@ function stair(
   facing: number,
   y: number,
   body: Build,
-  shift: number,
   amount: number,
 ) {
   const cycle = (step + (foot.side < 0 ? 0 : 1)) % 2
@@ -95,8 +94,7 @@ function stair(
   // 停止時は振り出す脚も支持脚と同じ段へ下ろす。
   const u = ease(swing)
   const support = Math.floor(step) + 0.5
-  const level = (at: number) =>
-    clamp(height * (1 - at / 36 + shift / run), 0, height)
+  const level = (at: number) => clamp(height * (1 - at / 36), 0, height)
   const center = lerp(support, start + 2 * u, amount)
   foot.z = ((((center - step) * run) / 36) * facing) / body.depth - 0.052
   foot.y =
@@ -253,9 +251,8 @@ export function stride(
     clamp(0.37 - (pace - 2.3) * 0.035, 0.29, 0.38),
     pose.run,
   )
-  const stairs = ramp
-  const shift = stairs?.shift ?? 0
-  const at = stairs ? ((along(stairs, x) + shift) * 36) / run : 0
+  const stairs = ramp?.belt ? undefined : ramp
+  const at = stairs ? (along(stairs, x) * 36) / run : 0
   const facing = stairs ? stairs.sign * Math.sign(Math.sin(yaw)) : 1
   if (stairs) pose.phase = ((facing * at + 36) % 2) / 2
   else pose.phase = (pose.phase + distance / (2 * step)) % 1
@@ -276,7 +273,7 @@ export function stride(
         pose.run * (0.042 * bounce - 0.044) -
         (stairs ? 0.025 : 0))
   for (const foot of pose.legs) {
-    if (stairs) stair(foot, at, facing, y, body, shift, pose.amount)
+    if (stairs) stair(foot, at, facing, y, body, pose.amount)
     else {
       floorFoot(
         foot,
@@ -287,9 +284,10 @@ export function stride(
         yaw,
         step,
         contact,
-        reset || pose.stairs || pivot > 0,
+        reset || pose.stairs || pivot > 0 || (!!ramp?.belt && !distance),
       )
     }
+    if (ramp?.belt && !pose.amount) foot.planted = true
     foot.hipX = pose.sway + foot.side * 0.094 * Math.cos(pose.twist)
     foot.hipZ = -foot.side * 0.094 * Math.sin(pose.twist)
     const reach = Math.sqrt(

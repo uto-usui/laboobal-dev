@@ -103,7 +103,7 @@ export function crowd(
     waiting.length = 0
     const timetable = Array.from({ length: 6 }, (_, i) => service(i + 1, time))
     for (const [i, p] of people.entries()) {
-      walk(p, dt, timetable)
+      walk(p, dt, timetable, time, player)
       if (p.stop) {
         p.phone =
           !p.speed &&
@@ -116,16 +116,16 @@ export function crowd(
         Math.abs(p.z - player.z) < 3
       )
         waiting.push(p)
-      headings[i] = passBy(p, player, dt, vx, vz)
+      headings[i] = p.ramp ? p.direction : passBy(p, player, dt, vx, vz)
     }
     separate(dt, player)
     for (const [i, p] of people.entries()) {
       if ((!lower && p.y < height - 1.8) || Math.abs(p.x - player.x) > 73)
         continue
       if (player.y === 0 && p.y === height) continue
-      const facing = headings[i] + (p.spaceTurn ?? 0)
-      const x = p.x + (p.offsetX ?? 0) + (p.spaceX ?? 0),
-        z = p.z + (p.offsetZ ?? 0) + (p.spaceZ ?? 0)
+      const facing = p.ramp ? p.direction : headings[i] + (p.spaceTurn ?? 0)
+      const x = p.ramp ? p.x : p.x + (p.offsetX ?? 0) + (p.spaceX ?? 0),
+        z = p.ramp ? p.z : p.z + (p.offsetZ ?? 0) + (p.spaceZ ?? 0)
       const ramp =
         p.y > 0 && p.y < height
           ? ramps.find(
@@ -138,7 +138,7 @@ export function crowd(
           : undefined
       // 階段に入った直後に横よけの分が残っていても、靴の高さは実際の位置で求める。
       const y = ramp ? elevation(clamp(along(ramp, x), 0, run)) : p.y
-      const footing = y > 0 && y < height ? ramp : undefined
+      const footing = p.ramp ?? (y > 0 && y < height ? ramp : undefined)
       const alpha = visibility(camera.position, player, x, y, z)
       if (!alpha) continue
       body.center.set(x, y + 0.9, z)
@@ -168,7 +168,19 @@ export function crowd(
         actor = build()
         accept(actor)
       }
-      actor.update(x, y, z, facing, dt, footing, undefined, p.speed, p, time)
+      const standing = p.ramp && !p.beltRoute?.walking
+      actor.update(
+        x,
+        y,
+        z,
+        facing,
+        dt,
+        footing,
+        standing ? 0 : undefined,
+        standing ? 0 : p.speed,
+        p,
+        time,
+      )
       actor.show(distance, alpha)
       if (y === 0 || y === height) {
         matrix.makeRotationY(facing).setPosition(x, y + 0.046, z)

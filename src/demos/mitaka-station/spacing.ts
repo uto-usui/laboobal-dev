@@ -7,7 +7,7 @@ import {
   nearestIsland,
   ramps,
   along,
-  run,
+  rampSpan,
   openingLength,
 } from './layout'
 import type { Walker } from './movement'
@@ -41,7 +41,7 @@ export function spacing(people: Passenger[]) {
       return
     for (const r of ramps) {
       if (Math.abs(z - r.z) > r.width / 2 + 0.28) continue
-      const limit = y === height ? openingLength(r) : run
+      const limit = y === height ? openingLength(r) : rampSpan(r)
       const s = along(r, x)
       if (s > 0 && s < limit) return
     }
@@ -68,6 +68,7 @@ export function spacing(people: Passenger[]) {
       a.vz = Math.cos(p.direction) * p.speed
       // 階段では段から外れず、列車との間では扉の位置を優先する。
       if (
+        p.ramp ||
         (p.y !== height && p.y !== 0) ||
         (p.y === 0 && Math.abs(p.z - nearestIsland(p.z)) > halfWidth - 0.44)
       ) {

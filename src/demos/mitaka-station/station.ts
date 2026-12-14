@@ -1,3 +1,4 @@
+import { escalators } from './escalator'
 import { upperLanding } from './amenities'
 import { liftGlass } from './lift-displays'
 import { stores } from './interiors'
@@ -6,7 +7,6 @@ import * as T from 'three'
 import { boxes, stationParts, type Box } from './boxes'
 import { surface } from './finishes'
 import {
-  beltShift,
   hall,
   height,
   ramps,
@@ -115,7 +115,8 @@ export function station(scene: T.Scene) {
   const labels = lettering(scene)
   fittings(box, labels.put)
   labels.finish()
-  const belts: T.Group[] = []
+  const updateBelts = escalators(scene)
+  updateBelts(0)
   const steel = surface(0x4c606e, 'metal')
   const stone = surface(0xaaa6a0, 'stone')
   const trim = 0xe1ded2
@@ -212,10 +213,8 @@ export function station(scene: T.Scene) {
       )
     }
     if (enclosed(r)) encloseWestStair(r, box, poster)
+    if (r.belt) continue
     const steps = 36
-    const group = new T.Group()
-    const moving = r.belt ? boxes(group, parts) : undefined
-    const tread = moving?.box ?? box
     for (let i = 0; i < steps; i++) {
       const s = (i + 0.5) / steps
       const x = r.top + r.sign * run * s
@@ -229,56 +228,11 @@ export function station(scene: T.Scene) {
         r.width,
         cladding,
       )
-      tread(
-        x,
-        y - 0.12,
-        r.z,
-        run / steps,
-        0.24,
-        r.width,
-        r.belt ? steel : stone,
-      )
-      tread(
-        x + r.sign * 0.145,
-        y,
-        r.z,
-        0.042,
-        0.014,
-        r.width - 0.08,
-        r.belt ? 0xffc845 : 0xe0bf55,
-      )
+      box(x, y - 0.12, r.z, run / steps, 0.24, r.width, stone)
+      box(x + r.sign * 0.145, y, r.z, 0.042, 0.014, r.width - 0.08, 0xe0bf55)
     }
-    if (moving) {
-      group.userData.sign = r.sign
-      moving.finish()
-      scene.add(group)
-      belts.push(group)
-    }
-    const mid = r.top + (r.sign * run) / 2
     for (const side of [-1, 1]) {
       const z = r.z + side * (r.width / 2 - 0.05)
-      if (r.belt) {
-        box(
-          mid,
-          height / 2 + 0.4,
-          z,
-          Math.hypot(height, run),
-          0.93,
-          0.13,
-          surface(0x899aa0, 'metal'),
-          -r.sign * Math.atan(height / run),
-        )
-        box(
-          mid,
-          height / 2 + 1,
-          z,
-          Math.hypot(height, run),
-          0.09,
-          0.1,
-          steel,
-          -r.sign * Math.atan(height / run),
-        )
-      }
       for (let i = 0; i <= 8; i++) {
         const s = i / 8
         box(
@@ -299,14 +253,5 @@ export function station(scene: T.Scene) {
   batch.finish()
   signs.finish()
   parts.material.uniforms.probes.value = parts.grid.solve()
-  const updateBelts = (time: number) => {
-    const shift = beltShift(time) % (run / 36)
-    for (const group of belts)
-      group.position.set(
-        -shift * group.userData.sign,
-        (shift * height) / run,
-        0,
-      )
-  }
   return { updateBelts, below, material: parts.material }
 }

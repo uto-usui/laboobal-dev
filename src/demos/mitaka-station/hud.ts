@@ -10,7 +10,7 @@ import {
   nearestIsland,
   openingLength,
   ramps,
-  run,
+  rampSpan,
 } from './layout'
 import type { Walker } from './movement'
 import { line } from './signs'
@@ -92,11 +92,11 @@ export function hud(stage: HTMLElement, redraw: () => void) {
       }
       for (const r of ramps) {
         if (r.z !== center) continue
-        const length = upper ? openingLength(r) : run
+        const length = upper ? openingLength(r) : rampSpan(r)
         const mid = r.top + (r.sign * length) / 2
         if (!upper || !r.belt) block(mid, center, length, r.width, '#283538')
         block(
-          upper ? r.top : r.top + r.sign * run,
+          upper ? r.top : r.top + r.sign * rampSpan(r),
           center,
           1.4,
           r.width + 1,

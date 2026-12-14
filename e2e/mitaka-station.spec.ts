@@ -1,3 +1,5 @@
+import { beltSpeed, pitch } from '../src/demos/mitaka-station/belt'
+import { board, carry } from '../src/demos/mitaka-station/rider'
 import { expect, test } from '@playwright/test'
 import { controller } from '../src/demos/mitaka-station/control'
 import { gait, stride } from '../src/demos/mitaka-station/gait'
@@ -12,8 +14,8 @@ import {
 import { PerspectiveCamera } from 'three'
 import { follow } from '../src/demos/mitaka-station/camera'
 import {
-  beltShift,
-  beltSpeed,
+  escalator,
+  rampSpan,
   blocks,
   eastStair,
   westStair,
@@ -65,18 +67,18 @@ test('mitaka-station の階段とエスカレーターは両端からだけ出�
     if (r.belt) {
       move(p, r.sign * 2, 0)
       expect(p.y).toBe(height)
-      p.x = r.top + r.sign * (run + 0.8)
+      p.x = r.top + r.sign * (rampSpan(r) + 0.8)
       p.y = 0
-      move(p, -r.sign * (run / 2 + 0.8), 0)
-    } else move(p, r.sign * (run / 2 + 0.8), 0)
+      move(p, -r.sign * (rampSpan(r) / 2 + 0.8), 0)
+    } else move(p, r.sign * (rampSpan(r) / 2 + 0.8), 0)
     expect(p.y).toBeCloseTo(height / 2)
     move(p, 0, 6)
     expect(p.z - r.z).toBeLessThanOrEqual(r.width / 2 - radius)
     if (!r.belt) {
-      move(p, r.sign * (run / 2 + 0.6), 0)
+      move(p, r.sign * (rampSpan(r) / 2 + 0.6), 0)
       expect(p.y).toBe(0)
     }
-    move(p, -r.sign * (r.belt ? run / 2 + 0.8 : run + 1.4), 0)
+    move(p, -r.sign * (r.belt ? rampSpan(r) / 2 + 0.8 : rampSpan(r) + 1.4), 0)
     expect(p.y).toBe(height)
     const side: Walker = {
       x: r.top + r.sign * 5,
@@ -225,11 +227,14 @@ test('mitaka-station の1・2番線で東の自販機と回収箱をよけて上
   }
   for (const side of [-1, 1]) {
     const p: Walker = { x: x + 3, y: 0, z: z + side * (d / 2 + radius + 0.1) }
-    move(p, 39 - p.x, 0)
+    const r = ramps.find((r) => r.belt && r.z === z && r.sign > 0)!
+    move(p, r.top + rampSpan(r) + 1 - p.x, 0)
     move(p, 0, z - p.z)
     move(p, -2, 0)
     expect(p.ramp?.belt).toBe(-1)
-    expect(p.y).toBeCloseTo(0.5)
+    expect(p.y).toBeCloseTo(0)
+    move(p, -1, 0)
+    expect(p.y).toBeGreaterThan(0.3)
   }
 })
 
@@ -585,37 +590,62 @@ test('mitaka-station の東西の階段で靴底を踏面の中央に置く', ()
 
 test('mitaka-station の上りエスカレーターで立ち止まると両足が同じ段に乗る', () => {
   const body = { scale: 1, width: 1, depth: 1, shoulder: 0.169, neck: 0 }
+  expect(escalator.flat / pitch).toBeGreaterThanOrEqual(2)
+  expect(escalator.floor(escalator.length / 2).angle).toBeCloseTo(-Math.PI / 6)
   for (const ramp of ramps.filter((r) => r.belt)) {
+    const p: Walker = {
+      x: ramp.top + ramp.sign * rampSpan(ramp),
+      y: 0,
+      z: ramp.z,
+      ramp,
+    }
+    let maxJump = 0
+    const ride = board(ramp, 0.39, p)
     const pose = gait()
-    const direction = -ramp.sign
-    for (let frame = 0; frame < 240; frame++) {
-      const t = frame / 60
-      const along = 10.42 - t * beltSpeed
-      const x = ramp.top + along * ramp.sign
-      const y = height * (1 - along / run)
-      const shift = beltShift(t)
+    let maxError = 0
+    for (let frame = 0; frame < 960; frame++) {
+      const time = 0.39 + frame / 30
+      const prevX = p.x,
+        prevY = p.y
+      const { done, walking } = carry(p, ride, time)
+      maxJump = Math.max(maxJump, Math.hypot(p.x - prevX, p.y - prevY))
+      if (done) break
+      const dir = -ramp.sign
       stride(
         pose,
         body,
-        x,
-        y,
-        ramp.z,
-        (direction * Math.PI) / 2,
-        1 / 60,
-        { ...ramp, shift },
-        0,
+        p.x,
+        p.y,
+        p.z,
+        (dir * Math.PI) / 2,
+        1 / 30,
+        ramp,
+        walking ? 1 / 30 : 0,
       )
-      for (const foot of pose.legs) {
-        expect(foot.planted).toBe(true)
-        // 起点から10.42mなら、乗り始めたのは32段目。
-        const tread = (31.5 * run) / 36 - t * beltSpeed
-        expect(x + direction * (foot.z + 0.052)).toBeCloseTo(
-          ramp.top + ramp.sign * tread,
-          5,
+      if (walking || frame < 33) continue
+      const t = escalator.chain(ride.index * pitch - time * beltSpeed)
+      for (const f of pose.legs) {
+        expect(f.planted).toBe(true)
+        maxError = Math.max(
+          maxError,
+          Math.abs(p.y + f.y - 0.078 - t.y),
+          Math.abs(p.x - ramp.top - ramp.sign * t.x),
         )
-        expect(y + foot.y - 0.078).toBeCloseTo(height * (1 - tread / run), 5)
+        expect(Math.abs(f.z)).toBeLessThan(0.09)
       }
     }
+    expect(maxJump).toBeLessThan(0.09)
+    expect(maxError).toBeLessThan(0.001)
+    expect(p.ramp).toBeUndefined()
+    expect(p.y).toBe(height)
+    expect((ramp.top - p.x) * ramp.sign).toBeGreaterThanOrEqual(0.6)
+  }
+  const riders = passengers().filter((p) => p.beltRoute)
+  expect(riders).toHaveLength(4)
+  for (const p of riders) {
+    for (let frame = 0; frame < 30 * 30 && p.ramp; frame++) walk(p, 1 / 30, [])
+    expect(p.y).toBe(height)
+    expect(p.ramp).toBeUndefined()
   }
 })
 

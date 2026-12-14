@@ -1,10 +1,22 @@
 import { damp } from '../../shared/math'
-import { eastStair, height, islands, run, westStair } from './layout'
+import { board, carry, type Ride } from './rider'
+import {
+  eastStair,
+  height,
+  islands,
+  run,
+  westStair,
+  ramps,
+  rampSpan,
+  type Ramp,
+} from './layout'
 import { boardingDoors, ride } from './exchange'
 import type { service } from './traffic'
 
 type Point = [x: number, z: number, y?: number]
 export interface Passenger {
+  ramp?: Ramp
+  beltRoute?: { r: Ramp; clock: number; ride?: Ride; walking: boolean }
   route: Point[]
   x: number
   y: number
@@ -127,6 +139,50 @@ export function passengers() {
   add([[5.07, 9.93]], 0, 0, 3.6)
   people[people.length - 1].companion = 'listen'
   add([[-15.2, -8.5]], 0, 0, -Math.PI / 2, true)
+  // ホームから上り、エレベーターを回って売り場の通路を抜け、階段で戻る。
+  for (const [i, r] of ramps.filter((r) => r.belt).entries()) {
+    const { top, z, sign } = r
+    const end = top + sign * rampSpan(r)
+    const aisle = z < 0 ? -10.3 : 4
+    const lane = z === 19 ? z - 3 : z + 3
+    const stair = sign > 0 ? eastStair : westStair
+    const hallPath: Point[] =
+      sign > 0
+        ? [
+            [24.9, z],
+            [24.9, z + (z === 19 ? -2 : 2)],
+            [21.32, z + (z === 19 ? -2 : 2)],
+            [21.32, aisle],
+            [3.4, aisle],
+            [3.4, z],
+          ]
+        : [
+            [-22, 19],
+            [-21, 16],
+            [-6, 16],
+            [-6, 19],
+          ]
+    add(
+      [
+        [end, z, 0],
+        [top - sign * 0.6, z],
+        ...hallPath,
+        [stair, z + 0.56],
+        [stair + sign * run, z + 0.56, 0],
+        [stair + sign * (run + 1), z + 0.56, 0],
+        [stair + sign * (run + 1), lane, 0],
+        [end + sign * 1.05, lane, 0],
+        [end + sign * 1.05, z, 0],
+      ],
+      0,
+      1.29,
+    )
+    const p = people[people.length - 1]
+    const ride = board(r, -(3 + i * 6), p)
+    p.direction = (-sign * Math.PI) / 2
+    p.beltRoute = { r, clock: 0, ride, walking: false }
+    carry(p, ride, 0)
+  }
   return people
 }
 
@@ -156,7 +212,32 @@ export function walk(
   p: Passenger,
   dt: number,
   timetable: ReturnType<typeof service>[],
+  time?: number,
+  player?: { x: number; y: number; z: number },
 ) {
+  const route = p.beltRoute
+  if (route) {
+    route.clock = time ?? route.clock + dt
+    if (!p.index) {
+      if (
+        !route.ride &&
+        player &&
+        Math.hypot(p.x - player.x, p.z - player.z, p.y - player.y) < 1.15
+      )
+        return
+      const ride = (route.ride ??= board(route.r, route.clock, p))
+      const { walking, done } = carry(p, ride, route.clock)
+      route.walking = walking
+      p.direction = (-route.r.sign * Math.PI) / 2
+      if (done) {
+        route.ride = undefined
+        p.index = 1
+        p.distance =
+          Math.abs(p.x - route.r.top) - Math.abs(p.route[1][0] - route.r.top)
+      }
+      return
+    }
+  }
   if (p.stop) p.stop.exchange(p, timetable[p.stop.track - 1])
   else if (p.speed && dt) advance(p, dt * p.speed, dt)
 }

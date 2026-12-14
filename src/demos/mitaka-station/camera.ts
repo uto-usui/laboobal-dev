@@ -3,7 +3,7 @@ import { clamp, damp } from '../../shared/math'
 import {
   along,
   blocks,
-  elevation,
+  rampHeight,
   enclosed,
   westEnclosure,
   hall,
@@ -13,7 +13,7 @@ import {
   openingLength,
   inside,
   ramps,
-  run,
+  rampSpan,
 } from './layout'
 import type { Walker } from './movement'
 
@@ -30,7 +30,8 @@ function obstructed(x: number, y: number, z: number) {
   if ((x > 38.4 || x < -35.9) && y > 4.0) return true
   for (const r of ramps) {
     const s = along(r, x)
-    if (s < 0 || s > run || Math.abs(z - r.z) > r.width / 2 + 0.06) continue
+    if (s < 0 || s > rampSpan(r) || Math.abs(z - r.z) > r.width / 2 + 0.06)
+      continue
     if (enclosed(r)) {
       const { length, thickness, lintel, beamAt, beamDepth } = westEnclosure
       if (
@@ -51,11 +52,11 @@ function obstructed(x: number, y: number, z: number) {
     const rail = Math.abs(z - r.z) > r.width / 2 - 0.12
     if (
       rail &&
-      (y < elevation(s) + 1.12 ||
+      (y < rampHeight(r, s) + 1.12 ||
         (!r.belt && y > height - 0.51 && y < height + 1.21))
     )
       return true
-    return y < elevation(s) + 0.2
+    return y < rampHeight(r, s) + 0.2
   }
   return (
     x > hall.west &&
@@ -88,7 +89,7 @@ export function follow(camera: PerspectiveCamera) {
     // 手すりの上を通るときはカメラを少し持ち上げる。横を向く操作は制限しない。
     if (p.ramp) {
       const s = along(p.ramp, p.x)
-      const mid = clamp(Math.min(s, run - s) / 1.6, 0, 1)
+      const mid = clamp(Math.min(s, rampSpan(p.ramp) - s) / 1.6, 0, 1)
       const rise = Math.atan(dx * p.ramp.sign * 0.5)
       const towards = clamp(
         Math.abs(p.z - p.ramp.z) + Math.abs(dz) * 2.8 - p.ramp.width / 2 + 0.7,

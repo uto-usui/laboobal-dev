@@ -1,3 +1,4 @@
+import { beltPath, caseWidth } from './belt'
 import { mealTable, storeBlocks } from './store-layout'
 
 // 東が +x、南が +z。1階のホームを高さ0とする。単位は m。
@@ -18,9 +19,10 @@ export const localBoards = {
   width: 2.42,
 }
 export const radius = 0.32
-export const beltSpeed = 0.55
-// 左右の足が元の順番に戻る2段で一周。ベルトの形だけは1段で繰り返す。
-export const beltShift = (time: number) => (time * beltSpeed) % ((2 * run) / 36)
+export const escalator = beltPath(height)
+export const rampSpan = (r: Ramp) => (r.belt ? escalator.span : run)
+export const rampHeight = (r: Ramp, x: number) =>
+  r.belt ? escalator.floor(escalator.distance(x)).y : elevation(x)
 
 export interface Ramp {
   top: number
@@ -29,17 +31,16 @@ export interface Ramp {
   width: number
   // ホームから上がる向きが -1。階段は 0。
   belt: number
-  shift?: number
 }
 export const ramps: Ramp[] = []
 for (const z of islands) {
   ramps.push(
     { top: westStair, sign: -1, z, width: 4, belt: 0 },
     { top: eastStair, sign: 1, z, width: 4, belt: 0 },
-    { top: hall.east, sign: 1, z, width: 2, belt: -1 },
+    { top: hall.east, sign: 1, z, width: caseWidth, belt: -1 },
   )
 }
-ramps.push({ top: -23, sign: -1, z: 19, width: 2, belt: -1 })
+ramps.push({ top: -23, sign: -1, z: 19, width: caseWidth, belt: -1 })
 
 // 1・2番線西階段の囲いは最後の約3段を残す想定。描画とカメラで共有する。
 export const westEnclosure = {
@@ -53,7 +54,7 @@ export const enclosed = (r: Ramp) => r.top === westStair && r.z === 19
 
 // 3・4番線の東階段は途中から売り場の下にもぐる。歩く距離は他の階段と同じ。
 export const openingLength = (r: Ramp) =>
-  r.top === eastStair && r.z === 0 ? 6 : run
+  r.top === eastStair && r.z === 0 ? 6 : rampSpan(r)
 export const along = (r: Ramp, x: number) => (x - r.top) * r.sign
 export const elevation = (s: number) => height * (1 - s / run)
 export const nearestIsland = (z: number) => islands[Math.round(z / 19) + 1]
@@ -121,7 +122,7 @@ block('amenity', -26.12, -11.04, 3.49, 1.42)
 // 東の上り口の先で、柱を背にした2台。間の隙間には背板があり通り抜けられない。
 export const eastPost: Block = {
   kind: 'support',
-  x: 40,
+  x: hall.east + escalator.span + 2.1,
   z: 19,
   w: 0.48,
   d: 0.58,
