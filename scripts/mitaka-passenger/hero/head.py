@@ -9,6 +9,9 @@ from complexion import LANDMARKS, bilinear, face_material, portrait_pixels
 from mesh import ease, material
 from parts.hair import Groom, LOCK, WISP, FINE, direction, strands
 from portrait import skin
+from mathutils.bvhtree import BVHTree
+from complexion import project_uv
+from hero.fit import solve
 
 # 顔の目印ごとの画素座標。画面左が本人の右側。
 FRONT = {
@@ -77,10 +80,35 @@ def photograph(x, y):
         lateral * np.clip((1.576 - y) / 0.025, 0, 1) * np.clip((y - 1.476) / 0.03, 0, 1)
     )
     front += (cheek * 0.62 + profile * 0.38 - front) * blend[..., None] * 0.77
+    # 目の下に写真の陰と眼窩の陰が二重に乗らないようにする。
+    clean *= 1 - 0.62 * np.exp(
+        -(((a - 0.031) / 0.02) ** 2) - ((y - 1.574) / 0.008) ** 2
+    )
     return front, clean
 
 
+def reproject(mesh):
+    # 共通の肌の毛穴・唇・目の周囲のマスクは元の UV 上にある。
+    # フィット後の顔を同じ目印に戻し、写真と法線の位置をそろえる。
+    xyz = np.array([v.co[:] for v in mesh.vertices])
+    x, z, y = xyz.T
+    mouth = np.exp(-((x / 0.037) ** 2 + ((y - 1.516) / 0.024) ** 2))
+    height = np.interp(
+        y,
+        [0, 1.405, 1.468, 1.5165, 1.537, 1.547, 1.585, 1.602, 1.64, 1.72],
+        [0, 1.405, 1.457, 1.51, 1.534, 1.546, 1.584, 1.598, 1.637, 1.72],
+    )
+    height -= 0.0035 * mouth * np.minimum((x / 0.025) ** 2, 1)
+    coords = [project_uv(u, h, -v) for u, h, v in zip(x * (1 - 0.1 * mouth), height, z)]
+    uv = mesh.uv_layers.active.data
+    for loop in mesh.loops:
+        u, v = coords[loop.vertex_index]
+        uv[loop.index].uv = (u + 1 if u < 0.5 and uv[loop.index].uv.x > 0.95 else u, v)
+
+
 def profile(arm):
+    fit = solve()
+    hull = None
     # 目、角膜、眉も肌と同じ変位を使う。目の高さを基準に、顎と頬の硬い稜線を丸める。
     for obj in arm.children:
         if obj.type != "MESH":
@@ -137,8 +165,19 @@ def profile(arm):
             * fade((895 - y) / 56)
         )
         xyz += np.column_stack((dx, -dz, dy)) * 0.001
+        head = xyz[:, 2] > 1.40
+        p = xyz[head][:, [0, 2, 1]] * [1000, 1000, -1000]
+        xyz[head] = fit(p)[:, [0, 2, 1]] * [0.001, -0.001, 0.001]
         mesh.vertices.foreach_set("co", xyz.ravel())
+        if obj.name in ("Skin", "Lid"):
+            reproject(mesh)
+        if obj.name == "Skin":
+            hull = BVHTree.FromPolygons(
+                [(v.co.x, v.co.z, -v.co.y) for v in mesh.vertices],
+                [tuple(f.vertices) for f in mesh.polygons],
+            )
         mesh.update()
+    return hull
 
 
 def build(points, faces, weights, arm):
@@ -158,9 +197,8 @@ def build(points, faces, weights, arm):
         0.002, 1.55, 0.011, 0.012
     )
     z -= 0.0025 * spot(0.018, 1.478, 0.03, 0.018)
-    hull = skin(
-        points, faces, weights, arm, complexion=lambda: face_material(photograph)
-    )
+    skin(points, faces, weights, arm, complexion=lambda: face_material(photograph))
+    hull = profile(arm)
     # こめかみと襟足は短く、つむじから前へ立ち上げて本人の左へ流す。
     groom = Groom(hull, "fade")
     groom.undercoat()
@@ -236,4 +274,3 @@ def build(points, faces, weights, arm):
         groom.ribbon(path, rng.uniform(0.0015, 0.004), FINE, 0.48, 0.89)
     mat = material("HairCards", (1, 1, 1), 0.55, hair=strands("fade"))
     groom.cards.build("HairCards", mat, arm)
-    profile(arm)
