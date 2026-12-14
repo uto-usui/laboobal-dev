@@ -7,6 +7,8 @@ import type { Sign } from './signs'
 export function platforms(box: Box, sign: Sign) {
   skyline(box)
   const steel = surface(0x435462, 'metal')
+  // 軌道の鋼材と区別し、側壁を受ける柱、斜めの覆いは塗装面とする。
+  const casing = surface(0xd0c9b9, 'panel')
   const rim = surface(0xb2b6ae, 'metal')
   const concrete = surface(0x9a9997, 'paving')
   box(0, -1.2, 0, 684, 0.2, 200, 0x534c49)
@@ -84,7 +86,7 @@ export function platforms(box: Box, sign: Sign) {
         box(x, 5.52, z + 3.45 * k, s > 0 ? 12.5 : 8, 0.18, 4.1, steel)
       }
       if (s > 0 || z === 19) {
-        box(x, 7.77, z, s > 0 ? 13.4 : 8.7, 0.28, 4.5, steel, -s * 0.415)
+        box(x, 7.77, z, s > 0 ? 13.4 : 8.7, 0.28, 4.5, casing, -s * 0.415)
         for (const k of [-1, 1]) {
           box(
             x,
@@ -93,7 +95,7 @@ export function platforms(box: Box, sign: Sign) {
             s > 0 ? 13.4 : 8.7,
             2.72,
             0.12,
-            steel,
+            casing,
             -s * 0.415,
           )
         }
@@ -111,7 +113,8 @@ export function platforms(box: Box, sign: Sign) {
   }
   for (let x = -144; x <= 144; x += 24) {
     box(x, 5.4, 0, 0.25, 0.32, 58, steel)
-    for (const s of [-1, 1]) box(x, 2.13, s * 28, 0.27, 6.64, 0.27, steel)
+    for (const s of [-1, 1])
+      box(x, 2.13, s * 28, 0.27, 6.64, 0.27, surface(0x857c6a, 'enamel'))
   }
   // 屋根の向こうに見える建物を手前と奥の二列に分ける。
   for (const s of [-1, 1]) {

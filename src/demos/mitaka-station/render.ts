@@ -312,7 +312,13 @@ export function architecture() {
           // 線路向かいの壁が拾う空とホームの反射。管の上側と取付面で明るさを変える。
           float wall=soffit*smoothstep(27.75,28.18,abs(p.z))*(1.-smoothstep(29.,30.,abs(p.z)));
           float reveal=.28+.72*soft(lane(p.x+42.,4.9)-2.45,1.46);
-          pool+=(tint*vec3(.47,.58,.72)+vec3(.022,.028,.04))*wall*reveal*(.62+.43*n.y-.18*n.x);
+          // 向かいの壁に届く反射光。床の影や空の青をそのまま塗装やコンクリートに載せない。
+          if(coating.z>=5.){
+            float light=.285+.29*reveal+.13*max(0.,n.y);
+            pool+=wall*tint*vec3(.585,.59,.592)*light;
+          }else{
+            pool+=(tint*vec3(.47,.58,.72)+vec3(.022,.028,.04))*wall*reveal*(.62+.43*n.y-.18*n.x);
+          }
           // 屋根の奥は列車の影のまま、梁の下面だけが隣のホームの照り返しを受ける。
           float overhead=soffit*smoothstep(4.15,4.46,p.y)*smoothstep(5.18,5.62,lane(p.z,19.));
           if(overhead>0.){
@@ -324,7 +330,7 @@ export function architecture() {
             if(p.y>5.07&&n.y<-.89)reflected*=.9-.25*rib;
             pool+=overhead*reflected*(vec3(.23,.214,.186)*tint+vec3(.013,.014,.017));
           }
-          if(wall>0.){
+          if(wall>0. && coating.z==5.){
             // コンクリートの打ち継ぎ、型枠の跡と漏水の筋。配管には壁の模様を載せない。
             float joint=lane(p.x+42.,4.9);
             float damp=texture2D(surfaceMap,p.xy*vec2(.094,.013)).a;
@@ -332,7 +338,13 @@ export function architecture() {
             float rust=soft(joint-.27,.126)*smoothstep(.52,.83,wear.a);
             float stain=soft(p.y-1.5,1.37)*(.31*drip+.23*rust);
             pool*=.84+.25*wear.a+.32*(dust.a-.5);
-            if(abs(p.z)>28.49){
+            if(abs(n.z)>.96){
+              float shadow=0.;
+              for(int j=0;j<7;j++){
+                float level=j<4 ? 1.49+float(j)*.151 : 3.26+float(j-4)*.195;
+                shadow+=soft(p.y-level,.082);
+              }
+              pool*=1.-min(.34,.27*shadow+.32*soft(joint,.342));
               vec2 form=vec2(lane(p.x+42.,1.225),lane(p.y,.874));
               float hole=1.-smoothstep(.027,.038,length(form));
               float seam=soft(form.y,.015)+soft(form.x,.012);
@@ -403,6 +415,16 @@ export function architecture() {
           vec2 grainUV=vec2(plane.x*3.2+.012*sin(plane.y*2.8),plane.y*.15);
           float fiber=texture2D(surfaceMap,grainUV).b;
           color*=1.+.48*(fiber-.5)+.06*(wear.g-.5);
+        }
+        if(coating.z==5.){
+          float mottling=texture2D(surfaceMap,plane*vec2(.21,.071)).g;
+          color*=vec3(1.02,1.,.975)*(.91+.17*mottling+.39*(dust.g-.5)+.38*(micro.r-.5)*fade);
+        }else if(coating.z==6.){
+          color+=tint*vec3(.104,.096,.072)*(.56+.44*max(n.y,0.));
+        }else if(coating.z==7.){
+          color*=vec3(.75,.72,.68);
+        }else if(coating.z==8.){
+          color+=vec3(.065,.058,.046)*smoothstep(.44,.95,reflect(-view,n).y);
         }
         if(metal>.75){
           vec3 R=reflect(-view,normalize(mix(n,N,.32)));

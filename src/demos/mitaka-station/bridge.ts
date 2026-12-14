@@ -1,6 +1,6 @@
 import { CatmullRomCurve3, Vector3 } from 'three'
 import type { Box } from './boxes'
-import { surface } from './finishes'
+import { surface, type Coating } from './finishes'
 import { islands } from './layout'
 
 const start = -43,
@@ -25,16 +25,27 @@ export const shadeGLSL = /* glsl */ `
 `
 
 function bridgeSide(box: Box, s: number) {
+  const drain = surface(0xaaa99f, 'zinc')
+  const bracket = surface(0x746554, 'enamel')
+  const jacket = surface(0x34312c, 'jacket')
   const mid = (start + end) / 2,
     length = end - start
   const at = s * 29.23
-  box(mid, 2.03, at, length, 6.39, 0.53, concrete)
-  box(mid, 0.28, at - s * 0.36, length, 1.86, 0.32, 0x565451)
-  box(mid, 1.35, at - s * 0.4, length, 0.17, 0.46, beam)
+  box(mid, 2.03, at, length, 6.39, 0.53, surface(0xa4a29a, 'concrete'))
+  box(
+    mid,
+    0.28,
+    at - s * 0.36,
+    length,
+    1.86,
+    0.32,
+    surface(0x74726d, 'concrete'),
+  )
+  box(mid, 1.35, at - s * 0.4, length, 0.17, 0.46, bracket)
   for (let x = start + 1; x < end; x += 4.9) {
-    box(x, 2.07, at - s * 0.52, 0.62, 6.52, 0.63, 0x44413c)
-    box(x, 4.17, at - s * 0.67, 0.94, 1.45, 0.71, 0x4e4d47)
-    box(x + 0.57, 1.91, at - s * 0.88, 0.106, 5.44, 0.106, duct, 0, 0, 'post')
+    box(x, 2.07, at - s * 0.52, 0.62, 6.52, 0.63, surface(0x817e74, 'concrete'))
+    box(x, 4.17, at - s * 0.67, 0.94, 1.45, 0.71, surface(0x89877e, 'concrete'))
+    box(x + 0.57, 1.91, at - s * 0.88, 0.106, 5.44, 0.106, drain, 0, 0, 'post')
     for (let i = 0; i < 5; i++)
       box(
         x + 0.57,
@@ -43,7 +54,7 @@ function bridgeSide(box: Box, s: number) {
         0.17,
         0.059,
         0.17,
-        rubber,
+        jacket,
         0,
         0,
         'post',
@@ -58,7 +69,7 @@ function bridgeSide(box: Box, s: number) {
       length,
       0.11,
       0.11,
-      [rubber, beam, duct][i % 3],
+      [jacket, bracket, drain][i % 3],
       0,
       0,
       'pipe',
@@ -76,9 +87,25 @@ function bridgeSide(box: Box, s: number) {
     [31.25, 0.67, 1.01],
   ]) {
     const y = 2.656 + 0.187 * Math.cos(x)
-    box(x, y, face, w, h, 0.293, 0x6c6c67)
-    box(x, y, face - s * 0.16, w - 0.06, h - 0.085, 0.053, 0x939487)
-    box(x, y + h * 0.5, face - s * 0.035, w + 0.115, 0.057, 0.445, 0xb3ac9f)
+    box(x, y, face, w, h, 0.293, surface(0x797366, 'enamel'))
+    box(
+      x,
+      y,
+      face - s * 0.16,
+      w - 0.06,
+      h - 0.085,
+      0.053,
+      surface(0xb5b09b, 'enamel'),
+    )
+    box(
+      x,
+      y + h * 0.5,
+      face - s * 0.035,
+      w + 0.115,
+      0.057,
+      0.445,
+      surface(0xaaa394, 'zinc'),
+    )
     for (let j = 0; j < 5; j++)
       box(
         x,
@@ -97,7 +124,7 @@ function bridgeSide(box: Box, s: number) {
         0.044,
         0.137,
         0.046,
-        rubber,
+        jacket,
       )
       const pipeX = x + side * w * 0.248
       const top = y - h * 0.5
@@ -109,12 +136,12 @@ function bridgeSide(box: Box, s: number) {
         0.081,
         top - bottom + 0.048,
         0.081,
-        duct,
+        drain,
         0,
         0,
         'post',
       )
-      box(pipeX, top - 0.066, face, 0.102, 0.132, 0.102, rubber, 0, 0, 'post')
+      box(pipeX, top - 0.066, face, 0.102, 0.132, 0.102, jacket, 0, 0, 'post')
       box(
         pipeX,
         bottom,
@@ -122,14 +149,14 @@ function bridgeSide(box: Box, s: number) {
         0.086,
         0.086,
         0.84,
-        duct,
+        drain,
         0,
         0,
         'pipe',
       )
       for (const level of [bottom + 0.19, 1.45]) {
-        box(pipeX, level, face, 0.121, 0.055, 0.121, beam)
-        box(pipeX, level, face + s * 0.396, 0.068, 0.045, 0.775, beam)
+        box(pipeX, level, face, 0.121, 0.055, 0.121, bracket)
+        box(pipeX, level, face + s * 0.396, 0.068, 0.045, 0.775, bracket)
       }
     }
     if (w > 1) {
@@ -142,18 +169,48 @@ function bridgeSide(box: Box, s: number) {
           [x - 2.13, 3.33, face + s * 0.14],
         ],
         0.061,
-        rubber,
+        jacket,
       )
       const a = x + w * 0.5 + 0.37
-      box(a, 2.51, face, 0.161, 5.13, 0.161, 0x81877c, 0, 0, 'post')
+      box(
+        a,
+        2.51,
+        face,
+        0.161,
+        5.13,
+        0.161,
+        surface(0x928d7b, 'zinc'),
+        0,
+        0,
+        'post',
+      )
       for (const level of [0.23, 1.43, 2.25, 3.85, 4.52])
-        box(a, level, face, 0.206, 0.069, 0.206, 0x393735, 0, 0, 'post')
+        box(
+          a,
+          level,
+          face,
+          0.206,
+          0.069,
+          0.206,
+          surface(0x494036, 'enamel'),
+          0,
+          0,
+          'post',
+        )
     }
   }
   for (const x of [-34.8, -12.43, 12.84, 24.33]) {
     const width = 2.8 + Math.sin(x)
     for (const k of [-1, 1]) {
-      box(x + k * width * 0.5, 2.15, face + s * 0.183, 0.121, 0.67, 0.153, beam)
+      box(
+        x + k * width * 0.5,
+        2.15,
+        face + s * 0.183,
+        0.121,
+        0.67,
+        0.153,
+        bracket,
+      )
       box(
         x + k * width * 0.5,
         2.37,
@@ -161,7 +218,7 @@ function bridgeSide(box: Box, s: number) {
         0.086,
         0.119,
         0.612,
-        duct,
+        drain,
       )
     }
     for (let i = 0; i < 3; i++) {
@@ -175,13 +232,13 @@ function bridgeSide(box: Box, s: number) {
           [x + width * 0.5, h, face + 0.13 * s],
         ],
         0.047 - i * 0.009,
-        rubber,
+        jacket,
       )
     }
   }
   for (const k of [-1, 1]) {
     const x = k > 0 ? end : start
-    box(x + k * 5.4, 1.11, at, 11, 4.32, 0.38, 0x6e6c66)
+    box(x + k * 5.4, 1.11, at, 11, 4.32, 0.38, surface(0x968e81, 'concrete'))
     for (let i = 0; i < 4; i++)
       box(
         x + k * (i * 3 + 0.48),
@@ -190,13 +247,13 @@ function bridgeSide(box: Box, s: number) {
         0.42,
         5.02,
         0.58,
-        0x585754,
+        surface(0x8e8475, 'concrete'),
       )
   }
 }
 
 // ケーブルの曲線を短い円柱でつなぎ、他の配管と同じ描画にまとめる。
-function cable(box: Box, points: number[][], diameter: number, color: number) {
+function cable(box: Box, points: number[][], diameter: number, color: Coating) {
   const path = new CatmullRomCurve3(
     points.map(([x, y, z]) => new Vector3(x, y, z)),
   )

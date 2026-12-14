@@ -205,8 +205,16 @@ export function structure(box: Box) {
       const front = r.z + side * (r.width / 2 + 0.023)
       for (const d of [1.94, 4.42, 6.9]) {
         const x = r.top + r.sign * d
-        box(x, 1.09, front, 2.42, 2.035, 0.04, 0x475157)
-        box(x, 1.09, front + side * 0.027, 2.36, 1.97, 0.03, 0x738287)
+        box(x, 1.09, front, 2.42, 2.035, 0.04, surface(0x625f57, 'enamel'))
+        box(
+          x,
+          1.09,
+          front + side * 0.027,
+          2.36,
+          1.97,
+          0.03,
+          surface(0xafa995, 'enamel'),
+        )
         box(x + 0.91, 1.05, front + side * 0.058, 0.051, 0.182, 0.034, silver)
         for (let j = 0; j < 6; j++)
           box(
@@ -216,7 +224,7 @@ export function structure(box: Box) {
             1.69,
             0.013,
             0.02,
-            0x344043,
+            surface(0x373430, 'jacket'),
           )
       }
     }
