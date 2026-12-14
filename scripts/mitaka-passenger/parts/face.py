@@ -33,9 +33,9 @@ PROFILES = {
     "oval": Portrait(
         sex="f",
         age="adult",
-        jaw=-12,
-        chin=13,
-        cheek=5.4,
+        jaw=-9.5,
+        chin=9,
+        cheek=3.4,
         nose=-3.5,
         corner=1.8,
         spacing=1,
@@ -50,8 +50,8 @@ PROFILES = {
         sex="f",
         age="adult",
         jaw=-8.3,
-        chin=15,
-        cheek=7.4,
+        chin=11,
+        cheek=5.6,
         nose=-5.5,
         corner=1.9,
         spacing=-0.7,
@@ -175,12 +175,12 @@ def shape(x, y, z, p):
     )
     dz = p.cheek * patch(46, 1533, 22, 25) - 0.36 * p.cheek * patch(44, 1559, 20, 13)
     dz += p.nose * (patch(0, 1546, 14, 13) + 0.58 * patch(0, 1567, 10, 19))
-    dz += (1.4 if female else -0.4) * patch(5, 1509, 18, 8) - 0.38 * p.chin * patch(
+    dz += (-0.7 if female else -0.4) * patch(5, 1509, 18, 8) - 0.21 * p.chin * patch(
         4, 1479, 25, 15
     )
     if female:
         # 頬骨から口角までをふっくらさせ、顎先と口の間を短くする。
-        dz += 2.6 * patch(35, 1548, 20, 18) + 1.5 * patch(48, 1522, 17, 18)
+        dz += 1.7 * patch(35, 1548, 20, 18) + 0.7 * patch(48, 1522, 17, 18)
         center, upper, bottom = lip_edges(a)
         dz += 1.15 * patch(6, upper - 2.1, 13, 2.9) + 1.4 * patch(
             3, bottom + 2.6, 15, 3.7
@@ -189,7 +189,7 @@ def shape(x, y, z, p):
         dz -= 0.95 * patch(26, 1480, 16, 16) + 1.6 * patch(46, 1558, 19, 15)
         dz += 1.3 * patch(5, 1497, 20, 6)
         dy += front * (1.5 * patch(5, 1546, 15, 11) - 0.9 * patch(4, 1505, 14, 6))
-    dz += (-4.8 if female else 1.2) * patch(32, 1599, 29, 10)
+    dz += (-3.2 if female else 0.8) * patch(32, 1599, 29, 10)
     dz += (1.9 if female else -0.6) * patch(7, 1625, 44, 23)
 
     # 目の中央は基準の開き 6.08 mm から広げる。眉弓の変形でも少し動く。

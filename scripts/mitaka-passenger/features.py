@@ -3,6 +3,7 @@
 from math import exp, pi, sin
 
 import numpy as np
+from anatomy import socket
 from complexion import project_uv
 from mathutils import Vector
 from mesh import Surface, ease, material, xyz
@@ -31,6 +32,7 @@ def gaze(hull, arm, complexion):
             z += 0.00083 * exp(
                 -(((a + 0.0005) / 0.0059) ** 2) - ((dy - 0.00085) / 0.0059) ** 2
             )
+            z += socket(0.0315 + a, 1.5835 + dy)
             return np.array([side * (0.0315 + a), 1.5835 + dy, z])
 
         for i in range(87):
