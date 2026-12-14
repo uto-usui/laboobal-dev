@@ -1,10 +1,12 @@
 """額の片側から斜めに流し、耳上と襟足まで毛を残した短髪。"""
 
 from math import cos, pi, sin, tau
+
 import numpy as np
 from mathutils import Vector
+
 from mesh import ease, material
-from parts.hair import Groom, LOCK, WISP, FINE, direction, strands
+from parts.hair import FINE, LOCK, WISP, Groom, direction, strands
 
 
 def outline(a):

@@ -4,12 +4,12 @@ from pathlib import Path
 
 import bpy
 import numpy as np
-from complexion import LANDMARKS, bilinear, face_material, portrait_pixels
+from mathutils.bvhtree import BVHTree
+
+from complexion import LANDMARKS, bilinear, face_material, portrait_pixels, project_uv
+from hero.fit import solve
 from hero.hair import grow, outline
 from portrait import skin
-from mathutils.bvhtree import BVHTree
-from complexion import project_uv
-from hero.fit import solve
 
 # 顔の目印ごとの画素座標。画面左が本人の右側。
 FRONT = {
@@ -96,7 +96,7 @@ def reproject(mesh):
         [0, 1.405, 1.468, 1.5165, 1.537, 1.547, 1.585, 1.602, 1.64, 1.72],
         [0, 1.405, 1.457, 1.51, 1.534, 1.546, 1.584, 1.598, 1.637, 1.72],
     )
-    height -= 0.0035 * mouth * np.minimum((x / 0.025) ** 2, 1)
+    height -= 0.0054 * mouth * np.minimum((x / 0.025) ** 2, 1)
     coords = [project_uv(u, h, -v) for u, h, v in zip(x * (1 - 0.1 * mouth), height, z)]
     uv = mesh.uv_layers.active.data
     for loop in mesh.loops:
@@ -121,7 +121,7 @@ def profile(arm):
             t = t.clip(0, 1)
             return t * t * (3 - 2 * t)
 
-        def patch(h, v, w, t):
+        def patch(h, v, w, t, a=a, y=y):
             return np.exp(-(((a - h) / w) ** 2) - ((y - v) / t) ** 2)
 
         front = fade((z - 49) / 53)
