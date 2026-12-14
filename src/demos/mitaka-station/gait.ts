@@ -24,6 +24,8 @@ export interface Build {
   shoulder: number
   neck: number
   paceScale?: number
+  rhythmRate?: number
+  variation?: number
   lead?: number
 }
 
@@ -234,7 +236,7 @@ export function stride(
     pose.run,
   )
   // 二つの長い周期を重ねる。足が着く度に乱数で歩幅を選ぶと接地直前に靴が跳ぶ。
-  pose.distance += distance / scale
+  pose.distance += (distance / scale) * (body.rhythmRate ?? 1)
   pose.rhythm =
     0.62 * Math.sin(pose.distance * 1.63) +
     0.38 * Math.sin(pose.distance * 0.81 + 0.6)
@@ -244,7 +246,7 @@ export function stride(
     scale *
     (1 - 0.46 * pose.pivot) *
     (body.paceScale ?? 1) *
-    (1 + 0.018 * pose.rhythm)
+    (1 + (body.variation ?? 0.018) * pose.rhythm)
   pose.stepLength = step / scale
   const contact = lerp(
     clamp(0.6 - (pace - 1.1) * 0.07, 0.55, 0.62),

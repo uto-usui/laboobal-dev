@@ -272,8 +272,14 @@ export async function loadPassengerRig() {
       scale,
       // 同じ速さでも一歩の長さと、立ち止まったときの足の前後を変える。
       paceScale: dress
-        ? 1 + 0.055 * Math.sin(seed * 41) - (dress.grip ? 0.025 : 0)
+        ? 1 +
+          0.044 * Math.sin(seed * 41) +
+          0.016 * Math.cos(seed * 91) -
+          (dress.grip ? 0.025 : 0)
         : 1,
+      // 進路に沿う速さを変えず、一歩が伸びる時期とその幅を乗客ごとにずらす。
+      rhythmRate: dress ? 1 + 0.26 * Math.cos(seed * 57) : 1,
+      variation: dress ? 0.024 + 0.011 * Math.sin(seed * 53) : 0.018,
       lead: dress ? 0.063 * Math.sin(17 * seed) : 0,
       shoulder: 0.169,
       neck: 0,
@@ -388,6 +394,7 @@ export async function loadPassengerRig() {
       rotation: b.quaternion.clone(),
       position: b.position.clone(),
     }))
+    const response = dress ? 1 + 0.16 * Math.cos(seed * 37) : 1
     const recovery = new Spring()
     const acceleration = new Spring()
     const bank = new Spring()
@@ -427,23 +434,23 @@ export async function loadPassengerRig() {
       const target = state.stairs ? 0 : state.run
       const sprint = snap
         ? runBlend.reset(target)
-        : runBlend.follow(target, 24, dt)
+        : runBlend.follow(target, 24 * response, dt)
       const weight = snap
         ? walkBlend.reset(state.amount)
-        : walkBlend.follow(state.amount, 32, dt)
+        : walkBlend.follow(state.amount, 32 * response, dt)
       // 曲がり始めは視線、次に体幹が追う。加減速では支持脚の上で体を前後に預ける。
       const tilt = snap
         ? acceleration.reset()
         : acceleration.follow(
             clamp((state.speed - previousSpeed) / dt, -10, 12),
-            14,
+            14 * response,
             dt,
           )
       const roll = snap
         ? bank.reset()
         : bank.follow(
             clamp(-state.speed * angularSpeed * 0.041, -0.235, 0.235),
-            14,
+            14 * response,
             dt,
           )
       const turn = snap

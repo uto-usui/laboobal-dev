@@ -486,13 +486,17 @@ test('mitaka-station で同じ速さの人が異なる歩幅でも、支持脚�
       shoulder: 0.169,
       neck: 0,
       paceScale,
+      rhythmRate: paceScale < 1 ? 0.8 : 1.2,
+      variation: paceScale < 1 ? 0.015 : 0.03,
     }
     const anchors = new Map<number, number>()
+    const steps: number[] = []
     let contacts = 0,
       drift = 0
     for (let i = 0; i < 600; i++) {
       const z = (i * 1.33) / 60
       stride(pose, body, 0, 0, z, 0, 1 / 60, undefined, undefined, 1.33)
+      steps.push(pose.stepLength)
       for (const f of pose.legs) {
         if (!f.planted) {
           anchors.delete(f.side)
@@ -506,6 +510,9 @@ test('mitaka-station で同じ速さの人が異なる歩幅でも、支持脚�
       }
     }
     expect(drift).toBeLessThan(0.001)
+    const spread = Math.max(...steps) - Math.min(...steps)
+    expect(spread).toBeGreaterThan(0.01)
+    expect(spread).toBeLessThan(0.05)
     counts.push(contacts)
   }
   expect(counts[0]).toBeGreaterThan(counts[1])
