@@ -101,8 +101,9 @@ export function westLight(
     float incidence=max(0.,dot(N,normalize(vec3(-1.,.17,.14))));
     // 床の反射は直射より彩度を下げる。肌は光が回り込むので、白い服より照り返しを弱くする。
     #ifdef PASSENGER_SKIN
-      floorLight*=.28;
-      direct*=.46;
+      // 西日が正面に近くても、下向きのまぶたと上向きの頬で明るさに差を残す。
+      floorLight*=.20;
+      direct*=.30+.14*clamp(N.y,-1.,1.);
     #endif
     vec3 amber=vec3(1.,.79,.61);
     outgoingLight*=.735+vec3(.36,.34,.31)*floorLight+amber*direct*.085;

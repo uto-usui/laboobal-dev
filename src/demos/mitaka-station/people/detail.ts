@@ -43,7 +43,11 @@ export function detail(
       triangles.push(a, b, c)
     }
   } else {
-    const cell = [0, 0.005, 0.016, 0.033][level] * (name === 'Skin' ? 0.7 : 1)
+    // 顔の細い面は服と同じ格子でまとめると、目や眉の三角形が全てつぶれる。
+    const facial = name === 'Eye' || name === 'Brow' || name === 'Lid'
+    const cell = facial
+      ? [0, 0.002, 0.0035, 0.006][level]
+      : [0, 0.005, 0.016, 0.033][level] * (name === 'Skin' ? 0.7 : 1)
     const groups = new Map<number, number>()
     const ids = new Uint32Array(position.count)
     for (let i = 0; i < position.count; i++) {

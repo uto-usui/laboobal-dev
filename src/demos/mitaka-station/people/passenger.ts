@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { faceMaterial } from './face-material'
 import { passengerDecoder } from './decoder'
 import { clone } from 'three/addons/utils/SkeletonUtils.js'
 import { clamp, damp } from '../../../shared/math'
@@ -168,16 +169,6 @@ function passSupport(
   swing.target.z -= side * offset * Math.sin(a)
 }
 
-// 側光が額をかすめるとき、拡散反射だけを明暗の境でなだらかにつなぐ。
-// 鏡面反射や服の照明は変えない。
-const skinLight = T.ShaderChunk.lights_physical_pars_fragment.replace(
-  'reflectedLight.directDiffuse += irradiance * diffuseBRDF',
-  `float incidence = dot(geometryNormal, directLight.direction);
-   float falloff = max(0.0, 0.26 - abs(incidence));
-   vec3 softLight = irradiance + directLight.color * falloff * falloff / 1.04;
-   reflectedLight.directDiffuse += softLight * diffuseBRDF`,
-)
-
 interface Dress {
   scale: number
   grip?: Grip
@@ -273,16 +264,7 @@ export async function loadPassengerRig() {
     root.traverse((obj) => {
       if (!(obj instanceof T.SkinnedMesh)) return
       obj.material = obj.material.clone()
-      if (obj.material.name === 'Skin') {
-        const skin = obj.material as T.MeshStandardMaterial
-        skin.defines = { ...skin.defines, PASSENGER_SKIN: 1 }
-        skin.onBeforeCompile = (program) => {
-          program.fragmentShader = program.fragmentShader.replace(
-            '#include <lights_physical_pars_fragment>',
-            skinLight,
-          )
-        }
-      }
+      faceMaterial(obj.material)
       if (obj.morphTargetInfluences && obj.morphTargetDictionary) {
         const values = obj.morphTargetInfluences
         for (const [name, index] of Object.entries(obj.morphTargetDictionary)) {

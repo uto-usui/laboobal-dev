@@ -2,6 +2,8 @@
 
 [passenger.glb](passenger.glb) は骨と服を一緒に動かす試作です。[passenger.json](passenger.json) には元の区間、水平移動の累積距離（m）、接地の目安、旋回時の上体の角度、何も持たないときの手首の位置を入れました。[入力ファイルと SHA-256](../../../../scripts/mitaka-passenger/SHA256SUMS) は書き出し手順と一緒に管理しています。
 
+駅の乗客は白いシャツの人物と同じ骨格とモーションを使います。[部品一覧](../assets/passengers/index.json)には、基準体に加えて使う顔5種類と髪型6種類を収めました。基準体の顔と短髪は `passenger.glb` に含まれます。各部品の素材と加工については、[顔と手](../../../../scripts/mitaka-passenger/parts/face/README.md)、[髪](../../../../scripts/mitaka-passenger/parts/hair/README.md)、[体型](../../../../scripts/mitaka-passenger/parts/shape/README.md)、[上着](../../../../scripts/mitaka-passenger/parts/top/README.md)、[下半身と靴](../../../../scripts/mitaka-passenger/parts/lower/README.md)、[鞄](../../../../scripts/mitaka-passenger/parts/bag/README.md)にまとめています。
+
 ## 素材と変更点
 
 - 体と頭は MakeHuman Community の [MPFB 2.0.18 のコア素材](https://github.com/makehumancommunity/mpfb2/tree/0bf1118c5918b60c6f86c7ad7f05fa3cf1012613/src/mpfb/data) を使いました。[コア素材の許諾](https://static.makehumancommunity.org/mpfb/faq/can_i_sell_models.html) は [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) です。ベースメッシュに体型、顎、頭の形のターゲットを重ね、腕と手を下ろしました。肌の変形に game_engine の重みを使い、服で隠れる面を省きました。

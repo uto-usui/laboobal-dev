@@ -142,6 +142,15 @@ export function actors(
       const last = distant.has(name) ? 3 : middle.has(name) ? 2 : 1
       let depth: ReturnType<typeof depthOf> | undefined
       return (level: number, alpha: number, outside: boolean) => {
+        // 角膜を全身の深度に含めると、虹彩と白目が奥に隠れる。
+        if (name === 'Cornea') {
+          mesh.visible = level === 0 && alpha === 1
+          if (mesh.visible) {
+            mat.envMap = (outside ? outsideMap : insideMap).value
+            mat.envMapIntensity = 1.1
+          }
+          return
+        }
         mesh.visible = level <= last
         if (!mesh.visible) return
         source ??= mesh.geometry
