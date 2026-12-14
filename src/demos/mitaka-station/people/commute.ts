@@ -210,13 +210,14 @@ export function commuter(root: T.Object3D, seed: number, load: Load) {
     for (const [i, arm] of arms.entries()) {
       const { upper, lower, sign, wrist } = arm
       const free = !arm.grip && !arm.strap
-      const swing = state.stride * sign * (free ? 0.16 * energy : 0.021)
+      // 速さによる腕振りは基準体に含まれる。荷物の側だけ振りを抑える。
+      const swing =
+        state.stride * sign * (free ? 0.08 * (energy - 0.5) : -0.055)
       arm.shoulder.rotateZ(
         sign * (arm.strap ? 0.082 : arm.grip ? -0.075 : 0.02 * lean),
       )
       upper.rotateX(swing + 0.054 * lean)
-      if (free)
-        lower.rotateX(-0.1 - 0.23 * energy - 0.085 * Math.cos(clock) * idle)
+      if (free) lower.rotateX(-0.12 * energy - 0.085 * Math.cos(clock) * idle)
       if (arm.grip) {
         upper.rotateZ(sign * 0.027)
         upper.rotateX(-0.092 * state.stride * sign)

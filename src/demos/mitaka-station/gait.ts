@@ -1,5 +1,21 @@
 import { clamp, damp, lerp } from '../../shared/math'
+import walking from './people/passenger.json' with { type: 'json' }
+import running from './people/run.json' with { type: 'json' }
 import { along, height, run, type Ramp } from './layout'
+
+// 収録の一周期は同じ側の着地から次の着地まで。速度差を回転数と歩幅に分ける。
+// 走りではピッチの増加を抑え、歩きより大きく歩幅を伸ばす。
+function cycle(clip: { distance: number[]; fps: number }, cadence: number) {
+  const length = clip.distance[clip.distance.length - 1]
+  const period = (clip.distance.length - 1) / clip.fps
+  return (speed: number) => {
+    const ratio = (speed * period) / length
+    return length * ratio ** (1 - cadence)
+  }
+}
+
+const walkCycle = cycle(walking, 0.66)
+const runCycle = cycle(running, 0.28)
 
 export interface Build {
   scale: number
@@ -110,8 +126,9 @@ function floorFoot(
     cos = Math.cos(yaw)
   const lateral =
     foot.side * lerp(0.102, 0.064 - 0.024 * running, amount) * body.width
+  // 走るときは足を腰の近くで着く。踵を前に出しすぎると腰が着地直前にもう一度沈む。
   const reach =
-    (contact - 2 * a) * step - (0.053 + 0.025 * running) * body.depth
+    (contact - 2 * a) * step - (0.053 + 0.092 * running) * body.depth
   if (reset || (support && !foot.planted) || amount === 0) {
     foot.anchorX = x + cos * lateral + sin * reach
     foot.anchorZ = z - sin * lateral + cos * reach
@@ -125,12 +142,13 @@ function floorFoot(
   const localZ = (dz * cos + dx * sin) / body.depth
   const rise = Math.sin(Math.PI * swing)
   const heel = -0.17 * (1 - running * 0.58)
-  const toe = 0.69 + 0.16 * running
+  const toe = 0.69 + 0.49 * running
+  const push = 0.27 + 0.1 * running
   // 踵で着地し、つま先を残して蹴り出す。回転の中心を靴底に移す。
   const pitch = support
     ? heel * (1 - ease(clamp(a / 0.102, 0, 1))) +
-      toe * ease(clamp((a / contact - 0.73) / 0.27, 0, 1))
-    : lerp(toe, heel, ease(swing)) + 0.24 * rise
+      toe * ease(clamp((a / contact - (1 - push)) / push, 0, 1))
+    : lerp(toe, heel, ease(swing)) + (0.24 - 0.14 * running) * rise
   const pivot = pitch < 0 ? -0.064 : 0.12
   const c = Math.cos(pitch),
     s = Math.sin(pitch)
@@ -199,17 +217,18 @@ export function stride(
   const pace = pose.speed / scale
   pose.amount = ease(clamp((pace - 0.02) / 0.93, 0, 1))
   pose.run = ease(clamp((pace - 1.8) / 1.15, 0, 1))
-  // 日常歩行の平均 1.30 m/s で一歩 65.55 cm。速歩から走行に移ると接地時間を短くする。
+  const length = lerp(
+    clamp(walkCycle(pace), 0.9, 1.54),
+    clamp(runCycle(pace), 1.48, 2.94),
+    pose.run,
+  )
   const step =
-    scale *
-    (1 - 0.46 * pose.pivot) *
-    (body.paceScale ?? 1) *
-    lerp(
-      clamp(0.6555 + (pace - 1.3) * 0.18, 0.45, 0.76),
-      clamp(0.96 + (pace - 2.85) * 0.255, 0.88, 1.46),
-      pose.run,
-    )
-  const contact = lerp(0.57, 0.289, pose.run)
+    0.5 * length * scale * (1 - 0.46 * pose.pivot) * (body.paceScale ?? 1)
+  const contact = lerp(
+    clamp(0.6 - (pace - 1.1) * 0.07, 0.55, 0.62),
+    clamp(0.37 - (pace - 2.3) * 0.035, 0.29, 0.38),
+    pose.run,
+  )
   const stairs = ramp
   const shift = stairs?.shift ?? 0
   const at = stairs ? ((along(stairs, x) + shift) * 36) / run : 0

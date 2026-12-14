@@ -412,10 +412,13 @@ test('mitaka-station の歩行と走行で靴を着いた位置から滑らせ�
       const last = new Map<number, number>()
       let drift = 0,
         ground = 0,
+        cycles = 0,
         contacts = 0
       for (let frame = 0; frame <= fps * 5; frame++) {
         const z = (frame * speed) / fps
+        const previous = pose.phase
         stride(pose, body, 0, 0, z, 0, 1 / fps, undefined, undefined, speed)
+        cycles += (pose.phase - previous + 1) % 1
         for (const f of pose.legs) {
           if (!f.planted) {
             last.delete(f.side)
@@ -444,6 +447,16 @@ test('mitaka-station の歩行と走行で靴を着いた位置から滑らせ�
             contacts++
           } else drift = Math.max(drift, Math.abs(foot - planted))
         }
+      }
+      // 足が止まっていても一歩が長すぎれば滑って見える。実移動5秒分の歩数も調べる。
+      const cadence = (cycles * 2 * 60) / 5
+      if (speed === 1.7) {
+        expect(cadence).toBeGreaterThan(120)
+        expect(cadence).toBeLessThan(140)
+      }
+      if (speed === 4.6) {
+        expect(cadence).toBeGreaterThan(175)
+        expect(cadence).toBeLessThan(200)
       }
       expect(contacts).toBeGreaterThan(6)
       expect(ground).toBeLessThan(0.001)

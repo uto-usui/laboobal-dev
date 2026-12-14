@@ -16,13 +16,13 @@ const up = new T.Vector3(0, 1, 0)
 const rad = Math.PI / 180
 type Foot = ReturnType<typeof gait>['legs'][number]
 
-function clipTime(phase: number) {
-  const d = motion.distance
+function clipTime(clip: { distance: number[]; fps: number }, phase: number) {
+  const d = clip.distance
   const target = d[d.length - 1] * phase
   let i = 1
   while (i < d.length - 1 && d[i] < target) i++
   return (
-    (i - 1 + (target - d[i - 1]) / Math.max(1e-6, d[i] - d[i - 1])) / motion.fps
+    (i - 1 + (target - d[i - 1]) / Math.max(1e-6, d[i] - d[i - 1])) / clip.fps
   )
 }
 
@@ -212,24 +212,25 @@ export async function loadPassengerRig() {
       dispose()
       throw error
     })
-  const forward = T.AnimationClip.findByName(gltf.animations, 'FW')
-  if (!forward) throw new Error('Missing passenger clip FW')
-  // 一周期の長さをそろえ、脚の接地は歩行と共通にして上体と指の回転を差し替える。
-  const channels: Record<string, number[]> = running
-  const tracks = forward.tracks.map((track) => {
-    const values = channels[track.name.split('.')[0]]
-    if (!values) return track
-    const times = Array.from(
-      { length: values.length / 4 },
-      (_, i) => (forward.duration * i) / Math.max(1, values.length / 4 - 1),
-    )
-    return new T.QuaternionKeyframeTrack(
-      track.name,
+  // FR は骨盤と脚も含めて走行収録の時刻で再生する。接地点の補正は合成後に行う。
+  const times = running.height.map((_, i) => i / running.fps)
+  const tracks: T.KeyframeTrack[] = [
+    new T.VectorKeyframeTrack(
+      'pelvis.position',
       times,
-      values.map((q) => q / 10000),
+      running.height.flatMap((y) => [0, y, 0]),
+    ),
+  ]
+  for (const [name, values] of Object.entries(running.rotation)) {
+    tracks.push(
+      new T.QuaternionKeyframeTrack(
+        `${name}.quaternion`,
+        values.length === 4 ? [0] : times,
+        values.map((q) => q / 10000),
+      ),
     )
-  })
-  gltf.animations.push(new T.AnimationClip('FR', forward.duration, tracks))
+  }
+  gltf.animations.push(new T.AnimationClip('FR', -1, tracks))
   const meshes = new Set<T.BufferGeometry>(),
     materials = new Set<T.Material>(),
     textures = new Set<T.Texture>()
@@ -354,6 +355,9 @@ export async function loadPassengerRig() {
       }
     }
     const joints = ['r', 'l'].map((side) => ({
+      // 左右の基準角は、移植前と移植後の肩から肘への方向の差を使う。
+      center: side === 'l' ? 15.5 : 13.5,
+      upper: find(`upperarm_${side}`),
       elbow: find(`lowerarm_${side}`),
       kneeFolds: folds.get(`Knee_${side}`) ?? [],
       elbowFolds: folds.get(`Elbow_${side}`) ?? [],
@@ -362,6 +366,7 @@ export async function loadPassengerRig() {
     const corrected = [
       ...new Set([
         ...deltas.keys(),
+        ...joints.flatMap(({ upper, elbow }) => [upper, elbow]),
         ...(activity?.bones ?? []),
         pelvis,
         chest,
@@ -414,9 +419,9 @@ export async function loadPassengerRig() {
       elapsed += dt
       idle.time =
         (elapsed + seed * idle.getClip().duration) % idle.getClip().duration
-      walk.time = clipTime(state.phase)
+      walk.time = clipTime(motion, state.phase)
       const sprint = state.stairs ? 0 : state.run
-      run.time = state.phase * run.getClip().duration
+      run.time = clipTime(running, state.phase)
       idle.setEffectiveWeight(1 - state.amount)
       walk.setEffectiveWeight(state.amount * (1 - sprint))
       run.setEffectiveWeight(state.amount * sprint)
@@ -430,6 +435,30 @@ export async function loadPassengerRig() {
         beforeIK[i].rotation.copy(bone.quaternion)
         beforeIK[i].position.copy(bone.position)
       })
+      // 収録の肩の平均方向を、腕を下ろした基準体に戻す。反対側の足が
+      // 前に来たところで肘がいちばん曲がり、肩より少し遅れて手が返る。
+      const pace = state.speed / scale
+      const brisk = clamp((pace - 1.1) / 0.6, 0, 1)
+      const fast = clamp((pace - 2.5) / 2.1, 0, 1)
+      const walking = state.amount * (1 - sprint)
+      const runningWeight = state.amount * sprint
+      const swing = Math.cos(state.phase * 2 * Math.PI - 0.22)
+      for (const [i, { upper, elbow, center }] of joints.entries()) {
+        const side = i === 0 ? -1 : 1
+        const reach = side * swing
+        upper.rotateX(
+          walking * (-center + reach * (brisk * 4 - 2 - side)) * rad +
+            runningWeight * (reach * (6 + 7 * fast) - 5 * fast) * rad,
+        )
+        elbow.rotateX(
+          walking * (9 - 4 * brisk + reach * (10 + brisk * 3)) * rad +
+            runningWeight * (9 * reach - 4 * fast) * rad,
+        )
+      }
+      chest.rotateX(
+        (walking * (brisk - 0.5) * 2 + runningWeight * fast * 7) * rad,
+      )
+      neck.rotateX(-runningWeight * fast * 4 * rad)
       for (const [bone, delta] of deltas) bone.quaternion.multiply(delta)
       pelvis.position.x += state.sway
       const follow = turn * state.amount

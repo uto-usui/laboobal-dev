@@ -1,4 +1,4 @@
-"""100STYLE の左足着地から次の左足着地までを、歩行と共通の骨格に移す。"""
+"""100STYLE の直進走から骨盤・胴・四肢の1周期を取り出す。"""
 
 import json
 import sys
@@ -7,41 +7,51 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 from motion import CUTS, Quaternion, rotation, tracks
 
-# 0始まり。左足448、右足474、左足500の順に接地する。
-CUTS["FR"] = (448, 500)
+# 前の区間は進路が変わり、始点と終点で骨盤の向きが約34度違う。
+# ここはほぼ直進で、左右の足首が最下点に来る数コマ前を着地の起点とする。
+CUTS["FR"] = (496, 544)
 folder = Path(sys.argv[sys.argv.index("--") + 1])
 target = Path(__file__).resolve().parents[2] / "src/demos/mitaka-station/people/run.json"
-frames, _ = tracks(folder, "FR")
+frames, distance = tracks(folder, "FR")
 
-# 肩と肘の振幅は収録値をもとにする。速い走りに合わせて前傾と肘の曲げを増やす。
-angles = {
-    "spine_01": (rotation(x=9), 1),
-    "spine_02": (rotation(x=4), 1),
-    "spine_03": (rotation(x=3), 1.3),
-    "neck_01": (rotation(x=-9), 0.8),
-    "head": (rotation(x=-4), 0.7),
+# tracks は各骨の平均を引いた差分を返す。腕を下ろした基準体に
+# ジョギング時の関節の曲げを戻し、速度による補正は再生側で加える。
+bias = {
+    "spine_01": rotation(x=7),
+    "spine_02": rotation(x=4),
+    "spine_03": rotation(x=3),
+    "neck_01": rotation(x=-7),
+    "head": rotation(x=-4),
 }
 for side, sign in [("l", 1), ("r", -1)]:
-    angles[f"clavicle_{side}"] = (rotation(), 1.3)
-    angles[f"upperarm_{side}"] = (rotation(x=7, z=sign * 3), 2.85)
-    angles[f"lowerarm_{side}"] = (rotation(x=-85, y=-sign * 9), 1.6)
-    angles[f"hand_{side}"] = (rotation(x=5), 0.8)
+    bias[f"upperarm_{side}"] = rotation(x=-2, z=sign * 3)
+    bias[f"lowerarm_{side}"] = rotation(x=-73, y=-sign * 9)
+    bias[f"hand_{side}"] = rotation(x=5)
 
-# 中間フレームは実行時に球面補間する。下半身は既存の歩行と接地処理を共有する。
 channels = {}
-for name, (bias, gain) in angles.items():
+for (name, path), track in frames.items():
+    if path != "rotation":
+        continue
     values = []
-    for x, y, z, w in frames[(name, "rotation")][::2]:
+    for x, y, z, w in track[::2]:
         q = Quaternion((w, x, y, z))
-        if q.w < 0:
-            q.negate()
-        pose = Quaternion(q.axis, q.angle * gain) @ bias
-        values.extend(round(value * 10000) for value in (pose.x, pose.y, pose.z, pose.w))
+        if name in bias:
+            q @= bias[name]
+        values.extend(round(value * 10000) for value in (q.x, q.y, q.z, q.w))
     channels[name] = values
-# 走るときは開いた指を内側へ軽く曲げておく。
+
 for side, sign in [("l", 1), ("r", -1)]:
     for finger in ("index", "middle", "ring", "pinky"):
         for i, bend in enumerate([28, 41, 27], 1):
             q = rotation(z=-sign * bend)
             channels[f"{finger}_0{i}_{side}"] = [0, 0, round(q.z * 10000), round(q.w * 10000)]
-target.write_text(json.dumps(channels, indent=2) + "\n")
+
+# 腰の前後は移動処理が担当する。着地から沈み込んで空中で上がる実測の波を残す。
+heights = [round(y - 0.056, 5) for _, y, _ in frames["pelvis", "translation"][::2]]
+clip = {
+    "fps": 30,
+    "distance": distance[::2].round(6).tolist(),
+    "height": heights,
+    "rotation": channels,
+}
+target.write_text(json.dumps(clip, indent=2) + "\n")
