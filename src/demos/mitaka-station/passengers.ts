@@ -19,6 +19,7 @@ export interface Passenger {
   spaceZ?: number
   spaceTurn?: number
   phone: boolean
+  companion?: 'speak' | 'listen'
   stop?: { track: number; exchange: ReturnType<typeof ride> }
 }
 
@@ -122,7 +123,9 @@ export function passengers() {
   }
   add([[5.6, -9]], 0, 0, Math.PI / 2, true)
   add([[4.7, 9]], 0, 0, 0.4)
+  people[people.length - 1].companion = 'speak'
   add([[5.07, 9.93]], 0, 0, 3.6)
+  people[people.length - 1].companion = 'listen'
   add([[-15.2, -8.5]], 0, 0, -Math.PI / 2, true)
   return people
 }

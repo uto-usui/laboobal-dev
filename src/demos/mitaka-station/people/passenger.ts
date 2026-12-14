@@ -3,6 +3,8 @@ import { passengerDecoder } from './decoder'
 import { clone } from 'three/addons/utils/SkeletonUtils.js'
 import { clamp, damp } from '../../../shared/math'
 import { gait, stride } from '../gait'
+import { commuter } from './commute'
+import type { Passenger } from '../passengers'
 import type { Ramp } from '../layout'
 import url from './passenger.glb?url'
 import motion from './passenger.json'
@@ -101,7 +103,8 @@ function leg(find: (name: string) => T.Bone, side: string) {
       const reach = Math.sqrt(
         Math.max(0.01, (a + b - 0.003) ** 2 - (hip.y - target.y - 0.072) ** 2),
       )
-      if (length > reach) {
+      // 直進の支持脚は、歩幅の大きい人でも股関節を下げて届く限り接地させる。
+      if (length > reach && (!f.planted || turning || length > 0.55)) {
         const lift = Math.min(1, (length - reach) * 8)
         locked = false
         target.lerp(hip, 1 - (reach * (1 - 0.17 * lift)) / length)
@@ -246,6 +249,11 @@ export async function loadPassengerRig() {
       width: scale,
       depth: scale,
       scale,
+      // 同じ速さでも一歩の長さと、立ち止まったときの足の前後を変える。
+      paceScale: dress
+        ? 1 + 0.055 * Math.sin(seed * 41) - (dress.grip ? 0.025 : 0)
+        : 1,
+      lead: dress ? 0.063 * Math.sin(17 * seed) : 0,
       shoulder: 0.169,
       neck: 0,
     }
@@ -347,9 +355,11 @@ export async function loadPassengerRig() {
       kneeFolds: folds.get(`Knee_${side}`) ?? [],
       elbowFolds: folds.get(`Elbow_${side}`) ?? [],
     }))
+    const activity = dress ? commuter(root, seed, dress) : undefined
     const corrected = [
       ...new Set([
         ...deltas.keys(),
+        ...(activity?.bones ?? []),
         pelvis,
         chest,
         neck,
@@ -374,6 +384,8 @@ export async function loadPassengerRig() {
       ramp?: Ramp,
       travel?: number,
       initialSpeed = 0,
+      passenger?: Passenger,
+      time = 0,
     ) {
       const reset = !(Math.hypot(x - state.x, z - state.z) < 0.8)
       const angle = yaw - yawLast
@@ -421,6 +433,7 @@ export async function loadPassengerRig() {
       chest.rotateY(rad * motion.turn.chest[0] * follow)
       chest.rotateZ(rad * motion.turn.chest[2] * follow)
       neck.rotateY(rad * motion.turn.neck[0] * follow)
+      if (passenger) activity?.pose(passenger, time, dt, state, reset)
       // gait の姿勢はモデルの単位。接地アンカー用の移動量も同じ単位に戻す。
       for (const [i, limb] of legs.entries()) {
         limb.prepare(
@@ -457,9 +470,11 @@ export async function loadPassengerRig() {
     return {
       root,
       update,
+      activity,
       feet: legs.map((l) => l.foot),
       state,
       dispose() {
+        activity?.dispose()
         mixer.stopAllAction()
         mixer.uncacheRoot(root)
         root.removeFromParent()

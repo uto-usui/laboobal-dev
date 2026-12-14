@@ -188,6 +188,7 @@ export function actors(
               ? 1
               : 0
       previous = level
+      person.activity?.show(alpha, level)
       for (const part of parts)
         part(level, alpha, person.root.position.y < height - 1)
     }

@@ -431,6 +431,42 @@ test('mitaka-station の歩行と走行で靴を着いた位置から滑らせ�
     }
 })
 
+test('mitaka-station で同じ速さの人が異なる歩幅でも、支持脚は着地点に残る', () => {
+  const counts = []
+  for (const paceScale of [0.92, 1.055]) {
+    const pose = gait()
+    const body = {
+      scale: 1,
+      width: 1,
+      depth: 1,
+      shoulder: 0.169,
+      neck: 0,
+      paceScale,
+    }
+    const anchors = new Map<number, number>()
+    let contacts = 0,
+      drift = 0
+    for (let i = 0; i < 600; i++) {
+      const z = (i * 1.33) / 60
+      stride(pose, body, 0, 0, z, 0, 1 / 60, undefined, undefined, 1.33)
+      for (const f of pose.legs) {
+        if (!f.planted) {
+          anchors.delete(f.side)
+          continue
+        }
+        const prev = anchors.get(f.side)
+        if (prev === undefined) {
+          contacts++
+          anchors.set(f.side, f.anchorZ)
+        } else drift = Math.max(drift, Math.abs(prev - f.anchorZ))
+      }
+    }
+    expect(drift).toBeLessThan(0.001)
+    counts.push(contacts)
+  }
+  expect(counts[0]).toBeGreaterThan(counts[1])
+})
+
 test('mitaka-station で左右に切り返して後退するときは、前の進路に片足を残さない', () => {
   const body = { scale: 1, width: 1, depth: 1, shoulder: 0.169, neck: 0 }
   for (const fps of [20, 30, 60]) {

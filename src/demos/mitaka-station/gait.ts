@@ -7,6 +7,8 @@ export interface Build {
   depth: number
   shoulder: number
   neck: number
+  paceScale?: number
+  lead?: number
 }
 
 function leg(side: number) {
@@ -139,8 +141,16 @@ function floorFoot(
     (1 + 0.39 * Math.cos(Math.PI * swing))
   const footYaw = angle(foot.facing - yaw) * (1 - u)
   const shift = 0.078 * s + pivot * (1 - c)
-  foot.x = lerp(0.093 * foot.side, localX + shift * Math.sin(footYaw), amount)
-  foot.z = lerp(0.032 * foot.side, localZ + shift * Math.cos(footYaw), amount)
+  foot.x = lerp(
+    (0.093 + (body.lead ?? 0) * 0.22) * foot.side,
+    localX + shift * Math.sin(footYaw),
+    amount,
+  )
+  foot.z = lerp(
+    (0.032 + (body.lead ?? 0)) * foot.side,
+    localZ + shift * Math.cos(footYaw),
+    amount,
+  )
   foot.y = 0.078 + amount * (lift + 0.078 * (c - 1) + pivot * s)
   foot.pitch = pitch * amount
   foot.yaw = footYaw * amount
@@ -193,6 +203,7 @@ export function stride(
   const step =
     scale *
     (1 - 0.46 * pose.pivot) *
+    (body.paceScale ?? 1) *
     lerp(
       clamp(0.6555 + (pace - 1.3) * 0.18, 0.45, 0.76),
       clamp(0.96 + (pace - 2.85) * 0.255, 0.88, 1.46),

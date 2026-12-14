@@ -168,7 +168,7 @@ export function crowd(
         actor = build()
         accept(actor)
       }
-      actor.update(x, y, z, facing, dt, footing, undefined, p.speed)
+      actor.update(x, y, z, facing, dt, footing, undefined, p.speed, p, time)
       actor.show(distance, alpha)
       if (y === 0 || y === height) {
         matrix.makeRotationY(facing).setPosition(x, y + 0.046, z)
