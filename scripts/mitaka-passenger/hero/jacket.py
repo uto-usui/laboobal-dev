@@ -7,7 +7,7 @@ import numpy as np
 
 from mesh import Surface, ease, material, relief
 from parts import lower
-from parts.top import Garment, Cut, add, bell
+from parts.top import Cut, Garment, add, bell
 from tailor import elbow_creases, trunk
 
 OLIVE = np.array((0.157, 0.146, 0.104))
@@ -33,19 +33,34 @@ CUT = Cut(
 
 
 def fabric(name, nylon):
-    # 織目に、糸より大きな低い起伏を重ねて斜光を散らす。
-    v, u = np.mgrid[:512, :512] / 512
+    # 16 cm 四方。ナイロンの細い糸と、縫い目の間で布が折れる低い稜線を分ける。
+    size = 1024 if nylon else 512
+    v, u = np.mgrid[:size, :size] / size
     rng = np.random.default_rng(391)
-    h = 0.000014 * (np.sin(151 * tau * u) + np.cos(148 * tau * v))
-    h += rng.normal(0, 0.000013 if nylon else 0.000021, h.shape)
     if nylon:
-        for _ in range(24):
-            a, b = rng.integers(3, 23, 2)
-            h += 0.000016 * np.cos(
-                (a * u + b * v) * tau + 1.5 * np.sin(tau * (a % 4 * u - b % 5 * v))
+        warp = np.sin(328 * tau * u)
+        weft = np.sin(322 * tau * v)
+        h = 0.000005 * (warp + weft + 0.4 * warp * weft)
+        h += rng.normal(0, 0.000004, h.shape)
+        # 周期の整数倍でつなぎ、繰り返しの境で反射が切れないようにする。
+        for _ in range(10):
+            a, b = rng.integers(2, 9, 2)
+            if rng.random() < 0.5:
+                a = -a
+            phase = tau * (a * u + b * v) + 1.7 * np.sin(
+                tau * (2 * u - v) + rng.uniform(0, tau)
             )
+            wave = np.sin(phase)
+            h += (
+                0.000035
+                * np.arctan(4 * wave)
+                * (0.55 + 0.45 * np.sin(tau * (u + v) + rng.uniform(0, tau)))
+            )
+    else:
+        h = 0.000014 * (np.sin(151 * tau * u) + np.cos(148 * tau * v))
+        h += rng.normal(0, 0.000021, h.shape)
     normal = relief(name + "Weave", h, 0.16, 0.16)
-    return material(name, (1, 1, 1), 0.63 if nylon else 0.91, normal, vertex=True)
+    return material(name, (1, 1, 1), 0.54 if nylon else 0.91, normal, vertex=True)
 
 
 def folds(shell, sheet):
@@ -73,7 +88,7 @@ def folds(shell, sheet):
         col[:, 1]
         - sum(rgb[sy + i, sx + j, 1] for i, j in [(0, 5), (0, -5), (6, 0), (-6, 0)]) / 4
     )
-    shade = np.clip(1 + detail * 3.25, 0.71, 1.24)
+    shade = np.clip(1 + detail * 0.64, 0.945, 1.054)
     shell.colors = np.multiply(
         shell.colors, np.where(valid, shade, 1)[:, None]
     ).tolist()
@@ -89,21 +104,57 @@ class Parka(Garment):
 
     def point(self, u, v):
         super().point(u, v)
-        x, y, z = self.shell.v[-1] * 1000
+        x, y, _ = self.shell.v[-1] * 1000
         a = tau * u
         t = ease((1390 - y) / 115) * ease((y - 817) / 32)
+        # 脇から腰へ引っ張る折り目と、縫い合わせの両側で寄る短いしわ。
+        seam = min(abs(y - h + 7 * cos(2 * a)) for h in (1073, 1268))
         fold = t * (
-            1.7 * cos(34 * a + 0.019 * y + sin(19 * a + 0.064 * y))
-            + 1.1 * sin(53 * a - 0.082 * y)
+            2.8 * sin(14 * a + 0.006 * y + 1.3 * sin(4 * a + 0.021 * y))
+            + 1.1 * cos(25 * a - 0.028 * y)
+            + 2.6 * sin(35 * a + 0.064 * y + sin(12 * a)) * bell(seam / 28)
+            - 2.1 * bell(seam / 6)
         )
+        for level, slope in [(1040, 0.82), (1210, -0.64), (924, -0.54)]:
+            crease = y - level - slope * (abs(x) - 135) - 9 * sin(6 * a)
+            fold += (
+                t
+                * bell((abs(x) - 116) / 50)
+                * (5.7 * bell(crease / 15) - 3 * bell((crease - 14) / 10))
+            )
         self.shell.v[-1] += np.array([sin(a), 0, cos(a)]) * fold / 1000
         factor = (
             1
-            + 0.047 * fold
+            + 0.017 * fold
             - 0.11 * bell((y - 1073) / 5)
             - 0.14 * bell((y - 1268 + 7 * cos(2 * a)) / 4)
         )
         self.shell.colors[-1] = np.array(self.shell.colors[-1]) * factor
+
+    def sleeve(self, s, side):
+        super().sleeve(s, side)
+        # 縦にはぎ合わせた部分だけを押さえ、肘の下に斜めの折れを集める。
+        strip = self.sleeves[s]
+        for i in strip:
+            u, v = self.shell.uv[i]
+            a = (u - 1) * pi
+            h = v * 160
+            # 身頃と共有する最終列の頂点は動かさない。脇では袖の上端も低くなる。
+            row = (i - strip.start) // 73
+            join = ease((76 - row) / 12) * ease(h / 38)
+            seam = bell((a - s * 2.5 - 0.09 * sin(0.009 * h)) / 0.075)
+            crease = h - 179 - 37 * sin(a + 0.4 * s)
+            stretch = sin(10 * a + 0.045 * h + sin(3 * a + 0.07 * h))
+            fold = join * (
+                2 * stretch
+                - 3 * seam
+                + 4 * bell(crease / 12)
+                - 3 * bell((crease - 12) / 9)
+            )
+            self.shell.v[i] += np.array([sin(a), 0, cos(a)]) * fold / 1000
+            self.shell.colors[i] = np.array(self.shell.colors[i]) * (
+                1 - 0.34 * seam * join + 0.02 * fold
+            )
 
     def tee(self):
         # 共通の襟ぐりまでの面を、開いた裾の奥まで延長する。
@@ -233,15 +284,15 @@ class Parka(Garment):
             z += center * 4
             shade = (
                 0.84
-                + 0.09 * sin(9 * a + 7 * v)
-                + 0.06 * sin(28 * a - 8 * v)
+                + 0.055 * sin(9 * a + 7 * v)
+                + 0.021 * sin(28 * a - 8 * v)
                 - 0.40 * center
                 - 0.16 * brim
                 - 0.25 * bell((v - 0.06) / 0.066)
             )
             base = OLIVE if v < 0.79 else np.array([0.184, 0.175, 0.161])
             shade -= 0.22 * bell((v - 0.625) / 0.02) + 0.12 * bell((v - 0.685) / 0.019)
-            shade += 0.14 * bell((v - 0.652) / 0.017) + 0.045 * sin(a * 53 + v * 38)
+            shade += 0.14 * bell((v - 0.652) / 0.017) + 0.015 * sin(a * 53 + v * 38)
             add(hood, (x, y, z), base * shade, (u * 4, v * 1.5), trunk(1.39))
 
         hood.grid(132, 48, fold)
@@ -337,7 +388,9 @@ class Parka(Garment):
                 [(1154, 123, 82, -3)] if s > 0 else []
             ):
 
-                def slit(u, v, s=s):
+                def slit(
+                    u, v, s=s, bottom=bottom, length=length, offset=offset, rake=rake
+                ):
                     y = bottom + v * length
                     dx = offset - abs(self.edge(s, y)[0]) + rake * v
                     p = self.front(s, y, dx + (u - 0.5) * 15)
@@ -347,7 +400,9 @@ class Parka(Garment):
 
                 self.metal.grid(10, 40, slit, s < 0)
 
-                def tab(u, v, s=s):
+                def tab(
+                    u, v, s=s, bottom=bottom, length=length, offset=offset, rake=rake
+                ):
                     y = bottom + length - 37 + v * 34
                     p = self.front(
                         s,
@@ -367,7 +422,7 @@ class Parka(Garment):
             for shift in (0, 5):
 
                 def line(u, v, y=y, shift=shift):
-                    k = int(round(u * 96))
+                    k = round(u * 96)
                     a = u * tau
                     j = np.interp(
                         y + shift + v * 1.7 - 7 * cos(2 * a),
@@ -412,7 +467,7 @@ def bellows(trim, cut, side, sign, color):
     # 大腿部の側面に沿わせた蛇腹。フラップの下端を少し浮かせる。
     for flap in (False, True):
 
-        def at(u, v):
+        def at(u, v, flap=flap):
             theta = 0.5 + (0.315 if flap else 0.30) * (u - 0.5)
             y = (0.666 + 0.050 * v if flap else 0.548 + 0.148 * v) + 0.006 * (u - 0.5)
             edge = min(u, 1 - u, v, 1 - v)
