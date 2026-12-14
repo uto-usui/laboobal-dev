@@ -129,10 +129,12 @@ function furniture(m: Models, o: Piece, room: Room) {
       produce(m, -0.64, 0, 0, 0xf29345)
       produce(m, 0.64, 0, 0, 0x9aca42)
       break
-    case 'shelf':
-      place('box', 0x956044, 0, h / 2, -d * 0.41, w, h, 0.13)
+    case 'shelf': {
+      // 背板の小口を側板の内側に収め、側面に二色の面が重なるのを防ぐ。
+      const side = 0.16
+      place('box', 0x956044, 0, h / 2, -d / 2 + 0.08, w - 2 * side, h, 0.13)
       for (const k of [-1, 1])
-        place('box', wood, k * (w / 2 - 0.08), h / 2, 0, 0.16, h, d)
+        place('box', wood, (k * (w - side)) / 2, h / 2, 0, side, h, d)
       for (let row = 0; row <= 3; row++) {
         const y = (row * h) / 3
         place('box', wood, 0, y, 0, w, 0.122, d)
@@ -223,6 +225,7 @@ function furniture(m: Models, o: Piece, room: Room) {
         }
       }
       break
+    }
     case 'table':
     case 'desk':
     case 'bar':
@@ -328,7 +331,8 @@ export function drawRoom(m: Models, room: Room) {
     place('box', stock ? 0xc9986e : plaster, 0, h / 2, 0, length, h, 0.24)
     place('box', shade, 0, h, 0, length + 0.07, 0.14, 0.32)
     if (!high) return
-    place('box', shade, 0, 0.22, 0, length, 0.36, 0.32)
+    // 幅木の端を壁より少し出し、端から見たときも面を分ける。
+    place('box', shade, 0, 0.22, 0, length + 0.02, 0.36, 0.32)
     if (showWindow) {
       for (const s of [-1, 1]) {
         const u = length * 0.26 * s

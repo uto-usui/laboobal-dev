@@ -239,7 +239,8 @@ function bridge(m: Models, w: number, d: number) {
     const z = s * (d * 0.5 + 0.035)
     m.place('arch', 0xd4aa80, 0, -1.51, z, w, 2.2, 0.42)
     m.place('box', curb, 0, -0.196, z, w + 0.4, 0.31, 0.41)
-    m.place('box', 0x388e89, 0, 0.84, z, w, 0.111, 0.15)
+    // 上桟を支柱より薄くして、交差部では支柱の面を見せる。
+    m.place('box', 0x388e89, 0, 0.84, z, w, 0.111, 0.13)
     m.place('box', 0x388e89, 0, 0.12, z, w, 0.109, 0.11)
     for (let k = 0; k < 5; k++)
       for (const u of [-1, 1])
