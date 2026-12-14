@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { prepareCycle } from './cycle'
 import { faceMaterial } from './face-material'
 import { passengerDecoder } from './decoder'
 import { clone } from 'three/addons/utils/SkeletonUtils.js'
@@ -16,16 +17,6 @@ const up = new T.Vector3(0, 1, 0)
 const rad = Math.PI / 180
 type Foot = ReturnType<typeof gait>['legs'][number]
 
-function clipTime(clip: { distance: number[]; fps: number }, phase: number) {
-  const d = clip.distance
-  const target = d[d.length - 1] * phase
-  let i = 1
-  while (i < d.length - 1 && d[i] < target) i++
-  return (
-    (i - 1 + (target - d[i - 1]) / Math.max(1e-6, d[i] - d[i - 1])) / clip.fps
-  )
-}
-
 function leg(find: (name: string) => T.Bone, side: string) {
   const thigh = find(`thigh_${side}`),
     calf = find(`calf_${side}`),
@@ -41,6 +32,7 @@ function leg(find: (name: string) => T.Bone, side: string) {
     orient = new T.Quaternion()
   const anchor = new T.Vector3()
   const lastStep = new T.Vector3()
+  let support = false
   let settling = 0
   let atRest = true
   const boot = new T.Euler()
@@ -133,12 +125,15 @@ function leg(find: (name: string) => T.Bone, side: string) {
         target.y = f.y + 0.063 * lift
       }
     }
+    // 遊脚が伸び切っても、着地の直前に腰まで引き下げない。
+    support = stairs || f.planted
     orient.setFromEuler(
       boot.set(pitch, locked ? facing - yaw : f.yaw, 0, 'YXZ'),
     )
     toe.rotation.x = -Math.max(0, pitch)
   }
   function hipLimit() {
+    if (!support) return 0
     const span =
       (a + b - 0.002) ** 2 - (hip.x - target.x) ** 2 - (hip.z - target.z) ** 2
     return target.y + Math.sqrt(Math.max(0.01, span)) - hip.y
@@ -230,7 +225,12 @@ export async function loadPassengerRig() {
       ),
     )
   }
-  gltf.animations.push(new T.AnimationClip('FR', -1, tracks))
+  const fw = T.AnimationClip.findByName(gltf.animations, 'FW')
+  if (!fw) throw new Error('Missing passenger clip FW')
+  const fr = new T.AnimationClip('FR', -1, tracks)
+  prepareCycle(fw, motion)
+  prepareCycle(fr, running)
+  gltf.animations.push(fr)
   const meshes = new Set<T.BufferGeometry>(),
     materials = new Set<T.Material>(),
     textures = new Set<T.Texture>()
@@ -419,9 +419,9 @@ export async function loadPassengerRig() {
       elapsed += dt
       idle.time =
         (elapsed + seed * idle.getClip().duration) % idle.getClip().duration
-      walk.time = clipTime(motion, state.phase)
+      walk.time = state.phase
       const sprint = state.stairs ? 0 : state.run
-      run.time = clipTime(running, state.phase)
+      run.time = state.phase
       idle.setEffectiveWeight(1 - state.amount)
       walk.setEffectiveWeight(state.amount * (1 - sprint))
       run.setEffectiveWeight(state.amount * sprint)
@@ -460,6 +460,22 @@ export async function loadPassengerRig() {
       )
       neck.rotateX(-runningWeight * fast * 4 * rad)
       for (const [bone, delta] of deltas) bone.quaternion.multiply(delta)
+      if (!ramp) {
+        // FW の上下動は一歩ごとに約3 cm。踵が着く前から腰を下げ、支持脚が
+        // 伸びきる範囲に収める。前後は収録の揺れのうち進行を妨げない分を残す。
+        const angle = state.phase * Math.PI * 2
+        const wave = -Math.cos(2 * angle - 0.39)
+        const low = 0.854 - 0.068 * (state.stepLength - 0.64)
+        const walkHeight =
+          low + (0.883 - low) * (0.5 + 0.5 * wave) + 0.002 * Math.sin(angle)
+        pelvis.position.y +=
+          walking * (walkHeight - pelvis.position.y) -
+          runningWeight * fast * 0.012
+        pelvis.position.z +=
+          walking *
+            (-0.009 * Math.cos(2 * angle) + 0.003 * Math.sin(2 * angle)) +
+          runningWeight * 0.008 * Math.cos(2 * angle)
+      }
       pelvis.position.x += state.sway
       const follow = turn * state.amount
       chest.rotateY(rad * motion.turn.chest[0] * follow)

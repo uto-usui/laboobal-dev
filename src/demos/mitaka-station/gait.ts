@@ -55,6 +55,7 @@ export function gait(seed = 0) {
     pivot: 0,
     stairs: false,
     phase: seed % 1,
+    stepLength: 0,
     speed: 0,
     waist: 0.89,
     sway: 0,
@@ -128,7 +129,7 @@ function floorFoot(
     foot.side * lerp(0.102, 0.064 - 0.024 * running, amount) * body.width
   // 走るときは足を腰の近くで着く。踵を前に出しすぎると腰が着地直前にもう一度沈む。
   const reach =
-    (contact - 2 * a) * step - (0.053 + 0.092 * running) * body.depth
+    (contact - 2 * a) * step - (0.083 + 0.062 * running) * body.depth
   if (reset || (support && !foot.planted) || amount === 0) {
     foot.anchorX = x + cos * lateral + sin * reach
     foot.anchorZ = z - sin * lateral + cos * reach
@@ -141,9 +142,10 @@ function floorFoot(
   const localX = (dx * cos - dz * sin) / body.width
   const localZ = (dz * cos + dx * sin) / body.depth
   const rise = Math.sin(Math.PI * swing)
-  const heel = -0.17 * (1 - running * 0.58)
-  const toe = 0.69 + 0.49 * running
-  const push = 0.27 + 0.1 * running
+  // 踵で着き、後ろ足の踵を早めに上げて両脚支持の間も腰に余裕を残す。
+  const heel = lerp(-0.31, -0.072, running)
+  const toe = 0.84 + 0.34 * running
+  const push = 0.42 - 0.05 * running
   // 踵で着地し、つま先を残して蹴り出す。回転の中心を靴底に移す。
   const pitch = support
     ? heel * (1 - ease(clamp(a / 0.102, 0, 1))) +
@@ -224,6 +226,7 @@ export function stride(
   )
   const step =
     0.5 * length * scale * (1 - 0.46 * pose.pivot) * (body.paceScale ?? 1)
+  pose.stepLength = step / scale
   const contact = lerp(
     clamp(0.6 - (pace - 1.1) * 0.07, 0.55, 0.62),
     clamp(0.37 - (pace - 2.3) * 0.035, 0.29, 0.38),
