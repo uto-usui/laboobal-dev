@@ -60,7 +60,6 @@ export function conversation(
         'lamp',
         'parcel',
       ].includes(target.topic)
-      prompt.classList.toggle('guest', !!target.guest)
       action.textContent = inspect ? '調べる' : '話す'
       prompt.setAttribute(
         'aria-label',
@@ -68,10 +67,12 @@ export function conversation(
           (inspect ? 'を調べる' : 'と話す'),
       )
     }
+    const marked = !!target.guest || !!panel?.route.story.marked(target)
+    prompt.classList.toggle('guest', marked)
     current = target
     pointAtSpeaker(camera, view)
     const x = point.x
-    const y = clamp(point.y - 12, 56, view.y - 72)
+    const y = clamp(point.y - (marked ? 46 : 12), 56, view.y - 72)
     // 帽子と札が重なるときだけ横に逃がす。真上を通るときの左右の振れを抑える。
     point.set(actor.x, hat, actor.y).project(camera)
     const headX = ((1 + point.x) * view.x) / 2

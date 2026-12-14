@@ -31,13 +31,17 @@ export const names = {
   parcel: '木箱',
 }
 export type Topic = keyof typeof names
+export type Speaker = { i: number; j: number } & (
+  | { slot: number }
+  | { door: number }
+)
 export type Target = {
   topic: Topic
   seed: number
   x: number
   z: number
   height: number
-  district?: { i: number; j: number }
+  speaker?: Speaker
   guest?: string
 }
 export type Pages = Record<'a' | 'b', Record<'first' | 'again', string[][]>>
@@ -53,11 +57,16 @@ function hash(x: number, z: number, seed = 0) {
 }
 
 const local = new Vector2()
-export function nearest(town: Town, passage: Passage, p: Vector2) {
+export function nearest(
+  town: Town,
+  passage: Passage,
+  p: Vector2,
+  preferred?: (t: Target) => boolean,
+) {
   if (passage.transitioning) return
   let best: Target | undefined
   let score = Infinity
-  let district: Target['district']
+  let speaker: Speaker | undefined
   const consider = (
     topic: Topic,
     seed: number,
@@ -67,9 +76,13 @@ export function nearest(town: Town, passage: Passage, p: Vector2) {
     reach = 2.45,
   ) => {
     const dist = Math.hypot(p.x - x, p.y - z)
-    if (dist > reach || dist / reach >= score) return
-    score = dist / reach
-    best = { topic, seed, x, z, height, district }
+    if (dist > reach) return
+    const t = { topic, seed, x, z, height, speaker }
+    // 札が一枚しか出ないので、人混みでは印のある人を優先する。
+    const rank = dist / reach - (preferred?.(t) ? 2 : 0)
+    if (rank >= score) return
+    score = rank
+    best = t
   }
   if (passage.inside) {
     const room = passage.room!
@@ -83,7 +96,10 @@ export function nearest(town: Town, passage: Passage, p: Vector2) {
             ? 'warehouse'
             : room.door.shop
           : o.kind
-      district = o.kind === 'clerk' ? owner : undefined
+      speaker =
+        o.kind === 'clerk' && owner
+          ? { i: owner.i, j: owner.j, door: room.door.seed }
+          : undefined
       const q = room.toWorld(local.set(o.x, o.z))
       consider(
         topic,
@@ -99,8 +115,8 @@ export function nearest(town: Town, passage: Passage, p: Vector2) {
       if (Math.max(Math.abs(b.x - p.x), Math.abs(b.z - p.y)) > 31) continue
       const key = (x: number, z: number, seed = 0) =>
         hash(b.i * size + x, b.j * size + z, seed)
-      district = b
-      for (const a of b.population) {
+      for (const [slot, a] of b.population.entries()) {
+        speaker = { i: b.i, j: b.j, slot }
         const role = a.role === 'rest' ? 'bench' : a.role
         const boat = role === 'boat'
         consider(
@@ -112,7 +128,7 @@ export function nearest(town: Town, passage: Passage, p: Vector2) {
           boat ? 7.4 : 2.45,
         )
       }
-      district = undefined
+      speaker = undefined
       const c = b.cat
       if (c) consider('cat', key(c.x, c.z), b.x + c.x, b.z + c.z, 2.08, 2.65)
       const a = b.animal

@@ -19,7 +19,10 @@
 .story-guide {
   top: 14px;
   left: 14px;
-  max-width: calc(100% - 156px);
+  box-sizing: border-box;
+  max-width: calc(100% - 126px);
+  padding-inline: 10px;
+  text-wrap: balance;
 }
 .story-pin {
   transform: translate(-50%, -100%);
@@ -33,6 +36,30 @@
   left: calc(50% - 7px);
   border: 7px solid transparent;
   border-top-color: #ffca60;
+}
+.story-pin.flag {
+  box-sizing: border-box;
+  width: 29px;
+  height: 29px;
+  padding: 0;
+  font:
+    900 19px / 25px system-ui,
+    sans-serif;
+  text-align: center;
+  transform: translate(-50%, calc(-100% - 6px));
+}
+.story-pin.edge {
+  transform: translate(-50%, -50%);
+}
+.story-pin.edge::after {
+  top: 50%;
+  left: 50%;
+  border: none;
+  width: 11px;
+  height: 13px;
+  background: #ffca60;
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+  transform: translate(-50%, -50%) rotate(var(--dir)) translateX(19px);
 }
 .story-arrow {
   left: -17px;

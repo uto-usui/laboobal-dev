@@ -39,35 +39,23 @@ export function startStory(town: Town, passage: Passage) {
       base: number,
       target?: Target,
     ) {
-      const canHear =
-        !story.item && !story.guiding && target && story.eligible(target)
-      const near = goal
-        ? Math.hypot(actor.x - goal.x, actor.y - goal.z)
-        : Infinity
-      let caption = canHear ? 'この人に話を聞く' : story.caption
-      if (goal && passage.inside) caption = '外に出る'
-      if (goal?.guest && (passage.inside || near < 8))
-        caption = `${goal.label}と話す`
-      guide.hidden = !caption || passage.transitioning
-      if (caption) {
-        const text = story.guiding
-          ? `${story.title}　${caption}`
-          : `${story.title}　${story.progress}/${story.count}　${caption}`
-        if (guide.textContent !== text) guide.textContent = text
-      }
-      arrow.hidden = pin.hidden = true
-      if (!goal || passage.transitioning) return target
-      const { x, z, seed, label, guest } = goal
-      if (guest && near < 2.5) {
-        return {
-          x,
-          z,
-          seed,
-          topic: 'cafe',
-          height: 2.32,
-          guest: label,
-        } as const
-      }
+      guide.hidden = arrow.hidden = pin.hidden = !goal
+      if (!goal) return target
+      const { x, z, height, seed, label, guest, kind } = goal
+      const near = Math.hypot(actor.x - x, actor.y - z)
+      let caption = '印のついた人と話す'
+      if (kind === 'exit') caption = '外に出る'
+      else if (kind === 'entrance') caption = '印のついた店に入る'
+      else if (kind === 'cafe') caption = 'カフェに入る'
+      else if (guest)
+        caption =
+          passage.inside || near < 8
+            ? `${label}と話す`
+            : 'カフェの前でもう一度会う'
+      const text = story.guiding
+        ? `${story.title}　${caption}`
+        : `${story.title}　${story.progress}/${story.count}　${caption}`
+      if (guide.textContent !== text) guide.textContent = text
       const project = (v: Vector3, x: number, y: number, z: number) => {
         v.set(x, y, z).project(camera)
         v.x = ((v.x + 1) * view.x) / 2
@@ -76,24 +64,36 @@ export function startStory(town: Town, passage: Passage) {
       project(foot, actor.x, base, actor.y)
       project(point, x, 0, z)
       const dir = Math.atan2(point.y - foot.y, point.x - foot.x)
-      if (near > 1.1) {
-        arrow.hidden = false
-        // 奥を指すときにも、矢印は靴の手前に残す。
-        const length = Math.max(35, (view.y / camera.top) * 0.66)
-        arrow.style.transform = `translate(${foot.x + length * Math.cos(dir)}px,${foot.y + length * 0.65 * Math.abs(Math.sin(dir))}px) rotate(${dir}rad)`
+      // 奥を指すときにも、矢印は靴の手前に残す。
+      const length = Math.max(35, (view.y / camera.top) * 0.66)
+      arrow.style.transform = `translate(${foot.x + length * Math.cos(dir)}px,${foot.y + length * 0.65 * Math.abs(Math.sin(dir))}px) rotate(${dir}rad)`
+      const person = kind === 'person'
+      project(point, x, height, z)
+      const pad = person ? 24 : 43
+      const edge =
+        point.x < pad ||
+        point.x > view.x - pad ||
+        point.y < 99 ||
+        point.y > view.y - 70
+      if (edge) {
+        // 画面外の人も、足もとからその人へ引いた線と画面の縁の交点に印を出す。
+        const u = Math.cos(dir),
+          v = Math.sin(dir)
+        const tx = ((u < 0 ? 28 : view.x - 28) - foot.x) / u
+        const ty = ((v < 0 ? 86 : view.y - 89) - foot.y) / v
+        const dist = Math.max(0, Math.min(tx, ty))
+        point.x = foot.x + dist * u
+        point.y = foot.y + dist * v
+        pin.style.setProperty('--dir', `${dir}rad`)
       }
-      project(point, x, guest ? 2.6 : passage.inside ? 0.5 : 3.35, z)
-      if (
-        point.x >= 18 &&
-        point.x <= view.x - 18 &&
-        point.y > 52 &&
-        point.y < view.y - 50
-      ) {
-        pin.hidden = false
-        pin.style.left = `${Math.min(view.x - 75, Math.max(75, point.x))}px`
-        pin.style.top = `${point.y}px`
-        if (pin.textContent !== label) pin.textContent = label
-      }
+      pin.classList.toggle('edge', edge)
+      pin.classList.toggle('flag', edge || person)
+      const mark = edge || person ? '!' : label
+      if (pin.textContent !== mark) pin.textContent = mark
+      pin.style.left = `${point.x}px`
+      pin.style.top = `${point.y}px`
+      if (guest && near < 2.5)
+        return { x, z, seed, topic: 'cafe', height, guest: label } as const
       return target
     },
   }

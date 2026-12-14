@@ -281,7 +281,9 @@ function run(renderer: T.WebGLRenderer) {
     else if (passage.inside) drawInside()
     else drawOutside()
     talk.mark(
-      player.landed ? nearest(town, passage, p) : undefined,
+      player.landed
+        ? nearest(town, passage, p, talk.route?.story.marked)
+        : undefined,
       camera,
       viewport,
       actor,

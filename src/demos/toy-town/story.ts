@@ -1,7 +1,7 @@
 import { Vector2 } from 'three'
 import script from './assets/nido-tooru.json' with { type: 'json' }
-import type { Target, Topic } from './encounters'
-import type { Passage } from './rooms'
+import type { Target, Topic, Speaker } from './encounters'
+import type { Passage, Entrance } from './rooms'
 import type { Town } from './town'
 
 type Choice = (typeof script.choices)[number]
@@ -16,13 +16,13 @@ export type Scene = {
 
 function findCafe(town: Town, { i, j }: District) {
   const { size } = town
-  // 2区画先を優先。表示中の16区画の外も同じ平面図から探す。
+  // 表示中の16区画の外も同じ平面図から探す。
   const candidates = []
-  for (const r of [2, 1, 3]) {
+  for (const r of [1, 2, 3]) {
     for (let x = i - r; x <= i + r; x++)
       for (let z = j - r; z <= j + r; z++) {
         if (Math.max(Math.abs(i - x), Math.abs(j - z)) !== r) continue
-        const doors = town.doorsAt(x, z)
+        const { doors } = town.districtAt(x, z)
         for (const d of doors) {
           if (d.shop !== script.spot && d.kind !== 'house') continue
           const distance = Math.hypot(
@@ -41,14 +41,80 @@ function findCafe(town: Town, { i, j }: District) {
   return candidates[0]
 }
 
+type Stop = {
+  who: Speaker
+  x: number
+  z: number
+  height: number
+  entrance?: Entrance
+}
+const area = ({ i, j }: District) => `${i},${j}`
+function sameSpeaker(a: Speaker, b: Speaker) {
+  if (a.i !== b.i || a.j !== b.j) return false
+  return 'slot' in a
+    ? 'slot' in b && a.slot === b.slot
+    : 'door' in b && a.door === b.door
+}
+
+function findSpeaker(
+  town: Town,
+  from: District,
+  x: number,
+  z: number,
+  heard: Set<string>,
+) {
+  let street: Stop | undefined, shop: Stop | undefined
+  let outside = Infinity,
+    inside = Infinity
+  for (let di = -2; di <= 2; di++)
+    for (let dj = -2; dj <= 2; dj++) {
+      if (!di && !dj) continue
+      const i = from.i + di,
+        j = from.j + dj
+      const b = town.districtAt(i, j)
+      // すぐ前に通った区画へ引き返すより、少し歩いて別の通りへ出るほうを優先する。
+      const penalty = heard.has(area(b)) ? town.size : 0
+      const distance = (point: { x: number; z: number }) =>
+        Math.hypot(di * town.size + point.x - x, dj * town.size + point.z - z) +
+        penalty
+      for (const [slot, a] of b.population.entries()) {
+        // 舟には岸から届かない時間がある。歩く人は遠くまで動いた場合の距離も含める。
+        if (a.role === 'boat') continue
+        const score = distance(a.base) + a.range
+        if (score >= outside) continue
+        outside = score
+        street = {
+          who: { i, j, slot },
+          ...a.base,
+          height: a.role === 'child' ? 1.77 : 2.43,
+        }
+      }
+      if (street) continue
+      for (const door of b.doors) {
+        const score = distance(door)
+        if (score >= inside) continue
+        inside = score
+        shop = {
+          who: { i, j, door: door.seed },
+          x: door.x,
+          z: door.z,
+          height: 3.35,
+          entrance: door,
+        }
+      }
+    }
+  return street ?? shop
+}
+
 export class Story {
   private readonly town: Town
   constructor(town: Town) {
     this.town = town
   }
   readonly title = script.title
-  private people = new Set<string>()
-  private districts = new Set<string>()
+  private heard = new Set<string>()
+  private next?: Stop
+  private step = 0
   private choice?: Choice
   private cafe?: ReturnType<typeof findCafe>
   item?: Choice['finale']['item']
@@ -59,32 +125,22 @@ export class Story {
   private get beats(): Beat[] {
     return this.choice?.then ?? script.beats
   }
-  get guiding() {
-    return !this.item && this.districts.size === this.beats.length
-  }
-  get caption() {
-    if (this.item) return ''
-    if (this.guiding)
-      return this.choice ? 'カフェの前でもう一度会う' : 'カフェに入る'
-    if (!this.choice && !this.progress) return ''
-    const { x, y } = this.town.origin
-    return this.districts.has(`${x},${y}`)
-      ? '別の区画で人に話しかける'
-      : 'この辺りで人に話しかける'
-  }
   get progress() {
-    return this.districts.size
+    return this.step
+  }
+  get guiding() {
+    return !this.item && this.progress === this.beats.length
   }
   get count() {
     return this.beats.length
   }
-  eligible(target: Target) {
-    const area = target.district
-    return (
-      !!area &&
-      !this.people.has(target.topic + target.seed) &&
-      !this.districts.has(`${area.i},${area.j}`)
-    )
+
+  // 描画用の区画は歩くと入れ替わるため、住人の並び順か扉の種で照合する。
+  marked = ({ speaker }: Target) =>
+    !!speaker && !!this.next && sameSpeaker(speaker, this.next.who)
+
+  private select(from: District, x: number, z: number) {
+    this.next = findSpeaker(this.town, from, x, z, this.heard)
   }
 
   scene(target: Target): Scene | undefined {
@@ -106,23 +162,32 @@ export class Story {
         finish: (choice) => {
           if (!choice) return
           this.choice = choice
-          this.districts.clear()
+          this.step = 0
+          const c = this.cafe!
+          this.select(c, c.door.x, c.door.z)
         },
       }
     }
-    if (!target.district || !this.eligible(target)) return
-    const { i, j } = target.district
-    const area = `${i},${j}`
-    const who = target.topic + target.seed
-    const beat = this.beats[this.districts.size]
+    const who = target.speaker
+    if (!who || (this.next && !this.marked(target))) return
+    const beat = this.beats[this.progress]
     return {
       pages: (beat[target.topic] ?? beat.any).map((p) => p.join('')),
-      // 途中で閉じたら、別の人に聞いても同じ段から読める。
+      // 最後のページを出すまで、今の話し手と段を保つ。
       finish: () => {
-        this.people.add(who)
-        this.districts.add(area)
-        if (this.guiding && !this.cafe)
-          this.cafe = findCafe(this.town, { i, j })
+        this.heard.add(area(who))
+        this.step++
+        if (this.guiding) {
+          this.next = undefined
+          this.cafe ??= findCafe(this.town, who)
+        } else {
+          const b = this.town.districtAt(who.i, who.j)
+          const origin =
+            'slot' in who
+              ? b.population[who.slot].base
+              : b.doors.find((d) => d.seed === who.door)!
+          this.select(who, origin.x, origin.z)
+        }
       },
     }
   }
@@ -132,50 +197,77 @@ export class Story {
     const town = this.town,
       size = town.size
     const c = this.cafe
-    if (!c) return
-    const { door, i, j } = c
-    // 原点が移動して建物が作り直された後にも、同じ家だけを店にする。
-    if (door.kind === 'house') {
-      const b = town.blocks.find((b) => b.i === i && b.j === j)
-      const house = b?.houses.find((h) => h.n === door.seed)
-      const entry = b?.doors.find((d) => d.seed === door.seed)
-      if (house && entry) {
+    // 別の区画へ寄り道して、この区画が再生成されても同じ店に戻せるようにする。
+    if (c?.door.kind === 'house') {
+      const b = town.blocks.find((b) => b.i === c.i && b.j === c.j)
+      const house = b?.houses.find((h) => h.n === c.door.seed)
+      const entry = b?.doors.find((d) => d.seed === c.door.seed)
+      if (house && entry)
         house.shop = house.room = entry.shop = entry.kind = 'cafe'
-      }
     }
-    if (!this.guiding || passage.transitioning) return
-    const evening = !!this.choice
+    if (this.item || (!this.next && !c) || passage.transitioning) return
+    const next = this.next
+    const { i, j } = next?.who ?? c!
+    const bx = (i - town.origin.x) * size,
+      bz = (j - town.origin.y) * size
     const room = passage.inside ? passage.room : undefined
-    const dx = (i - town.origin.x) * size + door.x,
-      dz = (j - town.origin.y) * size + door.z
-    const guest = room
-      ? !evening &&
-        room.door.seed === door.seed &&
-        Math.hypot(passage.boundary.x - dx, passage.boundary.y - dz) < 0.01
-      : evening
-    const angle = room?.door.angle ?? door.angle
-    if (room)
-      room.toWorld(this.pos.set(guest ? -1.62 : 0, guest ? 1.26 : room.exit))
-    else {
-      // 出発点だけは隣家がせり出すので、パラソルと壁の間に立つ。
+    const door = next ? next.entrance : c!.door
+    const evening = !next && !!this.choice
+    const indoors =
+      room &&
+      door &&
+      !evening &&
+      room.door.seed === door.seed &&
+      Math.hypot(
+        passage.boundary.x - bx - door.x,
+        passage.boundary.y - bz - door.z,
+      ) < 0.01
+    const guest = !next && (room ? !!indoors : evening)
+    const angle = room?.door.angle ?? door?.angle ?? 0
+    let height = 3.35
+    let kind: 'cafe' | 'entrance' | 'exit' | 'person' = guest
+      ? 'person'
+      : 'cafe'
+    if (room) {
+      if (!indoors) {
+        this.pos.set(0, room.exit)
+        height = 0.5
+        kind = 'exit'
+      } else if (guest) this.pos.set(-1.62, 1.26)
+      else {
+        const clerk = room.furniture.find((o) => o.kind === 'clerk')!
+        this.pos.set(clerk.x, clerk.z)
+        height = clerk.h + 0.28
+        kind = 'person'
+      }
+      room.toWorld(this.pos)
+    } else if (next && 'slot' in next.who) {
+      const b = town.blocks.find((b) => b.i === i && b.j === j)
+      const a = b?.population[next.who.slot] ?? next
+      this.pos.set(bx + a.x, bz + a.z)
+      height = next.height
+      kind = 'person'
+    } else if (door) {
       if (!guest) this.pos.set(0, 0.45)
+      // 出発点だけは隣家がせり出すので、パラソルと壁の間に立つ。
       else if (!i && !j) this.pos.set(0.2, 1.8)
       else this.pos.set(1.26, 1.08)
       this.pos.rotateAround(zero, -angle)
-      this.pos.x += dx
-      this.pos.y += dz
+      this.pos.x += bx + door.x
+      this.pos.y += bz + door.z
+      if (next) kind = 'entrance'
     }
     return {
       x: this.pos.x,
       z: this.pos.y,
       angle: angle + 0.55,
+      height: guest ? 2.32 : height,
       guest,
+      kind,
       label: guest
         ? (this.choice?.finale.name ?? script.endName)
-        : room
-          ? '出口'
-          : 'カフェ',
-      seed: door.seed,
+        : { exit: '出口', cafe: 'カフェ', entrance: '入口', person: '!' }[kind],
+      seed: door?.seed ?? 0,
     }
   }
 }

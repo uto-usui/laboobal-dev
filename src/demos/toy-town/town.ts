@@ -21,10 +21,8 @@ export class Town {
   origin = new Vector2()
 
   readonly size = size
-  doorsAt(i: number, j: number) {
-    return (
-      this.blocks.find((b) => b.i === i && b.j === j)?.doors ?? plan(i, j).doors
-    )
+  districtAt(i: number, j: number) {
+    return this.blocks.find((b) => b.i === i && b.j === j) ?? plan(i, j)
   }
 
   // 端を越えた列だけを反対側へ送る。斜めに越えたときも角を二重に作らない。
