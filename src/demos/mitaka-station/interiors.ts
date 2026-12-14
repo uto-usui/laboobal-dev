@@ -4,11 +4,13 @@ import type * as T from 'three'
 import type { Box } from './boxes'
 import { height } from './layout'
 import type { Sign } from './signs'
+import { passageCeilings } from './passages'
 import { counter, shelves } from './store-cases'
 import {
   bakery,
   market,
   deli,
+  southShops,
   kiosk,
   rollsShop,
   mealTable,
@@ -273,7 +275,7 @@ function central(face: Front) {
     divider.add(i * 0.318, 1.25, 0.019, 0.034, 2.5, 0.055, dark, 'wood')
   for (const y of [0.944, 1.707, 2.42])
     divider.add(0, y, 0.019, 3.437, 0.036, 0.058, dark, 'wood')
-  counter(donut, 'donut', 0.397, 2.887)
+  counter(donut, 'donut', 0.226, 3.226)
   counter(rolls, 'roll', -0.429, 5.87)
   till(donut, 1.503, -0.508, 1.409)
   till(rolls, -2.72, -0.508, 1.409)
@@ -477,24 +479,20 @@ function southRow(face: Front) {
   const wall = face(deli.x, 16.84, south)
   wall.add(0, 1.25, -0.06, deli.w, 2.5, 0.117, 0xc7b8a5)
   wall.add(0, 3.45, -0.13, deli.w, 1.9, 0.19, 0xd5c6af)
-  const salad = face(9.102, 6, north)
-  const rice = face(12.792, 6, north)
   takeaway(face(mealTable.x, mealTable.z, north))
-  const poultry = face(16.111, 6, north)
-  const sushi = face(19.146, 6, north)
   const end = face(20.6, 8.7, east)
-  for (const [f, w, kind] of [
-    [salad, 3.904, 'salad'],
-    [rice, 3.476, 'bento'],
-    [poultry, 3.162, 'chicken'],
-    [sushi, 2.908, 'sushi'],
-  ] as const) {
-    eave(f, w, kind === 'sushi' ? 'sushi' : undefined, 0, true)
+  for (const { west: left, east: right, front: z, kind } of southShops) {
+    const mid = (left + right) / 2,
+      w = right - left
+    const f = face(mid, z, north)
+    const edge = face(mid, 6, north)
+    if (kind === 'salad' || kind === 'sushi')
+      eave(edge, w, kind === 'sushi' ? 'sushi' : undefined, 0, true)
     lights(f, w, -0.522)
     lights(f, w, -2.21)
-    if (kind === 'salad') kitchen(face(9.588, 6, north), 2.928, 5.267)
-    else if (kind === 'sushi') kitchen(face(18.737, 6, north), 2.09, 5.267)
-    else kitchen(f, w, 5.267, true)
+    if (kind === 'salad') kitchen(face(9.588, z, north), 2.928, 5.267)
+    else if (kind === 'sushi') kitchen(face(18.737, z, north), 2.09, 11.267 - z)
+    else kitchen(f, w, 11.267 - z, true)
     const offset = kind === 'salad' ? -0.48 : kind === 'sushi' ? 0.46 : 0
     counter(f, kind, offset, w - 0.072 - Math.abs(offset) * 2)
     if (kind !== 'sushi') {
@@ -518,9 +516,59 @@ function southRow(face: Front) {
           }
         }
     }
-    if (kind !== 'salad')
-      f.add(w / 2 - 0.039, 1.25, -3.13, 0.07, 2.5, 4.14, steel)
-    if (kind === 'sushi') lintel(f, w, '千代田鮨')
+    if (kind !== 'salad') {
+      const depth = 11.21 - z
+      f.add(w / 2 - 0.039, 1.25, -depth / 2, 0.07, 2.5, depth, steel)
+      f.add(w / 2 - 0.039, 1.25, -0.014, 0.085, 2.5, 0.066, 0x493729, 'wood')
+    }
+    if (kind === 'sushi') {
+      lintel(f, w, '千代田鮨')
+      // 角を回るケースの間にある黄土色の小台。写真で見える小袋と札を載せる。
+      f.add(-1.018, 0.477, -0.332, 0.803, 0.954, 0.64, 0xdb9e44, 'wood')
+      f.add(-1.018, 0.962, -0.332, 0.826, 0.035, 0.661, 0x966230, 'wood')
+      f.add(-1.018, 0.088, -0.006, 0.811, 0.135, 0.031, 0x573526)
+      for (let j = 0; j < 5; j++) {
+        const x = -1.314 + 0.145 * j
+        f.add(
+          x,
+          1.053,
+          -0.249,
+          0.127,
+          0.154,
+          0.115,
+          j < 2 ? 0x83282f : 0xf6d494,
+          'wrap',
+          'pouch',
+          -0.17,
+          0.052 * Math.sin(j),
+        )
+      }
+      f.add(
+        -0.981,
+        1.058,
+        -0.054,
+        0.342,
+        0.158,
+        0.022,
+        0xffedc2,
+        'paint',
+        'slab',
+        -0.16,
+      )
+      f.add(
+        -0.981,
+        1.086,
+        -0.043,
+        0.316,
+        0.052,
+        0.012,
+        0x993d21,
+        'paint',
+        'slab',
+        -0.16,
+      )
+      till(f, -1.181, -0.584, 1.179)
+    }
     if (kind === 'bento' || kind === 'chicken') {
       lintel(f, w, kind === 'bento' ? '米八' : '鶏三和', true)
       f.add(0, 1.846, -0.421, w - 0.12, 0.024, 0.047, 0xffcf82, 'light')
@@ -600,6 +648,7 @@ export function stores(
   central(face)
   eastShops.forEach((z, i) => eastWall(face, z, i === 0))
   southRow(face)
+  passageCeilings(face)
   cafeWindows(face)
   finish()
 }

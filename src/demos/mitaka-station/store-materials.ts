@@ -229,7 +229,11 @@ export function shopParts(scene: T.Scene, cube: T.IUniform) {
               float h=p.y-6.;
               float a=p.x+p.z;
               float fleck=hash(floor(vec2(a,p.y)*530.))-.5;
-              float spots=pow(.5+.5*cos(a*5.4),3.);
+              // 通路の天井には列状の照明が反射する。店のスポットの斜め縞を通路まで延ばさない。
+              float center=p.z<0.?-10.3:3.76;
+              float across=abs(p.z-center);
+              bool aisle=h>3.1&&p.x>7.14&&p.x<20.45&&across<1.9;
+              float spots=aisle?.27+.62*smoothstep(.95,1.75,across):pow(.5+.5*cos(a*5.4),3.);
               float inside=smoothstep(.29,3.95,distanceInside);
               float counter=exp(-3.4*abs(h-1.04))*smoothstep(.13,.52,distanceInside);
               float pool=spots*smoothstep(1.25,2.55,h);
@@ -238,6 +242,7 @@ export function shopParts(scene: T.Scene, cube: T.IUniform) {
               light*=.62+.38*smoothstep(.0,.45,h);
               vec3 c=tint*light*vec3(1.11,.955,.78);
               c+=tint*vec3(.56,.34,.15)*(pool*.65+counter);
+              if(aisle && kind==0.) c*=vec3(.94,1.02,1.2);
               if(kind==1.){
                 float grain=sin(420.*p.y+sin(a*3.+11.*p.y)*3.+sin(a*11.));
                 c*=.97+.082*grain+.06*sin(90.*p.y+a)+fleck*.105;
@@ -262,6 +267,10 @@ export function shopParts(scene: T.Scene, cube: T.IUniform) {
                 c=mix(c,paper*light,.88*label);
                 c*=1.-.69*label*step(.43,sin(st.x*83.))*step(.72,sin(st.y*62.));
                 c+=vec3(.33,.24,.13)*pow(max(0.,r.y),12.);
+              }
+              if(p.x>11.05&&p.x<20.56&&p.z>5.37&&p.z<9.1){
+                float warm=.63+.37*pow(.5+.5*cos(7.35*p.x),3.);
+                c+=tint*vec3(.44,.29,.13)*warm*exp(-.88*abs(h-1.15));
               }
               c*=mix(1.,kind==3.?.48:.29,inside);
               gl_FragColor=vec4(c*(1.+.036*fleck),1.);
@@ -302,6 +311,16 @@ export function paving(scene: T.Scene) {
       float v=fract(sin(dot(floor(q),vec2(23.2,79.1)))*3191.);
       float grain=fract(52.982*fract(dot(floor(p*220.),vec2(.06711,.00584))));
       vec3 c=vec3(.277,.149,.067)*(.7+.45*v+.22*grain-.31*seam);
+      // 惣菜側だけは柱の奥から明るい正方形タイル。軒下の光は奥のケースへ続く。
+      if(p.x>10.97&&p.x<20.6&&p.y>5.38){
+        vec2 q=(p-vec2(11.05,5.38))/.453;
+        vec2 line=min(fract(q),1.-fract(q))/max(fwidth(q),vec2(.001));
+        float edge=1.-smoothstep(.1,.96,min(line.x,line.y));
+        float glare=pow(.5+.5*cos(7.35*p.x+.045*grain),11.);
+        float strip=exp(-3.8*abs(p.y-6.28));
+        c=vec3(.73,.64,.49)*(.73+.15*v+.039*grain-.43*edge);
+        c+=vec3(.69,.60,.41)*strip*(.2+.72*glare);
+      }
       gl_FragColor=vec4(c,.644);
     }`,
   })

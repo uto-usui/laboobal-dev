@@ -21,13 +21,25 @@ export const rollsShop = rect(13.15, 20.4, -2.16, 2)
 export const deli = rect(7.15, 20.6, 6, 16.84)
 // 米八の平台は売場から離れ、客が通る側まで張り出す。
 export const mealTable = rect(12.68, 14.32, 4.98, 5.43)
+// 柱と床の切り替わりを基準に、店ごとに異なるカウンターまでの距離を見積もる。
+export const southShops = [
+  { kind: 'salad', west: 7.15, east: 11.054, front: 6 },
+  { kind: 'bento', west: 11.054, east: 14.53, front: 6.77 },
+  { kind: 'chicken', west: 14.53, east: 17.692, front: 7.16 },
+  { kind: 'sushi', west: 17.692, east: 20.6, front: 6.25 },
+] as const
+export const posts = [
+  rect(14.61, 14.82, 5.38, 5.62),
+  rect(17.57, 17.72, 5.51, 5.69),
+]
 export const eastShops = [-10.25, 5.3]
 export const storeBlocks = [
   bakery,
   ...market,
   kiosk,
   rollsShop,
-  deli,
+  ...southShops.map((s) => rect(s.west, s.east, s.front, 16.84)),
+  ...posts,
   ...eastShops.flatMap((z) => [
     rect(23.15, 23.49, z - 2.29, z + 2.29),
     rect(23.49, 23.83, z - 2.63, z + 2.63),
