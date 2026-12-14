@@ -146,7 +146,7 @@ def deform(mesh, tree, target_mesh):
             ) + dst[:, i].min()
         weight = (
             ramp((sign * x - 0.066) / 0.012)
-            * ramp((1.608 - y) / 0.017)
+            * ramp((1.62 - y) / 0.035)
             * ramp((y - 1.522) / 0.017)
             * ramp((0.074 - z) / 0.017)
             * ramp((z - 0.005) / 0.019)
@@ -158,7 +158,7 @@ def deform(mesh, tree, target_mesh):
     u, h, d = result.T
     outer = (
         ramp((abs(u) - 0.071) / 0.031)
-        * ramp((1.607 - h) / 0.012)
+        * ramp((1.621 - h) / 0.032)
         * ramp((h - 1.521) / 0.023)
         * ramp((0.084 - d) / 0.023)
     )
@@ -179,6 +179,17 @@ def deform(mesh, tree, target_mesh):
             [np.bincount(a, weights=q[b], minlength=len(v)) / degree for q in offset.T]
         )
         result += 0.67 * (avg - offset) * region[:, None]
+    # 口腔を避けて弱めた変位が下唇の下で輪状に残る。周囲の曲率を局所的に
+    # 当てはめ、くぼみの段差だけをなじませる。唇と顎先は範囲から外す。
+    x, y, z = result.T
+    u = x / 0.009
+    h = (y - 1.500) / 0.005
+    r = np.hypot(u, h)
+    nearby = (r < 1.32) & (z > 0.138)
+    basis = np.column_stack((np.ones(len(u)), u, h, u * h, u * u, h * h, h**3))
+    coeff = np.linalg.lstsq(basis[nearby], z[nearby], rcond=None)[0]
+    z[nearby] += ramp((1.21 - r[nearby]) / 0.74) * (basis[nearby] @ coeff - z[nearby])
+
     for label, p in [("before", v), ("after", result)]:
         active = (mask > 0.98) & (detail > 0.86) & (v[:, 2] > 0.088)
         hit, _ = nearest(tree, p[active])
@@ -271,18 +282,33 @@ def main():
     result = open_lids(deform(mesh, tree, target))
     assign(mesh, result)
     fitted = BVHTree.FromPolygons(result, [tuple(p.vertices) for p in mesh.polygons])
-    # 従来の低い生え際の下毛色が、出した額に残るのを避ける。
+    # 旧モデルには首まで下毛の色が焼き込まれている。新しい境界の両側で、
+    # 元の頬・耳の陰から短い毛が透ける下地、密な部分の色へ連続的につなぐ。
     from study.groom import boundary
 
     tint = mesh.color_attributes["Color"].data
-    for i in np.flatnonzero((result[:, 1] > 1.607) & (result[:, 2] > 0.083)):
+    for i in np.flatnonzero(result[:, 1] > 1.441):
         x, y, z = result[i] - [0, 1.606, 0.036]
-        a = np.arctan2(x, z)
-        if abs(a) < 0.96:
-            edge = boundary(a, True)
-            d = np.arctan2(y, np.hypot(x, z)) - edge
-            t = ramp((d + 0.005) / 0.125)
-            tint[i].color = (*((1 - t) + np.array([0.024, 0.016, 0.012]) * t), 1)
+        a = abs(np.arctan2(x, z))
+        back = ramp((a - 1.7) / 0.44)
+        side = ramp((a - 0.81) / 0.3)
+        blend = max(ramp((y + 0.021) / 0.026), side * ramp((y + 0.165) / 0.047))
+        if blend == 0:
+            continue
+        d = np.arctan2(y, np.hypot(x, z)) - boundary(np.arctan2(x, z), True)
+        front_of_ear = ramp((1.40 - a) / 0.15)
+        fade = ramp(
+            (d + 0.01)
+            / (0.115 + 0.235 * side + 0.195 * back - 0.125 * side * front_of_ear)
+        )
+        fade *= 1 - 0.19 * side * ramp((0.037 - y) / 0.04)
+        old = np.array(tint[i].color[:3])
+        base = 1 - side * ramp((0.044 - y) / 0.09) * np.array([0.13, 0.17, 0.18])
+        shade = base * (1 - fade) + np.array([0.033, 0.026, 0.022]) * fade
+        # 耳輪のくぼみには陰を残す。
+        ear = ramp((abs(x) - 0.071) / 0.012) * ramp((0.0 - y) / 0.021)
+        shade += (np.maximum(0.44, old) - shade) * ear * (1 - fade) * 0.58
+        tint[i].color = (*(old + (shade - old) * blend), 1)
     for name in ("Eye", "Lid", "Cornea", "Lash", "Tear", "Brow", "OralShadow"):
         feature = bpy.data.objects[name].data
         v = coordinates(feature)

@@ -187,7 +187,19 @@ def bake(folder, path, mesh, result, target, surface, faces, tree):
             * ramp((1.692 - height) / 0.033)
         )
         part *= 1 - mask[:, :, None] * np.array([0.079, 0.118, 0.143])
+        # 顎の下では同じUVを頬の外縁と首が分け合う。投影の切れ目をまたいで
+        # 元絵の背景や顎の暗い縁を首へ持ち込まない。
+        jaw = (
+            ramp((1.535 - height) / 0.056)
+            * ramp((height - 1.432) / 0.037)
+            * ramp((u - 0.022) / 0.023)
+        )
+        blend = ramp((0.08 - u) / 0.016) * jaw
+        base = np.array([0.863, 0.661, 0.534]) * (
+            1 - mask[:, :, None] * np.array([0.079, 0.118, 0.143])
+        )
         part[:] = part * (1 - layer[:, :, 3:]) + layer[:, :, :3]
+        part[:] += (base - part) * blend[:, :, None] * 0.90
     fresh = texture("Neutral", data[:, :, :3])
     for n in mat.node_tree.nodes:
         if n.type == "TEX_IMAGE" and n.image == old:
