@@ -36,7 +36,7 @@ def edge(a):
     return line + 0.021 * sin(4 * a) + 0.013 * sin(9 * a) + 0.006 * cos(17 * a)
 
 
-def skin(points, faces, weights, arm):
+def skin(points, faces, weights, arm, *, complexion=face_material):
     # 眉弓、眼窩、鼻翼、頬骨の高さを別々に整える。目の開口の外側は残す。
     x, y, z = points.T
     a = np.abs(x)
@@ -163,7 +163,7 @@ def skin(points, faces, weights, arm):
             for k in polygon.loop_indices:
                 if uv[k].uv.x < 0.5:
                     uv[k].uv.x += 1
-    obj.data.materials[0] = face_material()
+    obj.data.materials[0] = complexion()
     hull = BVHTree.FromPolygons(
         [(v.co.x, v.co.z, -v.co.y) for v in obj.data.vertices],
         [tuple(f.vertices) for f in obj.data.polygons],

@@ -61,9 +61,9 @@ LANDMARKS = {
 }
 
 
-def portrait_transform():
+def portrait_transform(landmarks=LANDMARKS):
     # 薄板スプラインを逆向きに解き、UV 上の各点に対する元絵の座標を求める。
-    marks = np.array(list(LANDMARKS.values()))
+    marks = np.array(list(landmarks.values()))
     origin = np.array([0, 1550])
     anchors = (marks[:, :2] - origin) / 100
 
@@ -84,14 +84,14 @@ def portrait_transform():
     return transform
 
 
-def portrait_pixels(x, y):
+def portrait_pixels(x, y, landmarks=LANDMARKS):
     # 0.5 mm ごとの座標だけを補間し、元画像の色は最終画素で一度だけ読む。
-    sample = portrait_transform()
+    sample = portrait_transform(landmarks)
     grid_y, grid_x = np.mgrid[1450:1651:0.5, -80:81:0.5]
     lut = sample(np.column_stack([grid_x.ravel(), grid_y.ravel()])).reshape(
         *grid_x.shape, 2
     )
-    marks = np.array(list(LANDMARKS.values()))
+    marks = np.array(list(landmarks.values()))
     check = bilinear(lut, (marks[:, 0] + 80) * 2, (marks[:, 1] - 1450) * 2)
     error = np.max(np.linalg.norm(check - marks[:, 2:], axis=1))
     print("投影の補間誤差 (px)", error)
@@ -134,7 +134,7 @@ def sample_portrait(x, y):
     return bilinear(pixels, sx, sy), clean
 
 
-def face_material():
+def face_material(sample=sample_portrait):
     size = 3072
     rng = np.random.default_rng(392)
     axis = (np.arange(size, dtype=np.float32) + 0.5) / size
@@ -155,7 +155,7 @@ def face_material():
         * ramp((1.647 - y) / 0.026)
         * ramp((0.067 - a - 0.021 * ramp((y - 1.587) / 0.042)) / 0.019)
     )
-    original, clean = sample_portrait(x, y)
+    original, clean = sample(x, y)
     coverage *= clean
     # 正面光の影を弱めて色の変化と細部を残す。鼻の穴と唇の境は頂点色で付ける。
     rgb = original / np.array([0.824, 0.673, 0.586], dtype=np.float32)
