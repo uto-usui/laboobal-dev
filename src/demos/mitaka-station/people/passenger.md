@@ -2,6 +2,8 @@
 
 [主人公 11](hero.glb) と [青いシャツの乗客 18](sheet18.glb) は、作者が用意した架空の成人の設定画をもとに作りました。それぞれの高解像度版から正面・斜め・横の顔を直接切り出し、目や眉の重複を避けて頭部に投影しました。髪、目、角膜、眉、衣服は立体で作りました。下記の MPFB コアと 100STYLE の同じ区間を使い、骨と歩行・走行の記録は共通です。[生成手順](../../../../scripts/mitaka-passenger/README.md#設定画-11-の主人公)に加工方法を記載しています。元の設定画は配布しません。
 
+主人公は正面・斜め・横で共有する FLAME の中立形状に MPFB の頭を沿わせました。肌の色は 3 方向の投影から、法線は中立形状と手続き的な毛穴から作りました。髪は Blender のヘアカーブを 2,021 枚の板に焼きました。[頭部の加工と書き出し](../../../../scripts/mitaka-passenger/study/README.md)に手順を記載しています。元の中立形状と表情付きの形状は配布しません。
+
 [passenger.glb](passenger.glb) は骨と服を一緒に動かす試作です。[passenger.json](passenger.json) には元の区間、水平移動の累積距離（m）、接地の目安、旋回時の上体の角度、何も持たないときの手首の位置を入れました。[入力ファイルと SHA-256](../../../../scripts/mitaka-passenger/SHA256SUMS) は書き出し手順と一緒に管理しています。
 
 駅の乗客は白いシャツの人物と同じ骨格とモーションを使います。[部品一覧](../assets/passengers/index.json)には、基準体に加えて使う顔5種類と髪型6種類を収めました。基準体の顔と短髪は `passenger.glb` に含まれます。各部品の素材と加工については、[顔と手](../../../../scripts/mitaka-passenger/parts/face/README.md)、[髪](../../../../scripts/mitaka-passenger/parts/hair/README.md)、[体型](../../../../scripts/mitaka-passenger/parts/shape/README.md)、[上着](../../../../scripts/mitaka-passenger/parts/top/README.md)、[下半身と靴](../../../../scripts/mitaka-passenger/parts/lower/README.md)、[鞄](../../../../scripts/mitaka-passenger/parts/bag/README.md)にまとめています。

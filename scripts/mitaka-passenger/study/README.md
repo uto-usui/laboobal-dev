@@ -1,6 +1,6 @@
 # 設定画 11 の目と髪を Blender で比べる
 
-[顔の 4 方向](../../../src/demos/mitaka-station/progress/m74/heads.webp)・[全身](../../../src/demos/mitaka-station/progress/m74/full.webp)・[目と眉](../../../src/demos/mitaka-station/progress/m74/eyes.webp)・[肌の条件比較](../../../src/demos/mitaka-station/progress/m74/skin.webp)を Cycles で描きました。ここでは [従来の頭部](../hero/fit.py)を使っています。駅が読み込む GLB は書き換えません。
+[顔の 4 方向](../../../src/demos/mitaka-station/progress/m74/heads.webp)・[全身](../../../src/demos/mitaka-station/progress/m74/full.webp)・[目と眉](../../../src/demos/mitaka-station/progress/m74/eyes.webp)・[肌の条件比較](../../../src/demos/mitaka-station/progress/m74/skin.webp)を Cycles で描きました。ここでは [従来の頭部](../hero/fit.py)を使っています。R11 までは手元のシーンだけで比べ、R12 で駅の主人公を書き換えます。
 
 ## 目と眉
 
@@ -73,3 +73,34 @@ blender -b --factory-startup "$out/strands.blend" --python-exit-code 1 -P "$stud
 - 3 方向で共通に見える頬の色をチャンネルごとに中央値で合わせ、反射で白くなった部分の影響を抑えてから混ぜます。顎から首へ下地の色が続くようにしました。
 - 正面から瞳付近（中心から左右に 31 mm）へ 0.1 mm 刻みで光線を送り、肌・まぶた・まつげ・涙の縁より眼球が手前に来る高さを測りました。R10 は本人の右 5.7 mm、左 5.6 mm でした。転写時に目の開きが狭くなるため、眼球、角膜とまぶたを一緒に調整しました。R11 は右 7.5 mm、左 7.4 mm です。眉は元の帯の数を保ち、短い毛を眉の中にも配置しました。
 - 追加の頭部資料は、こめかみ付近の幅を中立形状に合わせてから、髪の輪郭だけを参照しました。頭頂から前髪にガイドを追加し、Clump と Noise で束の先を散らしました。耳の後ろでは毛を短く、まばらにして地肌がのぞくようにしました。
+
+## 駅で使う主人公に書き出す（R12）
+
+R11 の頭部を撮るときに `--save` で保存した、照明とカメラ付きの正面のシーンを使います。元のシーンは残し、`cards.blend` と圧縮前の GLB を別のフォルダに書き出します。[圧縮](../compress.mjs)には `basisu` が必要です。実行ファイルの場所は `BASISU` で指定できます。駅で差し替えるファイルは主人公の `hero.glb` だけです。
+
+```sh
+out=.work/r12
+blender -b --factory-startup .work/r11/heads/portrait.blend --python-exit-code 1 -P scripts/mitaka-passenger/study/export.py -- .work/passenger .work/colab/out-flame/x "$out"
+node scripts/mitaka-passenger/compress.mjs "$out" --hero-cards
+node --test scripts/mitaka-passenger/outfit.test.mjs
+```
+
+### 髪の曲線と画像
+
+[毛束の変換](cards.py)では Clump と Noise を適用したあとの根元・中間・先端が近い束をまとめます。長さ方向に 12 区間、幅方向に 2 区間の板を曲げ、毛先が離れる場所ほど細かく束を分けます。耳のまわりや襟足の短い毛は頭皮にも投影します。どの画素も透過判定を通らない板を省いた結果、下毛 542 枚、中間 1,136 枚、輪郭 343 枚の計 2,021 枚になりました。近くで 97,008 三角形です。従来の 143,174 三角形から約 32% 減りました。遠くでは頂点の `_BUNDLE` を使って板ごとに間引きます。
+
+- `Strands-Cards` は 1 束 32 × 80 画素の色と透明度です。評価後の毛の太さから画素に占める面積を積算し、端は徐々に薄くします。縮小時の色移りを防ぐため周囲に 4 画素の余白を設けました。透過判定に使うため PNG を保ち、既存の MSAA と alpha-to-coverage で描きます。
+- `Strands-ID` は 1 束 1 画素です。8 ビット整数で R + 256 × G が束番号、B が下毛から順に 0、1、2 です。未使用の画素は白です。
+- `BundleFlow` の RG は板の上での毛の向き、B は板からの深さ、A は根元から毛先までの位置です。RG は各値を 2 倍して 1 を引き、B は 0.5 を引いて 24 mm を掛けて戻します。
+
+### 顔と目
+
+[肌の法線](surfaces.py)には R11 と同じ縮尺で中立形状の法線を補間し、肌の UV に合わせて接空間に移したものを使います。目や口のように両者の面が合わない場所では効きを弱め、写真の明るさを使わずに作った毛穴と重ねます。白目と角膜の位置やまぶたの開きは R11 のまま、左右の瞳の中心を基準に虹彩の模様を投影します。
+
+次の描画の検討に使う画像は、材質の `extras` から glTF の `images` 配列を引けます。髪の `bundleId` と `bundleFlow`、肌のくぼみの `cavity` と細かい法線の `microNormal` は同梱するだけで、現在のシェーダーは読みません。
+
+### 比較
+
+[顔と髪](../../../src/demos/mitaka-station/progress/m77/heads.webp)と[全身](../../../src/demos/mitaka-station/progress/m77/full.webp)は上段が R11 の Cycles、下段が駅のブラウザ表示です。正投影の Cycles に対し、ブラウザでは同じ高さが収まるように透視投影の画角を狭めました。[駅での変更前後](../../../src/demos/mitaka-station/progress/m77/browser.webp)と[歩行動画](../../../src/demos/mitaka-station/progress/m77/walk.mp4)では、額を出した前髪と短くした襟足を確認できます。
+
+[同じ照明の Cycles で毛の線と板を比べる](../../../src/demos/mitaka-station/progress/m77/cards.webp)と、板では後頭部の細い毛の流れが少しまとまります。駅ではさらに後頭部が暗く、前髪の先端と襟足の境が硬く見えます。鼻の反射は強く、目のまわりの影は濃く、耳の縁に光が透けません。毛の向きに沿った反射と影、肌の中での光の広がり、角膜の映り込みは次の描画の検討に残します。
