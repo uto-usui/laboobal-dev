@@ -5,9 +5,8 @@ import numpy as np
 from anatomy import collar_top, neck_section, sculpt
 from complexion import face_material, project_uv
 from features import gaze
-from mathutils import Vector
 from mathutils.bvhtree import BVHTree
-from mesh import Surface, ease, material, texture
+from mesh import Surface, ease, material
 
 HEAD = {"head": 1}
 
@@ -174,115 +173,6 @@ def skin(points, faces, weights, arm):
 
 
 def locks(hull, arm):
-    rng = np.random.default_rng(129)
-    # 4種類の毛束を横に並べる。下毛は密にし、生え際には細い束を使う。
-    size = 1024
-    alpha = np.zeros((size, size))
-    tint = np.zeros_like(alpha)
-    y, x = (np.arange(size)[:, None] / size, np.arange(256)[None, :] / 256)
-    for i, count in enumerate([76, 42, 22, 11]):
-        mask = alpha[:, 256 * i : 256 * (i + 1)]
-        color = tint[:, 256 * i : 256 * (i + 1)]
-        for _ in range(count):
-            start = rng.uniform(0.084, 0.916)
-            strand = (
-                0.5
-                + (start - 0.5) * (1 - 0.14 * y)
-                + rng.uniform(-0.021, 0.021) * np.sin(3.0 * y)
-            )
-            tip = rng.uniform(0.62, 1)
-            amount = np.clip(1.45 - abs(x - strand) * 248 / (1 - 0.72 * y), 0, 1)
-            amount *= np.clip((tip - y) * 7, 0, 1) * np.clip(y * 6.8, 0.09, 1)
-            mask += amount
-            color += amount * rng.uniform(0.57, 1.46)
-    tones = (0.067 + 0.104 * y) * tint / np.maximum(0.1, alpha)
-    rgba = np.stack(
-        [tones, tones * 0.811, tones * 0.704, np.minimum(1, alpha)], axis=-1
-    )
-    mat = material("HairCards", (1, 1, 1), 0.40, hair=texture("Strands", rgba))
-    origin = Vector((0, 1.606, 0.036))
+    from parts.hair import grow
 
-    def scalp(a, b):
-        n = Vector((sin(a) * cos(b), sin(b), cos(a) * cos(b)))
-        point = hull.ray_cast(origin, n)[0]
-        if point is None:
-            raise ValueError("頭皮との交点がありません")
-        return point, n
-
-    cards = Surface()
-
-    def ribbon(path, width, tile):
-        # 束の横方向を毛流れと直交させる。UV の V 軸が常に根元から毛先を向く。
-        previous = None
-        for j, (center, normal) in enumerate(path):
-            t = j / (len(path) - 1)
-            tangent = path[min(j + 1, len(path) - 1)][0] - path[max(j - 1, 0)][0]
-            across = normal.cross(tangent).normalized()
-            pair = [
-                cards.add(
-                    center + across * (u - 0.5) * width * (1 - 0.58 * t),
-                    HEAD,
-                    ((tile + 0.012 + 0.976 * u) / 4, 0.008 + 0.984 * t),
-                )
-                for u in [0, 1]
-            ]
-            if previous:
-                cards.f.append((previous[0], pair[0], pair[1], previous[1]))
-            previous = pair
-
-    for layer, count in enumerate([4600, 3200, 2850]):
-        for _ in range(count):
-            a = rng.uniform(-pi, pi)
-            boundary = edge(a)
-            if layer == 1:
-                # 耳際と襟足に短い毛を多く置き、輪郭は根元から少しずつ薄くする。
-                b = boundary + rng.uniform(-0.024, 0.265)
-            else:
-                b = rng.uniform(boundary + 0.157, pi / 2 - 0.006)
-            top = ease((b - 0.18) / 0.93)
-            fringe = ease((cos(a) - 0.31) / 0.6)
-            if layer == 0:
-                arc = rng.uniform(0.12, 0.31)
-                sweep = 0.044 + 0.14 * top
-                lift = 0.0025 + 0.0024 * top
-                width = 0.0055
-                tile = 0 if b - boundary > 0.38 else 2
-            elif layer == 1:
-                arc = rng.uniform(0.046, 0.125)
-                sweep = 0.023 * sin(a) + 0.062 * fringe
-                lift = rng.uniform(0.00087, 0.0026)
-                width = rng.uniform(0.0018, 0.0044)
-                tile = 3 if b - boundary < 0.095 else 2
-            else:
-                # こめかみ上の分け目から額を横切らせ、側頭部では後ろへ寝かせる。
-                arc = rng.uniform(0.24, 0.41) + 0.33 * top
-                sweep = (0.19 * sin(a) + fringe * (0.55 if a > -0.65 else -0.28)) * (
-                    0.38 + 0.83 * top
-                )
-                lift = (0.0018 + 0.0085 * top + 0.0067 * fringe) * rng.uniform(
-                    0.77, 1.18
-                )
-                width = rng.uniform(0.0035, 0.0074)
-                tile = 1 if rng.random() < 0.72 else 2
-            sweep += rng.normal(0, 0.014)
-            end = max(b - arc, edge(a + sweep) + rng.uniform(0.054, 0.268))
-            if layer == 1:
-                end = b + (arc if fringe > 0.68 else -arc)
-            if layer == 2 and fringe > 0.55:
-                end = max(b - arc, edge(a + sweep) + rng.uniform(-0.11, 0.165))
-            if layer != 1 and end > b - 0.035:
-                continue
-            if layer != 1 and end - edge(a + sweep) < 0.19 and fringe < 0.55:
-                tile = 2
-                width *= 0.6
-            path = []
-            segments = 7 if layer == 2 else 4
-            for j in range(segments + 1):
-                t = j / segments
-                theta = a + sweep * t
-                lat = b + (end - b) * t
-                p, n = scalp(theta, lat)
-                offset = -0.00027 + lift * sin(2.68 * t) + 0.00074 * t
-                path.append((p + n * offset, n))
-            ribbon(path, width, tile)
-    cards.build("HairCards", mat, arm)
+    grow(hull, arm, "base")
