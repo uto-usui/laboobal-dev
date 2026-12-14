@@ -55,7 +55,11 @@ def image_colors(folder, path, points, target, surface, faces, tree):
     sheet = pixels[::-1, :, :3]
     crop = read(folder / "crop.json")
     boxes = read(folder / "crops.json")["boxes_xyxy_in_sheet"]
-    x, y, _ = points.T
+    x, y, z = points.T
+    # 頬骨の下で、3方向から共通に見える肌を測る。小鼻、唇、髭、こめかみを含めない。
+    patch = (x < -0.032) & (x > -0.052) & (y > 1.531) & (y < 1.563) & (z > 0.102)
+    # 首と同じ肌の下地色を、正面の柔らかい照明に合わせて少し落とす。
+    tone = np.array([0.795, 0.584, 0.451])
     neutral = ramp((1.576 - y) / 0.032) * ramp((y - 1.462) / 0.026)
     cheeks = ramp((abs(x) - 0.014) / 0.026)
     rgb = np.zeros_like(points)
@@ -90,10 +94,20 @@ def image_colors(folder, path, points, target, surface, faces, tree):
         uv = project(q, cam, crop, box, 1024)
         color = bilinear(sheet, *uv.T)
         weight *= ramp((color[:, 0] - 0.25) / 0.17)
-        rgb += weight[:, None] * color
+        # 画面の白い反射を肌色に焼き込まないよう、中央値で露出と色を合わせ、
+        # 反射の強い部分ほど元絵の明るさの寄与を小さくする。
+        samples = color[patch & (weight > 0.15)]
+        if len(samples) < 100:
+            raise ValueError(f"{name}: 頬の共通領域が不足しています")
+        middle = np.median(samples, axis=0)
+        ratio = color / middle
+        strength = 0.75 - 0.49 * ramp((ratio.mean(1) - 1) / 0.29)
+        corrected = tone * (1 + (ratio - 1) * strength[:, None])
+        print(name, "median", middle, len(samples))
+        rgb += weight[:, None] * np.clip(corrected, 0, 1) ** 2.2
         total += weight
         print(name, "visible", np.count_nonzero(weight > 0.01))
-    return rgb / np.maximum(total[:, None], 1e-6), ramp(total / 0.4)
+    return (rgb / np.maximum(total[:, None], 1e-6)) ** (1 / 2.2), ramp(total / 0.4)
 
 
 def bake(folder, path, mesh, result, target, surface, faces, tree):
@@ -159,10 +173,20 @@ def bake(folder, path, mesh, result, target, surface, faces, tree):
     w, h = old.size
     data = np.empty((h, w, 4), "f")
     old.pixels.foreach_get(data.ravel())
+
     for top in range(0, h, 128):
         y, x = np.mgrid[top : min(top + 128, h), :w]
         layer = bilinear(lut, (x + 0.5) * size / w - 0.5, (y + 0.5) * size / h - 0.5)
         part = data[top : top + 128, :, :3]
+        # 額や顎へ抜ける境界でも下地の明るさを合わせ、首との境目で徐々に戻す。
+        height = 1.405 + 0.310 * (y + 0.5) / h
+        u = abs((x + 0.5) / w - 0.5) * 0.210
+        mask = (
+            ramp((height - 1.458) / 0.06)
+            * ramp((0.085 - u) / 0.040)
+            * ramp((1.692 - height) / 0.033)
+        )
+        part *= 1 - mask[:, :, None] * np.array([0.079, 0.118, 0.143])
         part[:] = part * (1 - layer[:, :, 3:]) + layer[:, :, :3]
     fresh = texture("Neutral", data[:, :, :3])
     for n in mat.node_tree.nodes:
