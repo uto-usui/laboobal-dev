@@ -141,9 +141,9 @@ def tracks(folder, name):
     return frames, distance
 
 
-def pack(folder, target, rig):
+def pack(folder, target, rig, *, mesh=None):
     # Blender のアクションの範囲と無関係に、各 BVH 区間の 60 fps をそのまま格納する。
-    raw = (folder / "mesh.glb").read_bytes()
+    raw = (mesh or folder / "mesh.glb").read_bytes()
     size = struct.unpack_from("<I", raw, 12)[0]
     g = json.loads(raw[20 : 20 + size])
     binary = bytearray(raw[28 + size :])

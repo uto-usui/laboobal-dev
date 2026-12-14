@@ -201,8 +201,8 @@ def add(surface, p, value, uv, weight=None):
 
 
 class Garment:
-    def __init__(self, key):
-        self.key, self.cut = key, CUTS[key]
+    def __init__(self, key, cut=None):
+        self.key, self.cut = key, cut or CUTS[key]
         self.jacket = key in ("suit", "blazer", "coat")
         self.knit = key in ("knit", "cardigan")
         self.shell, self.trim, self.inner, self.metal = (Surface() for _ in range(4))
@@ -420,6 +420,7 @@ class Garment:
             "tee": 17,
             "blouse": 37,
             "blouson": 46,
+            "parka": 30,
             "knit": 51,
             "cardigan": 56,
         }.get(self.key, 11)

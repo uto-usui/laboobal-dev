@@ -167,9 +167,11 @@ def waist(arm, color, denim):
     band.build("Waistband", material("WaistCloth", (1, 1, 1), 0.8, vertex=True), arm)
 
 
-def trousers(arm, denim):
+def trousers(arm, denim, cargo=False):
     fabric, trim = Surface(), Surface()
     color = np.array((0.040, 0.098, 0.175) if denim else (0.34, 0.275, 0.192))
+    if cargo:
+        color = np.array((0.029, 0.026, 0.031))
     hem = 0.096 if denim else 0.157
     # 高さ、左右と前後の半径、中心の X と Z。デニムには靴の甲で止まる余りを持たせる。
     leg = sections(
@@ -197,6 +199,11 @@ def trousers(arm, denim):
         def cut(u, y, extra=0, sign=sign):
             a = tau * u
             rx, rz, cx, cz = leg(y)
+            if cargo:
+                # 膝の曲げの中心は変えず、脛と裾にだけゆとりを足す。
+                room = 0.011 * ease((0.73 - y) / 0.21)
+                rx += room
+                rz += room
             front, out = sin(a), -cos(a)
             if not denim:
                 narrow = ease((0.428 - y) / 0.27)
@@ -218,6 +225,15 @@ def trousers(arm, denim):
                 * (1 - front)
                 * 0.5
             )
+            if cargo:
+                # 膝を曲げる位置を挟んで切替えを入れ、裾まで縦に細い皺を残す。
+                joint = y - 0.509 + 0.012 * front
+                ridges += (
+                    0.0015
+                    * sin(17 * a + sin(39 * y) + sign * 0.46)
+                    * ease((0.83 - y) / 0.2)
+                )
+                ridges -= 0.0017 * bell(joint / 0.005)
             knee_folds = ridges
             ridges += 0.0015 * cos(6 * a + 11 * y + sign) * ease((0.79 - y) / 0.11)
             if denim:
@@ -240,8 +256,13 @@ def trousers(arm, denim):
                 ridges += 0.0031 * sin(10 * a + 0.5) * bell((y - 0.799) / 0.11)
             # 腰骨から股下へ流れる山を、ポケットの縁も含めて同じ面に載せる。
             pull = y - 0.803 - 0.039 * out + sign * 0.006
-            ridges += (0.0046 if denim else 0.0035) * max(0, front) * (
-                roll(pull / 0.013) + 0.7 * roll((pull + 0.032 - 0.013 * out) / 0.011)
+            ridges += (
+                (0.0046 if denim else 0.0035)
+                * max(0, front)
+                * (
+                    roll(pull / 0.013)
+                    + 0.7 * roll((pull + 0.032 - 0.013 * out) / 0.011)
+                )
             )
             # 脇は身頃の面で縫い代の厚みを出し、膝の補正もしわと一緒に効かせる。
             seam = bell((u - 0.5) / 0.011)
@@ -290,6 +311,12 @@ def trousers(arm, denim):
                 wear += 0.34 * max(0, whiskers / 0.00325) ** 1.6
                 wear += 0.31 * rear * max(0, knee_folds / 0.009) ** 1.5
                 shade += wear * np.array((1.9, 1.25, 0.90))
+            if cargo:
+                shade *= (
+                    1
+                    - 0.30 * bell(joint / 0.005)
+                    + 0.16 * bell((joint + 0.009) / 0.004)
+                )
             return (sign * x, y, z), shade
 
         def panel(u, v, side=side):
@@ -321,6 +348,11 @@ def trousers(arm, denim):
             0.012,
             color * 0.51,
         )
+        if cargo:
+            from hero.jacket import bellows
+
+            bellows(trim, cut, side, sign, color)
+
         if denim:
 
             def pocket(u, v, side=side):
@@ -418,7 +450,7 @@ def skirt(arm, sheer):
         footwear(arm, "pumps", instep_only=True)
 
 
-def footwear(arm, key, instep_only=False):
+def footwear(arm, key, instep_only=False, trail=False):
     runner = key == "sneakers"
     pump = key == "pumps"
     end = 0.204 if runner else 0.197
@@ -434,6 +466,8 @@ def footwear(arm, key, instep_only=False):
         else (0.071, 0.032, 0.019)
     )
     sole = np.array((0.64, 0.603, 0.536) if runner else (0.019, 0.016, 0.015))
+    if trail:
+        leather = np.array((0.091, 0.082, 0.083))
     # 左右非対称な靴型。土踏まずは内側を深く、母趾球の先では小指側を先に絞る。
     last = sections(
         [
@@ -541,6 +575,47 @@ def footwear(arm, key, instep_only=False):
             add(outsole, offset + x, max(0, y), z, sole * dark)
 
         outsole.grid(60, 82, welt, sign < 0)
+        if trail:
+            # 中底は土踏まずだけ絞り、外周は踵からつま先まで2層に分ける。
+            for border in [-1, 1]:
+
+                def midsole(u, v, border=border):
+                    z = along(u)
+                    width, offset, base, _ = profile(z)
+                    rise = 0.008 * bell((z - 0.045) / 0.035)
+                    y = base - 0.018 + rise + 0.023 * v
+                    side_width = (
+                        width
+                        + 0.003
+                        + 0.002 * sin(v * pi)
+                        - 0.002 * bell((z - 0.05) / 0.04)
+                    )
+                    tone = sole * (
+                        0.95
+                        - 0.27 * bell((v - 0.78) / 0.064)
+                        - 0.75 * ease((0.21 - v) / 0.064)
+                    )
+                    add(outsole, offset + border * side_width, y, z, tone)
+
+                outsole.grid(88, 18, midsole, sign * border > 0)
+
+                def overlay(u, v, border=border):
+                    t = border * (0.63 + 0.36 * u)
+                    z = 0.076 + 0.081 * v + 0.016 * cos(u * pi)
+                    color = np.array((0.145, 0.136, 0.132)) * (
+                        1.0 - 0.49 * bell((v - 0.11) / 0.06)
+                    )
+                    vamp(details, t, z, 0.0024, color)
+
+                details.grid(22, 25, overlay, sign * border > 0)
+                for k in range(3):
+
+                    def vent(u, v, k=k, border=border):
+                        t = border * (0.59 + u * 0.336)
+                        z = -0.042 + 0.013 * k + 0.009 * v + 0.017 * u
+                        vamp(details, t, z, 0.0028, np.array((0.166, 0.157, 0.157)))
+
+                    details.grid(13, 4, vent, sign * border > 0)
         if not runner:
 
             def heel(u, v):
@@ -591,7 +666,9 @@ def footwear(arm, key, instep_only=False):
                             t,
                             z,
                             0.004 + 0.0013 * sin(pi * v) + 0.0007 * slope,
-                            np.array((0.81, 0.785, 0.72)),
+                            np.array(
+                                (0.34, 0.316, 0.284) if trail else (0.81, 0.785, 0.72)
+                            ),
                         )
 
                     details.grid(22, 5, lace, sign > 0)
@@ -600,16 +677,42 @@ def footwear(arm, key, instep_only=False):
                 def quarter(u, v, position=position):
                     t = position * (0.45 + 0.47 * u)
                     z = -0.046 + 0.119 * v + 0.038 * u
-                    vamp(details, t, z, 0.0014, np.array((0.25, 0.29, 0.285)))
+                    vamp(
+                        details,
+                        t,
+                        z,
+                        0.0014,
+                        np.array(
+                            (0.061, 0.057, 0.057) if trail else (0.25, 0.29, 0.285)
+                        ),
+                    )
 
                 details.grid(16, 34, quarter, sign * position > 0)
 
                 def stripe(u, v, position=position):
                     t = position * (0.53 + 0.37 * u)
                     z = 0.022 + 0.022 * v - 0.023 * u
-                    vamp(details, t, z, 0.0023, np.array((0.047, 0.081, 0.116)))
+                    vamp(
+                        details,
+                        t,
+                        z,
+                        0.0023,
+                        np.array(
+                            (0.41, 0.397, 0.375) if trail else (0.047, 0.081, 0.116)
+                        ),
+                    )
 
                 details.grid(14, 10, stripe, sign * position > 0)
+                if trail:
+                    # 明るいパイピングで補強布の縁を拾う。
+                    for seam in (-0.036, 0.086):
+
+                        def tape(u, v, seam=seam, position=position):
+                            t = position * (0.46 + 0.47 * u)
+                            z = seam + 0.024 * u + 0.003 * v + 0.004 * sin(pi * u)
+                            vamp(details, t, z, 0.0026, np.array((0.58, 0.54, 0.46)))
+
+                        details.grid(14, 3, tape, sign * position > 0)
         elif not pump:
 
             def strap(u, v):
