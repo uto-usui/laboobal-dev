@@ -200,7 +200,7 @@ interface Dress {
   posture?: Posture
   strap?: 'both' | 'r'
   coat?: boolean
-  attach(root: T.Object3D): void
+  attach?(root: T.Object3D): void
 }
 
 export async function loadPassenger(model: 'hero' | 'base' = 'hero') {
@@ -286,7 +286,7 @@ export async function loadPassengerRig(url = baseUrl) {
       neck: 0,
     }
     const root = clone(gltf.scene)
-    dress?.attach(root)
+    dress?.attach?.(root)
     root.scale.setScalar(scale)
     const folds = new Map<string, Array<(v: number) => void>>()
     const find = (name: string) => root.getObjectByName(name) as T.Bone
