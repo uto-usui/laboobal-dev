@@ -1,13 +1,11 @@
 """設定画から起こした顔の3方向を、共通の眼球に合わせて頭部へ投影する。"""
 
-from math import cos, pi, sin
 from pathlib import Path
 
 import bpy
 import numpy as np
 from complexion import LANDMARKS, bilinear, face_material, portrait_pixels
-from mesh import ease, material
-from parts.hair import Groom, LOCK, WISP, FINE, direction, strands
+from hero.hair import grow, outline
 from portrait import skin
 from mathutils.bvhtree import BVHTree
 from complexion import project_uv
@@ -197,80 +195,13 @@ def build(points, faces, weights, arm):
         0.002, 1.55, 0.011, 0.012
     )
     z -= 0.0025 * spot(0.018, 1.478, 0.03, 0.018)
-    skin(points, faces, weights, arm, complexion=lambda: face_material(photograph))
+    skin(
+        points,
+        faces,
+        weights,
+        arm,
+        complexion=lambda: face_material(photograph),
+        hair_edge=outline,
+    )
     hull = profile(arm)
-    # こめかみと襟足は短く、つむじから前へ立ち上げて本人の左へ流す。
-    groom = Groom(hull, "fade")
-    groom.undercoat()
-    groom.fade()
-    rng = groom.rng
-    for i in range(1150):
-        a = rng.uniform(-pi, pi)
-        b = rng.uniform(0.43, 1.56)
-        front = ease((cos(a) + 0.35) / 0.85)
-        lift = (
-            (0.006 + 0.018 * front) * ease((b - 0.39) / 0.47) * rng.uniform(0.52, 1.17)
-        )
-        length = (0.29 + 0.23 * front) * rng.uniform(0.68, 1.15)
-        sweep = (
-            (0.53 if a > -0.74 else -0.27) * front
-            + 0.07 * sin(4 * a)
-            + rng.normal(0, 0.095)
-        )
-        path = []
-        for j in range(8):
-            t = j / 7
-            n = direction(a + sweep * t, b - length * t * ease((b - 0.49) / 0.66))
-            path.append(groom.scalp(n, 0.001 + lift * sin(2.24 * t) + 0.004 * t))
-        groom.ribbon(
-            path, rng.uniform(0.0035, 0.0085), [LOCK, WISP, FINE][i % 3], 0.34, 0.68
-        )
-    # 後頭部の放射状の分け目を散らし、襟足と耳の上に短い毛を重ねる。
-    for _ in range(2050):
-        a = rng.uniform(-pi, pi)
-        b = rng.uniform(0.60, 1.29)
-        length = rng.uniform(0.38, 0.64)
-        top = ease((b - 0.53) / 0.65)
-        side = 0.78 if a > -0.83 else -0.56
-        front = ease((cos(a) - 0.14) / 0.70)
-        path = []
-        height = (rng.uniform(0.004, 0.008) + 0.014 * top) * (0.58 + 0.56 * front)
-        length *= 0.65 + 0.27 * front
-        for j in range(8):
-            t = j / 7
-            angle = a + t * (side * front * 0.77 + 0.24 * sin(2 * a))
-            n = direction(angle, b - length * t * (1 - 0.46 * front))
-            path.append(groom.scalp(n, 0.002 + height * sin(t * 2.48)))
-        groom.ribbon(
-            path, rng.uniform(0.003, 0.007), [WISP, LOCK, FINE][_ % 3], 0.38, 0.83
-        )
-    # 額の中央だけ粗く立ち上がる毛先を混ぜる。側頭部から急に張り出さないようにする。
-    for i in range(610):
-        a = rng.uniform(-0.86, 0.80)
-        b = rng.uniform(0.46, 0.92)
-        length = rng.uniform(0.19, 0.50)
-        height = rng.uniform(0.009, 0.024)
-        path = []
-        for j in range(8):
-            t = j / 7
-            p = direction(
-                a + t * length,
-                0.45 + (b - 0.45) * (1 - t) + 0.18 * t + 0.053 * sin(16 * a) * t,
-            )
-            path.append(groom.scalp(p, 0.001 + height * sin(1.91 * t)))
-        groom.ribbon(
-            path, rng.uniform(0.002, 0.005), FINE if i % 2 else WISP, 0.44, 0.78
-        )
-    # 生え際の額にかかる部分は短く細くし、根元の直線を隠す。
-    for _ in range(780):
-        a = rng.uniform(-1.08, 1.08)
-        b = 0.395 + 0.061 * sin(2.4 * a) ** 2
-        y = rng.uniform(-0.025, 0.039)
-        path = []
-        for j in range(6):
-            t = j / 5
-            n = direction(a + 0.21 * t, b + 0.13 - (0.19 + y) * t)
-            path.append(groom.scalp(n, 0.0015 + 0.005 * sin(t * 2.86)))
-        groom.ribbon(path, rng.uniform(0.0015, 0.004), FINE, 0.48, 0.89)
-    mat = material("HairCards", (1, 1, 1), 0.55, hair=strands("fade"))
-    groom.cards.build("HairCards", mat, arm)
+    grow(hull, arm)

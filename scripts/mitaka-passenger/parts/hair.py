@@ -44,7 +44,7 @@ def strands(key):
             level *= 1.21 if tinted else 0.86
         if key == "bob":
             level *= 0.92
-        if key in ("ponytail", "center-part"):
+        if key in ("ponytail", "center-part", "hero"):
             level *= 1.23
         for _ in range((195, 94, 40, 12)[i % 4]):
             start = rng.uniform(0.046, 0.954)
@@ -134,7 +134,7 @@ class Groom:
             raise ValueError(f"頭皮との交点がありません {n}")
         return point + n * lift, n
 
-    def undercoat(self):
+    def undercoat(self, outline=None):
         # 最初の毛束より前に、頭皮に沿う下毛を一周分だけ置く。
         # V は書き出し後も 0.98 未満に収め、遠景で毛束の間隔が広がっても残す。
         sectors = 12
@@ -142,7 +142,7 @@ class Groom:
 
             def at(u, v, sector=sector):
                 a = tau * (sector + u) / sectors - pi
-                edge = hairline(a, self.key)
+                edge = outline(a) if outline else hairline(a, self.key)
                 front = ease((cos(a) - 0.34) / 0.42)
                 # 額では生え際を細く、耳上と襟足では刈り上げの幅を広くする。
                 span = 0.42 if self.key != "fade" else 1.12

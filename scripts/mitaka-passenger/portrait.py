@@ -36,7 +36,7 @@ def edge(a):
     return line + 0.021 * sin(4 * a) + 0.013 * sin(9 * a) + 0.006 * cos(17 * a)
 
 
-def skin(points, faces, weights, arm, *, complexion=face_material):
+def skin(points, faces, weights, arm, *, complexion=face_material, hair_edge=edge):
     # 眉弓、眼窩、鼻翼、頬骨の高さを別々に整える。目の開口の外側は残す。
     x, y, z = points.T
     a = np.abs(x)
@@ -117,7 +117,7 @@ def skin(points, faces, weights, arm, *, complexion=face_material):
                     # 地肌の頂点色から根元まで連続させ、毛先が透けても黒い縁を作らない。
                     az = atan2(x, z - 0.036)
                     latitude = atan2(y - 1.606, np.hypot(x, z - 0.036))
-                    density = ease((latitude - edge(az) + 0.05) / 0.211)
+                    density = ease((latitude - hair_edge(az) + 0.05) / 0.211)
                     c = c * (1 - density) + np.array([0.024, 0.016, 0.012]) * density
                     w = {
                         k: v for k, v in weights[i].items() if k in arm.data.bones
