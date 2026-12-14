@@ -154,6 +154,16 @@ def deform(mesh, tree, target_mesh):
         # 耳垂は耳輪の下で内側に回る。外側の端を直線で切らない。
         weight *= 0.80 * ramp((y - 1.532) / 0.027)
         result += (ear - result) * weight[:, None]
+    # 正面の両耳幅は瞳間距離の約3倍。耳輪だけを内側へ、少し後ろへ寝かせる。
+    u, h, d = result.T
+    outer = (
+        ramp((abs(u) - 0.071) / 0.031)
+        * ramp((1.607 - h) / 0.012)
+        * ramp((h - 1.521) / 0.023)
+        * ramp((0.084 - d) / 0.023)
+    )
+    result[:, 0] -= np.sign(x) * outer * np.where(x < 0, 0.010, 0.0078)
+    result[:, 2] -= outer * 0.008
     # 鼻翼と口角の近くで急に向きが変わる変位だけを緩める。
     region = (
         ramp((z - 0.104) / 0.026) * ramp((1.573 - y) / 0.02) * ramp((y - 1.483) / 0.025)
@@ -182,6 +192,66 @@ def deform(mesh, tree, target_mesh):
     return result
 
 
+def open_lids(points):
+    # 転写後に瞳の上で測ると、まつげと涙の縁を除いた開口は約 5.7 mm。
+    # 目頭と目尻を残し、上まぶた側を多めに開く。角膜も肌も同じ座標変換を使う。
+    x, y, z = points.T
+    across = (abs(x) - 0.032) / 0.016
+    vertical = (y - 1.585) / 0.011
+    area = np.exp(-(across**4 + vertical**4)) * ramp((z - 0.10) / 0.023)
+    # 目尻側を少し下げ、眉弓の下でも左右の瞳が同じだけ見えるようにする。
+    y += area * (0.00065 + 0.32 * (y - 1.585) - 0.00069 * across)
+    return points
+
+
+def brows(points, fitted):
+    # 元の帯の頂点数・順番を維持しながら、眉頭は斜め上、眉尻は外へ流す。
+    from eye_shape import load_eyes
+
+    shapes = load_eyes(Path(__file__).with_name("eyes11.json"))
+    rng = np.random.default_rng(11)
+    hair = points.reshape(-1, 5, 2, 3)
+    for sign, shape in shapes.items():
+        mask = sign * hair[:, 0, 0, 0] > 0
+        fibers = hair[mask]
+        count = len(fibers)
+        start = np.clip((abs(fibers[:, 0, :, 0].mean(1)) - 0.014) / 0.041, 0, 1)
+        # 低偏差の列で上下にも根を分散し、中央を厚く両端を細くする。
+        phase = np.arange(count) * 0.61803398875 % 1 - 0.5
+        u = np.linspace(0, 1, 5)
+        # 眉尻をこめかみまで引き延ばさず、内側は立った短い毛を残す。
+        raw = abs(fibers[:, :, :, 0].mean(2))
+        x = 0.013 + (raw - 0.013) * 0.904 + rng.normal(0, 0.0005, (count, 1))
+        fibers[:, :, :, 0] = sign * x[:, :, None]
+        mm = x * 1000
+        center = (shape.arch(mm) + shape.base(mm)) * 0.5
+        width = (
+            np.clip(shape.arch(mm) - shape.base(mm), 3, 7)
+            * np.sin(np.pi * np.clip((mm - 11) / 49, 0, 1)) ** 0.46
+        )
+        rise = (2.7 - 3.6 * start + rng.normal(0, 0.86, count))[:, None]
+        y = (
+            1584.3
+            + center
+            + phase[:, None] * width * 0.73
+            + rng.normal(0, 0.44, (count, 1))
+            + rise * (u - 0.5)
+            + 0.4 * np.sin(np.pi * u)
+        ) * 0.001
+        thickness = rng.uniform(0.000065, 0.00013, (count, 1)) * (1 - 0.9 * u)
+        fibers[:, :, :, 1] = y[:, :, None] + thickness[:, :, None] * np.array(
+            [-0.5, 0.5]
+        )
+        hair[mask] = fibers
+    for i, (x, y, z) in enumerate(points):
+        hit = fitted.ray_cast((x, y, 0.24), (0, 0, -1))[0]
+        if hit:
+            points[i, 2] = (
+                hit.z + 0.00016 + 0.00029 * np.sin(np.pi * ((i // 2) % 5) / 4)
+            )
+    return points
+
+
 def assign(mesh, v):
     mesh.vertices.foreach_set(
         "co", np.ascontiguousarray(v[:, [0, 2, 1]] * [1, -1, 1], dtype="f").ravel()
@@ -198,7 +268,7 @@ def main():
     target = normalize(head, coordinates(mesh))
     surface = faces[np.max(faces, axis=1) < 3931]
     tree = BVHTree.FromPolygons(target, surface, all_triangles=True)
-    result = deform(mesh, tree, target)
+    result = open_lids(deform(mesh, tree, target))
     assign(mesh, result)
     fitted = BVHTree.FromPolygons(result, [tuple(p.vertices) for p in mesh.polygons])
     # 従来の低い生え際の下毛色が、出した額に残るのを避ける。
@@ -216,30 +286,37 @@ def main():
     for name in ("Eye", "Lid", "Cornea", "Lash", "Tear", "Brow", "OralShadow"):
         feature = bpy.data.objects[name].data
         v = coordinates(feature)
-        q = coarse(v)
+        q = open_lids(coarse(v))
+        if name == "Eye":
+            # 虹彩の茶と暗い瞳孔が照明の下でも分かれるよう、虹彩の明るい部分だけを戻す。
+            for color in feature.color_attributes["Color"].data:
+                r, g, b, a = color.color
+                if r > 1.45 * g and r > 0.012:
+                    color.color = (r * 1.42, g * 1.35, b * 1.31, a)
         if name == "Brow":
-            # 眉山の形は保ち、毛束の上下の厚みを抑える。
-            from eye_shape import load_eyes
+            q = brows(q, fitted)
+            mat = bpy.data.objects[name].active_material.node_tree.nodes[
+                "Principled BSDF"
+            ]
+            mat.inputs["Base Color"].default_value = (0.096, 0.073, 0.064, 1)
+        if name == "Lid":
+            # 端に近いほど頬の位置・明るさ・法線へ寄せ、まぶたの縁は残す。
+            from mathutils import Vector
 
-            shapes = load_eyes(Path(__file__).with_name("eyes11.json"))
-            for sign, shape in shapes.items():
-                use = sign * q[:, 0] > 0
-                x = abs(q[use, 0]) * 1000
-                center = (1585 + (shape.arch(x) + shape.base(x)) * 0.5) * 0.001
-                q[use, 1] = center + 0.68 * (q[use, 1] - center)
-            mesh_brow = bpy.data.objects[name]
-            mat = mesh_brow.active_material.node_tree.nodes["Principled BSDF"]
-            mat.inputs["Base Color"].default_value = (0.094, 0.077, 0.067, 1)
-            q = q.reshape(-1, 2, 3)
-            q = q.mean(axis=1, keepdims=True) + 0.61 * (
-                q - q.mean(axis=1, keepdims=True)
-            )
-            q = q.reshape(-1, 3)
+            normals = []
             for i, (x, y, z) in enumerate(q):
-                hit = fitted.ray_cast((x, y, 0.24), (0, 0, -1))[0]
-                if hit:
-                    q[i, 2] = hit.z + 0.00065
+                weight = ramp((abs(y - 1.585) - 0.0044) / 0.0035)
+                hit, n, _, _ = fitted.ray_cast((x, y, 0.24), (0, 0, -1))
+                normal = feature.vertices[i].normal
+                if hit and hit.z > 0.112:
+                    q[i, 2] += weight * (hit.z - 0.00025 - z)
+                    c = feature.color_attributes["Color"].data[i]
+                    c.color = tuple((1 - weight) * s + weight for s in c.color)
+                    normal = normal.lerp(Vector((n.x, -n.z, n.y)), weight).normalized()
+                normals.append(normal)
         assign(feature, q)
+        if name == "Lid":
+            feature.normals_split_custom_set_from_vertices(normals)
     if "--geometry-only" not in args:
         from study.projection import bake
 
