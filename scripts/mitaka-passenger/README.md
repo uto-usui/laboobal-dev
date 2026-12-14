@@ -93,19 +93,32 @@ run.py は左足の着地から次の左足の着地までの水平移動の累�
 
 ## 設定画 11 の主人公
 
-作者が用意した架空の成人の生成画像をもとにしました。設定画は手元の参照用で、このリポジトリには含めません。顔は同じ設定画を画像入力として作った[三方向](hero/views.png)と[正面の接写](hero/face.png)から起こしました。設定画と三方向の顔から瞳、眉、鼻、口、顎、耳の位置を手で読み、[頭の頂点を動かす量](hero/fit.py)を求めます。瞳を基準に正面で横幅と高さ、横と斜めで奥行きを合わせる近似です。両側の輪郭は左右対称とし、表情の違う口元は閉じた口の資料を優先しました。肌、眼球、角膜、まぶた、眉を一緒に変形し、[変形後の頂点に合わせて UV を張り直し](hero/head.py)、頬は斜めと横からも色を取りました。目・角膜と眉は立体のまま、[髪](hero/hair.py)は頭皮の色と下毛の境界をそろえ、耳の上から襟足へ向かう短い束と、額から浮かせて斜めに流す前髪を重ねています。
+作者が用意した架空の成人の全身設定画を使います。顔は拡大版（6144 × 6144）の正面・斜め・横から[直接切り出し](sheet.py)、正面の目鼻と輪郭を基準に、側面に近い頬は斜めと横からも肌の色を取ります。目・角膜・眉と髪は立体で重ねます。肌の凹凸には画素の明暗差と手続き的に加えた細かな起伏を使います。設定画と切り出した原画は配布しません。
 
-上の手順で用意した MPFB と 100STYLE の入力、Blender、圧縮用の `basisu` を使います。設定画は 2048 × 2048 で、4 方向を横に並べた元の配置を想定しています。[上着の生成](hero/jacket.py)で参照するのはオリーブ色の布の明暗差だけです。上着は 16 cm 四方を 1024 × 1024 の法線マップにし、腰と脇の折れや肘のしわは頂点を動かして表現しました。織りの間隔と光沢は設定画からの推定です。前立て、フード、袖口、パンツのポケット、靴底も立体です。靴にはロゴを入れていません。
+11 は[従来の頭の形](hero/fit.py)、[生え際](hero/hair.py)、骨、動きを保ちます。服には 2048 × 2048 の元の設定画を使い、上着の明暗差を頂点色に写しています。[ナイロンの織り](hero/jacket.py)は 16 cm 四方の法線マップで、腰と脇の折れや肘のしわは頂点を動かして表現しました。
+
+上の手順で用意した MPFB と 100STYLE の入力、Blender、圧縮用の `basisu` を使います。`--hero-face` は既存の主人公の肌の色・法線・粗さだけを差し替えます。モデル全体を改めて書き出すときは `--hero` に替えます。
 
 ```sh
 input=.work/passenger
 out=.work/hero
-blender -b --factory-startup --python-exit-code 1 --python scripts/mitaka-passenger/export-hero.py -- "$input" "$out" .work/people-sheets/11.jpg
-node scripts/mitaka-passenger/compress.mjs "$out" --hero
+blender -b --factory-startup --python-exit-code 1 --python scripts/mitaka-passenger/export-hero.py -- "$input" "$out" .work/people-sheets/11.jpg --face .work/people-sheets/hires/11.jpg
+node scripts/mitaka-passenger/compress.mjs "$out" --hero-face
+```
+
+## 設定画 18 の乗客
+
+[18 の目印](sheet18/face.py)には全身設定画から読んだ画素座標を使います。瞳間を 62 mm と仮定して正面で幅と高さ、横と斜めで奥行きを合わせ、肌、眼球、まぶた、眉を一緒に変形してから投影し直します。[毛束](sheet18/hair.py)は額の分け目と耳・もみあげ・襟足の位置を 4 方向で見比べて決めます。被覆率は結果の記録です。[服と靴](sheet18/shirt.py)は青いシャツ、白い T シャツ、ワイドパンツ、ベージュのスニーカーです。
+
+```sh
+input=.work/passenger
+out=.work/sheet18
+blender -b --factory-startup --python-exit-code 1 --python scripts/mitaka-passenger/export-hero.py -- "$input" "$out" .work/people-sheets/hires/18.jpg --sheet18
+node scripts/mitaka-passenger/compress.mjs "$out" --sheet18
 node --test scripts/mitaka-passenger/outfit.test.mjs
 ```
 
-`--hero` では主人公の GLB だけを保存し、乗客の部品、基準体、共通バッファ、配役の一覧を更新しません。骨の名前・階層・初期姿勢・逆バインド行列と、歩行・待機の各トラックをテストで基準体と照合します。走行の記録、足の固定、慣性は従来のものを共有します。
+主人公と同じ骨格の単体 GLB を[主改札から歩く一人](../../src/demos/mitaka-station/people/station-passengers.ts)に割り当てます。配役を決めた後でその一人を替えるので、他の人の組み合わせは変わりません。部品テストで骨の名前・階層・初期姿勢・逆バインド行列と動きのトラックを基準体と照合します。
 
 ## 駅で複数の乗客を使う
 

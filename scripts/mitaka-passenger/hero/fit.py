@@ -63,9 +63,9 @@ def controls():
     yield (0, 1480, 78), (0, 1480, 78)
 
 
-def solve():
+def solve(landmarks=controls, *, eye_compression=0.215, corner_lift=1.4):
     # 左右対称のガウス基底で、輪郭と各パーツを同時に近似。局所的な折れを抑える。
-    pairs = np.array(list(controls()), dtype=float)
+    pairs = np.array(list(landmarks()), dtype=float)
     pairs = np.concatenate([pairs, pairs[pairs[:, 0, 0] > 0] * [-1, 1, 1]])
     source, target = pairs.transpose(1, 0, 2)
     scale = np.array([29, 24, 39])
@@ -97,12 +97,12 @@ def solve():
                 (z - 93) / 27, 0, 1
             )
 
-        y -= 0.215 * (y - 1585) * patch(31, 1585, 19, 8)
+        y -= eye_compression * (y - 1585) * patch(31, 1585, 19, 8)
         # 資料の目の下は頬まで緩くつながる。涙袋の直下を持ち上げて段差をなくす。
         z += 1.85 * patch(33, 1568, 14, 8) - 0.35 * patch(32, 1577, 15, 4)
         z -= 1.65 * patch(28, 1596, 22, 8)
         z += 0.8 * patch(31, 1585, 16, 5)
-        y += 1.4 * patch(23, 1516, 10, 8)
+        y += corner_lift * patch(23, 1516, 10, 8)
         z += 1.35 * patch(18 + 14 * np.clip((1546 - y) / 37, 0, 1), 1530, 5, 16)
         return out
 

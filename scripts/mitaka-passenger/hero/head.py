@@ -1,88 +1,60 @@
 """設定画から起こした顔の3方向を、共通の眼球に合わせて頭部へ投影する。"""
 
-from pathlib import Path
-
-import bpy
 import numpy as np
 from mathutils.bvhtree import BVHTree
 
-from complexion import LANDMARKS, bilinear, face_material, portrait_pixels, project_uv
+from complexion import face_material, project_uv
 from hero.fit import solve
 from hero.hair import grow, outline
 from portrait import skin
-
-# 顔の目印ごとの画素座標。画面左が本人の右側。
-FRONT = {
-    "forehead": (647, 45),
-    "temple_r": (228, 185),
-    "temple_l": (1061, 185),
-    "brow_inner_r": (564, 301),
-    "brow_inner_l": (754, 301),
-    "brow_arch_r": (410, 273),
-    "brow_arch_l": (887, 273),
-    "brow_outer_r": (269, 303),
-    "brow_outer_l": (1042, 307),
-    "canthus_outer_r": (350, 419),
-    "canthus_inner_r": (549, 436),
-    "canthus_inner_l": (780, 434),
-    "canthus_outer_l": (967, 418),
-    "iris_r": (455, 408),
-    "iris_l": (867, 407),
-    "cheek_r": (310, 622),
-    "cheek_l": (1008, 619),
-    "nose": (664, 648),
-    "ala_r": (532, 698),
-    "ala_l": (793, 699),
-    "septum": (664, 730),
-    "cupid_r": (619, 841),
-    "cupid_l": (710, 838),
-    "lip_center": (666, 888),
-    "corner_r": (499, 896),
-    "corner_l": (832, 888),
-    "lower_lip": (666, 936),
-    "jaw_r": (345, 1040),
-    "jaw_l": (964, 1040),
-    "chin": (652, 1182),
-}
+from sheet import crops, sample_views
 
 
-def pixels(file):
-    source = bpy.data.images.load(str(Path(__file__).with_name(file)))
-    source.colorspace_settings.name = "Non-Color"
-    w, h = source.size
-    data = np.empty(w * h * 4, dtype=np.float32)
-    source.pixels.foreach_get(data)
-    return data.reshape(h, w, 4)[::-1, :, :3]
-
-
-def photograph(x, y):
-    marks = {key: (*LANDMARKS[key][:2], *uv) for key, uv in FRONT.items()}
-    sx, sy = np.moveaxis(portrait_pixels(x, y, marks), -1, 0)
-    front = bilinear(pixels("face.png"), sx, sy)
-
-    # 目と眉は3Dで作るため写真の目元を抜く。髪の生え際は毛束側に任せる。
-    def mask(cx, cy, width, height):
-        d = np.hypot((sx - cx) / width, (sy - cy) / height)
-        return np.clip((d - 1) * 5, 0, 1)
-
-    clean = mask(425, 283, 192, 60) * mask(894, 280, 185, 64)
-    clean *= mask(445, 412, 123, 59) * mask(877, 411, 125, 57)
-    # 頬骨から顎角に向かって、斜めと横の肌色へ移る。鼻や耳の影は焼き込まない。
-    side = pixels("views.png")
-    a = np.abs(x)
-    v = 331 - (y - 1.584) * 2110
-    lateral = np.clip((a - 0.032) / 0.03, 0, 1)
-    cheek = bilinear(side, 1132 - 103 * lateral, v)
-    profile = bilinear(side, 1951 - 100 * lateral, v)
-    blend = (
-        lateral * np.clip((1.576 - y) / 0.025, 0, 1) * np.clip((y - 1.476) / 0.03, 0, 1)
+# 11 の頭部・UV・髪の形は保ち、設定画の笑顔の目印を無表情の口元へ戻す。
+def sample_sheet(path):
+    return sample_views(
+        crops(path, (542, 2114, 3410), 482),
+        {
+            "forehead": (348, 275),
+            "temple_r": (180, 348),
+            "temple_l": (519, 350),
+            "brow_inner_r": (310, 405),
+            "brow_inner_l": (394, 403),
+            "brow_arch_r": (242, 394),
+            "brow_arch_l": (455, 387),
+            "brow_outer_r": (180, 417),
+            "brow_outer_l": (516, 405),
+            "canthus_outer_r": (208, 460),
+            "canthus_inner_r": (304, 462),
+            "canthus_inner_l": (395, 454),
+            "canthus_outer_l": (488, 449),
+            "iris_r": (259, 451),
+            "iris_l": (439, 443),
+            "cheek_r": (202, 536),
+            "cheek_l": (499, 526),
+            "nose": (347, 554),
+            "ala_r": (292, 568),
+            "ala_l": (408, 566),
+            "septum": (345, 585),
+            "cupid_r": (339, 627),
+            "cupid_l": (375, 624),
+            "lip_center": (354, 644),
+            "corner_r": (271, 643),
+            "corner_l": (442, 632),
+            "lower_lip": (352, 665),
+            "jaw_r": (225, 725),
+            "jaw_l": (480, 720),
+            "chin": (350, 779),
+        },
+        [
+            (247, 399, 82, 25),
+            (452, 391, 77, 30),
+            (257, 452, 61, 22),
+            (443, 447, 62, 22),
+        ],
+        (297, 449),
+        (599, 470),
     )
-    front += (cheek * 0.62 + profile * 0.38 - front) * blend[..., None] * 0.77
-    # 目の下に写真の陰と眼窩の陰が二重に乗らないようにする。
-    clean *= 1 - 0.62 * np.exp(
-        -(((a - 0.031) / 0.02) ** 2) - ((y - 1.574) / 0.008) ** 2
-    )
-    return front, clean
 
 
 def reproject(mesh):
@@ -104,8 +76,7 @@ def reproject(mesh):
         uv[loop.index].uv = (u + 1 if u < 0.5 and uv[loop.index].uv.x > 0.95 else u, v)
 
 
-def profile(arm):
-    fit = solve()
+def profile(arm, fit):
     hull = None
     # 目、角膜、眉も肌と同じ変位を使う。目の高さを基準に、顎と頬の硬い稜線を丸める。
     for obj in arm.children:
@@ -178,7 +149,7 @@ def profile(arm):
     return hull
 
 
-def build(points, faces, weights, arm):
+def build(points, faces, weights, arm, *, sample, fit=None, edge=outline, hair=grow):
     # 頬と下顎の丸みを足す。目の周りと関節位置は動かさない。
     x, y, z = points.T
 
@@ -200,8 +171,8 @@ def build(points, faces, weights, arm):
         faces,
         weights,
         arm,
-        complexion=lambda: face_material(photograph),
-        hair_edge=outline,
+        complexion=lambda: face_material(sample),
+        hair_edge=edge,
     )
-    hull = profile(arm)
-    grow(hull, arm)
+    hull = profile(arm, fit or solve())
+    hair(hull, arm)

@@ -153,6 +153,62 @@ def grow(hull, arm):
             0.054,
             True,
         )
+    fine_edges(groom, outline)
+    # 頭皮から離れる前髪は額の曲面をなぞらず、根元から毛先まで弧を描く。
+    for _ in range(135):
+        side = r.uniform(-0.63, 0.78)
+        end = Vector(
+            (
+                0.065 * side,
+                1.641
+                + r.uniform(-0.009, 0.011)
+                - 0.027 * side
+                + 0.008 * sin(11 * side)
+                + 0.004 * cos(26 * side),
+                0.16 - 0.034 * side**2 + r.uniform(-0.008, 0.009),
+            )
+        )
+        root = direction(side * 0.6 - 0.43, r.uniform(0.71, 1.21))
+        origin = groom.scalp(root, 0)[0]
+        elbow = Vector((end.x - 0.029, r.uniform(1.68, 1.719), end.z - 0.005))
+        for j in range(6):
+            tip = end + Vector(r.normal(0, 0.0036, 3))
+            base = origin + Vector(r.normal(0, 0.003, 3))
+            mid = elbow + Vector(r.normal(0, 0.004, 3))
+            path = []
+            for t in np.linspace(0, 1, 10):
+                pt = base * (1 - t) ** 2 + mid * 2 * t * (1 - t) + tip * t * t
+                path.append((pt, (pt - Vector((0, 1.606, 0.036))).normalized()))
+            groom.ribbon(
+                path, r.uniform(0.0015, 0.0046), WISP if j < 3 else FINE, 0.56, 0.97
+            )
+
+    # 分け目から立つ毛と、こめかみから耳に向かう細い毛を混ぜる。
+    for i in range(370):
+        a = (
+            r.uniform(-0.83, -0.32)
+            if i < 100
+            else r.choice([-1, 1]) * r.uniform(0.88, 1.59)
+        )
+        rise = r.uniform(0.019, 0.032) if i < 100 else r.uniform(0.006, 0.014)
+        b = r.uniform(0.67, 1.10)
+        edge = r.uniform(0.048, 0.54) if i >= 100 else r.uniform(1.03, 1.31)
+        turn = r.uniform(0.04, 0.31) * np.sign(a)
+        path = []
+        for t in np.linspace(0, 1, 9):
+            lat = b + (edge - b) * t
+            n = direction(a + t * turn, lat)
+            path.append(groom.scalp(n, 0.001 + rise * sin(2.25 * t)))
+        groom.ribbon(
+            path, r.uniform(0.0013, 0.0037), FINE if i % 2 else WISP, 0.6, 0.93
+        )
+    groom.wisps()
+    mat = material("HairCards", (1, 1, 1), 0.55, hair=strands("hero"))
+    groom.cards.build("HairCards", mat, arm)
+
+
+def fine_edges(groom, outline):
+    r = groom.rng
     # 襟足の密度を変えても額側の毛束の配置が変わらないよう別の乱数列を使う。
     nape = np.random.default_rng(612)
     # 生え際を太い束で切り揃えず、根元に沿う短い毛を異なる長さで残す。
@@ -208,54 +264,3 @@ def grow(hull, arm):
             width *= 1.16
             tile = FINE if short else WISP
         groom.ribbon(path, width, tile, 0.51, 0.985 if low else 0.955)
-    # 頭皮から離れる前髪は額の曲面をなぞらず、根元から毛先まで弧を描く。
-    for _ in range(135):
-        side = r.uniform(-0.63, 0.78)
-        end = Vector(
-            (
-                0.065 * side,
-                1.641
-                + r.uniform(-0.009, 0.011)
-                - 0.027 * side
-                + 0.008 * sin(11 * side)
-                + 0.004 * cos(26 * side),
-                0.16 - 0.034 * side**2 + r.uniform(-0.008, 0.009),
-            )
-        )
-        root = direction(side * 0.6 - 0.43, r.uniform(0.71, 1.21))
-        origin = groom.scalp(root, 0)[0]
-        elbow = Vector((end.x - 0.029, r.uniform(1.68, 1.719), end.z - 0.005))
-        for j in range(6):
-            tip = end + Vector(r.normal(0, 0.0036, 3))
-            base = origin + Vector(r.normal(0, 0.003, 3))
-            mid = elbow + Vector(r.normal(0, 0.004, 3))
-            path = []
-            for t in np.linspace(0, 1, 10):
-                pt = base * (1 - t) ** 2 + mid * 2 * t * (1 - t) + tip * t * t
-                path.append((pt, (pt - Vector((0, 1.606, 0.036))).normalized()))
-            groom.ribbon(
-                path, r.uniform(0.0015, 0.0046), WISP if j < 3 else FINE, 0.56, 0.97
-            )
-
-    # 分け目から立つ毛と、こめかみから耳に向かう細い毛を混ぜる。
-    for i in range(370):
-        a = (
-            r.uniform(-0.83, -0.32)
-            if i < 100
-            else r.choice([-1, 1]) * r.uniform(0.88, 1.59)
-        )
-        rise = r.uniform(0.019, 0.032) if i < 100 else r.uniform(0.006, 0.014)
-        b = r.uniform(0.67, 1.10)
-        edge = r.uniform(0.048, 0.54) if i >= 100 else r.uniform(1.03, 1.31)
-        turn = r.uniform(0.04, 0.31) * np.sign(a)
-        path = []
-        for t in np.linspace(0, 1, 9):
-            lat = b + (edge - b) * t
-            n = direction(a + t * turn, lat)
-            path.append(groom.scalp(n, 0.001 + rise * sin(2.25 * t)))
-        groom.ribbon(
-            path, r.uniform(0.0013, 0.0037), FINE if i % 2 else WISP, 0.6, 0.93
-        )
-    groom.wisps()
-    mat = material("HairCards", (1, 1, 1), 0.55, hair=strands("hero"))
-    groom.cards.build("HairCards", mat, arm)

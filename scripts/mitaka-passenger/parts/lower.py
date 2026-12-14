@@ -167,12 +167,15 @@ def waist(arm, color, denim):
     band.build("Waistband", material("WaistCloth", (1, 1, 1), 0.8, vertex=True), arm)
 
 
-def trousers(arm, denim, cargo=False):
+def trousers(arm, denim, cargo=False, *, wide=False):
     fabric, trim = Surface(), Surface()
     color = np.array((0.040, 0.098, 0.175) if denim else (0.34, 0.275, 0.192))
     if cargo:
         color = np.array((0.029, 0.026, 0.031))
     hem = 0.096 if denim else 0.157
+    if wide:
+        color = np.array((0.081, 0.073, 0.082))
+        hem = 0.085
     # 高さ、左右と前後の半径、中心の X と Z。デニムには靴の甲で止まる余りを持たせる。
     leg = sections(
         [
@@ -205,7 +208,13 @@ def trousers(arm, denim, cargo=False):
                 rx += room
                 rz += room
             front, out = sin(a), -cos(a)
-            if not denim:
+            if wide:
+                # 腿から裾へ筒の太さを保ち、裾が甲の上で折れる余りを出す。
+                loose = ease((0.785 - y) / 0.17)
+                rx += loose * (0.023 + 0.004 * bell((y - 0.362) / 0.18))
+                rz += loose * 0.029
+                cx += loose * 0.006
+            elif not denim:
                 narrow = ease((0.428 - y) / 0.27)
                 rx -= 0.013 * narrow
                 rz -= 0.013 * narrow
@@ -254,6 +263,13 @@ def trousers(arm, denim, cargo=False):
                 ridges *= 0.58
                 ridges += 0.0038 * bell(out / 0.12) * ease((0.87 - y) / 0.1)
                 ridges += 0.0031 * sin(10 * a + 0.5) * bell((y - 0.799) / 0.11)
+            if wide:
+                stack = y - 0.144 - 0.023 * sin(2 * a + sign)
+                ridges += 0.008 * sin(95 * stack) * bell(stack / 0.068)
+                ridges += (
+                    0.0042 * cos(7 * a + 2 * y + sign * 0.62) * ease((0.88 - y) / 0.13)
+                )
+                ridges -= 0.003 * bell((out + 0.09) / 0.052) * bell((y - 0.723) / 0.18)
             # 腰骨から股下へ流れる山を、ポケットの縁も含めて同じ面に載せる。
             pull = y - 0.803 - 0.039 * out + sign * 0.006
             ridges += (
@@ -285,7 +301,7 @@ def trousers(arm, denim, cargo=False):
                 x = max(0, x)
             y += (
                 (0.012 * front + 0.004 * sin(3 * a + sign)) * ease((0.161 - y) / 0.065)
-                if denim
+                if denim or wide
                 else 0
             )
             shade = (
@@ -450,7 +466,7 @@ def skirt(arm, sheer):
         footwear(arm, "pumps", instep_only=True)
 
 
-def footwear(arm, key, instep_only=False, trail=False):
+def footwear(arm, key, instep_only=False, trail=False, *, sand=False):
     runner = key == "sneakers"
     pump = key == "pumps"
     end = 0.204 if runner else 0.197
@@ -466,6 +482,9 @@ def footwear(arm, key, instep_only=False, trail=False):
         else (0.071, 0.032, 0.019)
     )
     sole = np.array((0.64, 0.603, 0.536) if runner else (0.019, 0.016, 0.015))
+    if sand:
+        leather = np.array((0.405, 0.239, 0.132))
+        sole = np.array((0.62, 0.525, 0.392))
     if trail:
         leather = np.array((0.091, 0.082, 0.083))
     # 左右非対称な靴型。土踏まずは内側を深く、母趾球の先では小指側を先に絞る。
@@ -683,7 +702,11 @@ def footwear(arm, key, instep_only=False, trail=False):
                         z,
                         0.0014,
                         np.array(
-                            (0.061, 0.057, 0.057) if trail else (0.25, 0.29, 0.285)
+                            (0.391, 0.228, 0.123)
+                            if sand
+                            else (0.061, 0.057, 0.057)
+                            if trail
+                            else (0.25, 0.29, 0.285)
                         ),
                     )
 
@@ -702,7 +725,8 @@ def footwear(arm, key, instep_only=False, trail=False):
                         ),
                     )
 
-                details.grid(14, 10, stripe, sign * position > 0)
+                if not sand:
+                    details.grid(14, 10, stripe, sign * position > 0)
                 if trail:
                     # 明るいパイピングで補強布の縁を拾う。
                     for seam in (-0.036, 0.086):

@@ -8,7 +8,13 @@ import { gzipSync } from 'node:zlib'
 import { MeshoptEncoder as encoder } from 'meshoptimizer'
 
 const input = process.argv[2]
-const hero = process.argv[3] === '--hero'
+const option = process.argv[3]
+assert(
+  [undefined, '--hero', '--sheet18', '--hero-face'].includes(option),
+  'Unknown model option',
+)
+const single =
+  option === '--sheet18' ? 'sheet18.glb' : option ? 'hero.glb' : undefined
 assert(input, 'Missing folder containing passenger.glb and passengers/')
 const station = 'src/demos/mitaka-station'
 const cache = join(input, 'basis')
@@ -50,11 +56,11 @@ function encodeImage(image, data) {
 }
 const ext = 'EXT_meshopt_compression'
 const basis = 'KHR_texture_basisu'
-const entries = hero
+const entries = single
   ? []
   : JSON.parse(readFileSync(join(input, 'passengers/index.json')))
 const files = [
-  hero ? 'hero.glb' : 'passenger.glb',
+  single ?? 'passenger.glb',
   ...entries.filter((p) => p.file).map((p) => `passengers/${p.file}`),
 ]
 const models = []
@@ -74,7 +80,11 @@ for (const file of files.filter((f) => f.endsWith('.glb'))) {
   const images = (doc.images ?? []).map((i) =>
     encodeImage(i, views[i.bufferView]),
   )
-  models.push({ file, doc, views, images })
+  if (option === '--hero-face') {
+    projectFace(join(station, 'people', file), doc, images)
+  } else {
+    models.push({ file, doc, views, images })
+  }
 }
 
 // 頂点の順、骨番号、バインド行列、体型変形と遠景の間引きに使う座標は維持する。
@@ -206,7 +216,7 @@ function save(path, data) {
   writeFileSync(path, data)
   console.log(path, data.length)
 }
-if (!hero) save(`public${uri}`, common)
+if (!single) save(`public${uri}`, common)
 function glb(doc, binary) {
   const json = Buffer.from(JSON.stringify(doc))
   const padded = (json.length + 3) & ~3
@@ -222,6 +232,35 @@ function glb(doc, binary) {
   binary.copy(result, 28 + padded)
   return result
 }
+// Blender は同じ形状でも接線の丸めが変わることがある。顔だけ替えるときは、
+// 既存の主人公から画像以外のバッファをそのまま引き継ぐ。
+function projectFace(path, source, images) {
+  const current = readFileSync(path)
+  const end = 20 + current.readUInt32LE(12)
+  const doc = JSON.parse(current.toString('utf8', 20, end))
+  const replacements = new Map()
+  for (const name of ['Complexion', 'Pores', 'SkinRoughness']) {
+    const image = doc.images.find((i) => i.name === name)
+    const index = source.images.findIndex((i) => i.name === name)
+    assert(image?.mimeType === 'image/ktx2' && index >= 0, name)
+    replacements.set(image.bufferView, images[index])
+  }
+  const local = pack()
+  for (const [index, view] of doc.bufferViews.entries()) {
+    const data = view.extensions?.[ext] ?? view
+    assert.equal(data.buffer, 0)
+    const start = end + 8 + (data.byteOffset ?? 0)
+    const bytes =
+      replacements.get(index) ??
+      current.subarray(start, start + data.byteLength)
+    data.byteOffset = local.append(bytes)
+    data.byteLength = bytes.length
+  }
+  const binary = local.finish()
+  doc.buffers[0].byteLength = binary.length
+  save(path, glb(doc, binary))
+}
+
 for (const { file, doc, views } of models) {
   const local = pack()
   let decoded = 0,
@@ -257,7 +296,7 @@ for (const file of files.filter((f) => f.endsWith('.bin'))) {
   const bytes = readFileSync(join(input, file))
   save(join(station, 'assets', file), gzipSync(bytes, { level: 9 }))
 }
-if (!hero) {
+if (!single) {
   save(
     join(station, 'people/passenger.json'),
     readFileSync(join(input, 'passenger.json')),
