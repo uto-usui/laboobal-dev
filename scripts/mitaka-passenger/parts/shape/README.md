@@ -14,6 +14,28 @@
 
 身長は架空の乗客ごとに設定しました。`height` は全身の縮尺と歩幅を決めるための値で、`deform` では拡大・縮小しません。骨の位置と長さは共通です。頭と首の付け根、足首から下はそのままにし、手首と袖口に近づくほど腰幅の影響を弱めます。膝と肘の補正用の頂点も、基準姿勢での座標に同じ変形をかけます。
 
+## 体型と服を一緒に作り直す
+
+胸と腹は、それぞれ厚みと最も前に出る高さを決めます。背中は肩甲骨のふくらみと腰の反りを別々に調整し、肩先は上下と前後に動かします。肩幅を決める左右方向の変位とは独立しています。
+
+[基準体の素材を準備](../../README.md#glb-を作り直す)したら、リポジトリのルートで実行します。白シャツとスラックスは基準体に含まれるので、最初に `export.py` で作り直します。次のコマンドは体型と服だけを別の作業用フォルダに出します。
+
+```sh
+blender -b --factory-startup --python-exit-code 1 \
+  --python scripts/mitaka-passenger/export.py -- .work/passenger
+blender -b --factory-startup --python-exit-code 1 \
+  --python scripts/mitaka-passenger/export-crowd.py -- .work/passenger \
+  --part shape/standard --part shape/f-petite --part shape/f-standard \
+  --part shape/m-slim --part shape/m-large --part shape/f-older --part shape/m-older \
+  --part top/blouson --part top/cardigan --part top/blouse --part top/tee \
+  --part top/suit --part top/knit --part top/coat --part top/blazer \
+  --part bottom/denim --part bottom/tapered --out .work/body-parts
+```
+
+未圧縮の全身を[確認画面](../../README.md#部品の組み合わせを確かめる)で比べるときは、顔、髪、鞄などもそろえた作業用フォルダに、確認用として `--part top/base --part bottom/base` も書き出します。配布用にはこの 2 点を単独で追加せず、[全体の書き出し手順](../../README.md#部品を書き出す)を使います。
+
+正面と真横は `passengers.lineup` の角度を 0 度と 90 度にして比べます。肘の内側と膝裏のしわは `Elbow_l`、`Elbow_r`、`Knee_l`、`Knee_r` の補正で左右別々に動きます。肩紐と襟の重なりは、たとえば `passengers.pose({shape:"m-older",top:"coat",bottom:"denim",bag:"backpack"},"up",0.69,-60,"strap")` で確認できます。
+
 ## 年配の 2 人の立ち姿
 
 `deform` で肩甲骨の高さを中心に背中を丸くします。さらに `VARIANTS` の `posture` に、再生時に各骨のローカル X 軸まわりに加える角度をラジアンで指定しました。背中と首を前に倒し、その合計分だけ頭を起こして進行方向を見せます。バインド姿勢は共通のままです。

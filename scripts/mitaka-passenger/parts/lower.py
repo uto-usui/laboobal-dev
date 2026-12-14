@@ -4,6 +4,7 @@ from math import cos, exp, pi, sin, sqrt, tau
 
 import numpy as np
 from mesh import Surface, blend, ease, material, relief
+from tailor import knee_creases, roll
 
 VARIANTS = {
     "denim": {"slot": "bottom"},
@@ -237,6 +238,11 @@ def trousers(arm, denim):
                 ridges *= 0.58
                 ridges += 0.0038 * bell(out / 0.12) * ease((0.87 - y) / 0.1)
                 ridges += 0.0031 * sin(10 * a + 0.5) * bell((y - 0.799) / 0.11)
+            # 腰骨から股下へ流れる山を、ポケットの縁も含めて同じ面に載せる。
+            pull = y - 0.803 - 0.039 * out + sign * 0.006
+            ridges += (0.0046 if denim else 0.0035) * max(0, front) * (
+                roll(pull / 0.013) + 0.7 * roll((pull + 0.032 - 0.013 * out) / 0.011)
+            )
             # 脇は身頃の面で縫い代の厚みを出し、膝の補正もしわと一緒に効かせる。
             seam = bell((u - 0.5) / 0.011)
             r = (
@@ -355,18 +361,7 @@ def trousers(arm, denim):
         arm,
     )
     trim.build("PocketSeams", material("Topstitch", (1, 1, 1), 0.81, vertex=True), arm)
-    obj.shape_key_add(name="Basis")
-    for side, sign in SIDES:
-        key = obj.shape_key_add(name="Knee_" + side)
-        for point in key.data:
-            x, depth, y = point.co
-            if sign * x > 0 and abs(y - 0.491) < 0.145:
-                h = y - 0.491
-                # 曲げると膝裏で布がたまり、前側は膝頭に押し出される。
-                fold = 0.007 * sin(141 * h + sign * x * 32) * bell(h / 0.058)
-                point.co.y += fold * ease((depth + 0.03) / 0.06) - 0.008 * bell(
-                    h / 0.044
-                ) * ease((-depth - 0.034) / 0.047)
+    knee_creases(obj, 1.0 if denim else 0.76)
     waist(arm, color, denim)
     stockings(arm, False)
 

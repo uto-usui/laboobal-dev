@@ -8,7 +8,16 @@ import numpy as np
 from anatomy import neck_section
 from complexion import project_uv
 from mesh import Surface, ease, material, relief
-from tailor import arm_weight, profile, relax_shoulder, trunk
+from tailor import (
+    arm_weight,
+    elbow_creases,
+    profile,
+    relax_shoulder,
+    roll,
+    sleeve_folds,
+    trunk,
+    waist_folds,
+)
 
 
 @dataclass(frozen=True)
@@ -273,19 +282,17 @@ class Garment:
         r += 2.5 * cos(8 * ax + sin(y * 0.014)) * bell((y - 866) / 180)
         # ゴムやリブで止まる丈は裾の上、開いた丈は脇や留めたボタンにしわが集まる。
         if key in ("blouson", "knit", "blouse"):
-            tension = y - c.hem - 85 - 15 * sin(3 * ax) - 9 * cos(ax * 5)
-            r += 4.8 * sin(0.103 * tension + 1.4 * sin(7 * ax)) * bell(tension / 57)
+            line = y - c.hem - (94 if key == "knit" else 78)
+            r += waist_folds(ax, line) * ease((y - c.hem - 34) / 26)
         elif key == "tee":
-            tension = y - 992 - 36 * sin(ax - 0.7) + 16 * cos(3 * ax)
-            r += 3.9 * sin(0.084 * tension + sin(6 * ax)) * bell(tension / 82)
+            r += 0.73 * waist_folds(ax, y - 992 - 25 * sin(ax - 0.7))
         else:
-            tension = y - (c.pit - 152) - 33 * sin(2 * ax) + 11 * sin(5 * ax)
-            r += (
-                4.6
-                * sin(0.082 * tension + sin(5 * ax))
-                * bell(tension / 91)
-                * bell((a - 1.53) / 0.89)
+            # 前開きの服ではボタンから脇に向けて斜めの引きじわを作る。
+            pull = y - (c.pit - 152) - 44 * sin(2 * a) + 13 * sin(5 * ax)
+            r += (8 * roll(pull / 17) + 6 * roll((pull - 41 + 24 * sin(a)) / 14)) * bell(
+                (a - 1.26) / 0.87
             )
+            r += 0.65 * waist_folds(ax, y - 1048) * ease((a - 1.56) / 0.68)
             r += (
                 2.5
                 * cos(13 * a + 0.008 * y)
@@ -376,21 +383,13 @@ class Garment:
                 * c.drape
                 * (0.51 if self.key == "tee" else 1)
             )
-            # 内肘に圧縮じわ、袖口の上にたまりを置く。背側の肘頭は張る。
-            fold = y - 1077 + 26 * sin(a) * s + 9 * sin(2 * a + c.wrist * 0.12)
-            r = 2.1 * cos(7 * a + 0.013 * y) + 2.9 * sin(
-                0.139 * y + 2 * sin(2 * a) + s
-            ) * bell((y - 1070) / 77)
-            r += (
-                (
-                    6 * cos(0.129 * fold + sin(3 * a))
-                    + 3.4 * sin(0.18 * (fold - 25 * sin(2 * a)))
-                )
-                * bell(fold / 62)
-                * max(0, cos(a))
-            )
-            r += 3.7 * sin(h * 0.134 + 2 * cos(3 * a) + 0.8 * s) * bell((h - 73) / 46)
-            r += 1.4 * sin(y * 0.21 + sin(5 * a) + 3 * sin(a)) * bell((y - 1077) / 113)
+            r = 1.8 * cos(7 * a + 0.013 * y)
+            if self.key != "tee":
+                r += sleeve_folds(a, y, s)
+                # リブの上では布が重なり、袖の外側に向かって山が高くなる。
+                above = h - (85 if self.knit else 69) - 15 * sin(2 * a + s)
+                r += (5.6 + 2 * s * sin(a)) * roll(above / 15)
+                r += 3.7 * roll((above - 36 + 27 * sin(a)) / 12)
             r = r * f + size
             x, z = (
                 s * cx
@@ -408,7 +407,8 @@ class Garment:
             w = {k: value * (1 - t) for k, value in w.items()}
             w["spine_03"] = t
             shade = 0.87 - 0.15 * max(0, -s * sin(a)) - 0.18 * bell((v - 0.967) / 0.016)
-            shade -= 0.13 * bell(fold / 60) * max(0, cos(a))
+            shade -= 0.14 * bell((y - 1077 + 21 * sin(a) * s) / 51) * max(0, cos(a))
+            shade += 0.017 * min(0, r - size)
             shade += 0.015 * (r - size)
             add(self.shell, (x, y, z), shade, (u * 2, h / 160), w)
 
@@ -575,17 +575,7 @@ class Garment:
         fabric = cloth(self.knit, rough)
         outer = self.shell.build("Outer", fabric, ctx.arm)
         if self.cut.wrist < 1077:
-            for suffix, s in [("Basis", 0), ("Elbow_l", 1), ("Elbow_r", -1)]:
-                shape = outer.shape_key_add(name=suffix)
-                if s:
-                    for i in self.sleeves[s]:
-                        v = shape.data[i]
-                        x, _, h = v.co
-                        v.co.y += (
-                            0.005
-                            * sin(111 * (h - 1.077) + x * 33)
-                            * bell((h - 1.077) / 0.056)
-                        )
+            elbow_creases(outer, self.sleeves, 72, 0.53 + 0.46 * self.cut.drape)
         self.trim.build("Bindings", fabric, ctx.arm)
         if self.inner.v:
             self.inner.build(
@@ -685,22 +675,27 @@ class Garment:
         notch = 1316 if coat else 1342
         width = 83 if coat else 63
 
-        def roll(u, v):
+        def thickness(p, height):
+            # 襟の返りは胸元で立ち、肩では身頃に沿って寝る。肩紐の下に襟先が収まる厚みにする。
+            flat = ease((p[1] - 1240) / 74) * ease((abs(p[0]) - 53) / 29)
+            return height + (2.8 - height) * flat
+
+        def lapel_roll(u, v):
             y = start + (notch - start) * v + u * 16 * v**3
             w = (4 + width * v) * u
             p = self.front(s, y, w)
             p[0] -= s * 6 * (1 - u) * v
-            p[2] += 4 + 10 * sin(pi * u) * v + 5 * v
+            p[2] += thickness(p, 4 + 10 * sin(pi * u) * v + 5 * v)
             shade = 0.89 - 0.16 * bell((u - 0.96) / 0.031) - 0.13 * bell(u / 0.12)
             add(self.trim, p, shade, (w / 160, y / 160))
 
-        self.trim.grid(16, 40, roll, s < 0)
+        self.trim.grid(16, 40, lapel_roll, s < 0)
 
         def collar(u, v):
             w = (width * (1 - v) ** 0.74 + 3) * u
             y = notch + (1428 - notch) * v + ((u - 0.48) * 46 + 9) * (1 - v) ** 2
             p = self.front(s, y, w)
-            p[2] += 8 + 5 * sin(pi * u)
+            p[2] += thickness(p, 8 + 5 * sin(pi * u))
             add(self.trim, p, 0.86 - 0.13 * bell(u / 0.06), (w / 160, y / 160))
 
         self.trim.grid(16, 22, collar, s < 0)
