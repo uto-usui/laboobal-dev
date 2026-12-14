@@ -3,7 +3,8 @@
 from dataclasses import dataclass
 
 import numpy as np
-from complexion import HEIGHT, ORIGIN, WIDTH, bilinear
+from complexion import HEIGHT, ORIGIN, SKIN, WIDTH, bilinear
+from features import OPENING, lid_height
 from mathutils.bvhtree import BVHTree
 from mesh import Surface, material, texture
 from portrait import skin
@@ -39,9 +40,9 @@ PROFILES = {
         nose=-3.5,
         corner=1.8,
         spacing=1,
-        tilt=2.25,
-        opening=10.03,
-        arch=4.6,
+        tilt=1.55,
+        opening=8.15,
+        arch=3.45,
         crease=1.0,
         tone=(1, 0.987, 0.996),
         seed=41,
@@ -56,7 +57,7 @@ PROFILES = {
         corner=1.9,
         spacing=-0.7,
         tilt=1.1,
-        opening=9.88,
+        opening=8.1,
         arch=3.1,
         crease=0.05,
         tone=(0.947, 0.918, 0.91),
@@ -72,7 +73,7 @@ PROFILES = {
         corner=-0.8,
         spacing=1.5,
         tilt=-0.3,
-        opening=9.27,
+        opening=7.6,
         arch=4.6,
         crease=0.86,
         tone=(0.968, 0.936, 0.90),
@@ -88,7 +89,7 @@ PROFILES = {
         corner=-0.4,
         spacing=-1,
         tilt=0.2,
-        opening=9.33,
+        opening=7.8,
         arch=1.8,
         crease=0.57,
         tone=(0.89, 0.88, 0.84),
@@ -104,7 +105,7 @@ PROFILES = {
         corner=1,
         spacing=2,
         tilt=1.8,
-        opening=10,
+        opening=8.35,
         arch=-1,
         crease=0.12,
         tone=(0.925, 0.89, 0.87),
@@ -137,7 +138,7 @@ def lip_edges(a):
 
 
 def eyelid(a):
-    return 1589.6 - 0.015 * (a - 32) ** 2 + 0.065 * (a - 32)
+    return 1592.4 - 0.022 * (a - 32) ** 2 + 0.065 * (a - 32)
 
 
 def shape(x, y, z, p):
@@ -192,20 +193,20 @@ def shape(x, y, z, p):
     dz += (-3.2 if female else 0.8) * patch(32, 1599, 29, 10)
     dz += (1.9 if female else -0.6) * patch(7, 1625, 44, 23)
 
-    # 目の中央は基準の開き 6.08 mm から広げる。眉弓の変形でも少し動く。
+    # 目の中央は基準の開きから調整する。眉弓の変形でも少し動く。
     # 目頭・目尻と上下のまぶたは同じ曲面に沿って動かし、折れ目の有無と開きを分ける。
     orbit = patch(32, 1585, 28, 19)
     dx += front * p.spacing * orbit
     offset = y - 1583.55
     wide = ramp((16 - abs(a - 31.5)) / 9)
-    rise = np.clip(offset, -3.1, 3.25) * ramp((15 - abs(offset)) / 11)
+    rise = np.clip(offset, -3.5, 4.5) * ramp((15 - abs(offset)) / 11)
     dy += front * (
         p.tilt * (a - 19) / 25 * orbit
-        + (p.opening / 6.08 - 1) * wide * rise
+        + (p.opening / OPENING - 1) * wide * rise
         + p.arch * patch(36, 1598, 21, 8)
     )
     dz -= 0.74 * p.crease * patch(32, eyelid(a), 13, 1.02)
-    dz += (0.2 + 0.38 * p.crease) * patch(32, 1587.3, 14, 1.35)
+    dz += (0.2 + 0.38 * p.crease) * patch(32, 1589.3, 14, 1.35)
     if older:
         # 頬の脂肪が下がった分を口元の外と下顎に残す。
         dy -= (3.6 if female else 5.1) * patch(46, 1527, 20, 37) * lower
@@ -338,7 +339,7 @@ def complexion(mat, p):
         * ramp((24 - a) / 5)
     )
     color *= p.tone
-    color += cheeks[:, :, None] * [0.038, -0.024, -0.016]
+    color += cheeks[:, :, None] * [0.014, -0.008, -0.006]
     crease = bell(y - eyelid(a), 0.74) * bell(a - 32, 13)
     color -= p.crease * crease[:, :, None] * [0.134, 0.146, 0.113]
     beard = bell(a - 27, 35) * bell(y - 1484, 17) + bell(a - 11, 14) * bell(y - 1523, 5)
@@ -347,11 +348,11 @@ def complexion(mat, p):
     # 虹彩の周りが白く浮かないよう、目のくぼみから眉の下にかけて陰をつなぐ。
     orbit = bell(a - 32, 21) * bell(y - 1587, 10)
     color -= orbit[:, :, None] * [0.035, 0.048, 0.042]
-    color -= under[:, :, None] * [0.041, 0.058, 0.046] * (1.55 if older else 0.85)
+    color -= under[:, :, None] * [0.041, 0.058, 0.046] * (1.55 if older else 0.63)
     if female:
         color += beard[:, :, None] * [0.036, 0.025, 0.014]
         normal[:, :, :2] *= 1 - 0.65 * beard[:, :, None]
-        color += (lips * (0.64 if older else 1))[:, :, None] * [0.011, -0.121, -0.095]
+        color += (lips * (0.64 if older else 1))[:, :, None] * [0.002, -0.069, -0.048]
         color -= (0.065 * bell(a - 6, 16) * bell(y - center - 2.9, 2.1))[:, :, None]
     else:
         roots = beard * (rng.random(rough.shape) < 0.075)
@@ -410,7 +411,7 @@ def complexion(mat, p):
     )
     # 手は小さな UV 領域を使うので、顔用の細かな凹凸や色むらが筋状に伸びる。
     hands = (x < -78) & (y > 1660)
-    color[hands] = np.array([0.91, 0.741, 0.617]) * p.tone
+    color[hands] = SKIN * p.tone
     rough[hands] = 0.61
     normal[hands] = [0, 0, 1]
     normal /= np.linalg.norm(normal, axis=2, keepdims=True)
@@ -439,7 +440,7 @@ def eyes(name, mesh, x, y, z, u, v, w, p):
     if name == "Eye":
         # 目の開きに合わせて虹彩を円に戻し、上まぶたに近い白目を暗くする。
         cx = np.sign(x) * (31 + p.spacing)
-        cy = 1584.77 + 0.48 * p.tilt
+        cy = 1584.95 + 0.48 * p.tilt
         angle = np.arctan2(v - cy, u - cx)
         r = np.hypot(v - cy, u - cx)
         colors = np.ones((len(x), 4), np.float32)
@@ -456,7 +457,7 @@ def eyes(name, mesh, x, y, z, u, v, w, p):
             1 - 0.43 * ramp((abs(abs(x) - 31) - 6) / 6)
         )
         colors[:, :3] = (
-            iris * (1 - edge[:, None]) + edge[:, None] * [0.334, 0.301, 0.28]
+            iris * (1 - edge[:, None]) + edge[:, None] * [0.30, 0.26, 0.23]
         ) * shade[:, None]
         mesh.color_attributes["Color"].data.foreach_set("color", colors.ravel())
     if name == "Lash" and p.sex == "f":
@@ -466,12 +467,7 @@ def eyes(name, mesh, x, y, z, u, v, w, p):
         v += upper * ramp((z - 138) / 3) * 1.34
     if name in ("Eye", "Lid") and p.sex == "f":
         t = (abs(x) - 18.1) / 26.8
-        line = (
-            1583.5
-            + 3.13 * np.maximum(0, np.sin(np.pi * t)) ** 0.83
-            + 1.1 * (t - 0.5)
-            - 0.7 * (t - 0.42) ** 2
-        )
+        line = 1583.5 + lid_height(t, 1)
         if name == "Lid":
             dark = bell(y - line, 0.51) * ramp(t / 0.27) * ramp((1 - t) / 0.12)
             attr = mesh.color_attributes["Color"].data
@@ -584,7 +580,10 @@ def refine_brow(mesh, hull, p):
         x, _, y = vert.co
         t = (abs(x) * 1000 - 11) / 41
         center = (
-            1596 + 2.25 * np.sin(np.pi * t) - 2 * t * t + p.arch * bell(t - 0.61, 0.48)
+            1596
+            + 3.15 * np.sin(np.pi * t)
+            - 3.1 * t * t
+            + p.arch * bell(t - 0.61, 0.48)
         )
         y = (
             center + 2.1 - 0.96 * np.sin(np.pi * t) + 0.78 * (y * 1000 - center)
