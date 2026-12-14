@@ -65,3 +65,11 @@ blender -b --factory-startup "$out/body.blend" --python-exit-code 1 -P "$study/a
 blender -b --factory-startup "$out/strands.blend" --python-exit-code 1 -P "$study/render.py" -- "$out/heads" --size 1280 --samples 256 --save
 blender -b --factory-startup "$out/strands.blend" --python-exit-code 1 -P "$study/render.py" -- "$out/full" --size 2048 --samples 96 --full
 ```
+
+## 肌色と目の開き、刈り上げの調整（R11）
+
+[顔と髪](../../../src/demos/mitaka-station/progress/m76/heads.webp)、[目と眉](../../../src/demos/mitaka-station/progress/m76/eyes.webp)、[全身](../../../src/demos/mitaka-station/progress/m76/full.webp)は上が R10、下が R11 です。[肌の比較](../../../src/demos/mitaka-station/progress/m76/skin.webp)は左が R10、右が R11 です。R10 と同じ手順で、出力先を `.work/r11` に替えて描画します。R10 のコードは `083d95d` です。
+
+- 3 方向で共通に見える頬の色をチャンネルごとに中央値で合わせ、反射で白くなった部分の影響を抑えてから混ぜます。顎から首へ下地の色が続くようにしました。
+- 正面から瞳付近（中心から左右に 31 mm）へ 0.1 mm 刻みで光線を送り、肌・まぶた・まつげ・涙の縁より眼球が手前に来る高さを測りました。R10 は本人の右 5.7 mm、左 5.6 mm でした。転写時に目の開きが狭くなるため、眼球、角膜とまぶたを一緒に調整しました。R11 は右 7.5 mm、左 7.4 mm です。眉は元の帯の数を保ち、短い毛を眉の中にも配置しました。
+- 追加の頭部資料は、こめかみ付近の幅を中立形状に合わせてから、髪の輪郭だけを参照しました。頭頂から前髪にガイドを追加し、Clump と Noise で束の先を散らしました。耳の後ろでは毛を短く、まばらにして地肌がのぞくようにしました。
