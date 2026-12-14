@@ -167,30 +167,11 @@ def shirt(points, faces, arm, skin):
                 rx, rz, cx, cz = profile(sleeve, y)
                 f = ease((y - 0.882) / 0.03) * ease((1.32 - y) / 0.08)
                 r = f * (
-                    0.0028
-                    * sin(y * 126 + 3 * sin(2 * a) + s)
-                    * exp(-(((y - 1.065) / 0.089) ** 2))
-                    + 0.003
-                    * sin(y * 168 + 2 * cos(3 * a))
-                    * exp(-(((y - 0.934) / 0.07) ** 2))
-                    + 0.0019 * cos(7 * a + y * 15)
+                    0.0019 * cos(7 * a + y * 15)
+                    + 0.001 * sleeve_folds(a, y * 1000, s)
+                    + 0.006 * roll((y - 0.916 + 0.014 * sin(2 * a + s)) / 0.015)
                 )
                 x, z = s * cx + (rx + r) * sin(a), cz + (rz + r) * cos(a)
-                # 肘の前側で布が押され、内側の縫い目に向かって斜めに寄る。
-                fold = (y - 1.077) + 0.028 * sin(a) * s
-                r = (
-                    0.0082
-                    * cos(131 * fold + sin(a * 3))
-                    * exp(-((fold / 0.06) ** 2))
-                    * max(0, cos(a))
-                )
-                r += (
-                    0.0041
-                    * sin(192 * (fold - 0.028 * sin(a * 2)))
-                    * exp(-((fold / 0.08) ** 2))
-                    * max(0, cos(a))
-                )
-                z += r
                 t = ease((v - 0.865) / 0.135)
                 x += t * (join[0] - x)
                 z += t * (join[2] - z)
@@ -226,13 +207,7 @@ def shirt(points, faces, arm, skin):
                     * exp(-(((y - 1.215) / 0.135) ** 2))
                     * ease((abs(a) - 0.5) / 0.45)
                 )
-                fold = y - 1.019 - 0.009 * cos(5 * a)
-                r += (
-                    0.0056
-                    * cos(fold * 147 + sin(8 * a))
-                    * exp(-((fold / 0.041) ** 2))
-                    * ease((y - 0.989) / 0.018)
-                )
+                r += 0.001 * waist_folds(a, y * 1000 - 1032) * ease((y - 0.99) / 0.022)
                 x, z = (rx + r) * sin(a), cz + (rz + r) * cos(a)
                 # ボタンの左右に斜めの引きじわが集まる。
                 crease = (y - 1.011 - 0.23 * abs(x) + 0.036) % 0.074 - 0.037
@@ -253,9 +228,10 @@ def shirt(points, faces, arm, skin):
 
         pattern.grid(cols, rows, cut)
 
+    sleeve_cols = 36
     panel(None, 0, 96, 64)
-    panel("l", 1, 72, 76)
-    panel("r", -1, 72, 76)
+    panel("l", 1, 2 * sleeve_cols, 76)
+    panel("r", -1, 2 * sleeve_cols, 76)
     for start, cols, rows, side in panels:
         for j in range(rows + 1):
             i = start + j * (cols + 1)
@@ -267,6 +243,7 @@ def shirt(points, faces, arm, skin):
     cloth = settle(pattern, pins, guide)
     bpy.data.objects.remove(collider, do_unlink=True)
     shirt = Surface()
+    sleeves = {}
     # 高密度と再分割した低密度の差を法線方向に投影し、縫い目と織りを重ねる。
     size = 1536
     v, u = np.mgrid[:size, :size] / size
@@ -286,7 +263,11 @@ def shirt(points, faces, arm, skin):
             for k in range(cols + 1):
                 high[rows, k] = cloth[seam(1 if side == "l" else -1, k)]
         low = high.copy()
+        # 腰と肘だけは細かい列を残す。腕ぐりの境界は身頃と袖を同じ間隔で間引く。
+        dense = range(10, 54) if side else range(4, 22)
+        sampled = [j for j in range(rows + 1) if j % 2 == 0 or j in dense]
         low[1::2] = (low[:-2:2] + low[2::2]) * 0.5
+        low[dense] = high[dense]
         low[:, 1::2] = (low[:, :-2:2] + low[:, 2::2]) * 0.5
         dy, dx = np.gradient(low, axis=(0, 1))
         normals = np.cross(dx, dy)
@@ -320,7 +301,8 @@ def shirt(points, faces, arm, skin):
             )
 
         def fit(u, v):
-            i, j = round(u * cols), round(v * rows)
+            i, j = round(u * cols), sampled[round(v * (len(sampled) - 1))]
+            v = j / rows
             x, y, z = high[j, i]
             # 布が重なる部分だけ少し暗くして縫い目の奥行きを出す。
             if side:
@@ -330,12 +312,10 @@ def shirt(points, faces, arm, skin):
                     - 0.1 * exp(-(((y - 0.889) / 0.009) ** 2))
                 )
                 a = (u - 0.5) * tau
-                shade -= (
-                    (0.17 + 0.11 * sin((y - 1.077 + 0.028 * sin(a)) * 131))
-                    * exp(-(((y - 1.08) / 0.065) ** 2))
-                    * max(0, cos(a))
-                )
-                shade -= 0.09 * max(0, -sin(a) * (1 if side == "l" else -1))
+                sign = 1 if side == "l" else -1
+                shade -= 0.16 * exp(-(((y - 1.077) / 0.069) ** 2)) * max(0, cos(a))
+                shade += 0.026 * min(0, sleeve_folds(a, y * 1000, sign))
+                shade -= 0.09 * max(0, -sin(a) * sign)
             else:
                 shade = (
                     1
@@ -348,9 +328,8 @@ def shirt(points, faces, arm, skin):
                     * exp(-(((abs(x) - 0.132) / 0.024) ** 2))
                     * exp(-(((y - 1.238) / 0.113) ** 2))
                 )
-                shade -= 0.091 * exp(
-                    -(((y - 1.026 - 0.008 * sin(x * 54)) / 0.013) ** 2)
-                )
+                fold = waist_folds((u - 0.5) * tau, y * 1000 - 1032)
+                shade += 0.029 * min(0, fold)
             # 袖の縫い目と裾の折り返しには細いかげが残る。
             if side:
                 shade -= 0.075 * exp(-(((y - 0.903) / 0.009) ** 2))
@@ -365,12 +344,15 @@ def shirt(points, faces, arm, skin):
                 np.array([0.733, 0.768, 0.793]) * shade,
             )
 
-        shirt.grid(cols // 2, rows // 2, fit)
-        if not side:
+        offset = len(shirt.v)
+        shirt.grid(cols // 2, len(sampled) - 1, fit)
+        if side:
+            sleeves[1 if side == "l" else -1] = range(offset, len(shirt.v))
+        else:
             # 袖に覆われる身頃の面を抜く。端の頂点は袖と共有する位置に残す。
             def opening(face):
                 j, i = divmod(face[0], cols // 2 + 1)
-                return 20 <= j < 30 and (8 <= i < 16 or 32 <= i < 40)
+                return 40 <= sampled[j] < 60 and (8 <= i < 16 or 32 <= i < 40)
 
             shirt.f = [face for face in shirt.f if not opening(face)]
     relax_shoulder(shirt)
@@ -390,7 +372,7 @@ def shirt(points, faces, arm, skin):
         yarn.outputs["Color"], tree.nodes.get("Principled BSDF").inputs["Roughness"]
     )
     obj = shirt.build("Shirt", cotton, arm)
-    creases(obj, 1.08, "Elbow", 0.156)
+    elbow_creases(obj, sleeves, sleeve_cols, 1.0)
     details = Surface()
 
     # 首に沿う台襟と、前で開く折り襟は別の面にする。
@@ -539,16 +521,79 @@ def shirt(points, faces, arm, skin):
     buttons.build("Pearl", material("Pearl", (0.49, 0.53, 0.55), 0.33), arm)
 
 
-def creases(obj, y, name, threshold):
+def roll(t):
+    # 折り返した布は山の下側が急に引っ込み、反対側は広く張る。
+    return exp(-t * t) - 0.69 * exp(-((t + 1.28) / 0.68) ** 2)
+
+
+def waist_folds(a, h):
+    """ベルトや裾で止まった布の余り。h と戻り値は mm、正面を角度 0 とする。"""
+    side = sin(a)
+    # 左右でたまりの高さをずらし、脇から前立てへ向かうほど薄くする。
+    line = h - 14 * sin(3 * a + 0.55) - 8 * sin(5 * a)
+    gathered = 8 * roll(line / 15) + 5 * roll((line - 33 + 22 * side) / 13)
+    drag = h - 59 + 38 * sin(2 * a) + 16 * side
+    return (gathered + 4.5 * roll(drag / 12)) * ease(abs(a) / 0.48)
+
+
+def sleeve_folds(a, y, sign):
+    """肘を伸ばしても残る斜めの折り目。袖山から袖口へ縦に落ちるひだに重ねる。"""
+    outside = sign * sin(a)
+    h = y - 1077 + 6 * sign
+    folds = (
+        5.8 * roll((h - 41 + 31 * outside) / 15)
+        + 4.7 * roll((h + 48 - 26 * outside) / 14)
+        + 3.2 * roll((h + 82 + 23 * sin(2 * a)) / 12)
+    ) * ease((cos(a) + 0.94) / 1.3)
+    diagonal = 4.6 * roll((h + 28 + 33 * cos(a) - 9 * sign) / 14)
+    return folds + diagonal * ease((outside + 0.15) / 0.86)
+
+
+def elbow_creases(obj, sleeves, cols, strength):
     obj.shape_key_add(name="Basis")
-    for suffix, sign in [("l", 1), ("r", -1)]:
-        key = obj.shape_key_add(name=name + "_" + suffix)
-        for v in key.data:
-            x, _, h = v.co
-            if x * sign > threshold:
-                v.co.y += (
-                    0.007 * sin(108 * (h - y) + x * 32) * exp(-(((h - y) / 0.057) ** 2))
-                )
+    for side, sign in [("l", 1), ("r", -1)]:
+        # 直前に作った左の変形が右にも混ざらないよう、毎回 Basis から始める。
+        key = obj.shape_key_add(name="Elbow_" + side, from_mix=False)
+        key.value = 0
+        # 身頃と内袖は脇で同じ X 座標になるので、型紙の頂点番号で区別する。
+        for k, i in enumerate(sleeves[sign]):
+            v = key.data[i].co
+            h = v.z * 1000 - 1077
+            if abs(h) > 110:
+                continue
+            a = tau * ((k % (cols + 1)) / cols - 0.5)
+            outside, front = sign * sin(a), cos(a)
+            inner = ease((front + 0.75) / 1.55)
+            # 曲げるほど内肘の谷へ両側の布が寄る。外肘では肘頭に沿って面を張る。
+            line = h + 21 * outside + 6 * sign
+            tuck = 10 * roll((line - 13) / 13) + 8 * roll((-line - 19) / 14)
+            tuck += 6 * roll((h - 49 - 23 * outside) / 15)
+            d = strength * inner * tuck + 4 * max(0, -front) * exp(-((h / 43) ** 2))
+            taper = ease((110 - abs(h)) / 20)
+            d *= taper
+            v.x += 0.001 * d * sin(a)
+            v.y -= 0.001 * d * front
+            v.z -= 0.00014 * inner * h * exp(-((h / 56) ** 2)) * taper
+
+
+def knee_creases(obj, strength):
+    obj.shape_key_add(name="Basis")
+    for side, sign in [("l", 1), ("r", -1)]:
+        key = obj.shape_key_add(name="Knee_" + side, from_mix=False)
+        key.value = 0
+        for point in key.data:
+            x, depth, y = point.co
+            if sign * x <= 0 or abs(y - 0.491) > 0.15:
+                continue
+            h = y - 0.491
+            outside = (sign * x - 0.087) / 0.061
+            rear = ease((depth + 0.05) / 0.075)
+            # 膝頭を覆う前側は一枚の面で張り、裏の二つの山を脇へ扇形に開く。
+            folds = roll((h - 0.025 - 0.021 * outside) / 0.016)
+            folds += 0.83 * roll((-h - 0.031 - 0.012 * outside) / 0.017)
+            point.co.y += strength * 0.009 * rear * folds
+            point.co.y -= 0.008 * exp(-((h / 0.047) ** 2)) * (1 - rear)
+            point.co.x += sign * 0.004 * outside * rear * folds
 
 
 def trousers(arm):
@@ -601,9 +646,19 @@ def trousers(arm):
             b = pi * min(1, max(0, (u - 0.16) / 0.68))
             x = x * (1 - t) + t * s * (rx + cx) * sin(b)
             z = z * (1 - t) + t * (cz + rz * cos(b))
-            w = blend("calf_" + side, "thigh_" + side, ease((y - 0.41) / 0.16))
-            if y > 0.73:
-                w = blend("thigh_" + side, "pelvis", ease((y - 0.748) / 0.161))
+            if y < 0.73:
+                w = blend("calf_" + side, "thigh_" + side, ease((y - 0.41) / 0.16))
+            else:
+                # 左右の筒が合わさる列からは中央の縫い目に同じ骨の重みを渡す。
+                if u in (0, 1) and y >= 0.764:
+                    x = 0
+                seat = ease((y - 0.748) / 0.161)
+                left = ease(0.5 + x / 0.098)
+                w = {
+                    "pelvis": seat,
+                    "thigh_l": (1 - seat) * left,
+                    "thigh_r": (1 - seat) * (1 - left),
+                }
             wool.add((x, y, z), w, (u, v))
 
         wool.grid(52, 98, leg, s < 0)
@@ -663,12 +718,8 @@ def trousers(arm):
     for x in [-0.023, 0.023]:
         metal.oval((x, 0.974, 0.145), (0.002, 0.016, 0.003), {"pelvis": 1})
     metal.build("Buckle", material("Buckle", (0.25, 0.23, 0.21), 0.26), arm)
-    creases(
-        wool.build("Slacks", material("Wool", (0.042, 0.048, 0.059), 0.86), arm),
-        0.49,
-        "Knee",
-        0,
-    )
+    slacks = wool.build("Slacks", material("Wool", (0.042, 0.048, 0.059), 0.86), arm)
+    knee_creases(slacks, 0.8)
     leather = material("Leather", (0.027, 0.019, 0.016), 0.32)
     belt.build("Belt", leather, arm)
     shoes.build("Oxfords", leather, arm)

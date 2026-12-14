@@ -54,39 +54,48 @@ class _Profile(NamedTuple):
     bust_y: int
     back: int
     drop: int
-    upper_back: int = 0
+    belly_y: int
+    upper_back: int
+    lumbar: int
+    reach: int
 
 
 _PROFILES = {
     "f-petite": _Profile(
         calf=-5, thigh=1, hip=5, waist=-16, rib=-10,
         shoulder=-7, arm=-18, seat=9, belly=-2,
-        bust=25, bust_y=1215, back=0, drop=7,
+        bust=24, bust_y=1228, back=-3, drop=13,
+        belly_y=987, upper_back=4, lumbar=7, reach=3,
     ),
     "f-standard": _Profile(
         calf=0, thigh=6, hip=8, waist=-12, rib=-7,
-        shoulder=-5, arm=-13, seat=14, belly=0,
-        bust=32, bust_y=1205, back=0, drop=5,
+        shoulder=-5, arm=-13, seat=14, belly=4,
+        bust=34, bust_y=1205, back=1, drop=4,
+        belly_y=995, upper_back=6, lumbar=12, reach=-3,
     ),
     "m-slim": _Profile(
         calf=-12, thigh=-11, hip=-7, waist=-13, rib=-9,
         shoulder=-4, arm=-17, seat=-7, belly=-5,
-        bust=0, bust_y=0, back=0, drop=2,
+        bust=7, bust_y=1255, back=-5, drop=10,
+        belly_y=1085, upper_back=7, lumbar=9, reach=7,
     ),
     "m-large": _Profile(
         calf=5, thigh=7, hip=6, waist=11, rib=5,
-        shoulder=1, arm=8, seat=7, belly=25,
-        bust=0, bust_y=0, back=3, drop=0,
+        shoulder=1, arm=8, seat=7, belly=34,
+        bust=17, bust_y=1230, back=5, drop=-7,
+        belly_y=1068, upper_back=9, lumbar=2, reach=-5,
     ),
     "f-older": _Profile(
         calf=1, thigh=4, hip=8, waist=5, rib=-3,
         shoulder=-4, arm=-4, seat=6, belly=18,
-        bust=26, bust_y=1168, back=10, drop=10, upper_back=9,
+        bust=27, bust_y=1168, back=8, drop=18,
+        belly_y=1018, upper_back=16, lumbar=5, reach=14,
     ),
     "m-older": _Profile(
         calf=-7, thigh=-5, hip=0, waist=8, rib=0,
-        shoulder=-2, arm=-7, seat=-4, belly=31,
-        bust=0, bust_y=0, back=12, drop=8, upper_back=12,
+        shoulder=-2, arm=-7, seat=-4, belly=39,
+        bust=3, bust_y=1190, back=10, drop=14,
+        belly_y=1038, upper_back=19, lumbar=1, reach=12,
     ),
 }
 
@@ -129,15 +138,15 @@ def deform(points, key):
     rear = _ramp(-z, 0, 92)
     depth = (p.waist * waist * (1 - chest) + p.rib * chest) * (z - 16) / 100
     depth -= rear * (p.seat * (1 - waist) + p.back * chest)
-    if p.upper_back:
-        # 肩甲骨の高さで背中を最も膨らませ、襟と腰に向けて薄くする。
-        depth -= rear * p.upper_back * np.exp(-(((y - 1250) / 104) ** 2))
-    abdomen = np.exp(-(((y - 1020) / 113) ** 2)) * front
+    # 肩甲骨のふくらみと腰の反りを別にし、背中心では肩甲骨の起伏を弱める。
+    blades = (0.7 + 0.3 * _ramp(r, 0, 76)) * np.exp(-(((y - 1252) / 114) ** 2))
+    depth -= rear * (p.upper_back * blades - p.lumbar * np.exp(-(((y - 1066) / 94) ** 2)))
+    # ベルトの上に腹の頂点を置き、胸郭へ向けてなだらかにつなぐ。
+    abdomen = np.exp(-(((y - p.belly_y) / 116) ** 2)) * front
     depth += p.belly * abdomen
-    if p.bust:
-        # 布は左右の胸の間にも渡る。前立てを深くくぼませない。
-        volume = np.exp(-(((x - 68) / 78) ** 2)) + np.exp(-(((x + 68) / 78) ** 2))
-        depth += p.bust * volume * front * np.exp(-(((y - p.bust_y) / 82) ** 2))
+    # 布は左右の胸の間にも渡る。前立てを深くくぼませない。
+    volume = np.exp(-(((x - 68) / 78) ** 2)) + np.exp(-(((x + 68) / 78) ** 2))
+    depth += p.bust * volume * front * np.exp(-(((y - p.bust_y) / 86) ** 2))
 
     # 肘から先の軸は体の前に戻る。腕ぐりでは肩の幅に合わせて身頃と一緒に動かす。
     arm = _ramp(r, 135 - 18 * chest, 201 - 8 * chest) * _ramp(y, 875, 968)
@@ -149,7 +158,10 @@ def deform(points, key):
     outer = sleeve * (r - arm_x) + p.shoulder * arm_x * _ramp(y, 925, 1310)
     dx += trunk * ((1 - arm) * x * width + arm * np.sign(x) * outer) / 100
     dz += trunk * ((1 - arm) * depth + arm * sleeve * (z - arm_z) / 100)
-    dy = -p.drop * shoulder * _ramp(r, 85, 200) * (1 - _ramp(y, 1380, 1420))
+    # 肩先の傾斜と前後位置は、腕ぐりから袖山にかけて同じだけ動かす。
+    tip = shoulder * _ramp(r, 76, 186) * (1 - _ramp(y, 1380, 1420))
+    dz += p.reach * tip
+    dy = -p.drop * tip
     dy -= max(0, p.belly) * 0.24 * abdomen * trunk
 
     # 首の断面は保ち、離れた鞄まで袖や脚と同じ比率で伸ばさない。

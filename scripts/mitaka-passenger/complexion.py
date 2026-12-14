@@ -8,6 +8,7 @@ from mesh import ease, material, relief, texture
 
 WIDTH, HEIGHT = 0.210, 0.310
 ORIGIN = 1.405
+SKIN = np.array([0.863, 0.661, 0.534], dtype=np.float32)
 
 
 def project_uv(x, y, z):
@@ -160,8 +161,7 @@ def face_material():
     rgb = original / np.array([0.824, 0.673, 0.586], dtype=np.float32)
     value = rgb.mean(axis=2)
     pigment = rgb / (0.42 + 0.58 * value[..., None])
-    skin = np.array([0.91, 0.741, 0.617], dtype=np.float32)
-    color = skin * (1 + coverage[..., None] * (np.clip(pigment, 0.76, 1.21) - 1) * 0.66)
+    color = SKIN * (1 + coverage[..., None] * (np.clip(pigment, 0.76, 1.21) - 1) * 0.78)
     red = patch(0.041, 1.553, 0.023, 0.017) + 0.75 * patch(0.008, 1.548, 0.012, 0.009)
     dark = patch(0.032, 1.574, 0.017, 0.0055)
     beard = patch(0.031, 1.485, 0.034, 0.016) + patch(0.012, 1.522, 0.015, 0.004)
@@ -178,20 +178,64 @@ def face_material():
     )
     pores = rng.normal(0, 1, (size, size)).astype(np.float32)
     stubble = beard * (rng.random((size, size)) < 0.065)
+
+    # 毛穴より大きい皮膚の起伏と、その下の血色のむらを別の間隔で作る。
+    # 接写を離れても、細部を平均した色と反射が一様にならないようにする。
+    def field(step):
+        n = size // step + 2
+        data = rng.standard_normal((n, n, 1), dtype=np.float32)
+        uv = axis * size / step
+        return bilinear(data, uv[None, :], uv[:, None])[:, :, 0]
+
+    grain = field(4)
+    mottling = field(13)
+    blood = 0.65 * field(37) + 0.35 * field(83)
+    face = ramp((y - 1.445) / 0.025) * ramp((1.676 - y) / 0.035)
+    pores_mask = face * (0.68 + 0.32 * red) * (1 - 0.61 * lips)
+    pits = ramp((-pores - 1.2) / 0.93) * pores_mask
+    blush = red * (1 + 0.36 * blood) + 0.41 * blood * face
     color += (
-        red[..., None] * [0.018, -0.009, -0.006]
-        - dark[..., None] * [0.018, 0.021, 0.015]
-        - lips[..., None] * [0.009, 0.051, 0.045]
-        - beard[..., None] * [0.028, 0.017, 0.006]
+        blush[..., None] * [0.019, -0.013, -0.010]
+        - dark[..., None] * [0.016, 0.025, 0.018]
+        - lips[..., None] * [0.038, 0.086, 0.065]
+        - beard[..., None] * [0.048, 0.025, 0.008]
+    )
+    # 眉弓の下、鼻翼の際、唇の合わせ目には周囲からの光が届きにくい。
+    socket = patch(0.029, 1.587, 0.023, 0.011)
+    bridge = patch(0.012, 1.564, 0.0065, 0.018)
+    ala = patch(0.009, 1.539, 0.005, 0.0027)
+    corner = patch(0.023, 1.508, 0.004, 0.003)
+    seam = patch(0, line, 0.021, 0.00155)
+    upper = patch(0.006, line + 0.003, 0.014, 0.0026)
+    # 鼻孔の縁は小鼻の外へ向かうほど高く、鼻柱の下は肌色を残す。
+    nostril = patch(0.0095, 1.5379 + 0.23 * (a - 0.0095), 0.0046, 0.0016)
+    color *= (
+        1
+        - (
+            0.102 * socket
+            + 0.076 * bridge
+            + 0.19 * ala
+            + 0.33 * nostril
+            + 0.12 * corner
+            + 0.23 * seam
+            + 0.102 * upper
+        )[..., None]
     )
     color += (
-        0.008 * pores + 0.23 * coverage * high - 0.114 * stubble - 0.036 * furrow
+        0.009 * pores
+        + 0.26 * coverage * high
+        - 0.15 * stubble
+        - 0.044 * furrow
+        + face * (0.009 * grain + 0.008 * mottling)
+        - 0.081 * pits
     )[..., None]
     relief_map = (
-        0.000008 * pores
-        + 0.000155 * coverage * high
-        + 0.000054 * stubble
-        - 0.000054 * furrow
+        0.000006 * pores
+        + 0.00019 * coverage * high
+        + 0.000056 * stubble
+        - 0.000059 * furrow
+        + pores_mask * (0.000022 * grain + 0.000044 * mottling)
+        - 0.000041 * pits
     )
     for h in (1.612, 1.621, 1.628):
         relief_map -= 0.000052 * patch(
@@ -202,6 +246,8 @@ def face_material():
         0.008, 1.622, 0.047, 0.024
     )
     rough += 0.065 * dark - 0.145 * lips + 0.056 * furrow
+    rough += 0.081 * pits + face * (0.033 * mottling - 0.042 * blood)
+    rough += 0.04 * red - 0.079 * patch(0.025, 1.564, 0.014, 0.012)
     mat = material("Skin", (1, 1, 1), 0.6, relief("Pores", relief_map, WIDTH, HEIGHT))
     tree = mat.node_tree
     for name, slot, texels in [
