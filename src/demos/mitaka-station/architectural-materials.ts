@@ -154,93 +154,163 @@ export function wiredGlass(room: T.IUniform) {
   })
 }
 
-// ガラス越しの梁だけを小さく描く。駅全体を透過用に再描画せずに、手前のポスターや
-// 人をぼかしに含めない。映り込み用のカメラではこの画像は使わない。
-const interiors = new WeakMap<
-  T.Scene,
-  (r: T.WebGLRenderer, c: T.PerspectiveCamera) => void
->()
-export function prepareFrost(
+// 近景だけ、ガラスを外して描いた駅の色と深度を使う。同じ駅を二度描かずに済む。
+// 床への映り込み、遠景、ソフトウェア描画は透過と散乱の近似だけで描く。
+type Draw = (
+  renderer: T.WebGLRenderer,
+  camera: T.PerspectiveCamera,
+  frame: T.WebGLRenderTarget,
+) => void
+const glassPass = new WeakMap<T.Scene, Draw>()
+export function drawStation(
   scene: T.Scene,
   renderer: T.WebGLRenderer,
   camera: T.PerspectiveCamera,
+  frame: T.WebGLRenderTarget,
+  software: boolean,
 ) {
-  interiors.get(scene)?.(renderer, camera)
+  const draw = !software && glassPass.get(scene)
+  if (draw) draw(renderer, camera, frame)
+  else renderer.render(scene, camera)
 }
 
-export function frostedGlass(
-  scene: T.Scene,
-  room: T.IUniform,
-  framing: T.InstancedMesh,
-  floor: number,
-  zones: T.Box3[],
-) {
-  const target = new T.WebGLRenderTarget(1, 1, {
-    generateMipmaps: true,
-    minFilter: T.LinearMipmapLinearFilter,
-  })
-  const internal = new T.Scene()
-  internal.background = new T.Color(0x888e92)
-  internal.add(framing.clone())
-  const ready = { value: 0 }
-  const sight = new T.Frustum()
-  const pv = new T.Matrix4()
-  interiors.set(scene, (renderer, camera) => {
-    const { y } = camera.position
-    ready.value = 0
-    if (y < floor - 0.05) return
-    camera.updateMatrixWorld()
-    sight.setFromProjectionMatrix(
-      pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
-    )
-    for (const zone of zones) {
-      if (!sight.intersectsBox(zone)) continue
-      const d = zone.distanceToPoint(camera.position)
-      ready.value = Math.max(ready.value, 1 - T.MathUtils.smoothstep(d, 7, 11))
-    }
-    if (!ready.value) return
-    target.setSize(
-      Math.ceil(renderer.domElement.width * 0.25),
-      Math.ceil(renderer.domElement.height * 0.25),
-    )
-    renderer.setRenderTarget(target)
-    renderer.render(internal, camera)
-  })
+export function frostedGlass(room: T.IUniform, floor: number) {
   return new T.ShaderMaterial({
     vertexShader: vertex,
     transparent: true,
     depthWrite: true,
     uniforms: {
       room,
-      shaft: { value: target.texture },
-      ready,
+      background: { value: null },
+      viewport: { value: new T.Vector2() },
+      nearGlass: { value: 0 },
       floorY: { value: floor },
     },
     fragmentShader:
       common +
       `
-      uniform sampler2D shaft;
-      uniform float ready, floorY;
+      uniform sampler2D background;
+      uniform vec2 viewport;
+      uniform float nearGlass, floorY;
       void main(){
         vec3 v=normalize(cameraPosition-p);
         vec3 r=reflect(-v,n);
-        float frost=1.-smoothstep(0.95,1.75,p.y-floorY);
-        vec3 image=vec3(.15,.17,.19);
-        if(ready>0. && cameraPosition.y>floorY-.05){
-          vec2 uv=gl_FragCoord.xy/(4.*vec2(textureSize(shaft,0)));
-          image=mix(image,textureLod(shaft,uv,1.15+2.2*frost).rgb,ready);
-        }
-        vec3 scatter=vec3(.413,.703,.814)*(.90+.10*st.y)+image*.81;
-        scatter*=.96+.04*noise(p.xz*4.2+vec2(p.y*.91));
-        float rim=1.-smoothstep(.0,.013,edge());
-        vec3 shine=textureLod(room,r,1.68+1.6*frost).rgb;
+        float film=1.-smoothstep(.83,1.95,p.y-floorY);
+        float rim=1.-smoothstep(.0,.009,edge());
+        vec3 shine=textureLod(room,r,1.45+1.3*film).rgb;
         float angle=1.-clamp(dot(n,v),0.,1.);
-        vec3 env=(shine*.64+ceiling(r,.015)*1.31)*(.27+.38*angle*angle);
-        float a=mix(.32,.964,frost);
-        env+=vec3(.012,.027,.037)*smoothstep(.988,1.,cos(p.y*49.+p.x*.05));
-        vec3 color=mix(vec3(.027,.05,.065),scatter,frost)+env*(1.-.68*frost)/a;
-        color=mix(color,vec3(.058,.239,.199),rim*.83);
-        gl_FragColor=vec4(color,mix(a,1.,rim*.4));
+        vec3 env=(shine*.58+ceiling(r,.034)*1.34)*(.24+.44*angle*angle);
+        float a=mix(.24,.77,film);
+        vec3 diffused=vec3(.73);
+        if(nearGlass>0. && film>.001){
+          vec2 uv=gl_FragCoord.xy/viewport;
+          float blur=log2(max(1.,viewport.y*.062/(4.*max(length(cameraPosition-p),.85))));
+          vec4 sampleColor=textureLod(background,uv,blur*film+.25);
+          // 透明に抜いた手前の面が、背景を黒くにじませないようにする。
+          vec3 behind=sampleColor.rgb/max(.005,sampleColor.a);
+          float mixIn=nearGlass*smoothstep(.02,.3,sampleColor.a);
+          vec3 scatter=.188+1.045*sqrt(max(vec3(.0),behind));
+          diffused=mix(diffused,scatter,mixIn);
+          a+=mixIn*film*.226;
+        }
+        vec3 color=mix(vec3(.028),diffused,film)+env*(1.-.59*film)/a;
+        color=mix(color,vec3(.056,.226,.18),.78*rim);
+        gl_FragColor=vec4(color,mix(a,1.,rim*.5));
       }`,
+  })
+}
+
+export function registerGlass(
+  scene: T.Scene,
+  glass: T.InstancedMesh,
+  zones: T.Box3[],
+) {
+  const uniforms = (glass.material as T.ShaderMaterial).uniforms
+  // 駅は一度だけ描く。手前の掲示や人物を奥行きで除き、ガラスの奥だけを
+  // 縦横 1/4 に縮める。色と有効面積を一緒に平均してから元の画面に重ねる。
+  const target = new T.WebGLRenderTarget(1, 1, {
+    generateMipmaps: true,
+    minFilter: T.LinearMipmapLinearFilter,
+    depthBuffer: false,
+  })
+  const projection = new T.Matrix4()
+  const sight = new T.Frustum()
+  const mask = new T.Scene()
+  const surface = new T.Scene()
+  const panes = new T.InstancedMesh(glass.geometry, glass.material, glass.count)
+  panes.instanceMatrix = glass.instanceMatrix
+  surface.add(panes)
+  const sample = new T.ShaderMaterial({
+    uniforms: {
+      picture: { value: null },
+      depth: { value: null },
+      size: { value: new T.Vector2() },
+    },
+    depthTest: false,
+    depthWrite: false,
+    vertexShader: vertex,
+    fragmentShader: `
+      uniform sampler2D picture,depth;
+      uniform vec2 size;
+      void main(){
+        vec2 uv=gl_FragCoord.xy/size;
+        if(texture2D(depth,uv).r<gl_FragCoord.z)discard;
+        gl_FragColor=vec4(texture2D(picture,uv).rgb,1.);
+      }`,
+  })
+  const sampler = new T.InstancedMesh(glass.geometry, sample, glass.count)
+  sampler.instanceMatrix = glass.instanceMatrix
+  mask.add(sampler)
+  const clear = new T.Color()
+  glassPass.set(scene, (renderer, camera, frame) => {
+    camera.updateMatrixWorld()
+    sight.setFromProjectionMatrix(
+      projection.multiplyMatrices(
+        camera.projectionMatrix,
+        camera.matrixWorldInverse,
+      ),
+    )
+    let amount = 0
+    for (const area of zones) {
+      if (!sight.intersectsBox(area)) continue
+      amount = Math.max(
+        amount,
+        1 - T.MathUtils.smoothstep(area.distanceToPoint(camera.position), 5, 9),
+      )
+    }
+    if (amount === 0) {
+      renderer.render(scene, camera)
+      return
+    }
+    glass.visible = false
+    try {
+      renderer.render(scene, camera)
+    } finally {
+      glass.visible = true
+    }
+    target.setSize(Math.ceil(frame.width / 4), Math.ceil(frame.height / 4))
+    sample.uniforms.picture.value = frame.texture
+    sample.uniforms.depth.value = frame.depthTexture
+    sample.uniforms.size.value.set(target.width, target.height)
+    renderer.getClearColor(clear)
+    const alpha = renderer.getClearAlpha()
+    const auto = renderer.autoClear
+    try {
+      renderer.setClearColor(0, 0)
+      renderer.setRenderTarget(target)
+      renderer.render(mask, camera)
+      renderer.setRenderTarget(frame)
+      renderer.autoClear = false
+      uniforms.nearGlass.value = amount
+      uniforms.background.value = target.texture
+      uniforms.viewport.value.set(frame.width, frame.height)
+      renderer.render(surface, camera)
+    } finally {
+      renderer.setRenderTarget(frame)
+      renderer.setClearColor(clear, alpha)
+      renderer.autoClear = auto
+      uniforms.nearGlass.value = 0
+      uniforms.background.value = null
+    }
   })
 }

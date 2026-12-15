@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { prepareFrost } from './architectural-materials'
+import { drawStation } from './architectural-materials'
 import { createFullscreenScene, FULLSCREEN_VERTEX } from '../../shared/gl'
 import { closeShadow } from './people/light'
 import { patinaGLSL, residue, trafficWear } from './patina'
@@ -749,9 +749,8 @@ export function lighting(
     common.viewport.value.set(width, height)
     common.mirror.value = null
     if (!software) common.mirror.value = reflected()
-    if (!software) prepareFrost(scene, renderer, camera)
     renderer.setRenderTarget(frame)
-    renderer.render(scene, camera)
+    drawStation(scene, renderer, camera, frame, software)
     current.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
     if (first || reduced || software) reprojection.identity()
     else reprojection.copy(current).invert().premultiply(previous)

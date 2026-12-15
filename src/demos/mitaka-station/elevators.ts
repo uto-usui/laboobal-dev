@@ -6,6 +6,7 @@ import { blocks, height } from './layout'
 import {
   brushedSteel,
   frostedGlass,
+  registerGlass,
   rubber,
   wiredGlass,
 } from './architectural-materials'
@@ -496,11 +497,11 @@ export function elevators(
   }
   const solid = new T.BoxGeometry(),
     sheet = new T.PlaneGeometry()
-  const frame = batch(shaft, solid, new T.MeshBasicMaterial())
+  batch(shaft, solid, new T.MeshBasicMaterial())
   batch(steel, solid, brushedSteel(room))
   batch(seals, solid, rubber())
   batch(windows, sheet, wiredGlass(room))
-  batch(panes, sheet, frostedGlass(scene, room, frame, height, zones))
+  registerGlass(scene, batch(panes, sheet, frostedGlass(room, height)), zones)
   batch(
     buttons,
     new T.CylinderGeometry(0.5, 0.5, 1, 24).rotateZ(Math.PI / 2),
