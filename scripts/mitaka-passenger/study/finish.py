@@ -269,6 +269,15 @@ def albedo():
                 * mid[:, :, None]
                 * np.clip(ratio - 1, -0.32, 0.24)
             )
+        if pigment := person["brows"].get("pigment"):
+            # 毛の隙間と、遠距離で眉を間引いたときにも下地の暗さを残す。
+            brows = person["brows"]
+            upper, lower = np.mean([brows[key] for key in ("left", "right")], axis=0)
+            center = np.interp(x, brows["knots"], (upper + lower) * 0.5) + 1585
+            span = np.interp(x, brows["knots"], (upper - lower) * 0.51)
+            brow = np.exp(-(((height - center) / np.maximum(1.0, span)) ** 2))
+            brow *= ramp((x - 11) / 7) * ramp((60 - x) / 10)
+            target *= 1 - brow[:, :, None] * pigment
         balance = target * ratio
         if "throat_shadow" in person["skin"]:
             # 赤の飽和で頬の起伏が消える。白色点に近い画素の明度を
@@ -295,6 +304,47 @@ def albedo():
     image.pixels.foreach_set(rgba.ravel())
     image.update()
     image.pack()
+
+
+def eyeliner(rows, width):
+    """まつ毛を角膜や転写後の肌に埋めず、目頭から目尻へ根元を太くする。"""
+    trees = []
+    for name in ("Skin", "Lid", "Cornea", "Eye"):
+        mesh = bpy.data.objects[name].data
+        trees.append(
+            BVHTree.FromPolygons(
+                coordinates(mesh), [tuple(p.vertices) for p in mesh.polygons]
+            )
+        )
+    for side in rows:
+        edge = side[:159].reshape(3, 53, 3)
+        t = np.linspace(0, 1, 53)
+        roots = edge[0].copy()
+        thickness = width * np.sin(np.pi * t) ** 0.48 * (0.7 + 0.66 * t)
+        for i in range(3):
+            edge[i, :, 1] = roots[:, 1] + thickness * (i / 2 - 0.19)
+            edge[i, :, 2] = roots[:, 2] + 0.00033
+            edge[i, :, 0] += np.sign(roots[:, 0]) * 0.0031 * t**5 * i / 2
+            for p in edge[i]:
+                for tree in trees:
+                    hit = tree.ray_cast((p[0], p[1], 0.24), (0, 0, -1))[0]
+                    if hit:
+                        p[2] = max(p[2], hit.z + 0.00026)
+        hairs = side[159 : 159 + 930].reshape(93, 5, 2, 3)
+        root = hairs[:, 0].mean(axis=1)
+        centers = hairs.mean(axis=2, keepdims=True)
+        hairs += (hairs - centers) * 0.51
+        u = np.interp(abs(root[:, 0]), abs(edge[0, :, 0]), t)
+        edge_points = np.stack(
+            [np.interp(u, t, edge[1, :, axis]) for axis in range(3)], axis=-1
+        )
+        hairs += (edge_points - root)[:, None, None, :]
+        hairs[:, :, :, 0] += (
+            np.sign(root[:, 0])[:, None, None]
+            * u[:, None, None] ** 2
+            * 0.002
+            * np.linspace(0, 1, 5)[None, :, None]
+        )
 
 
 def finish():
@@ -383,7 +433,9 @@ def finish():
             * ramp((58 - u) / 13)
             * ramp((z - 100) / 17)
         )
-        tint[:, :3] *= 1 - 0.61 * brow[:, None]
+        # 眉の地色を画像に持つときは頂点の広い影を重ね過ぎない。
+        shade = 0.28 if "pigment" in person["brows"] else 0.61
+        tint[:, :3] *= 1 - shade * brow[:, None]
         mesh.color_attributes["Color"].data.foreach_set("color", tint.ravel())
         assign(mesh, v / 1000)
     if "lash" in person["fit"]:
@@ -404,6 +456,12 @@ def finish():
                 * t**2
                 * (0.73 + 0.27 * np.cos(1.33 * np.arange(93)))[:, None, None]
             )
+        if width := person["fit"].get("liner"):
+            eyeliner(rows, width)
+            bs = bpy.data.objects["Lash"].active_material.node_tree.nodes[
+                "Principled BSDF"
+            ]
+            bs.inputs["Base Color"].default_value = (0.006, 0.003, 0.004, 1.0)
         assign(lashes, rows.reshape(-1, 3))
     mesh = bpy.data.objects["Skin"].data
     fitted = BVHTree.FromPolygons(

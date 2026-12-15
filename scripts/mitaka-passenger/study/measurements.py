@@ -64,6 +64,43 @@ def skin_contrast(points, image):
     return float(lip - cheek)
 
 
+def appearance(points, image):
+    """瞳間距離に比例した帯で、目の縁と眉が頬から何階調沈むかを測る。"""
+    distance = np.linalg.norm(points[473] - points[468])
+    pixels = np.asarray(image, dtype=float)
+    light = pixels @ np.array([0.299, 0.587, 0.114])
+    cheeks = []
+    for index in [50, 280]:
+        x, y = np.rint(points[index]).astype(int)
+        r = max(2, round(distance * 0.046))
+        cheeks.append(
+            np.median(pixels[y - r : y + r + 1, x - r : x + r + 1], axis=(0, 1))
+        )
+    cheek = np.mean(cheeks, axis=0)
+    base = float(cheek @ np.array([0.299, 0.587, 0.114]))
+    result = {"cheeks": cheek.tolist()}
+    for kind in ["liner", "brows"]:
+        values = []
+        for upper, _, arch, bottom in LOOPS.values():
+            mask = Image.new("1", image.size)
+            pen = ImageDraw.Draw(mask)
+            if kind == "liner":
+                # 黒目自体を測らないように目の上の帯を取る。
+                curve = points[upper[1:-1]] - [0, distance * 0.013]
+                pen.line(
+                    [tuple(q) for q in curve],
+                    fill=1,
+                    width=max(2, round(distance * 0.038)),
+                )
+            else:
+                pen.polygon([tuple(q) for q in points[arch + bottom[::-1]]], fill=1)
+            values.append(
+                float(base - np.percentile(light[np.asarray(mask, dtype=bool)], 25))
+            )
+        result[kind] = values
+    return result
+
+
 def measurements(points):
     axis = points[473] - points[468]
     d = np.linalg.norm(axis)
@@ -140,12 +177,28 @@ def main():
                 points = detect(detector, img)
                 pair[name] = {
                     "px": measurements(points),
+                    "appearance": appearance(points, img),
                     "lip_redness": skin_contrast(points, img),
                     "points": points.round(3).tolist(),
                 }
                 board.paste(draw(img, points, col), (x, 0))
             board.save(args.folder / f"ref-{view}.png")
             results[view] = pair
+            for key, reference_value in pair["sheet"]["appearance"].items():
+                model = pair["model"]["appearance"][key]
+                delta = np.subtract(model, reference_value)
+                print(
+                    view,
+                    key,
+                    "設定画",
+                    np.round(reference_value, 1),
+                    "GLB",
+                    np.round(model, 1),
+                    "差",
+                    np.round(delta, 1),
+                    "平均絶対差",
+                    round(float(np.abs(delta).mean()), 1),
+                )
             print(
                 view,
                 "唇と頬の赤みの差 (R-G)",
