@@ -9,7 +9,7 @@
     "three_quarter": [2118, 582, 2898, 1362],
     "profile": [3480, 582, 4260, 1362]
   },
-  "landmarker": [918, 460],
+  "landmarker": [918, 460, 1000],
   "smile": [],
   "eyes": {
     "right": {
@@ -92,6 +92,7 @@
     }
   },
   "reference": {
+    "size": [720, 845],
     "left": [565, 2125, 3490],
     "top": 531,
     "front": {

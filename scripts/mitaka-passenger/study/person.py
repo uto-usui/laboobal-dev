@@ -9,7 +9,7 @@ import struct
 import subprocess
 from pathlib import Path
 
-from settings import VIEWS, profile
+from settings import VIEWS, check_boxes, profile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
@@ -25,8 +25,7 @@ def prepare(data, sheet, out):
     out.mkdir(exist_ok=True, parents=True)
     boxes = {f"face_{k}.jpg": v for k, v in data["crops"].items()}
     with Image.open(sheet) as im:
-        if im.size != (6144, 6144):
-            raise ValueError("6144 角の設定画を指定してください")
+        check_boxes(*im.size, boxes.values())
         for name, box in boxes.items():
             im.crop(box).convert("RGB").resize(
                 (1024, 1024), Image.Resampling.LANCZOS

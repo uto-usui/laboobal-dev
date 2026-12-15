@@ -14,7 +14,7 @@ from study.settings import profile as config
 def sample_sheet(path, number=11):
     data = config(number)["reference"]
     return sample_views(
-        crops(path, data["left"], data["top"]),
+        crops(path, data["left"], data["top"], data["size"]),
         data["front"],
         data["masks"],
         data["cheek"],

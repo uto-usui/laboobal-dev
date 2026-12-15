@@ -21,7 +21,7 @@ def profile(number):
     if set(data["crops"]) != set(VIEWS) or set(data["smile"]) - set(VIEWS):
         raise ValueError("顔の向きが不正です")
     for x, y, r, b in data["crops"].values():
-        if not (0 <= x < r <= 6144 and 0 <= y < b <= 6144 and r - x == b - y):
+        if not (0 <= x < r and 0 <= y < b and r - x == b - y):
             raise ValueError("顔の範囲は設定画内の正方形で指定してください")
     if data["hair"]["style"] not in ("raised", "fringe") or data["clothes"] not in (
         "jacket",
@@ -56,3 +56,12 @@ def profile(number):
 
 # Blender を工程ごとに起動する。親のシェルや別の人物の処理に選択を残さない。
 person = profile(int(os.environ.get("MITAKA_SHEET", "11")))
+
+
+def check_boxes(width, height, boxes):
+    # 入力の原寸で検査してから切り出す。Pillow の範囲外の黒い余白を顔に混ぜない。
+    if width != height:
+        raise ValueError("正方形の設定画を指定してください")
+    for x, y, r, b in boxes:
+        if not (0 <= x < r <= width and 0 <= y < b <= height):
+            raise ValueError(f"{width} 角の設定画から切り出し範囲がはみ出しています")

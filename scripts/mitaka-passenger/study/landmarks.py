@@ -8,7 +8,7 @@ import mediapipe as mp
 import numpy as np
 from mediapipe.tasks.python import vision
 from PIL import Image
-from settings import profile
+from settings import check_boxes, profile
 
 # 両目とも目頭から目尻、眉頭から眉尻。上下は両端を共有する。
 LOOPS = {
@@ -58,8 +58,11 @@ def main():
     p.add_argument("--number", type=int, default=11)
     args = p.parse_args()
     data = profile(args.number)
-    x, y = data["landmarker"]
-    crop = Image.open(args.sheet).convert("RGB").crop((x - 500, y, x + 500, y + 1000))
+    x, y, span = data["landmarker"]
+    box = (x - span // 2, y, x - span // 2 + span, y + span)
+    with Image.open(args.sheet) as im:
+        check_boxes(*im.size, [box])
+        crop = im.crop(box).convert("RGB")
     options = vision.FaceLandmarkerOptions(
         base_options=mp.tasks.BaseOptions(model_asset_path=str(args.model))
     )
@@ -69,7 +72,7 @@ def main():
         )
     if not result.face_landmarks or len(result.face_landmarks[0]) != 478:
         raise ValueError("正面の顔を含む切り出し範囲を指定してください")
-    pts = np.array([(p.x * 1000, p.y * 1000) for p in result.face_landmarks[0]])
+    pts = np.array([(p.x * span, p.y * span) for p in result.face_landmarks[0]])
     result = measure(pts)
     for key in result:
         result[key]["lid_scale"] = data["eyes"][key]["lid_scale"]

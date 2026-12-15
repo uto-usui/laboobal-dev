@@ -2,13 +2,15 @@
 
 import ast
 import json
+import subprocess
+import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import person
-from settings import VIEWS, profile
+from settings import VIEWS, check_boxes, profile
 
 
 class PersonTest(unittest.TestCase):
@@ -21,6 +23,14 @@ class PersonTest(unittest.TestCase):
             for eye in data["eyes"].values():
                 self.assertEqual(eye["upper"][0], eye["lower"][0])
                 self.assertEqual(eye["upper"][-1], eye["lower"][-1])
+
+    def test_sizes(self):
+        for side in (680, 4096, 6144, 8301):
+            check_boxes(side, side, [(0, 0, side, side)])
+        with self.assertRaises(ValueError):
+            check_boxes(4096, 4095, [])
+        with self.assertRaises(ValueError):
+            check_boxes(4096, 4096, [(4000, 0, 4100, 100)])
 
     def test_pair(self):
         selection = profile(18)
@@ -52,6 +62,18 @@ class PersonTest(unittest.TestCase):
 
     def test_notebook(self):
         notebook = json.loads((person.HERE / "flame-fit.ipynb").read_text())
+        self.assertEqual(notebook["metadata"]["accelerator"], "GPU")
+        self.assertEqual(notebook["metadata"]["colab"]["gpuType"], "L4")
+        run = subprocess.run(
+            [sys.executable, "-c", "".join(notebook["cells"][1]["source"])],
+            env={"PATH": ""},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertNotEqual(run.returncode, 0)
+        self.assertIn("GPU がありません", run.stderr)
+        self.assertNotIn("Traceback", run.stderr)
         for cell in notebook["cells"]:
             if cell["cell_type"] == "code":
                 self.assertFalse(cell["outputs"])
