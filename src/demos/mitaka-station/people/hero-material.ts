@@ -41,19 +41,21 @@ export async function portrait(parser: GLTFParser, textures: Set<T.Texture>) {
       // 顔に近づける。タイツにも使う Legs は素肌のある衣装に限る。
       mat.onBeforeCompile = (program) => {
         program.vertexShader =
-          'varying float shoulder;\n' +
+          'varying float shoulder, arm;\n' +
           program.vertexShader.replace(
             '#include <begin_vertex>',
-            '#include <begin_vertex>\nshoulder=smoothstep(1.29,1.41,position.y);',
+            '#include <begin_vertex>\nshoulder=smoothstep(1.29,1.41,position.y);arm=smoothstep(.125,.177,abs(position.x))*(1.-.52*smoothstep(1.07,1.29,position.y));',
           )
         program.fragmentShader =
-          'varying float shoulder;\n' +
+          'varying float shoulder, arm;\n' +
           program.fragmentShader.replace(
             '#include <aomap_fragment>',
             `
           #include <aomap_fragment>
           vec3 fill = diffuseColor.rgb*mix(vec3(2.52,1.16,.982),vec3(1.69,.792,.62),shoulder);
-          reflectedLight.indirectDiffuse=1.16*reflectedLight.indirectDiffuse+fill;
+          // 露出の多い前腕まで胸と同じ明るさで補うと、腕が白く浮いて見える。
+          float limb=${name === 'BareSkin' ? 'arm' : '0.'};
+          reflectedLight.indirectDiffuse=1.16*reflectedLight.indirectDiffuse+fill*mix(vec3(1.),vec3(.88,.64,.70),limb);
         `,
           )
       }

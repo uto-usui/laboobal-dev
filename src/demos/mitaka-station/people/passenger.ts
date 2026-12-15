@@ -581,12 +581,12 @@ export async function loadPassengerRig(url = baseUrl) {
             Math.cos(2 * Math.PI * state.phase - 0.55)
         for (const [i, [first, middle, last]] of hand.digits.entries()) {
           const angle = -hand.sign * (0.76 + i * 0.137) * bend
-          first.rotateX(0.123 - i * 0.078)
-          first.rotateZ(0.255 * angle)
-          middle.rotateZ(0.42 * angle)
-          last.rotateZ(0.197 * angle)
+          first.rotateX(0.088 - i * 0.058)
+          first.rotateZ(0.087 * angle)
+          middle.rotateZ(0.126 * angle)
+          last.rotateZ(0.054 * angle)
         }
-        hand.thumb.rotateX(0.185)
+        hand.thumb.rotateX(0.124)
         hand.thumb.rotateZ(-hand.sign * 0.13)
       }
       if (passenger) activity?.pose(passenger, time, dt, state, reset)
