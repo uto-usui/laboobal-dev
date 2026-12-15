@@ -30,7 +30,7 @@ function setup(town = new Town()) {
     expect(radius).toBeGreaterThanOrEqual(1)
     expect(radius).toBeLessThanOrEqual(2)
     expect('slot' in b).toBe(true)
-    expect(story.scene(from)).toBeUndefined()
+    expect(story.scene(from)?.pages).toBeDefined()
     const next = story.scene(t)!
     next.finish()
     return { t, pages: next.pages }
@@ -49,7 +49,11 @@ test('toy-town は最初の話を読み終えたときだけ一人を決め、�
   expect(story.destination(passage)).toBeUndefined()
   opening.finish()
   const dest = story.destination(passage)!
-  expect(story.scene(first)).toBeUndefined()
+  const again = story.scene(first)!
+  expect(again.pages).toEqual(opening.pages)
+  again.finish()
+  expect(story.progress).toBe(1)
+  expect(story.destination(passage)).toEqual(dest)
   const second = walkToMark()
   const other = {
     ...second,
@@ -87,11 +91,15 @@ for (const [index, route] of script.choices.entries()) {
     const guest = story.destination(passage)!
     expect(guest.guest).toBe(true)
     expect(guest.label).toBe(script.endName)
-    const son = { ...first, guest: guest.label }
+    const son = { ...first, speaker: undefined, guest: guest.label }
     const choice = story.scene(son)!
     expect(choice.pages).toEqual(script.end.flat())
     expect(story.flag).toBeUndefined()
-    choice.finish(choice.choices![index])
+    const reopened = story.scene(son)!
+    expect(reopened.pages).toEqual(choice.pages)
+    expect(reopened.choices).toEqual(choice.choices)
+    reopened.finish(reopened.choices![index])
+    expect(story.scene(son)).toBeUndefined()
     expect(story.flag).toEqual(route.flag)
     expect(story.destination(passage)?.label).toBe('出口')
     passage.inside = false
@@ -101,6 +109,22 @@ for (const [index, route] of script.choices.entries()) {
     const fifth = step(fourth.t)
     expect(fifth.pages).toEqual(route.then[1].any.flat())
     const outside = story.destination(passage)!
+    // 結末の直前まで、分岐の前後を問わず全員から同じ話を聞ける。
+    for (const [speaker, lines] of [
+      [first, script.beats[0].any.flat()],
+      [second.t, second.pages],
+      [third.t, third.pages],
+      [fourth.t, fourth.pages],
+      [fifth.t, fifth.pages],
+    ] as const) {
+      const repeated = story.scene(speaker)!
+      expect(repeated.pages).toEqual(lines)
+      repeated.finish()
+      expect(story.destination(passage)).toEqual(outside)
+      expect(story.progress).toBe(2)
+      expect(story.flag).toBe(route.flag)
+      expect(story.item).toBeUndefined()
+    }
     expect(outside.guest).toBe(true)
     expect(outside.seed).toBe(morning.seed)
     expect(
@@ -115,7 +139,9 @@ for (const [index, route] of script.choices.entries()) {
     last.finish()
     expect(story.item).toEqual(route.finale.item)
     expect(story.destination(passage)).toBeUndefined()
-    expect(story.scene(first)).toBeUndefined()
+    for (const speaker of [first, second.t, third.t, fourth.t, fifth.t, son]) {
+      expect(story.scene(speaker)).toBeUndefined()
+    }
   })
 }
 
@@ -146,7 +172,10 @@ test('toy-town で通りに候補がいないときは店を案内し、入る�
   const t = nearest(town, passage, p, story.marked)!
   expect(t.topic).toBe('flowers')
   expect(story.marked(t)).toBe(true)
-  expect(story.scene(t)?.pages).toEqual(script.beats[1].flowers!.flat())
+  const shop = story.scene(t)!
+  expect(shop.pages).toEqual(script.beats[1].flowers!.flat())
+  shop.finish()
+  expect(story.scene(t)?.pages).toEqual(shop.pages)
 })
 
 test('toy-town の近くにカフェがない区画でも、戻ったときに同じ店に入れる', () => {
@@ -234,10 +263,24 @@ test.describe('toy-town の物語を指で読む', () => {
     await expect(page.locator('.story-guide')).toContainText('1/3')
     await expect(page.locator('.story-arrow')).toBeVisible()
     await expect(page.locator('.story-pin.edge')).toBeVisible()
+    const arrow = page.locator('.story-arrow')
+    const pin = page.locator('.story-pin')
+    const before = [
+      await arrow.getAttribute('style'),
+      await pin.getAttribute('style'),
+    ]
     await bench.tap()
-    await expect(dialog.locator('.chapter')).toBeHidden()
-    await expect(dialog.locator('#words')).toHaveAttribute('aria-label', /.+/)
+    await expect(dialog.locator('.chapter')).toHaveText(script.title)
+    for (const [index, words] of script.beats[0].any.entries()) {
+      if (index) await dialog.getByRole('button', { name: /次へ/ }).tap()
+      await expect(dialog).toContainText(words.join(''))
+    }
     await close.tap()
+    await expect(page.locator('.story-guide')).toContainText('1/3')
+    expect([
+      await arrow.getAttribute('style'),
+      await pin.getAttribute('style'),
+    ]).toEqual(before)
     // 最後のタップから4秒後、共通の操作案内が再表示される。
     const hint = page.locator('.demo-hint-touch')
     await expect(hint).toBeVisible({ timeout: 10000 })

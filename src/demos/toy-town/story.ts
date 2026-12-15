@@ -48,7 +48,7 @@ type Stop = {
   height: number
   entrance?: Entrance
 }
-const area = ({ i, j }: District) => `${i},${j}`
+type Reading = { who: Speaker; pages: string[] }
 function sameSpeaker(a: Speaker, b: Speaker) {
   if (a.i !== b.i || a.j !== b.j) return false
   return 'slot' in a
@@ -61,7 +61,7 @@ function findSpeaker(
   from: District,
   x: number,
   z: number,
-  heard: Set<string>,
+  history: Reading[],
 ) {
   let street: Stop | undefined, shop: Stop | undefined
   let outside = Infinity,
@@ -73,29 +73,35 @@ function findSpeaker(
         j = from.j + dj
       const b = town.districtAt(i, j)
       // すぐ前に通った区画へ引き返すより、少し歩いて別の通りへ出るほうを優先する。
-      const penalty = heard.has(area(b)) ? town.size : 0
+      const penalty = history.some(({ who }) => who.i === i && who.j === j)
+        ? town.size
+        : 0
       const distance = (point: { x: number; z: number }) =>
         Math.hypot(di * town.size + point.x - x, dj * town.size + point.z - z) +
         penalty
       for (const [slot, a] of b.population.entries()) {
         // 舟には岸から届かない時間がある。歩く人は遠くまで動いた場合の距離も含める。
         if (a.role === 'boat') continue
+        const who = { i, j, slot }
+        if (history.some((r) => sameSpeaker(r.who, who))) continue
         const score = distance(a.base) + a.range
         if (score >= outside) continue
         outside = score
         street = {
-          who: { i, j, slot },
+          who,
           ...a.base,
           height: a.role === 'child' ? 1.77 : 2.43,
         }
       }
       if (street) continue
       for (const door of b.doors) {
+        const who = { i, j, door: door.seed }
+        if (history.some((r) => sameSpeaker(r.who, who))) continue
         const score = distance(door)
         if (score >= inside) continue
         inside = score
         shop = {
-          who: { i, j, door: door.seed },
+          who,
           x: door.x,
           z: door.z,
           height: 3.35,
@@ -112,7 +118,7 @@ export class Story {
     this.town = town
   }
   readonly title = script.title
-  private heard = new Set<string>()
+  private readonly history: Reading[] = []
   private next?: Stop
   private step = 0
   private choice?: Choice
@@ -140,19 +146,20 @@ export class Story {
     !!speaker && !!this.next && sameSpeaker(speaker, this.next.who)
 
   private select(from: District, x: number, z: number) {
-    this.next = findSpeaker(this.town, from, x, z, this.heard)
+    this.next = findSpeaker(this.town, from, x, z, this.history)
   }
 
   scene(target: Target): Scene | undefined {
     if (this.item) return
-    if (this.guiding) {
-      if (!target.guest) return
+    if (target.guest) {
+      if (!this.guiding) return
       if (this.choice) {
         const { pages, item } = this.choice.finale
         return {
           pages: pages.map((p) => p.join('')),
           finish: () => {
             this.item = item
+            this.history.length = 0
           },
         }
       }
@@ -169,13 +176,18 @@ export class Story {
       }
     }
     const who = target.speaker
-    if (!who || (this.next && !this.marked(target))) return
+    if (!who) return
+    // 選択後や本人を探している間も、以前その人から聞いた文面で読み返せる。
+    const previous = this.history.find((r) => sameSpeaker(r.who, who))
+    if (previous) return { pages: previous.pages, finish: () => {} }
+    if (this.guiding || (this.next && !this.marked(target))) return
     const beat = this.beats[this.progress]
+    const pages = (beat[target.topic] ?? beat.any).map((p) => p.join(''))
     return {
-      pages: (beat[target.topic] ?? beat.any).map((p) => p.join('')),
+      pages,
       // 最後のページを出すまで、今の話し手と段を保つ。
       finish: () => {
-        this.heard.add(area(who))
+        this.history.push({ who, pages })
         this.step++
         if (this.guiding) {
           this.next = undefined
