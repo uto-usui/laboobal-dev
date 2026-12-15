@@ -150,6 +150,22 @@ uv run --python 3.12 --with mediapipe==1.4.0 --with pillow "$study/measurements.
 
 [35 番の 4 方向](../../../src/demos/mitaka-station/progress/m83/head35.webp)、[耳と目元](../../../src/demos/mitaka-station/progress/m83/detail35.webp)、[白い服に重なる毛先](../../../src/demos/mitaka-station/progress/m83/tips35.webp)で調整の前後を比べられます。
 
+#### 長い髪の外形と目元を確かめる
+
+上の `compare-light.mjs` と `measurements.py` を実行してから、次のように測ります。
+
+```sh
+python3 scripts/mitaka-passenger/study/hair-outline.py .work/portraits/35
+```
+
+正面と斜めで頭頂や毛先が切れないよう、撮影時に四辺を 256 px ずつ広げた `lighting/hair-front.png` と `lighting/hair-angle.png` を使います。カメラの位置、焦点距離の画素数、顔の倍率は変えません。[外形を測る処理](hair-outline.py)は元の設定画から同じ範囲を取り、頭頂から目までの高さと、目・口・顎・肩での左右の端と幅を `hair-outline.json` に出します。肩の行は目から顎までの距離の 48% だけ顎から下げた目安です。設定画とモデルを同じ行で測ります。黄と緑の線が入る `ref-hair-front.webp` と `ref-hair-angle.webp` は手元だけに置きます。
+
+- 暗い髪と明るい背景・服を想定しています。明度 113 未満が横に 8 px 続く区間から、上は 6 行続く位置、幅は上下 5 行を含む 11 行の左右端の中央値を取ります。隣の人物や暗い服を含むときは、採寸図を見ながら `--bounds 0 1300`（左端と右端の次の画素）と `--threshold 113` を調整し、変更前後で条件をそろえます。色で分けられないときは線を信用せず外縁を目で追います。
+- [35 番の設定](profiles/35.json)の `hair.envelope` は m 単位です。頭頂の持ち上げ量を `lift`、分け目の横ずれを `part`、高さ `levels` ごとの表層の張り出し量を `volume` で指定します。正面で高さと幅を合わせてから斜めで前後の張りを見ます。肩の前と後ろを通る束を分け、板の中心を曲げても両端の間隔は残します。別の体格では [毛束の経路](waves.py) も襟の位置に合わせ、歩行時の食い込みと耳の露出を調べます。
+- 目の開きが合っているときは眼球の頂点を保ち、`skin.iris` に虹彩の倍率、左右の中心の X 座標の絶対値と共通の高さ（m）を入れます。中心は UV の中央にある頂点から読みます。`fit.lash` は上まつ毛の先を上げる量（m）、`brows.spread` は眉の上下への広がり（mm）です。眉の太さと目の縁は拡大して確認します。
+
+35 番の[髪の比較](../../../src/demos/mitaka-station/progress/m87/hair35.webp)では、正面の目の高さでの幅が 614 px から 739 px になりました（設定画 742 px）。斜めの肩では 975 px から 794 px になり、設定画の 739 px よりまだ広めです。[目元](../../../src/demos/mitaka-station/progress/m87/eyes35.webp)は眉の毛の上下幅を広げても検出点の間隔がほぼ変わりませんでした。毛の端と検出点の位置は分けて見ます。[反射の比較](../../../src/demos/mitaka-station/progress/m87/reflection35.webp)では、毛流れに沿う表面反射と内部反射を外した画像を上に並べました。最後に[主改札の 4 方向](../../../src/demos/mitaka-station/progress/m87/head35.webp)と[ほかの人物](../../../src/demos/mitaka-station/progress/m87/check.webp)も確認します。
+
 #### 耳の検査
 
 髪で耳を隠す人は、配布用の GLB を入れた後に Vite を起動したまま [耳の検査](check-coverage.mjs) を実行します。35 番は耳輪が頭の中心から最大約 85 mm まで出ます。耳の中央で `hair.ear_clearance` を 0.092 m にし、頬と襟足に向けて緩やかに戻しました。耳の横で終わる短い束には、肩で外へはねる動きを付けません。

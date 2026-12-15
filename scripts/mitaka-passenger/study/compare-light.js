@@ -72,6 +72,17 @@ export async function compare(lens) {
     render(true)
     output[label] = renderer.domElement.toDataURL('image/png').split(',')[1]
   }
+  function hairFrame(label) {
+    // 設定画の切り出しから毛先がはみ出すとき、投影倍率を保って四辺を256 pxずつ広げる。
+    renderer.setSize(1536, 1536)
+    const previous = camera.projectionMatrix.clone()
+    for (const i of [0, 5, 8, 9]) camera.projectionMatrix.elements[i] *= 2 / 3
+    camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert()
+    shoot(label)
+    camera.projectionMatrix.copy(previous)
+    camera.projectionMatrixInverse.copy(previous).invert()
+    renderer.setSize(1024, 1024)
+  }
   const span = number === 35 ? 0.535 : 0.335
   const target = number === 35 ? 1.469 : 1.58
   camera.position.copy(origin).add(new T.Vector3(0, target, 2.594))
@@ -126,12 +137,14 @@ export async function compare(lens) {
   calibrated(camera, origin, lens)
   mode = 'soft'
   shoot('flame')
+  hairFrame('hair-front')
   mode = 'gate'
   shoot('flameGate')
   if (lens.angle) {
     calibrated(camera, origin, lens.angle)
     mode = 'soft'
     shoot('angle')
+    hairFrame('hair-angle')
   }
   // 同じ画面上の顔の大きさでレンズだけを比較するため、頬の奥行きを基準に引く。
   mode = 'soft'
