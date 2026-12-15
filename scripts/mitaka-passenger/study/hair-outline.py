@@ -8,13 +8,15 @@ import numpy as np
 from PIL import Image, ImageDraw
 from settings import profile
 
+MIN_RUN = 8
+
 
 def contour(image, threshold, bounds):
     a = np.asarray(image.convert("L")) < threshold
     a[:, : bounds[0]] = False
     a[:, bounds[1] :] = False
     # 一本だけの遊び毛と白いニットの模様を外す。8画素以上続く区間の外縁を取る。
-    run = 8
+    run = MIN_RUN
     total = np.pad(a.cumsum(axis=1), ((0, 0), (1, 0)))
     mask = total[:, run:] - total[:, :-run] == run
     left = np.argmax(mask, axis=1)
@@ -29,7 +31,7 @@ def contour(image, threshold, bounds):
     return left, right, valid, top
 
 
-def evaluate(image, rows, threshold, bounds, color):
+def evaluate(image, rows, threshold, bounds, color, plot):
     left, right, valid, top = contour(image, threshold, bounds)
     if top == 0:
         raise ValueError("頭頂が画面をはみ出していないか確認してください")
@@ -48,7 +50,13 @@ def evaluate(image, rows, threshold, bounds, color):
         result[label] = {"left": l, "right": r, "width": r - l}
         pen.line((l, y, r, y), color, 2)
         for x in [l, r]:
+            plot.ellipse((x - 6, y - 6, x + 6, y + 6), color)
             pen.ellipse((x - 6, y - 6, x + 6, y + 6), color, "#142329", 2)
+    # 片側の毛が顔に隠れると境界が反対側や口元に飛ぶ。離れた点は結ばない。
+    for edge in (left, right):
+        for y in range(top + 1, min(len(valid), rows["shoulder"] + 1)):
+            if valid[y - 1] and valid[y] and abs(edge[y] - edge[y - 1]) <= MIN_RUN:
+                plot.line((int(edge[y - 1]), y - 1, int(edge[y]), y), color, 3)
     return result, overlay
 
 
@@ -104,13 +112,15 @@ def main():
             rows["shoulder"] = rows["chin"] + round(
                 (rows["chin"] - rows["eye"]) * ratio
             )
+            plot = Image.new("RGB", photo.size, "#13212d")
+            draw = ImageDraw.Draw(plot)
             board = Image.new("RGB", (3072, 1536))
             summary[key] = {"rows": rows}
             for i, (label, picture, color) in enumerate(
                 [("sheet", photo, "#ffc449"), ("glb", model, "#57efce")]
             ):
                 result, overlay = evaluate(
-                    picture, rows, args.threshold, args.bounds, color
+                    picture, rows, args.threshold, args.bounds, color, draw
                 )
                 board.paste(overlay, (i * 1536, 0))
                 summary[key][label] = result
@@ -122,6 +132,7 @@ def main():
                     *[result[k]["width"] for k in rows],
                 )
             board.save(folder / f"ref-hair-{name}.webp", quality=94)
+            plot.save(folder / f"hair-lines-{name}.png")
     (folder / "hair-outline.json").write_text(json.dumps(summary, indent=2) + "\n")
 
 
