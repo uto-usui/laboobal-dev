@@ -66,7 +66,13 @@ const light = T.ShaderChunk.lights_physical_pars_fragment
   `,
   )
 
-export function skin(program: Shader, scatter: T.Texture, cavity: T.Texture) {
+export function skin(
+  program: Shader,
+  scatter: T.Texture,
+  cavity: T.Texture,
+  response: T.Vector3,
+) {
+  program.uniforms.headResponse = { value: response }
   program.uniforms.diffusionMap = { value: scatter }
   program.uniforms.cavityMap = { value: cavity }
   program.vertexShader =
@@ -84,6 +90,7 @@ export function skin(program: Shader, scatter: T.Texture, cavity: T.Texture) {
     .replace(
       '#include <lights_physical_pars_fragment>',
       `
+      uniform vec3 headResponse;
       uniform sampler2D diffusionMap,cavityMap;
       varying float ear, head;
       float curvature, detailSkin, specularVisibility;
@@ -102,7 +109,7 @@ export function skin(program: Shader, scatter: T.Texture, cavity: T.Texture) {
         specularVisibility=(.32+.68*cavity)*exp(-8.*slope-1.6*length(fwidth(normal)));
         normal=normalize(mix(nonPerturbedNormal,normal,.73*(1.-ear*.92)));
         // 色は既に線形。駅の白色灯で測った拡散反射の不足分を補う。
-        diffuseColor.rgb*=mix(vec3(1.),mix(vec3(1.14,1.19,1.32),vec3(1.79,1.39,1.40),head),detailSkin);
+        diffuseColor.rgb*=mix(vec3(1.),mix(vec3(1.14,1.19,1.32),headResponse,head),detailSkin);
       }
     `,
     )

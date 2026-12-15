@@ -9,7 +9,7 @@ import {
   skin,
 } from '../../src/demos/mitaka-station/people/hero-skin.ts'
 
-test('主人公の GLB で肌と虹彩だけが sRGB、法線と毛流れはリニア', () => {
+test('個別モデルの GLB で肌と虹彩だけが sRGB、法線と毛流れはリニア', () => {
   const bytes = readFileSync(
     new URL('../../src/demos/mitaka-station/people/hero.glb', import.meta.url),
   )
@@ -42,17 +42,19 @@ test('散乱の表は平面で拡散反射に戻り、曲面の明暗の境で�
   lut.dispose()
 })
 
-test('three.js の照明の更新で主人公用の計算が抜け落ちない', () => {
+test('three.js の照明の更新で個別モデルの計算が抜け落ちない', () => {
   // 置換先がなくても元のシェーダーは動く。実際のチャンクに各処理が入るかを見る。
   const program = () => ({ ...T.ShaderLib.physical, uniforms: {} })
   const face = program(),
     card = program(),
     eye = program(),
     lens = program()
-  skin(face, new T.Texture(), new T.Texture())
-  hair(card, new T.Texture())
+  skin(face, new T.Texture(), new T.Texture(), new T.Vector3(1, 1, 1))
+  hair(card, new T.Texture(), new T.Vector2(1, 1))
   eyes(eye, 'Eye')
   eyes(lens, 'Cornea')
+  assert.ok(face.uniforms.headResponse.value.isVector3)
+  assert.ok(card.uniforms.trimShape.value.isVector2)
   assert.match(face.fragmentShader, /texture2D\(diffusionMap,/)
   assert.match(face.fragmentShader, /specularBRDF = mix\(/)
   assert.match(card.fragmentShader, /scatterHair\(directLight.direction,/)

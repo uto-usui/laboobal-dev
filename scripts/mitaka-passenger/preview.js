@@ -1,6 +1,9 @@
 import { configurePassengerTextures } from '../../src/demos/mitaka-station/people/decoder'
 import * as T from 'three'
-import { loadPassenger } from '../../src/demos/mitaka-station/people/passenger'
+import {
+  loadPassenger,
+  loadPassengerRig,
+} from '../../src/demos/mitaka-station/people/passenger'
 const renderer = new T.WebGLRenderer({
   antialias: !location.search.includes('station'),
   preserveDrawingBuffer: true,
@@ -18,9 +21,25 @@ scene.add(rim)
 const key = new T.DirectionalLight(0xc5dbff, 1.36)
 key.position.set(4, 3, 1.5)
 scene.add(key)
-const library = await loadPassenger(
-  new URLSearchParams(location.search).has('base') ? 'base' : 'hero',
-)
+const query = new URLSearchParams(location.search)
+async function selected() {
+  const number = query.get('sheet')
+  if (!number) return loadPassenger(query.has('base') ? 'base' : 'hero')
+  const profiles = import.meta.glob('./study/profiles/*.json', {
+    import: 'default',
+  })
+  const models = import.meta.glob(
+    '../../src/demos/mitaka-station/people/*.glb',
+    { query: '?url', import: 'default' },
+  )
+  const load = profiles[`./study/profiles/${number.padStart(2, '0')}.json`]
+  if (!load) throw new Error('設定画の番号を確認してください')
+  const { asset } = await load()
+  const url = models[`../../src/demos/mitaka-station/people/${asset}.glb`]
+  if (!url) throw new Error('install で人物を配置してください')
+  return loadPassengerRig(await url())
+}
+const library = await selected()
 let person = library.create()
 scene.add(person.root)
 person.update(0, 0, 0, 0, 0)

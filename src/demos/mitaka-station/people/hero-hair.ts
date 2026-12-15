@@ -48,10 +48,12 @@ const lighting = T.ShaderChunk.lights_physical_pars_fragment.replace(
   }`,
 )
 
-export function hair(program: Shader, flow: T.Texture) {
+export function hair(program: Shader, flow: T.Texture, trimShape: T.Vector2) {
+  program.uniforms.trimShape = { value: trimShape }
   program.uniforms.bundleFlow = { value: flow }
   const trim = 'varying float trimLine, temple;\n'
   program.vertexShader =
+    'uniform vec2 trimShape;\n' +
     trim +
     program.vertexShader.replace(
       '#include <begin_vertex>',
@@ -60,9 +62,9 @@ export function hair(program: Shader, flow: T.Texture) {
     // 刈り上げの境界は、首を振っても襟足と耳の後ろに追従させる。
     float side=smoothstep(.005,.043,position.z);
     // 耳の上は下毛が見える長さまで刈り込み、板の先を地肌に溶かす。
-    temple=smoothstep(.057,.080,abs(position.x))*(1.-smoothstep(.026,.067,abs(position.z-.037)))
+    temple=trimShape.x*smoothstep(.057,.080,abs(position.x))*(1.-smoothstep(.026,.067,abs(position.z-.037)))
            *(1.-smoothstep(1.614,1.671,position.y));
-    trimLine=1.-smoothstep(1.522+side*.071,1.570+side*.055,position.y);
+    trimLine=trimShape.y*(1.-smoothstep(1.522+side*.071,1.570+side*.055,position.y));
   `,
     )
   program.fragmentShader =
@@ -74,14 +76,14 @@ export function hair(program: Shader, flow: T.Texture) {
         `
       #ifdef ALPHA_TO_COVERAGE
         float filterWidth=clamp(fwidth(diffuseColor.a),.25,.57);
-        diffuseColor.a*=1.-.86*max(trimLine,temple*.88);
+        diffuseColor.a*=1.-.86*max(trimLine,temple);
         diffuseColor.a=smoothstep(max(.02,alphaTest-filterWidth*.51),
-                                  .35+filterWidth*.39+temple*.13,diffuseColor.a);
+                                  .35+filterWidth*.39+temple*(.13/.88),diffuseColor.a);
         if(diffuseColor.a<=0.) discard;
       #elif defined(HAIR_COVERAGE)
         diffuseColor.a=opacity;
       #else
-        if(diffuseColor.a*(1.-.86*max(trimLine,temple*.88))<alphaTest) discard;
+        if(diffuseColor.a*(1.-.86*max(trimLine,temple))<alphaTest) discard;
         diffuseColor.a=opacity;
       #endif
     `,

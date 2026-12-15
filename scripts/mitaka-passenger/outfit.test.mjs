@@ -231,7 +231,17 @@ test('配布用の全 GLB を共有バッファと合わせて展開できる', 
     for (const view of doc.bufferViews) {
       if (view.extensions?.[ext]) decode(view)
     }
-    if (file === '../../people/hero.glb') {
+    const marker = doc.asset.extras?.portrait
+    if (file === '../../people/hero.glb') assert.equal(marker?.version, 1)
+    if (file === '../../people/passenger.glb') assert.equal(marker, undefined)
+    if (marker) {
+      assert.equal(marker.version, 1)
+      assert.equal(marker.skin.length, 3)
+      assert.equal(marker.trim.length, 2)
+      assert.ok([...marker.skin, ...marker.trim].every(Number.isFinite))
+      const skin = doc.materials.find((m) => m.name === 'Skin')
+      assert.equal(doc.images[skin.extras.cavity].name, 'Cavity')
+
       assert.ok(bytes.length < 100_000_000)
       const hair = doc.materials.find((m) => m.name === 'HairCards')
       assert.equal(doc.images[hair.extras.bundleFlow].name, 'BundleFlow')

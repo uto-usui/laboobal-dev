@@ -267,7 +267,7 @@ export async function loadPassengerRig(url = baseUrl) {
   }
   register(gltf.scene)
   const surface =
-    url === heroUrl
+    gltf.parser.json.asset.extras?.portrait?.version === 1
       ? await portrait(gltf.parser, textures).catch((error) => {
           dispose()
           for (const t of textures) t.dispose()
