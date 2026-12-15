@@ -75,6 +75,7 @@ pnpm verify
 - 肌の明暗をそのまま凹凸にすると元の光が二重に出ます。広い明暗を取り除き、白色灯の下で頬・額・首を測ります。西日だけで決めません。
 - 毛の被覆率は記録に使います。形は分け目、前髪の毛先、耳の上と襟足を設定画から読みます。毛の線と板を同じ画角で比べます。
 - 目と眉は左右別に測り、頭の変形後にも開口を確認します。涙袋は厚み、上の明るさ、下の陰の 3 つを合わせます。耳輪の外形が合っても耳甲介と外耳道のくぼみが潰れるので横顔で確認します。
+- 18 番では Google Drive の転送制限（Too many users）で `uv.ckpt` を取得できませんでした。手順 6 では `uv.ckpt` と `normals.ckpt` を [Pixel3DMM の公開元](https://huggingface.co/SimonGiebenhain/Pixel3dmm/tree/98608f33a2d8af6eed387ac354db6af2030a8f44)から取得し、SHA-256 を照合します。中断や不一致のときは手順 6 を再実行します。前処理用のほかの重みには引き続き Drive を使います。
 - PyTorch 2.6 以降の既定では、この手順の Pixel3DMM の重みを読み込めないことがあります。ノートブックでは出所を確認した重みの推定と当てはめの子プロセスでだけ [TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD](https://docs.pytorch.org/docs/main/miscellaneous_environment_variables.html) を 1 にしています。未知の重みには使わないでください。
 
 ## 設定画 11 での検討記録
