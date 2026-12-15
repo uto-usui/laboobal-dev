@@ -102,6 +102,21 @@ def strips(cards, normals, tiles, straight=False):
         # 斜めの分け目の両側が立ち、中央だけ低く割れて見えるのを防ぐ。
         round_top = 1.720 - 4.6 * x**2 - 3.1 * (z - 0.017) ** 2
         y += (round_top - y) * ramp((y - 1.683) / 0.029) * 0.77
+        # 耳前から肩へ曲がる外側の折れ線をならす。耳を隠す内層は動かさない。
+        outer = np.array([tile[0] == 1 and tile[-1] == "Mantle" for tile in tiles])
+        locks = v[outer]
+        for _ in range(3):
+            z = locks[:, 1:-1, :, 2]
+            h = locks[:, 1:-1, :, 1]
+            bend = ramp((1.655 - h) / 0.04) * ramp((h - 1.447) / 0.05)
+            # 横から見える輪郭だけを丸めて、耳の前後の厚みを残す。
+            z += (
+                0.22
+                * bend
+                * ramp((z - 0.018) / 0.028)
+                * np.diff(locks[:, :, :, 2], n=2, axis=1)
+            )
+        v[outer] = locks
     out = Surface()
     for j, tile in enumerate(tiles):
         layer, *_, lock, name = tile
@@ -144,9 +159,6 @@ def strips(cards, normals, tiles, straight=False):
             row = 3 if j % 2 else 1
             center = v[j].mean(axis=1, keepdims=True)
             v[j] = center + (v[j] - center) * np.linspace(1.0, 0.66, 25)[:, None, None]
-        if straight and name == "Mantle" and v[j, -1, 0, 2] > 0.1:
-            # 胸に残る表層は根元から毛先まで同じ方向に流す。
-            row = 0 if j % 3 == 0 else 1
         if lining:
             row = 0
             if name == "Drape":

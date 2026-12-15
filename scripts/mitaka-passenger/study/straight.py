@@ -176,24 +176,20 @@ def follow(p, name, index, center, edge, step, layer, length):
             - 0.012 * edge * np.sin(a)
             - z
         ) * cap
-    # 側頭部の毛を全て背中へ折ると、耳の下で襟足とは別の角ができる。
-    # 前寄りの細い束は鎖骨へ残し、残りは耳の下から肩に沿わせる。
+    # 耳を覆う下毛を残し、表層も首筋を通って肩の後ろへ流す。
     side = np.sign(center[0])
     seed = index * 0.618033989 % 1
-    if name == "Mantle" and seed < 0.108 and layer == 1:
-        # 耳前の表層だけを鎖骨に沿わせる。板ごとに中心線を振ると胸で紐に分かれる。
-        if step >= 7:
-            t = (step - 7) / 5
-            p[1] = 1.515 - (0.226 + 0.012 * np.cos(index)) * t
-            width = 0.009 * (1 - 0.25 * t**2)
-            p[0] = side * (0.080 + 0.004 * np.sin(index) - 0.006 * t) + width * edge
-            p[2] = (
-                0.044
-                + 0.121 * t
-                + 0.005 * np.cos(index)
-                + 0.018 * np.sin(np.pi * t)
-                + 0.002 * edge * np.sin(index)
-            )
+    if name == "Mantle" and layer == 1 and seed < 0.108 and step <= 8:
+        # 耳の前を縁取る束は顎までは前側に保ち、肩の後ろで他の束と合流させる。
+        # 早く引きすぎると、斜めから耳たぶが透けてしまう。
+        if step == 7:
+            p[0] = side * (0.080 + 0.004 * np.sin(index)) + 0.012 * edge
+            p[1] = 1.505 + 0.008 * np.sin(index)
+            p[2] = 0.043 + 0.007 * np.cos(index) + 0.003 * edge * np.sin(index)
+        elif step == 8:
+            p[0] = side * (0.099 + 0.007 * np.sin(index)) + 0.011 * edge
+            p[1] = 1.453 + 0.008 * np.cos(index)
+            p[2] = -0.047 + 0.011 * np.sin(index) - 0.007 * edge
     elif name == "Mantle" and layer == 0 and step in (5, 6, 7, 8):
         # 下毛の弧は耳たぶより下まで回す。次の点から背中の束に合流する。
         a = seed * 3.34 - 0.12
@@ -205,7 +201,13 @@ def follow(p, name, index, center, edge, step, layer, length):
         )
         if step == 7:
             p[1] = 1.503 + 0.016 * np.sin(index)
-            p[2] = 0.038 * np.cos(a) - 0.019 + 0.011 * np.sin(index)
+            # 耳の前にだけ薄い裏打ちを残す。外層の間から肌色が点で抜けやすい。
+            p[2] = (
+                0.038 * np.cos(a)
+                - 0.019
+                + 0.011 * np.sin(index)
+                + 0.028 * (1 - ease(seed / 0.32))
+            )
         if step == 8:
             p[1] = 1.449 + 0.011 * np.sin(index)
             p[0] = side * (0.095 + 0.017 * np.sin(a)) + 0.009 * edge
