@@ -46,7 +46,7 @@ def correspondence(tree, target, surface, points):
     return ids, np.column_stack([1 - uv.sum(1), uv])
 
 
-def image_colors(folder, path, points, target, surface, faces, tree):
+def image_colors(folder, path, points, target, surface, faces, tree, detail):
     source = bpy.data.images.load(str(path.resolve()))
     source.colorspace_settings.name = "Non-Color"
     w, h = source.size
@@ -67,6 +67,7 @@ def image_colors(folder, path, points, target, surface, faces, tree):
     total = np.zeros(len(points))
     ids, bary = correspondence(tree, target, surface, points)
     front_ids, front_bary = ids, bary
+    direct = None
     for key, name in read(folder / "views.json").items():
         ids, bary = front_ids, front_bary
         vertices, cam = camera(folder, key, faces)
@@ -113,6 +114,13 @@ def image_colors(folder, path, points, target, surface, faces, tree):
         if len(samples) < 100:
             raise ValueError(f"{name}: 頬の共通領域が不足しています")
         middle = np.median(samples, axis=0)
+        if name == "front" and detail is not None:
+            # 目と唇の位置を正面の表情へ移した後は、その座標で読む。
+            # 同じ頬の反射色へそろえ、別方向と混ざる境界に照明の差を残さない。
+            scale, *offset = bpy.context.scene["flame_transform"]
+            positions, _ = camera(folder, key, faces, (points - offset) / scale)
+            xy = project(positions, cam, crop, box, 1024)
+            direct = np.clip(tone * bilinear(sheet, *xy.T) / middle, 0, 1)
         ratio = color / middle
         strength = 0.75 - 0.49 * ramp((ratio.mean(1) - 1) / 0.29)
         corrected = tone * (1 + (ratio - 1) * strength[:, None])
@@ -120,7 +128,13 @@ def image_colors(folder, path, points, target, surface, faces, tree):
         rgb += weight[:, None] * np.clip(corrected, 0, 1) ** 2.2
         total += weight
         print(name, "visible", np.count_nonzero(weight > 0.01))
-    return (rgb / np.maximum(total[:, None], 1e-6)) ** (1 / 2.2), ramp(total / 0.4)
+    colors = (rgb / np.maximum(total[:, None], 1e-6)) ** (1 / 2.2)
+    confidence = ramp(total / 0.4)
+    if direct is not None:
+        strength = detail * (1 - 0.40 * ramp((y - 1.595) / 0.005))
+        colors += (direct - colors) * strength[:, None]
+        confidence += (1 - confidence) * strength
+    return colors, confidence
 
 
 UV_SIZE = 1024
@@ -179,9 +193,35 @@ def bake(folder, path, mesh, result, target, surface, faces, tree):
         alpha *= 1 - 0.92 * np.exp(
             -(((abs(x) - 0.028) / 0.013) ** 2) - ((y - 1.528) / 0.019) ** 2
         )
+    detail = None
+    if "mouth_anchors" in person["fit"]:
+        # 三方向の笑みに共通する口角は残す。上下の唇を中立面の同じ一点に
+        # 吸い付けないよう、正面の表情へ合わせた領域は直接そのカメラで投影する。
+        lip = (
+            ramp((0.041 - abs(x)) / 0.010)
+            * ramp((0.023 - abs(y - 1.517)) / 0.009)
+            * ramp((z - 0.100) / 0.022)
+        )
+        socket = (
+            ramp((0.031 - abs(abs(x) - 0.032)) / 0.010)
+            * ramp((0.024 - abs(y - 1.589)) / 0.010)
+            * ramp((z - 0.097) / 0.020)
+        )
+        opening = np.exp(
+            -(((abs(x) - 0.032) / 0.016) ** 4) - ((y - 1.584) / 0.007) ** 4
+        )
+        detail = np.maximum(lip, socket * (1 - opening))
+        alpha = np.maximum(alpha, detail)
     active = alpha > 0.001
     colors, confidence = image_colors(
-        folder, path, pos[active], target, surface, faces, tree
+        folder,
+        path,
+        pos[active],
+        target,
+        surface,
+        faces,
+        tree,
+        None if detail is None else detail[active],
     )
     # 落ちる光は Cycles に任せ、肌の色差だけを緩やかに残す。
     lut = np.zeros((size, size, 4), "f")
@@ -223,6 +263,10 @@ def bake(folder, path, mesh, result, target, surface, faces, tree):
             1 - mask[:, :, None] * np.array([0.079, 0.118, 0.143])
         )
         part[:] = part * (1 - layer[:, :, 3:]) + layer[:, :, :3]
+        if "mouth_anchors" in person["fit"]:
+            blend *= 1 - ramp((0.036 - abs(height - 1.514)) / 0.020) * ramp(
+                (0.044 - u) / 0.02
+            )
         part[:] += (base - part) * blend[:, :, None] * 0.90
     fresh = texture("Neutral", data[:, :, :3])
     for n in mat.node_tree.nodes:

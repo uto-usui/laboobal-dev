@@ -296,8 +296,22 @@ def main():
     target = normalize(head, coordinates(mesh))
     surface = faces[np.max(faces, axis=1) < 3931]
     tree = BVHTree.FromPolygons(target, surface, all_triangles=True)
-    result = open_lids(deform(mesh, tree, target))
+    align = open_lids
+    if "mouth_anchors" in person["fit"]:
+        from study.expression import lid_transfer
+
+        grid = coarse(coordinates(bpy.data.objects["Eye"].data)).reshape(2, 87, 27, 3)
+        align = lid_transfer(grid, folder, bpy.context.scene["flame_transform"], person)
+    result = align(deform(mesh, tree, target))
     result = safe_transfer(mesh, coordinates(mesh), result)
+    expression = None
+    if anchors := person["fit"].get("mouth_anchors"):
+        from study.expression import mouth_transfer
+
+        expression = mouth_transfer(
+            result, folder, bpy.context.scene["flame_transform"], anchors
+        )
+        result = expression(result)
     assign(mesh, result)
     fitted = BVHTree.FromPolygons(result, [tuple(p.vertices) for p in mesh.polygons])
     # 旧モデルには首まで下毛の色が焼き込まれている。新しい境界の両側で、
@@ -335,7 +349,9 @@ def main():
     for name in ("Eye", "Lid", "Cornea", "Lash", "Tear", "Brow", "OralShadow"):
         feature = bpy.data.objects[name].data
         v = coordinates(feature)
-        q = open_lids(coarse(v))
+        q = align(coarse(v))
+        if name == "OralShadow" and expression:
+            q = expression(q)
         if name == "Eye":
             # 虹彩の茶と暗い瞳孔が照明の下でも分かれるよう、虹彩の明るい部分だけを戻す。
             for color in feature.color_attributes["Color"].data:

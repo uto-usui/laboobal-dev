@@ -15,6 +15,8 @@ export function encodeImage(image, data, cache) {
     strands || /^(Complexion|SkinGloss|Iris|TweedCloth)/.test(image.name)
   const options = [
     '-ktx2',
+    // 毛流れのマップは色や透明度を含まない。流れが連続する領域を優先して圧縮する。
+    ...(image.name === 'BundleFlow' ? ['-uastc_rdo_l', '0.38'] : []),
     ...(strands ? ['-uastc_rdo_l', '0.45'] : []),
     '-mipmap',
     '-mip_filter',

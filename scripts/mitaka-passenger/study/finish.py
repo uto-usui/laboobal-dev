@@ -222,6 +222,17 @@ def albedo():
         lift = person["fit"].get("smile_lift", 0)
         center = 1515 + lift * ((x / 22) ** 2 - 0.5)
         lip = ramp((26 - x) / 10) * np.exp(-(((height - center) / 7) ** 2))
+        if "mouth_anchors" in person["fit"]:
+            # 唇の赤と肌の比を、光を除いた後でも境界の目安にする。
+            red = (patch[:, :, 0] / np.maximum(patch[:, :, 1], 0.01)) / (
+                illumination[:, :, 0] / np.maximum(illumination[:, :, 1], 0.01)
+            )
+            pigment = (
+                ramp((red - 1.03) / 0.36)
+                * ramp((28 - x) / 7)
+                * ramp((18 - abs(height - 1510)) / 6)
+            )
+            lip = np.maximum(0.56 * lip, pigment)
         stubble = (
             np.exp(-(((height - 1501) / 33) ** 2)) * ramp((52 - x) / 26) * (1 - lip)
         )
@@ -320,6 +331,9 @@ def finish():
                 * cover[None, None, :, None]
             )
             upper[:, 15:] *= 1 - 0.8 * cover[None, None, :, None]
+            if "mouth_anchors" in person["fit"]:
+                # 写真から読んだ上まぶたの線を、明るい涙の縁と分けて残す。
+                upper[:, :3] *= np.array([0.14, 0.29, 0.68])[None, :, None, None]
         lower_lid(v, tint)
         # 上まぶたの弧に沿った浅い二重の折れ目。
         fold = person["fit"].get("fold", 0)
@@ -335,6 +349,11 @@ def finish():
         u = abs(x)
         axis = np.interp(u, person["brows"]["shadeX"], person["brows"]["shade"])
         width = 3.5 - ramp((u - 44) / 14) * 1.73
+        if "mouth_anchors" in person["fit"]:
+            bounds = np.mean(
+                [person["brows"][side] for side in ("right", "left")], axis=0
+            )
+            width = np.interp(u, person["brows"]["knots"], bounds[0] - bounds[1]) * 0.45
         brow = (
             np.exp(-(((y - axis) / width) ** 2))
             * ramp((u - 9) / 11)
