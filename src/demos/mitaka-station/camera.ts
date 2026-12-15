@@ -7,6 +7,7 @@ import {
   enclosed,
   westEnclosure,
   hall,
+  eastLimit,
   height,
   halfWidth,
   nearestIsland,
@@ -60,7 +61,7 @@ function obstructed(x: number, y: number, z: number) {
   }
   return (
     x > hall.west &&
-    x < hall.east &&
+    x < eastLimit(z) &&
     Math.abs(z) < hall.south &&
     y > height - 0.55 &&
     y < height + 0.16

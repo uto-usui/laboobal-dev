@@ -2,7 +2,7 @@ import * as T from 'three'
 import { liftPaper } from './lift-paper'
 import type { Box } from './boxes'
 import type { Sign } from './signs'
-import { blocks, height } from './layout'
+import { blocks, height, lockers, bay, eastLimit } from './layout'
 import {
   brushedSteel,
   frostedGlass,
@@ -454,11 +454,42 @@ export function elevators(
     'post',
   )
   box(21.44, height + 2.86, 1.521, 0.025, 0.345, 0.024, dark)
+  // 向かいのロッカーの使用灯もガラス越しに見える。扉の本数と奥行きは推定。
+  const front = lockers.x + lockers.w / 2
+  box(
+    lockers.x,
+    height + 1.04,
+    lockers.z,
+    lockers.w - 0.025,
+    2.08,
+    lockers.d,
+    0x554d46,
+  )
+  for (let col = -1; col <= 1; col++) {
+    const z = lockers.z + col * 0.51
+    for (let row = 0; row < 4; row++) {
+      const y = height + 0.35 + 0.486 * row
+      box(front, y, z, 0.024, 0.475, 0.497, 0xd0c6b1)
+      box(front + 0.018, y, z + 0.194, 0.018, 0.155, 0.083, 0x302f30)
+      buttons.push([
+        front + 0.029,
+        y + 0.041,
+        z + 0.194,
+        0.009,
+        0.046,
+        0.046,
+        0,
+        row === 1 && col === 0 ? 0x484646 : 0x47fb87,
+      ])
+    }
+  }
   // 東通路の下がり天井。天井裏に隠れる直管には触れない。
   box(22.59, height + 3.77, 0, 6.82, 1.46, 49.96, 0xc7beb2)
+  box(bay.x, height + 3.77, bay.z, bay.w, 1.46, bay.d, 0xc7beb2)
   for (let i = 0; i < 20; i++) {
     const z = -22.5 + (i - 1) * 2.4
-    for (const x of [20.7, 23.1, 25.5]) {
+    for (const x of [20.7, 23.1, 25.5, 27.9]) {
+      if (x > eastLimit(z)) continue
       if (Math.abs(z - 19 * Math.round(z / 19)) < 1.54 && x === 23.1) continue
       lamps.push(
         [x, 9.036, z, 0.195, 0.014, 0.195, 0, 0x68564d],

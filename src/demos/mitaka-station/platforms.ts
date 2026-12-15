@@ -1,6 +1,6 @@
 import type { Box } from './boxes'
 import { surface } from './finishes'
-import { halfLength, halfWidth, islands } from './layout'
+import { eastLimit, halfLength, halfWidth, islands } from './layout'
 import { skyline } from './skyline'
 import type { Sign } from './signs'
 
@@ -81,7 +81,7 @@ export function platforms(box: Box, sign: Sign) {
         box(end * side, 0.5, z + k, 0.08, 1, 0.07, steel)
     }
     for (const s of [-1, 1]) {
-      const x = s > 0 ? 32.25 : -32
+      const x = s > 0 ? eastLimit(z) + 6.25 : -32
       for (const k of [-1, 1]) {
         box(x, 5.52, z + 3.45 * k, s > 0 ? 12.5 : 8, 0.18, 4.1, steel)
       }

@@ -4,6 +4,18 @@ import { mealTable, storeBlocks } from './store-layout'
 // 東が +x、南が +z。1階のホームを高さ0とする。単位は m。
 export const height = 6
 export const hall = { west: -28, east: 26, south: 25 }
+// 5・6 番線側だけ、囲いから東壁までにエスカレーターの乗降スペースがある。
+const corner = -13.35,
+  extra = 2.8
+export const bay = {
+  x: hall.east + extra / 2,
+  z: (corner - hall.south) / 2,
+  w: extra,
+  d: hall.south + corner,
+  south: corner,
+  east: hall.east + extra,
+}
+export const eastLimit = (z: number) => (z < bay.south ? bay.east : hall.east)
 export const islands = [-19, 0, 19]
 export const halfWidth = 5.5
 export const halfLength = (z: number) => (z === 19 ? 104 : 125)
@@ -37,7 +49,7 @@ for (const z of islands) {
   ramps.push(
     { top: westStair, sign: -1, z, width: 4, belt: 0 },
     { top: eastStair, sign: 1, z, width: 4, belt: 0 },
-    { top: hall.east, sign: 1, z, width: caseWidth, belt: -1 },
+    { top: eastLimit(z), sign: 1, z, width: caseWidth, belt: -1 },
   )
 }
 ramps.push({ top: -23, sign: -1, z: 19, width: caseWidth, belt: -1 })
@@ -100,10 +112,24 @@ for (const side of [-1, 1]) {
   block('wall', -28, 16 * side, 0.4, 18)
   block('wall', 13.9, 25 * side, 24.2, 0.4)
   if (side < 0) block('wall', -14.9, -25, 26.2, 0.4)
-  block('wall', hall.east, 9.5 * side, 0.4, 17)
-  block('wall', hall.east, 22.5 * side, 0.4, 5)
+
   block('column', -11, 9.5 * side, 0.8, 0.8)
 }
+block('wall', hall.east, 9.5, 0.4, 17)
+block('wall', hall.east, 22.5, 0.4, 5)
+block('wall', hall.east, (bay.south - 1) / 2, 0.4, -1 - bay.south)
+block('wall', bay.x, bay.south, bay.w, 0.4)
+block('wall', bay.x, -hall.south, bay.w, 0.4)
+for (const [start, end] of [
+  [-hall.south, -20.1],
+  [-17.9, bay.south],
+]) {
+  block('wall', bay.east, (start + end) / 2, 0.4, end - start)
+}
+for (const side of [-1, 1])
+  block('amenity', bay.east - 0.45, -19 + side * 1.33, 0.7, 0.46, height, 3.04)
+export const lockers = { x: 20.655, z: -22.03, w: 0.51, d: 1.56 }
+block('amenity', lockers.x, lockers.z, lockers.w, lockers.d, height, 2.08)
 // アトレ口の西隣は窓。壁と同じ位置で歩行を止め、向こうに客席を描く。
 block('wall', -19.45, 25, 17.1, 0.4)
 block('amenity', -6.35, 25, 9.1, 0.4)

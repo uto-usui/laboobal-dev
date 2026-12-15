@@ -236,6 +236,19 @@ test('mitaka-station の東通路で各エレベーターの扉まで進み、�
   }
 })
 
+test('mitaka-station の5・6番線は囲いの東に乗降スペースがあり、端は壁で止まる', () => {
+  const p: Walker = { x: 24.9, y: height, z: -19 }
+  move(p, 2.3, 0)
+  expect(p.x).toBeCloseTo(27.2)
+  move(p, 0, 2.8)
+  move(p, 4, 0)
+  expect(p.x).toBeGreaterThan(28)
+  expect(p.x).toBeLessThan(28.6)
+  move(p, 0, 6)
+  expect(p.z).toBeLessThan(-13.7)
+  expect(p.y).toBe(height)
+})
+
 test('mitaka-station の1・2番線で東の自販機と回収箱をよけて上り口に回れる', () => {
   const { x, z, w, d } = eastDrinks
   // 東から見て左の機体、中央寄りの回収箱、右の機体の前まで歩く。

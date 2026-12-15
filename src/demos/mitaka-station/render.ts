@@ -8,7 +8,7 @@ import { probeOrigin, probeSize } from './irradiance'
 import { scuffs, surface, surfaceGLSL } from './surface'
 import { shadeGLSL } from './bridge'
 import { meter, lensGLSL } from './lens'
-import { blocks, height, ramps, rampSpan, openingLength } from './layout'
+import { bay, blocks, height, ramps, rampSpan, openingLength } from './layout'
 
 // 柱や壁からの距離は不変なので、床の陰を上から一度だけ描いておく。
 function floorShade(upper: boolean) {
@@ -162,7 +162,7 @@ export function architecture() {
         vec2 plane=abs(n.y)>.7?p.xz:(abs(n.x)>.7?p.zy:p.xy);
         vec4 micro=texture2D(surfaceMap,plane*1.08);
         vec4 wear=texture2D(surfaceMap,plane*.104);
-        bool hall=p.y>5.92 && abs(p.z)<26. && p.x<26.1 && p.x>-39.;
+        bool hall=p.y>5.92 && abs(p.z)<26. && p.x<(p.z<${bay.south}?${bay.east}+.1:26.1) && p.x>-39.;
         bool stone=coating.z==1. && n.y>.99&&(abs(p.y-6.)<.004||abs(p.y)<.004);
         float metal=coating.x;
         vec4 dust=texture2D(surfaceMap,plane*.317);
@@ -503,12 +503,16 @@ export function architecture() {
           }
         }
         if(hall && p.x>19.17 && n.y<-.9 && abs(p.y-9.04)<.003){
-          float joint=lane(p.z,.135);
+          float joint=lane(p.z,.13);
           float slot=1.-smoothstep(.0008,.0029+fwidth(p.z)*.48,joint);
           float seam=1.-smoothstep(.001,.005+fwidth(p.x)*.5,lane(p.x,2.7));
           float spot=length(vec2(lane(p.x-20.7,2.4),lane(p.z+22.5,2.4)));
-          color=vec3(.675,.588,.52)*(1.-.53*slot-.13*seam+.19*soft(spot,.5));
-          color+=vec3(.22,.088,.023)*soft(p.x-25.36,1.1)*soft(lane(p.z,19.),1.35);
+          vec2 hatch=abs(vec2(lane(p.x-21.86,4.8),lane(p.z+16.02,7.2)));
+          float edge=max(hatch.x,hatch.y);
+          float rim=1.-smoothstep(.003,.007+fwidth(edge)*.5,abs(edge-.264));
+          color=vec3(.64,.531,.413)*(1.-.51*slot-.13*seam+.23*soft(spot,.5)-.58*rim);
+          float signX=p.z<${bay.south}? ${bay.east}-1.27:25.36;
+          color+=vec3(.28,.075,.022)*soft(p.x-signX,1.1)*soft(lane(p.z,19.),1.35);
         }
         color*=1.+fade*(grain(floor((p.xy+p.z*vec2(.3,.7))*156.))-.5)*.042;
         float fog=1.-exp(-dist*dist*(hall?.000013:.000034));

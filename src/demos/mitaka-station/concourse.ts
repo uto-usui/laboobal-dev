@@ -4,6 +4,7 @@ import { surface, type Coating } from './finishes'
 import {
   blocks,
   hall,
+  eastLimit,
   height as floor,
   islands,
   westStair,
@@ -216,7 +217,34 @@ export function concourse(box: Box, sign: Sign) {
   for (const z of islands) {
     board(westStair + 0.08, z, 3.18, 0.482, 'stairs-west', 1, z)
     board(eastStair - 0.09, z, 3.18, 0.482, 'stairs-east', -1, z)
-    board(hall.east - 0.17, z, 2.83, 0.44, 'stairs-east', -1, z, floor + 2.59)
+    const east = eastLimit(z)
+    if (east > hall.east) {
+      // 5・6 番線の案内の下には奥行きのある白い見込みがある。
+      board(east - 0.83, z, 2.68, 0.47, 'stairs-east', -1, z, floor + 2.585)
+      box(east - 0.42, floor + 2.69, z, 0.68, 0.68, 2.85, cream)
+      for (const side of [-1, 1]) {
+        box(east - 0.45, floor + 1.52, z + side * 1.33, 0.7, 3.04, 0.46, cream)
+        box(
+          east - 0.45,
+          floor + 0.06,
+          z + side * 1.33,
+          0.72,
+          0.12,
+          0.475,
+          steel,
+        )
+        box(
+          east + 1.38,
+          floor + 1.18,
+          z + side * 1.12,
+          3.15,
+          2.48,
+          0.05,
+          0x9faeba,
+        )
+      }
+      box(east - 1.13, floor + 0.012, z, 0.31, 0.018, 2.21, amber)
+    } else board(east - 0.17, z, 2.83, 0.44, 'stairs-east', -1, z, floor + 2.59)
     for (const side of [-1, 1]) {
       const x = (side < 0 ? westStair : eastStair) + side * 8.44
       box(x, 5.14, z, 0.28, 1.02, 3.98, 0xc2beb4)

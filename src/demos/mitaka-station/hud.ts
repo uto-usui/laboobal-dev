@@ -3,6 +3,7 @@ import { isRunning, onRunningChange } from '../../shared/visibility'
 import {
   blocks,
   hall,
+  bay,
   halfWidth,
   halfLength,
   height,
@@ -64,7 +65,8 @@ export function hud(stage: HTMLElement, redraw: () => void) {
       ctx.fillStyle = c
       ctx.fillRect(x(a - w / 2), z(b - d / 2), w * scale, d * scale)
     }
-    if (upper)
+    if (upper) {
+      block(bay.x, bay.z, bay.w, bay.d, '#718284')
       block(
         (hall.east + hall.west) / 2,
         0,
@@ -72,6 +74,7 @@ export function hud(stage: HTMLElement, redraw: () => void) {
         hall.south * 2,
         '#718284',
       )
+    }
     for (const [i, center] of islands.entries()) {
       if (!upper) {
         block(

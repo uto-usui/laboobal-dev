@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { height } from './layout'
+import { height, bay } from './layout'
 
 // 店の正面から見て右が +x、手前が +z。面取りと曲面ガラスもこの座標で組む。
 export const west = -Math.PI / 2
@@ -328,8 +328,17 @@ export function paving(scene: T.Scene) {
         vec2 ll=abs(spot)-vec2(1.215,1.44);
         float ao=smoothstep(.0,.42,length(max(ll,0.)));
         float powder=fract(sin(dot(floor(p*52.),vec2(73.,23.)))*1623.);
-        c=vec3(1.16,.79,.508)*(.84+.39*v+.31*(grain-.5)+.18*(powder-.5)-.46*seam);
-        c*=.58+.42*ao;
+        // 南北の人の流れと、囲いの角で東に曲がる踏み跡を重ねる。
+        vec2 offset=vec2(spot.x+1.65,abs(spot.y)-2.34);
+        vec2 drift=offset+.09*sin(p.yx*4.+.6*sin(p*7.));
+        float worn=max(exp(-3.*drift.x*drift.x),exp(-2.*drift.y*drift.y));
+        float vein=sin(p.x*13.+p.y*9.+sin(26.*p.y)+2.*sin(7.*p.x));
+        float mottling=.32*(grain-.5)+.26*(powder-.5)+.051*vein;
+        c=vec3(1.26,.835,.522)*(.78+.55*v+mottling-.45*seam);
+        c*=(.58+.42*ao)*(1.-worn*(.22+.13*vein));
+        // 掲示面の直下には上の照明が当たる。
+        vec2 light=(spot-vec2(-.42,1.82))*vec2(1.1,2.3);
+        c+=vec3(.93,.57,.28)*exp(-dot(light,light));
       }
       gl_FragColor=vec4(c,.644);
     }`,
@@ -341,6 +350,7 @@ export function paving(scene: T.Scene) {
     [16.1, 19.12, -16.84, -2.12],
     [7.15, 19.12, 2.12, 16.84],
     [19.12, 25.8, -24.75, 16.84],
+    [25.8, bay.east - 0.2, -24.75, bay.south - 0.2],
     [20.6, 25.8, 16.84, 24.75],
   ]) {
     const floor = new T.Mesh(new T.PlaneGeometry(right - left, far - near), mat)

@@ -8,6 +8,8 @@ import { boxes, stationParts, type Box } from './boxes'
 import { surface } from './finishes'
 import {
   hall,
+  bay,
+  eastLimit,
   height,
   ramps,
   run,
@@ -147,12 +149,13 @@ export function station(scene: T.Scene) {
     }
     floor(hall.south)
   }
+  box(bay.x, height - 0.2, bay.z, bay.w, 0.4, bay.d, stone)
   box(-33, height - 0.2, 0, 10, 0.4, 33, stone)
   box(0, height - 0.2, 28, 6, 0.4, 6, stone)
   for (const r of ramps) {
     const inset = Math.min(
       openingLength(r),
-      r.sign < 0 ? r.top - hall.west : hall.east - r.top,
+      r.sign < 0 ? r.top - hall.west : eastLimit(r.z) - r.top,
     )
     if (inset > 0) {
       for (const side of [-1, 1]) {

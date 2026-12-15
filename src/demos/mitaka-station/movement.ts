@@ -5,6 +5,7 @@ import {
   blocks,
   rampHeight,
   hall,
+  eastLimit,
   halfLength,
   halfWidth,
   height,
@@ -56,10 +57,11 @@ function step(p: Walker, x: number, z: number) {
       if (
         Math.abs(z) > hall.south - radius ||
         x < hall.west + radius ||
-        (x > hall.east - radius &&
+        (x > eastLimit(z) - radius &&
           !ramps.some(
             (r) =>
-              r.top === hall.east && Math.abs(z - r.z) <= r.width / 2 - radius,
+              r.top === eastLimit(z) &&
+              Math.abs(z - r.z) <= r.width / 2 - radius,
           ))
       )
         return
