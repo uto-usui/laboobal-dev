@@ -12,14 +12,17 @@ from mesh import texture
 from motion import pack
 from study import cards, surfaces
 
-folder, flame, out = (
-    Path(path).resolve() for path in sys.argv[sys.argv.index("--") + 1 :]
-)
+args = sys.argv[sys.argv.index("--") + 1 :]
+folder, flame, out = (Path(path).resolve() for path in args[:3])
 out.mkdir(parents=True, exist_ok=True)
 arm = bpy.data.objects["Passenger"]
 flow, ids = cards.bake(arm)
 cavity, micro = surfaces.skin(flame)
 surfaces.eye()
+if "--finish" in args:
+    from study.finish import finish
+
+    finish()
 
 
 def store(name, values):

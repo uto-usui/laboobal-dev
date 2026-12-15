@@ -24,7 +24,7 @@ const iris = `
 const cornea = `
   diffuseColor.a=.18+.35*F;
   float highlight=smoothstep(.32,.86,max(max(wet.r,wet.g),wet.b));
-  outgoingLight=wet*(.064+.44*F+.52*highlight)+min(totalSpecular,vec3(2.5));
+  outgoingLight=wet*(.057+.4*F+.29*highlight)+min(totalSpecular,vec3(2.5));
   // 天井灯の細い像に幅を持たせる。平行光の像は角膜の向きに合わせる。
   #ifdef USE_ENVMAP
     vec3 broad=getIBLRadiance(look,normal,.29);
@@ -33,7 +33,7 @@ const cornea = `
   #if NUM_DIR_LIGHTS > 0
     for(int i=0;i<NUM_DIR_LIGHTS;i++){
       float h=clamp(dot(reflect(-look,normal),directionalLights[i].direction),0.,1.);
-      outgoingLight+=directionalLights[i].color*pow(h,80.)*1.15;
+      outgoingLight+=directionalLights[i].color*pow(h,103.)*1.22;
     }
   #endif
 `

@@ -1,0 +1,310 @@
+"""主人公の最終調整。寸法は中立姿勢の mm、頂点番号・重みと UV は維持する。"""
+
+from itertools import pairwise
+
+import bpy
+import numpy as np
+from mathutils.bvhtree import BVHTree
+
+from complexion import HEIGHT, ORIGIN, WIDTH, bilinear
+from study.transfer import assign, coordinates, ramp
+
+
+def colors(mesh):
+    data = mesh.color_attributes["Color"].data
+    tint = np.empty((len(data), 4), "f")
+    data.foreach_get("color", tint.ravel())
+    return tint
+
+
+def ear(mesh, points, tint):
+    # 元の耳は耳輪から耳珠までが一枚の斜面になっている。外周は残して
+    # 奥行きを耳の表裏まとめて変え、折り返した面同士が交差するのを避ける。
+    x, y, z = points.T
+    u = abs(x)
+    mask = (
+        ramp((u - 64) / 10)
+        * ramp((y - 1528) / 13)
+        * ramp((1612 - y) / 15)
+        * ramp((z - 6) / 12)
+        * ramp((73 - z) / 15)
+    )
+
+    def spot(z0, y0, w, h):
+        return np.exp(-(((z - z0) / w) ** 2) - ((y - y0) / h) ** 2)
+
+    def ridge(nodes, width):
+        d2 = np.full(len(x), 1e5)
+        for (a, b), (c, d) in pairwise(nodes):
+            t = np.clip(
+                ((z - a) * (c - a) + (y - b) * (d - b)) / ((c - a) ** 2 + (d - b) ** 2),
+                0,
+                1,
+            )
+            d2 = np.minimum(d2, (z - a - t * (c - a)) ** 2 + (y - b - t * (d - b)) ** 2)
+        return np.exp(-d2 / width**2)
+
+    helix = ridge(
+        [
+            (26, 1558),
+            (22, 1564),
+            (20, 1574),
+            (21, 1584),
+            (25, 1590),
+            (31, 1593),
+            (37, 1593),
+            (43, 1590),
+            (47, 1586),
+            (49, 1580),
+            (48, 1576),
+            (41, 1572),
+        ],
+        2.65,
+    )
+    fold = ridge(
+        [
+            (28, 1561),
+            (25, 1570),
+            (25, 1581),
+            (28, 1586),
+            (33, 1589),
+            (39, 1588),
+            (44, 1584),
+        ],
+        2.4,
+    )
+    anti = ridge(
+        [
+            (41, 1556),
+            (36, 1557),
+            (32, 1562),
+            (30, 1569),
+            (32, 1575),
+            (37, 1579),
+            (44, 1584),
+        ],
+        2.45,
+    )
+    fork = ridge([(31, 1570), (30, 1579), (32, 1585)], 1.85)
+    bowl = spot(41, 1565, 9.6, 8.2)
+    canal = spot(47.1 - (y - 1564.2) * 0.22, 1564.2, 3.1, 4.63)
+    tragus = spot(51.3, 1565.6, 2.8, 4.7)
+    notch = spot(46, 1557.3, 4, 2.5)
+    recess = spot(38, 1583, 5.1, 4.4)
+    depth = (
+        2.1 * helix
+        - 2.4 * fold
+        + 3.35 * anti
+        + 1.57 * fork
+        - 5.3 * bowl
+        - 6.95 * canal
+        + 4.65 * tragus
+        - 1.5 * notch
+        - 3.65 * recess
+        + 1.5 * spot(41, 1551, 11, 7)
+    )
+    # 付け根は動かさず、横顔の幅を詰めて耳垂をわずかに下げる。
+    z += mask * ((43 - z) * 0.18 + 1.3)
+    y -= mask * (2.0 + 1.7 * ramp((1555 - y) / 12))
+    # 対輪の分岐で裏面の三角形が交差しないように、位置ではなく移動量を一度だけならす。
+    edges = np.empty((len(mesh.edges), 2), np.int32)
+    mesh.edges.foreach_get("vertices", edges.ravel())
+    i, j = np.concatenate([edges, edges[:, ::-1]]).T
+    offset = np.sign(x) * mask * depth
+    neighbors = np.bincount(i, weights=offset[j], minlength=len(x)) / np.maximum(
+        1, np.bincount(i, minlength=len(x))
+    )
+    x += 0.55 * offset + 0.45 * neighbors
+    shadow = np.exp(
+        -0.44 * fold - 0.64 * bowl - 2.57 * canal - 0.74 * recess - 0.3 * notch
+    )
+    gain = shadow * (1.0 + 0.28 * helix + 0.33 * anti)
+    tint[:, :3] *= 1 + mask[:, None] * (gain[:, None] * [1.0, 0.82, 0.77] - 1)
+
+
+def lower_lid(points, tint):
+    x, y, z = points.T
+    u = (abs(x) - 31.5) / 15.5
+    zone = np.exp(-(u**4)) * ramp((z - 114) / 13)
+    line = 1577.8 + 2.0 * u * u - 0.58 * u
+    # ふくらみを下まぶたの縁で止め、涙の縁と角膜の間隔を保つ。
+    roll = zone * np.exp(-(((y - line) / 2.6) ** 2)) * ramp((1582 - y) / 2.2)
+    hollow = zone * np.exp(-(((y - line + 3.5) / 1.97) ** 2))
+    z += 0.73 * roll - 0.21 * hollow
+    tint[:, :3] *= (1 + 0.054 * roll - 0.096 * hollow)[:, None]
+
+
+def brows(fitted):
+    # 正面と斜めから両瞳の傾きを除いて採寸した上縁と下縁。
+    # 投影の横ずれや笑顔の差を抑えるため、眉尻以外ではほぼ一定の幅を残す。
+    knots = [10, 15, 22, 30, 38, 44, 49, 55, 59]
+    mesh = bpy.data.objects["Brow"].data
+    strips = coordinates(mesh).reshape(-1, 5, 2, 3)
+    rng = np.random.default_rng(1411)
+    for sign, high, low in [
+        (
+            -1,
+            [14, 18, 20, 21, 21.3, 22, 20, 16, 12],
+            [9, 10, 11.4, 12.4, 13.2, 13.6, 13.3, 11.8, 11],
+        ),
+        (
+            1,
+            [14, 18.3, 20, 20.8, 21.1, 21.8, 20.1, 16.5, 12],
+            [10, 11, 12, 13.1, 13.3, 13.9, 13, 12, 11.5],
+        ),
+    ]:
+        mask = strips[:, 0, 0, 0] * sign > 0
+        n = mask.sum()
+        t = np.linspace(0, 1, 5)
+        # 眉頭で立ち上げ、上下から中央へ寝かせる。帯の幅は毛先ほど狭くする。
+        across = rng.uniform(0, 1, (n, 1))
+        base = 10 + 43 * across
+        root = rng.uniform(0, 1, (n, 1))
+        run = (2.3 + 4.6 * ramp(across * 3)) * rng.uniform(0.6, 1.2, (n, 1))
+        x = base + t * run
+        row = root + t * (
+            (0.5 - root) * 0.64 + 0.50 * (1 - ramp(across * 4)) - 0.22 * across
+        )
+        y = (
+            1585
+            + np.interp(x, knots, low)
+            + (np.interp(x, knots, high) - np.interp(x, knots, low)) * row
+        )
+        y += rng.normal(0, 0.46, (n, 1)) + 0.43 * np.sin(t * np.pi)
+        thick = rng.uniform(0.076, 0.138, (n, 1)) * (1 - 0.84 * t)
+        strips[mask, :, :, 0] = sign * x[:, :, None] * 0.001
+        strips[mask, :, :, 1] = (
+            y[:, :, None] + thick[:, :, None] * [-0.5, 0.5]
+        ) * 0.001
+    v = strips.reshape(-1, 3)
+    for i, (x, y, _) in enumerate(v):
+        hit = fitted.ray_cast((x, y, 0.25), (0, 0, -1))[0]
+        if hit:
+            v[i, 2] = hit.z + 0.00014 + 0.00029 * np.sin(np.pi * ((i // 2) % 5) / 4)
+    assign(mesh, v)
+    bs = bpy.data.objects["Brow"].active_material.node_tree.nodes["Principled BSDF"]
+    bs.inputs["Base Color"].default_value = (0.066, 0.051, 0.046, 1)
+
+
+def albedo():
+    image = bpy.data.images["Complexion"]
+    w, h = image.size
+    rgba = np.empty((h, w, 4), "f")
+    image.pixels.foreach_get(rgba.ravel())
+    # 投影に残った照明は、線形に戻してから肌だけで平滑化して見積もる。
+    # 唇や髪の色を光と取り違えないように、赤みの強い所と暗い画素は除く。
+    rgb = rgba[:, :, :3]
+    linear = np.where(rgb < 0.04045, rgb / 12.92, ((rgb + 0.055) / 1.055) ** 2.4)
+    stride = 12
+    small = linear.reshape(h // stride, stride, w // stride, stride, 3).mean((1, 3))
+    valid = ramp((small[:, :, 0] - 0.18) / 0.17) * ramp((small[:, :, 1] - 0.10) / 0.09)
+    valid *= ramp((small[:, :, 1] - 0.26 * small[:, :, 0]) / 0.052)
+    light = np.dstack([small * valid[:, :, None], valid])
+    for radius in (1, 2, 4, 8, 12):
+        for axis in (0, 1):
+            light = (
+                np.roll(light, -radius, axis) + 2 * light + np.roll(light, radius, axis)
+            ) * 0.25
+    for top in range(0, h, 128):
+        i, j = np.mgrid[top : min(h, top + 128), :w]
+        height = 1000 * (ORIGIN + HEIGHT * (i + 0.5) / h)
+        x = abs((j + 0.5) / w - 0.5) * WIDTH * 1000
+        patch = linear[top : top + 128]
+        level = bilinear(light, (j + 0.5) / stride - 0.5, (i + 0.5) / stride - 0.5)
+        illumination = level[:, :, :3] / np.maximum(level[:, :, 3:], 0.02)
+        # 用意された白色照明の額、左右の頬、首の中央値を基準にした反射色。
+        target = np.array([0.887, 0.466, 0.317])
+        neck = ramp((1480 - height) / 30)
+        forehead = ramp((height - 1580) / 34)
+        target = target * (
+            1
+            + neck[:, :, None] * [0.12, 0.27, 0.29]
+            - forehead[:, :, None] * [0.025, 0.066, 0.118]
+        )
+        # 光のむらを除いた後で、唇の赤みと口のまわりの青みを戻す。
+        lip = ramp((26 - x) / 10) * np.exp(-(((height - 1515) / 7) ** 2))
+        stubble = (
+            np.exp(-(((height - 1501) / 33) ** 2)) * ramp((52 - x) / 26) * (1 - lip)
+        )
+        cheek = np.exp(-(((x - 41) / 23) ** 2) - ((height - 1558) / 17) ** 2)
+        target = target * (
+            1
+            - lip[:, :, None] * [0.04, 0.27, 0.13]
+            - stubble[:, :, None] * [0.14, 0.06, 0.01]
+            + cheek[:, :, None] * [0.062, 0.08, 0.20]
+        )
+        ratio = patch / np.maximum(illumination, 0.10)
+        amount = (
+            ramp((height - 1405) / 14)
+            * ramp((1705 - height) / 42)
+            * ramp((100 - x) / 14)
+        )
+        amount *= ramp((level[:, :, 3] - 0.08) / 0.46)
+        # 手は別の光の下でも服の袖とつながるよう、手専用の予約領域は触らない。
+        amount[(j / w < 0.12) & (i / h > 0.88)] = 0
+        balance = target * ratio
+        patch += (balance - patch) * amount[:, :, None]
+        # 刈り上げの下毛まで肌と同じ比率で明るくしない。耳輪の上で
+        # 下毛を徐々に濃くして、カードの端と地肌が接する場所を減らす。
+        temple = (
+            ramp((x - 64) / 11)
+            * ramp((97 - x) / 9)
+            * ramp((height - 1590) / 22)
+            * ramp((1678 - height) / 30)
+        )
+        patch *= 1 - temple[:, :, None] * [0.61, 0.43, 0.28]
+    linear = np.clip(linear, 0, 1)
+    rgb[:] = np.where(
+        linear < 0.0031308, linear * 12.92, 1.055 * linear ** (1 / 2.4) - 0.055
+    )
+    image.pixels.foreach_set(rgba.ravel())
+    image.update()
+    image.pack()
+
+
+def finish():
+    for name in ["Skin", "Lid"]:
+        mesh = bpy.data.objects[name].data
+        v = coordinates(mesh) * 1000
+        tint = colors(mesh)
+        if name == "Skin":
+            ear(mesh, v, tint)
+            # 顎下の影が地色に二重にかかっていた。首の付け根を残して浅くする。
+            x, y, z = v.T
+            neck = ramp((y - 1397) / 25) * ramp((1485 - y) / 27) * ramp((z - 7) / 44)
+            tint[:, :3] += np.maximum(0, 0.99 - tint[:, :3]) * neck[:, None] * 0.94
+            # 正面では小鼻の外端を少し上げ、鼻先は残す。頬骨は頬の側面でなだらかに戻す。
+            wing = np.exp(-(((abs(x) - 15) / 8) ** 2) - ((y - 1543) / 8) ** 2) * ramp(
+                (z - 124) / 13
+            )
+            cheek = np.exp(
+                -(((abs(x) - 52) / 16) ** 2) - ((y - 1559) / 15) ** 2
+            ) * ramp((z - 81) / 17)
+            x += np.sign(x) * (0.97 * wing - 1.15 * cheek)
+            y += wing * 1.47
+            z += cheek * 1.46
+        lower_lid(v, tint)
+        # 密集する眉の根元を薄く落とし、隙間から地肌だけが明るく見えるのを防ぐ。
+        x, y, z = v.T
+        u = abs(x)
+        axis = np.interp(
+            u,
+            [10, 15, 22, 33, 44, 49, 55, 59],
+            [1597, 1599, 1600.7, 1602, 1602.6, 1602, 1599, 1596],
+        )
+        width = 3.5 - ramp((u - 44) / 14) * 1.73
+        brow = (
+            np.exp(-(((y - axis) / width) ** 2))
+            * ramp((u - 9) / 11)
+            * ramp((58 - u) / 13)
+            * ramp((z - 100) / 17)
+        )
+        tint[:, :3] *= 1 - 0.61 * brow[:, None]
+        mesh.color_attributes["Color"].data.foreach_set("color", tint.ravel())
+        assign(mesh, v / 1000)
+    mesh = bpy.data.objects["Skin"].data
+    fitted = BVHTree.FromPolygons(
+        coordinates(mesh), [tuple(p.vertices) for p in mesh.polygons]
+    )
+    brows(fitted)
+    albedo()

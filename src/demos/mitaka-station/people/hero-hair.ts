@@ -50,7 +50,7 @@ const lighting = T.ShaderChunk.lights_physical_pars_fragment.replace(
 
 export function hair(program: Shader, flow: T.Texture) {
   program.uniforms.bundleFlow = { value: flow }
-  const trim = 'varying float trimLine;\n'
+  const trim = 'varying float trimLine, temple;\n'
   program.vertexShader =
     trim +
     program.vertexShader.replace(
@@ -59,6 +59,9 @@ export function hair(program: Shader, flow: T.Texture) {
     #include <begin_vertex>
     // 刈り上げの境界は、首を振っても襟足と耳の後ろに追従させる。
     float side=smoothstep(.005,.043,position.z);
+    // 耳の上は下毛が見える長さまで刈り込み、板の先を地肌に溶かす。
+    temple=smoothstep(.057,.080,abs(position.x))*(1.-smoothstep(.026,.067,abs(position.z-.037)))
+           *(1.-smoothstep(1.614,1.671,position.y));
     trimLine=1.-smoothstep(1.522+side*.071,1.570+side*.055,position.y);
   `,
     )
@@ -71,14 +74,14 @@ export function hair(program: Shader, flow: T.Texture) {
         `
       #ifdef ALPHA_TO_COVERAGE
         float filterWidth=clamp(fwidth(diffuseColor.a),.25,.57);
-        diffuseColor.a*=1.-.86*trimLine;
+        diffuseColor.a*=1.-.86*max(trimLine,temple*.88);
         diffuseColor.a=smoothstep(max(.02,alphaTest-filterWidth*.51),
-                                  .35+filterWidth*.39,diffuseColor.a);
+                                  .35+filterWidth*.39+temple*.13,diffuseColor.a);
         if(diffuseColor.a<=0.) discard;
       #elif defined(HAIR_COVERAGE)
         diffuseColor.a=opacity;
       #else
-        if(diffuseColor.a*(1.-.86*trimLine)<alphaTest) discard;
+        if(diffuseColor.a*(1.-.86*max(trimLine,temple*.88))<alphaTest) discard;
         diffuseColor.a=opacity;
       #endif
     `,

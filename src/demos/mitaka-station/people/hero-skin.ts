@@ -56,7 +56,11 @@ const light = T.ShaderChunk.lights_physical_pars_fragment
       float incidence = dot(geometryNormal,directLight.direction);
       vec3 scatter=texture2D(diffusionMap,vec2(.5+.5*incidence,curvature)).rgb;
       scatter+=vec3(.36,.071,.030)*ear*smoothstep(.0,.8,-incidence);
-      irradiance=mix(irradiance,directLight.color*scatter,detailSkin);
+      // 西日では赤・緑の強い直射に比べて青い空からの散乱も残る。
+      float warm=smoothstep(.5,1.55,directLight.color.r-directLight.color.b);
+      float cool=smoothstep(.16,.56,directLight.color.b-directLight.color.r);
+      vec3 fill=(vec3(-.09,.19,.59)*warm-vec3(.014,.17,.38)*cool)*head;
+      irradiance=mix(irradiance,(directLight.color+fill)*scatter,detailSkin);
     }
     reflectedLight.directDiffuse+=irradiance*diffuseBRDF*(1.-F);
   `,
@@ -66,11 +70,12 @@ export function skin(program: Shader, scatter: T.Texture, cavity: T.Texture) {
   program.uniforms.diffusionMap = { value: scatter }
   program.uniforms.cavityMap = { value: cavity }
   program.vertexShader =
-    'varying float ear;\n' +
+    'varying float ear, head;\n' +
     program.vertexShader.replace(
       '#include <begin_vertex>',
       `
     #include <begin_vertex>
+    head=smoothstep(1.37,1.42,position.y);
     ear=smoothstep(.068,.079,abs(position.x))*(1.-smoothstep(.018,.044,abs(position.z-.026)))
         *(1.-smoothstep(.024,.049,abs(position.y-1.56)));
   `,
@@ -80,7 +85,7 @@ export function skin(program: Shader, scatter: T.Texture, cavity: T.Texture) {
       '#include <lights_physical_pars_fragment>',
       `
       uniform sampler2D diffusionMap,cavityMap;
-      varying float ear;
+      varying float ear, head;
       float curvature, detailSkin, specularVisibility;
     ${light}`,
     )
@@ -95,9 +100,9 @@ export function skin(program: Shader, scatter: T.Texture, cavity: T.Texture) {
         float cavity=texture2D(cavityMap,vMapUv).r;
         float slope=1.-clamp(dot(normal,nonPerturbedNormal),0.,1.);
         specularVisibility=(.32+.68*cavity)*exp(-8.*slope-1.6*length(fwidth(normal)));
-        normal=normalize(mix(nonPerturbedNormal,normal,.73));
-        // 既に sRGB から線形に復号された値。駅の暖色光による偏りだけを抑える。
-        diffuseColor.rgb*=mix(vec3(1.),vec3(1.14,1.19,1.32),detailSkin);
+        normal=normalize(mix(nonPerturbedNormal,normal,.73*(1.-ear*.92)));
+        // 色は既に線形。駅の白色灯で測った拡散反射の不足分を補う。
+        diffuseColor.rgb*=mix(vec3(1.),mix(vec3(1.14,1.19,1.32),vec3(1.79,1.39,1.40),head),detailSkin);
       }
     `,
     )
