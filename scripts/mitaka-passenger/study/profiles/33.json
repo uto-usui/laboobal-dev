@@ -224,7 +224,7 @@
     "midtone": 0.39,
     "stubble": [0, 0, 0],
     "eyebag": [0.52, 0.15, 0.045, 0.068],
-    "response": [6.95, 2.56, 2.75],
+    "response": [7.16, 2.4, 2.25],
     "temple_clean": 0.92,
     "occlusion": 1.52,
     "sclera": 3.46,

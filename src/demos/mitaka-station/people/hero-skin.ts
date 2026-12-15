@@ -111,7 +111,7 @@ export function skin(
         specularVisibility=(.32+.68*cavity)*exp(-8.*slope-1.6*length(fwidth(normal)));
         normal=normalize(mix(nonPerturbedNormal,normal,.73*(1.-ear*.92)));
         // 色は既に線形。駅の白色灯で測った拡散反射の不足分を補う。
-        vec3 bodyResponse=${bare ? 'vec3(5.23,2.04,2.36)' : 'vec3(1.14,1.19,1.32)'};
+        vec3 bodyResponse=${bare ? 'vec3(4.75,1.84,2.52)' : 'vec3(1.14,1.19,1.32)'};
         vec3 responseAtPoint=mix(bodyResponse,headResponse,head);
         ${
           bare
@@ -122,7 +122,7 @@ export function skin(
           // 首から顎、額へと変わる遮蔽。こめかみと首筋に偏る赤を抑える。
           float neck=1.-smoothstep(1.45,1.493,skinY);
           float brow=smoothstep(1.595,1.616,skinY);
-          responseAtPoint*=mix(vec3(1.),vec3(.96,1.31,1.27),neck);
+          responseAtPoint*=mix(vec3(1.),vec3(1.18,1.47,1.19),neck);
           responseAtPoint*=mix(vec3(1.),vec3(1.63,1.99,1.99),brow);
         `
             : ''

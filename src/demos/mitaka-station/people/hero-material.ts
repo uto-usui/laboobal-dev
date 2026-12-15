@@ -52,10 +52,13 @@ export async function portrait(parser: GLTFParser, textures: Set<T.Texture>) {
             '#include <aomap_fragment>',
             `
           #include <aomap_fragment>
-          vec3 fill = diffuseColor.rgb*mix(vec3(2.52,1.16,.982),vec3(1.69,.792,.62),shoulder);
-          // 露出の多い前腕まで胸と同じ明るさで補うと、腕が白く浮いて見える。
-          float limb=${name === 'BareSkin' ? 'arm' : '0.'};
-          reflectedLight.indirectDiffuse=1.16*reflectedLight.indirectDiffuse+fill*mix(vec3(1.),vec3(.88,.64,.70),limb);
+          // 足元には白い天井からの光が届きにくい。上腕の補正を脚に重ねない。
+          vec3 fill=${
+            name === 'Legs'
+              ? 'vec3(1.32,.56,.44)'
+              : 'mix(vec3(2.52,1.16,.982),vec3(1.69,.792,.62),shoulder)*mix(vec3(1.),vec3(1.21,.88,.85),arm)'
+          };
+          reflectedLight.indirectDiffuse=1.16*reflectedLight.indirectDiffuse+diffuseColor.rgb*fill;
         `,
           )
       }

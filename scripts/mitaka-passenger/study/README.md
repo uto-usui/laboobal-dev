@@ -113,6 +113,12 @@ pnpm verify
 - `heel` は靴の設定です。`rise` は基準の足首からの上げ幅（m）、`pitch` は足首の傾き（rad）、`heel` と `ball` は足首からかかとと前足部の支点までの前後の距離（m）、`stride` は歩幅の倍率です。靴を逆に傾けて骨に取り付け、歩くときに傾きを戻します。腰と足首は同じだけ持ち上げます。支点は[歩幅の計算](../../../src/demos/mitaka-station/gait.ts)と[支持脚の固定](../../../src/demos/mitaka-station/people/passenger.ts)で共有します。
 - `inspect` は目や耳を調べるときに、ヒールがあれば左右の靴の一番低い頂点も測ります。平地の歩き出し、歩行、旋回、停止の 176 フレームで、床との差が上下 2 mm 以内かを調べます。階段や走行の合格はこの検査からは判断できません。
 
+#### 33 番の既知の差
+
+[顔と髪](../../../src/demos/mitaka-station/progress/m97/result-head.webp)と[全身](../../../src/demos/mitaka-station/progress/m97/result-full.webp)は上が R30、下が R31 です。[歩行中](../../../src/demos/mitaka-station/progress/m97/result-walk.webp)は左が R30 です。胸の前の細い束は肩の後ろへ回しました。横から見ると耳の下にまだ厚みがあり、背中の毛先に細い隙間が残ります。正面光では目の縁と眉が濃く、南口から歩いてくるときは主改札での接写より頬の赤みが強く見えます。
+
+肌は主改札で頬、首、袖の下の上腕を接写し、全身で前腕とふくらはぎも測ります。顔は `skin.response`、腕と脚は [肌への間接光](../../../src/demos/mitaka-station/people/hero-material.ts) を確認します。胸元と同じ量の光を足元まで足すと脚が白く浮くため、脚の補正を分けています。照明が変わるので、全身と接写を混ぜずに同じ画角で変更前後を比べます。
+
 ### 顔が丸く見えるときに確かめること
 
 [35 番の調整前後](../../../src/demos/mitaka-station/progress/m84/head35.webp)は上が R18、下が R19 です。どの段で形が変わったかと、駅でどう見えるかを分けて測ります。
