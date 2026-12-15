@@ -198,7 +198,9 @@ function machine(
             float edge=pow(1.-clamp(abs(eye.z),0.,1.),3.);
             float shine=smoothstep(.88,1.,cos(9.*eye.y+world.x*.32));
             vec3 glass=vec3(.22,.32,.30)+.06*eye.y+.11*shine+.085*edge;
-            gl_FragColor=vec4(glass,.48+.4*edge);
+            // 4階行きの黒い欄干は透明な側板の向こうに見える。
+            float atrium=${bottom > 0 ? '1.' : '0.'};
+            gl_FragColor=vec4(glass+atrium*(vec3(.29,.258,.22)+.14*shine),mix(.48,.26,atrium)+.4*edge);
           }`,
       }),
     )
@@ -242,9 +244,27 @@ function machine(
         4,
       )
     for (const side of [-1, 1]) {
-      panel(x, y - 0.115, side * 0.789, w, 0.43, 0.083, 0x667374, slope)
+      panel(
+        x,
+        y - 0.115,
+        side * 0.789,
+        w,
+        0.43,
+        0.083,
+        bottom > 0 ? 0x272329 : 0x667374,
+        slope,
+      )
       panel(x, y + 0.013, side * 0.54, w, 0.42, 0.074, 0x51585b, slope)
-      panel(x, y + 0.158, side * 0.69, w, 0.135, 0.29, 0x85918f, slope)
+      panel(
+        x,
+        y + 0.158,
+        side * 0.69,
+        w,
+        0.135,
+        0.29,
+        bottom > 0 ? 0x332e32 : 0x85918f,
+        slope,
+      )
       panel(x, y + 0.24, side * edge, w, 0.16, 0.095, 0x536366, slope)
       panel(x, y + 0.89, side * edge, w, 0.055, 0.093, 0x708183, slope)
       panel(x, y + 0.224, side * 0.563, w, 0.016, 0.052, 0xc5ceca, slope)

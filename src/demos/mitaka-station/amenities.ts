@@ -1,4 +1,3 @@
-import * as T from 'three'
 import type { Box } from './boxes'
 import { surface } from './finishes'
 import type { Sign } from './signs'
@@ -234,27 +233,12 @@ export function upperEntrance(box: Box, sign: Sign) {
       )
   }
   box(7.08, floor + 4.44, z, 0.39, 0.18, 3.32, 0x6e5338)
-  for (let j = 0; j < 45; j++) {
-    const leaf = 0.068 + 0.089 * Math.cos(j * 1.55) ** 2
-    box(
-      6.84,
-      floor + 4.49 - leaf * 0.4,
-      z + (j - 22) * 0.071,
-      0.103,
-      leaf,
-      0.087,
-      [0x567038, 0x38502e, 0x6e7944][j % 3],
-      0,
-      Math.sin(j * 5) * 0.56,
-      'round',
-    )
-  }
   box(7.2, floor + 3.842, z, 0.487, 1.07, 3.34, 0xded0b0)
   sign('upper-name', 0, 6.947, floor + 3.817, z, 2.345, 0.611, -1)
 }
 
 // 4階でエスカレーターを降りたところ。3階から見通せる棚と照明まで作る。
-export function upperLanding(scene: T.Scene, box: Box, sign: Sign) {
+export function upperLanding(box: Box, sign: Sign) {
   const z = -3.93
   box(16.01, 14.54, z, 10.12, 0.18, 4.21, 0xc69972)
   box(18.79, 10.585, z, 5.58, 0.172, 4.16, 0xc09c76)
@@ -332,26 +316,6 @@ export function upperLanding(scene: T.Scene, box: Box, sign: Sign) {
         0,
         0,
         'post',
-      )
-  }
-  // 円形の照明は斜め下から見上げると幅の違う楕円が重なる。
-  const light = new T.MeshBasicMaterial({ color: new T.Color(3.6, 2.79, 1.93) })
-  for (const [i, r] of [1.73, 1.29, 0.87].entries()) {
-    const ring = new T.Mesh(
-      new T.RingGeometry(r - 0.128, r, 64).rotateX(Math.PI / 2),
-      light,
-    )
-    ring.position.set(12.15, 13.73 - i * 0.11, z)
-    scene.add(ring)
-    for (const side of [-1, 1])
-      box(
-        12.15,
-        14.076 - 0.055 * i,
-        z + side * (r - 0.046),
-        0.02,
-        0.68 + 0.11 * i,
-        0.023,
-        metal,
       )
   }
 }

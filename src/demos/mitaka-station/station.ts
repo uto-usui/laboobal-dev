@@ -1,3 +1,4 @@
+import { atrium } from './atrium'
 import { escalators } from './escalator'
 import { upperLanding } from './amenities'
 import { elevators } from './elevators'
@@ -105,7 +106,8 @@ export function station(scene: T.Scene) {
   elevators(scene, parts.material.uniforms.insideMap, box, signs.sign)
   stores(scene, box, signs.sign, parts.material.uniforms.insideMap)
   concourse(box, signs.sign)
-  upperLanding(scene, box, signs.sign)
+  upperLanding(box, signs.sign)
+  atrium(scene, parts.material.uniforms.insideMap, box)
   const below = new T.Group()
   scene.add(below)
   const ground = boxes(below, parts, true)

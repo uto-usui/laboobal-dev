@@ -153,7 +153,7 @@ export function concourse(box: Box, sign: Sign) {
     box(-37.7, floor + 1.55, z, 0.32, 3.1, 1.85, 0x576d75)
     box(-37.5, floor + 3.2, z, 0.34, 0.14, 2, 0xffde9a)
   }
-  ceiling(box, sign)
+  ceiling(box)
   northEnd(box, sign)
   box(-23.51, floor + 0.012, -12.85, 0.317, 0.024, 15.72, amber)
   for (const delta of [-0.108, -0.036, 0.036, 0.108])
@@ -340,21 +340,53 @@ export function concourse(box: Box, sign: Sign) {
 }
 
 // 主改札から見える吹き抜け。梁の下が案内板、上が季節の垂れ幕。
-function ceiling(box: Box, sign: Sign) {
+function ceiling(box: Box) {
   for (const [x, z, w, d] of [
     [-24.5, -5, 7, 10],
     // 4階の踊り場の手前は床も照明も通さない。
-    [11.5, -8, 9, 4],
-    [11.5, -0.93, 9, 1.86],
+    [13.5, -8, 5, 4],
+    [13.5, -0.93, 5, 1.86],
     [21, -5, 10, 10],
     [-1, -17.5, 54, 15],
-    [-1, 12.5, 54, 25],
+    [-15.9, 5.5, 24.2, 11],
+    [18.5, 5.5, 15, 11],
+    [-1, 18, 54, 14],
   ]) {
-    box(x, 10.6, z, w, 0.2, d, 0x969a98)
-    for (let i = 0; i < w; i++)
-      box(x - w / 2 + i, 10.48, z, 0.028, 0.035, d, 0x525662)
+    box(x, 10.6, z, w, 0.2, d, surface(0xe5dfd1, 'slats'))
+
     for (let j = 2.5; j < d; j += 5) {
       const lane = z - d / 2 + j
+      if (lane > 11) {
+        box(x, 10.347, lane, w, 0.295, 0.26, cream)
+        box(x, 10.171, lane, w, 0.07, 0.074, steel)
+        for (let i = 1; i < w; i += 2.2) {
+          box(
+            x - w / 2 + i,
+            10.467,
+            lane + 1.4,
+            0.19,
+            0.064,
+            0.19,
+            steel,
+            0,
+            0,
+            'post',
+          )
+          box(
+            x - w / 2 + i,
+            10.431,
+            lane + 1.4,
+            0.145,
+            0.014,
+            0.145,
+            0xfffaef,
+            0,
+            0,
+            'post',
+          )
+        }
+        continue
+      }
       box(x, 10.37, lane, w, 0.26, 0.48, 0x354552)
       box(x, 10.21, lane, w, 0.08, 0.22, 0xf8efd3)
       if (j + 2.12 > d) continue
@@ -363,48 +395,5 @@ function ceiling(box: Box, sign: Sign) {
         box(x - w / 2 + i, 10.22, lane + 1.92, 3.49, 0.04, 0.28, 0xffffeb)
       }
     }
-  }
-  box(-7, 14.6, -5, 28, 0.18, 10, 0xb49873)
-  for (let i = 0; i < 40; i++)
-    box(-7, 14.48, -10 + i / 4, 28, 0.03, 0.022, 0x4b4144)
-  for (const z of [-10, 0]) {
-    box(-7, 12.47, z, 28, 4.22, 0.22, 0x95b8c7)
-    box(-7, 11.12, z, 28, 1.68, 0.32, 0xc2c7c7)
-    box(-7, 11.35, z, 28, 0.27, 0.36, 0x507481)
-    for (let i = 0; i <= 28; i++) box(i - 21, 12.47, z, 0.05, 4.2, 0.38, steel)
-  }
-  for (const x of [-21, 7]) {
-    if (x < 0) box(x - 4, 12.45, -5, 0.22, 4.15, 10, 0x342e2c)
-    else {
-      box(11, 12.45, -8, 0.22, 4.15, 4, 0x674734)
-      box(11, 12.45, -0.93, 0.22, 4.15, 1.86, 0x674734)
-    }
-    box(x + (x > 0 ? 2 : -2), 14.56, -5, 4.1, 0.1, 10, 0x4b4438)
-    if (x > 0) {
-      for (let i = -4; i <= 4; i++) {
-        if (i >= -1 && i <= 3) continue
-        box(8.3, 12.42, -5 + i, 0.17, 4.1, 0.075, 0x312d2a)
-        box(9.13, 13.81, -5 + i, 0.22, 0.07, 0.22, 0xffce7b, 0, 0, 'post')
-        box(7.11, 12.04, -5 + i, 0.053, 1.55, 0.055, 0x69675e)
-      }
-      box(7.1, 12.79, -5, 0.088, 0.054, 9.98, surface(0xaeb2ae, 'metal'))
-    }
-    box(x, 11.3, -5, 0.3, 0.54, 10, 0xe4d5bb)
-  }
-  for (const x of [-21, -14, -7, 0, 7]) {
-    box(x, 10.45, -5, 0.15, 0.13, 10, cream)
-    box(x, 12.46, -5, 0.16, 4, 0.15, cream)
-    for (const s of [-1, 1]) {
-      box(x, 11.97, -5 + 2.5 * s, 0.14, 0.12, 5.83, cream, 0, -s * 0.54)
-      box(x, 14.31, -5 + 2.5 * s, 0.51, 0.11, 0.51, 0xfffbed, 0, 0, 'post')
-      if (x < 7)
-        box(x + 3.5, 11.7, -5 + 4.79 * s, 7.44, 0.12, 0.12, cream, s * 0.35)
-    }
-  }
-  for (const s of [-1, 1]) {
-    const z = -5 + s * 2.53
-    box(-7, 12.63, z, 0.11, 0.1, 2.4, steel)
-    for (const turn of [-1, 1])
-      sign('season', s, -7 + turn * 0.02, 11.32, z, 2.3, 2.55, turn)
   }
 }

@@ -522,6 +522,30 @@ export function architecture() {
             color*=1.-(.68*exp(-ds*48.)+.27*exp(-ds*3.8))*soft(gap.y-.08,.33);
           }
         }
+        if(coating.z==9. || coating.z==11.){
+          bool wood=coating.z==11.;
+          float u=wood?plane.x:plane.y;
+          float joint=lane(u,wood?.11:.127);
+          float pixel=max(.001,fwidth(u));
+          float slit=(1.-smoothstep(.001,.003+pixel,joint))*min(1.,.009/pixel);
+          float fiber=texture2D(surfaceMap,vec2(plane.x*7.+.025*sin(plane.y*4.),plane.y*.32)).b;
+          float warmLine=soft(abs(p.z)-10.3,.81);
+          float glow=soft(length(p.xz-vec2(7.64,-2.16))-2.79,1.32);
+          color=wood?tint*vec3(1.66,1.57,1.49)*(.97+.45*(fiber-.5)):vec3(.82,.744,.67);
+          if(p.y>13.)color+=vec3(.46,.207,.31)*glow+vec3(.77,.48,.23)*warmLine;
+          if(p.y<11.)color+=vec3(.30,.265,.233)*soft(lane(p.z-14.9,5.),1.);
+          color*=1.-.58*slit;
+        }else if(coating.z==10.){
+          color=tint*(.87-.24*n.x+.18*n.y+.05*wear.b)+.08*bevel;
+          color*=.88+.12*smoothstep(.0,.36,lane(p.z+2.43,5.84));
+        }else if(coating.z==12.){
+          float grit=grain(floor(plane*460.))-.5;
+          color=tint*(.87+.28*grit+.51*(micro.b-.5)-.16*bevel);
+        }else if(coating.z==13.){
+          float gap=lane(plane.x,.201);
+          color=vec3(.805,.787,.767)*(1.-.42*soft(gap,.0035)-.11*soft(gap,.013));
+          color*=.48+.52*smoothstep(5.3,7.23,p.y);
+        }
         if(hall && p.x>19.17 && n.y<-.9 && abs(p.y-9.04)<.003){
           float joint=lane(p.z,.13);
           float slot=1.-smoothstep(.0008,.0029+fwidth(p.z)*.48,joint);
