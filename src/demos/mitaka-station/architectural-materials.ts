@@ -213,6 +213,8 @@ export function frostedGlass(room: T.IUniform, floor: number) {
           diffused=mix(diffused,scatter,mixIn);
           a+=mixIn*film*.226;
         }
+        // 透明な上端は無色。床の暖色が回り込む白いフィルムだけを青緑に寄せる。
+        diffused*=vec3(.801,1.168,1.29);
         vec3 color=mix(vec3(.028),diffused,film)+env*(1.-.59*film)/a;
         color=mix(color,vec3(.056,.226,.18),.78*rim);
         gl_FragColor=vec4(color,mix(a,1.,rim*.5));

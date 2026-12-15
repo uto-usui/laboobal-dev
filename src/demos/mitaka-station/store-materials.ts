@@ -304,6 +304,12 @@ export function paving(scene: T.Scene) {
         gl_Position=projectionMatrix*viewMatrix*world;
       }`,
     fragmentShader: `varying vec2 p;
+    float cloud(vec2 p){
+      vec2 i=floor(p),t=fract(p);
+      t=t*t*(3.-2.*t);
+      vec4 h=fract(sin(dot(i,vec2(63.78,12.11))+vec4(0.,63.78,12.11,75.89))*1037.);
+      return mix(mix(h.x,h.y,t.x),mix(h.z,h.w,t.x),t.y);
+    }
     void main(){
       vec2 q=p/vec2(.61,.305);
       q.x+=.5*mod(floor(q.y),2.);
@@ -322,6 +328,11 @@ export function paving(scene: T.Scene) {
         c=vec3(.73,.64,.49)*(.73+.15*v+.039*grain-.43*edge);
         c+=vec3(.69,.60,.41)*strip*(.2+.72*glare);
       }
+      if(p.x<7.15){
+        // 小口を半枚ずらし、灰色の床から店先の暖かい石へ切り替える。
+        c=vec3(.71,.434,.301)*(.66+.54*v+.27*(grain-.5)+.32*(cloud(p*6.)-.5)-.4*seam);
+        if(p.y>22.9)c*=vec3(1.22,1.39,1.46);
+      }
       if(p.x>20.6){
         // 東の通路は半枚ずつずれる薄茶の石。タイルの個体差、細かな斑点、通行の擦れ。
         vec2 spot=vec2(p.x-23.,mod(p.y+9.5,19.)-9.5);
@@ -332,10 +343,11 @@ export function paving(scene: T.Scene) {
         vec2 offset=vec2(spot.x+1.65,abs(spot.y)-2.34);
         vec2 drift=offset+.09*sin(p.yx*4.+.6*sin(p*7.));
         float worn=max(exp(-3.*drift.x*drift.x),exp(-2.*drift.y*drift.y));
-        float vein=sin(p.x*13.+p.y*9.+sin(26.*p.y)+2.*sin(7.*p.x));
-        float mottling=.32*(grain-.5)+.26*(powder-.5)+.051*vein;
-        c=vec3(1.26,.835,.522)*(.78+.55*v+mottling-.45*seam);
-        c*=(.58+.42*ao)*(1.-worn*(.22+.13*vein));
+        float vein=cloud(p*3.5)*.61+cloud(p*17.)*.39;
+        float mottling=.29*(grain-.5)+.26*(powder-.5)+.43*(vein-.5);
+        c=vec3(1.28,.804,.578)*(.735+.56*v+mottling-.41*seam);
+        float patchiness=smoothstep(.24,.63,.58*vein+.42*cloud(p*1.15));
+        c*=(.58+.42*ao)*(1.-worn*patchiness*vec3(.44,.51,.55));
         // 掲示面の直下には上の照明が当たる。
         vec2 light=(spot-vec2(-.42,1.82))*vec2(1.1,2.3);
         c+=vec3(.93,.57,.28)*exp(-dot(light,light));
@@ -346,6 +358,10 @@ export function paving(scene: T.Scene) {
   // 広場の石と誘導ブロックは残し、店先の柱を越えた通路で茶色の石に切り替える。
   // 階段と上階行きエスカレーターの開口をまたがない。
   for (const [left, right, near, far] of [
+    [-11, 2.2, 23.36, 24.8],
+    [4.92, 7.15, -8.4, 5.38],
+    [5.53, 7.15, 5.38, 16.84],
+    [5.31, 7, 16.84, 21.55],
     [7.15, 16.1, -16.84, -5.65],
     [16.1, 19.12, -16.84, -2.12],
     [7.15, 19.12, 2.12, 16.84],

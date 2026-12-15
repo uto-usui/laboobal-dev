@@ -381,8 +381,24 @@ export function architecture() {
             color*=1.+fade*(.122*batch+.64*shine-.16*rainEdge);
             color+=vec3(.94,.79,.56)*max(0.,shine-.012)*(.047+.072*track);
           }
+          // 吹き抜けと南口は白い天井の拡散光が回る。目地を細く、鏡像は弱く残す。
+          if(hall && p.x<7.16){
+            float plaza=smoothstep(-15.,-7.,p.x)*smoothstep(-14.,-9.,p.z);
+            vec2 q=p.xz/.48;
+            vec2 aa=max(vec2(.001),fwidth(q));
+            vec2 joint=(1.-smoothstep(vec2(.001),aa+.003,min(fract(q),1.-fract(q))))*min(vec2(1.),.006/aa);
+            float grit=grain(floor(p.xz*495.))-.5;
+            float worn=track*(.08+.23*wear.b)+.09*rain;
+            float mineral=.84+.118*batch+.21*(dust.a-.5)+.155*(micro.b-.5)+grit*.368;
+            float shade=texture2D(hallShade,p.xz/64.+.5).r;
+            float roof=soft(p.z+3.4,7.1);
+            vec3 diffuse=vec3(.95,.938,.93)*(1.+.22*roof)*(1.-.285*smoothstep(-1.,4.5,p.x));
+            diffuse+=vec3(.081,.022,.008)*soft(p.x-6.5,4.);
+            vec3 granite=diffuse*(mineral-worn-.43*max(joint.x,joint.y))*(.13+.87*shade);
+            color=mix(color,granite+.27*color,plaza);
+          }
           color*=1.-residue;
-          color=mix(color,vec3(.029,.022,.019)*(.64+micro.a),.81*gum);
+          color=mix(color,vec3(.029,.022,.019)*(.64+micro.a),gum*(hall?.46:.81));
           if(hall&&p.x<-26.)color*=.61+.39*smoothstep(1.45,1.51,abs(p.x+27.97));
         }
         if(hall&&p.y>10.5&&abs(p.z+5.)<5.&&p.x>7.2){
@@ -491,6 +507,10 @@ export function architecture() {
             float profile=1.-smoothstep(.14,.245,length(stud));
             float track=1.-smoothstep(.011,.017,abs(across-4.59));
             color*=tiles(tile,.30)*(.98+fade*(.11*track+profile*(.19-1.8*stud.y)));
+          }
+          if(hall && p.y>6.003 && p.y<6.045 && tint.r>.62 && tint.b<.16) {
+            float ridge=lane(extent.x>extent.z?p.z:p.x,.074);
+            color=mix(color,vec3(1.04,.748,.216)*(.93+.07*micro.b+.14*soft(ridge,.011)),.73);
           }
           if(abs(p.y-6.04)<.003&&tint.r>.68&&tint.g<.55){
             vec2 dotUV=fract(p.xz/.062+.5)-.5;

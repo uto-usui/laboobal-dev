@@ -328,11 +328,12 @@ export function concourse(box: Box, sign: Sign) {
     for (const delta of [-0.108, -0.036, 0.036, 0.108])
       box(-12.25, floor + 0.019, z + delta, 22.5, 0.006, 0.022, 0xe1bc56)
   }
-  box(-1, floor + 0.013, 2.5, 0.33, 0.02, 43, amber)
+  guide(-1, 1.68, 41.36, false)
+  guide(-1, 22.36, 10.8, true)
   for (const z of [-15.8, -5, 5, 15.8])
     box(-1, floor + 0.027, z, 0.64, 0.02, 0.64, 0xf1a831)
   for (const z of islands) {
-    box(-0.5, floor + 0.015, z, 14, 0.02, 0.32, amber)
+    guide(-0.5, z, 14, true)
     for (const x of [westStair + 0.5, -1, eastStair - 0.5])
       box(x, floor + 0.03, z, 0.64, 0.02, 0.64, 0xf1a831)
   }
