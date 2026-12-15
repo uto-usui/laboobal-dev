@@ -3,6 +3,7 @@ import { passengers } from '../passengers'
 import { planOutfits, type Part } from './outfit'
 import { loadPassenger, loadPassengerRig } from './passenger'
 import blue from './sheet18.glb?url'
+import dress from './sheet33.glb?url'
 import knit from './sheet35.glb?url'
 import { loadWardrobe } from './wardrobe-loader'
 
@@ -15,7 +16,11 @@ const urls = import.meta.glob<string>('../assets/passengers/*/*.{glb,bin}', {
 
 // 番号を保ったまま通常の配役を先に決め、選ばれた経路だけ専用モデルにする。
 const order = passengers().map((p) => p.sheet)
-const cast = { 18: { url: blue, scale: 1 }, 35: { url: knit, scale: 0.955 } }
+const cast = {
+  18: { url: blue, scale: 1 },
+  33: { url: dress, scale: 0.96 },
+  35: { url: knit, scale: 0.955 },
+}
 
 export async function loadStationPassengers(count = order.length) {
   const wardrobe = loadWardrobe(manifest as Part[], (path) => {

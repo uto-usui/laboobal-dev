@@ -30,7 +30,7 @@ export interface Passenger {
   spaceX?: number
   spaceZ?: number
   spaceTurn?: number
-  sheet?: 18 | 35
+  sheet?: 18 | 33 | 35
   phone: boolean
   companion?: 'speak' | 'listen'
   stop?: { track: number; exchange: ReturnType<typeof ride> }
@@ -189,6 +189,28 @@ export function passengers() {
   people[0].sheet = 18
   add(people[0].route, 9 + 5, people[0].speed)
   people[people.length - 1].sheet = 35
+  // 南の入口と広場の間を行き来する。ヒールの短い歩幅に合わせて角を小刻みに回る。
+  add(
+    [
+      [0.18, 19.9],
+      [0.18, 5.3],
+      [0.45, 4.48],
+      [1.08, 3.83],
+      [1.86, 3.6],
+      [2.62, 3.83],
+      [3.22, 4.48],
+      [3.49, 5.3],
+      [3.49, 19.9],
+      [3.22, 20.72],
+      [2.62, 21.35],
+      [1.86, 21.58],
+      [1.08, 21.35],
+      [0.45, 20.72],
+    ],
+    3.1,
+    1.15,
+  )
+  people[people.length - 1].sheet = 33
   return people
 }
 

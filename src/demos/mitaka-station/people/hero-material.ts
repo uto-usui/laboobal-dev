@@ -26,6 +26,9 @@ export async function portrait(parser: GLTFParser, textures: Set<T.Texture>) {
     image(extras('HairCards').bundleFlow),
     image(extras('Skin').cavity),
   ])
+  const bare = parser.json.materials.some(
+    (m: { name: string }) => m.name === 'BareSkin',
+  )
   const sclera = extras('Skin').sclera ?? 1
   const eyeProfile = extras('Skin').iris
   const iris = eyeProfile && new T.Vector4().fromArray(eyeProfile)
@@ -33,7 +36,30 @@ export async function portrait(parser: GLTFParser, textures: Set<T.Texture>) {
   textures.add(scatter)
   return (mat: T.MeshStandardMaterial) => {
     const name = mat.name
-    if (name === 'Ivory') {
+    if (name === 'BareSkin' || (bare && name === 'Legs')) {
+      // 首から胸元、腕、足元は肌の画像を持たない。上からの白色灯の回り込みを
+      // 顔に近づける。タイツにも使う Legs は素肌のある衣装に限る。
+      mat.onBeforeCompile = (program) => {
+        program.fragmentShader = program.fragmentShader.replace(
+          '#include <aomap_fragment>',
+          `
+          #include <aomap_fragment>
+          vec3 fill = diffuseColor.rgb*vec3(.792,.422,.396);
+          reflectedLight.indirectDiffuse=1.16*reflectedLight.indirectDiffuse+fill;
+        `,
+        )
+      }
+    } else if (name === 'Crepe') {
+      mat.onBeforeCompile = (program) => {
+        program.fragmentShader = program.fragmentShader.replace(
+          '#include <aomap_fragment>',
+          `
+          #include <aomap_fragment>
+          reflectedLight.indirectDiffuse += diffuseColor.rgb*vec3(.285,.204,.165);
+        `,
+        )
+      }
+    } else if (name === 'Ivory') {
       // 天井灯の下で白い編み地が灰色に沈む分だけ、拡散光の回り込みを補う。
       mat.onBeforeCompile = (program) => {
         program.fragmentShader = program.fragmentShader.replace(

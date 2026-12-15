@@ -10,7 +10,7 @@ import {
 } from '../../src/demos/mitaka-station/people/hero-skin.ts'
 
 test('個別モデルの GLB で色の画像は sRGB、法線と毛流れはリニア', () => {
-  for (const number of [11, 18, 35]) {
+  for (const number of [11, 18, 33, 35]) {
     const profile = JSON.parse(
       readFileSync(
         new URL(`./study/profiles/${number}.json`, import.meta.url),

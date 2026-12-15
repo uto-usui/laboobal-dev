@@ -424,7 +424,7 @@ test('mitaka-station で広場の誘導線を横切る乗客同士が重なら�
 test('mitaka-station の35番は既存の入場列を変えずに先頭から5m先を歩く', () => {
   const group = passengers()
   const first = group[0],
-    extra = group.at(-1)!
+    extra = group.find((p) => p.sheet === 35)!
   expect(first.sheet).toBe(18)
   expect(extra.sheet).toBe(35)
   expect(group.filter((person) => person.sheet === 35)).toHaveLength(1)
@@ -791,4 +791,45 @@ test('mitaka-station の惣菜店前は柱で止まり、柱の間からケー�
   move(p, 2, 0)
   expect(p.x).toBeCloseTo(7.15 - radius, 1)
   expect(p.y).toBe(height)
+})
+
+test('mitaka-station の33番は南の入口と広場を回り、既存の列から距離を保つ', () => {
+  const group = passengers()
+  const p = group.at(-1)!
+  expect(p.sheet).toBe(33)
+  expect(group.filter((q) => q.sheet === 33)).toHaveLength(1)
+  expect(group.at(-2)?.sheet).toBe(35)
+  const player = { x: -23, y: height, z: -5 }
+  const separate = spacing(group)
+  let nearest = Infinity,
+    minZ = Infinity,
+    maxZ = -Infinity
+  const fps = 30
+  for (let i = 0; i <= fps * 75; i++) {
+    const dt = i ? 1 / fps : 0,
+      t = i / fps
+    const times = Array.from({ length: 6 }, (_, j) => service(j + 1, t))
+    for (const q of group) {
+      walk(q, dt, times, t, player)
+      passBy(q, player, dt)
+    }
+    separate(dt, player)
+    const x = p.x + p.offsetX! + p.spaceX!,
+      z = p.z + p.offsetZ! + p.spaceZ!
+    minZ = Math.min(minZ, z)
+    maxZ = Math.max(maxZ, z)
+    for (const q of group) {
+      if (q === p || q.y !== height) continue
+      nearest = Math.min(
+        nearest,
+        Math.hypot(
+          x - q.x - (q.spaceX ?? 0) - (q.offsetX ?? 0),
+          z - q.z - (q.spaceZ ?? 0) - (q.offsetZ ?? 0),
+        ),
+      )
+    }
+  }
+  expect(minZ).toBeLessThan(4)
+  expect(maxZ).toBeGreaterThan(21)
+  expect(nearest).toBeGreaterThan(0.62)
 })
