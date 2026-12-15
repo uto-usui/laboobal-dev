@@ -127,6 +127,7 @@ def main():
         for node in bpy.data.materials["Skin"].node_tree.nodes:
             if node.type == "TEX_IMAGE":
                 node.image = images[node.image.name]
+    pose = scene.get("sheet_pose", [-0.61, 0.315, 0.447])
     cam = setup(scene)
     scene.cycles.samples = args.samples
     scene.render.resolution_x = scene.render.resolution_y = args.size
@@ -136,7 +137,7 @@ def main():
     for label in args.angles:
         yaw = {
             "front": 0,
-            "angle": -0.61,
+            "angle": pose[0],
             "side": pi / 2,
             "back": pi,
             "eye": 0,
@@ -144,7 +145,7 @@ def main():
         }[label]
         # 設定画の2枚目は肩が左へ向き、顔はカメラに少しずれて戻る。
         bones = bpy.data.objects["Passenger"].pose.bones
-        for key, turn in [("neck_01", 0.315), ("head", 0.447)]:
+        for key, turn in [("neck_01", pose[1]), ("head", pose[2])]:
             bone = bones[key]
             bone.rotation_mode = "QUATERNION"
             axes = bone.bone.matrix_local.to_3x3()

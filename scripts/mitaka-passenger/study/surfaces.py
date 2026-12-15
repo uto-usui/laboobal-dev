@@ -108,10 +108,15 @@ def skin(folder):
         tree.links.new(
             node.outputs["Color"], tree.nodes["Principled BSDF"].inputs[slot]
         )
-    bpy.data.materials["Skin"].name = "CyclesSkin"
+    old = bpy.data.materials["Skin"]
+    old.name = "CyclesSkin"
     mat.name = "Skin"
-    for name in ["Skin", "Lid"]:
-        bpy.data.objects[name].data.materials[0] = mat
+    # 袖をまくった服では前腕も同じ肌を参照する。旧材質を残すと毛穴の画像も二重になる。
+    for obj in bpy.context.scene.objects:
+        if obj.type == "MESH":
+            for slot in obj.material_slots:
+                if slot.material == old:
+                    slot.material = mat
     return 1 - lut[:, :, 2], 0.5 + 0.5 * micro
 
 

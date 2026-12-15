@@ -55,6 +55,7 @@ else:
 
     dress(arm, points, faces, weights)
 bpy.context.scene["sheet"] = person["number"]
+bpy.context.scene["sheet_pose"] = person["pose"]
 bpy.ops.wm.save_as_mainfile(
     filepath=str(out / ("relief.blend" if relief else "body.blend"))
 )

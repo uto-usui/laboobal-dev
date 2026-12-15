@@ -1,5 +1,6 @@
 {
   "number": 11,
+  "pose": [-0.61, 0.315, 0.447],
   "asset": "hero",
   "clothes": "jacket",
   "flame": "out-flame",

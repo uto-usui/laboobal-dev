@@ -208,6 +208,8 @@ def grow(raised=False):
         if raised:
             # 下へ長く流すと黒い帯になるため、耳の後ろは根元から数 mm だけ伸ばす。
             fall = np.minimum(0.007 + 0.005 * smooth((first - 1.525) / 0.036), fall)
+        if style["style"] == "fringe":
+            fall = np.minimum(style["fall"], fall)
         height = first - fall * t
         turn = rng.normal(0, 0.046, first.shape)
         p, n = horizontal((a + turn * t)[:, :, 0], height[:, :, 0])
@@ -229,6 +231,8 @@ def grow(raised=False):
         density = 0.36 + 0.48 * smooth(margin[keep] / 0.094)
         if raised:
             density *= 0.21 + 0.64 * smooth((first[:, 0, 0] - 1.504) / 0.068)
+        if style["style"] == "fringe":
+            density *= 0.27 + 0.5 * smooth((first[:, 0, 0] - 1.496) / 0.059)
         return strands("Nape", paths, mat, groups, density)
 
     def layer(name, locks, count, loose=False):
@@ -305,9 +309,18 @@ def grow(raised=False):
         height = lift * np.sin(t * (2.68 - 0.65 * forehead - 0.27 * top))
         guide = surface + normals * height
         if style["style"] == "fringe":
-            guide[:, :, 1:2] -= forehead * (1 - top) * 0.031 * t
+            # 頭頂は寝かせつつ束に沿って高さを変え、額の上では表層の前髪に道を空ける。
+            wave = np.sin(159 * root[:, :, 0:1] + 85 * root[:, :, 2:3])
+            guide[:, :, 1:2] += (
+                style["lift"] * top * (1 + 0.32 * wave + 0.22 * noise()) * t
+            )
+            guide[:, :, 0:1] += part * (top * 0.002 + side * 0.003) * t
+            guide[:, :, 2:3] += 0.003 * wave * top * t * t
+            guide[:, :, 1:2] -= forehead * (1 - top) * 0.030 * t
             guide[:, :, 2:3] += forehead * 0.009 * t
             guide[:, :, 0:1] += forehead * part * 0.012 * t
+            # 分け目から一度ふくらみ、外周では頭の丸みに沿って毛先を下げる。
+            guide[:, :, 1:2] -= (0.004 * side + 0.005 * forehead) * t * t
             crest *= 0
         else:
             guide[:, :, 1:2] += forehead * (1 - top) * 0.016 * t
@@ -421,21 +434,24 @@ def grow(raised=False):
         start = project(n)
         part = np.tanh((start[:, :, :1] - style["part"]) / 0.009)
         tip_x = np.clip(
-            start[:, :, :1] + 0.018 * part + rng.normal(0, 0.009, az.shape),
+            start[:, :, :1] + style["sweep"] * part + rng.normal(0, 0.011, az.shape),
             -0.071,
             0.071,
         )
+        # 先の分かれた細い束が眉の上まで流れるように、左右にずれた谷を作る。
+        tip_x += 0.0024 * np.sin(355 * tip_x)
         tip_y = np.interp(tip_x * 1000, *style["ends"]) * 0.001 + rng.normal(
             0, 0.006, az.shape
         )
-        tip_z = 0.154 - 0.044 * (tip_x / 0.073) ** 2 + rng.normal(0, 0.004, az.shape)
+        tip_y += 0.004 * np.sin(265 * tip_x)
+        tip_z = 0.150 - 0.044 * (tip_x / 0.073) ** 2 + rng.normal(0, 0.004, az.shape)
         end = np.concatenate([tip_x, tip_y, tip_z], axis=-1)
-        crest = start + n * 0.022
+        crest = start + n * 0.023
         crest[:, :, 1:2] += 0.016
         lip = end.copy()
-        lip[:, :, 1:2] += 0.025
-        lip[:, :, 2:] += 0.021
-        lip[:, :, :1] -= 0.012 * part
+        lip[:, :, 1:2] += 0.033
+        lip[:, :, 2:] += 0.017
+        lip[:, :, :1] -= 1.05 * style["sweep"] * part
         path = (
             (1 - t) ** 3 * start
             + 3 * t * (1 - t) ** 2 * crest
@@ -449,7 +465,12 @@ def grow(raised=False):
         )
         paths[:, :, 0] = project(normalized(paths[:, :, 0] - np.array(ORIGIN)))
         return strands(
-            "Fringe", paths, mat, groups, np.full(locks, 0.84), textured=True
+            "Fringe",
+            paths,
+            mat,
+            groups,
+            np.full(locks, style["density"]),
+            textured=True,
         )
 
     def peaks():

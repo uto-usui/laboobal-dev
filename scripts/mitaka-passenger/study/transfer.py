@@ -11,6 +11,7 @@ from mathutils.bvhtree import BVHTree
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 
+from study.check_ears import safe_transfer
 from study.settings import person
 
 
@@ -285,6 +286,7 @@ def main():
     surface = faces[np.max(faces, axis=1) < 3931]
     tree = BVHTree.FromPolygons(target, surface, all_triangles=True)
     result = open_lids(deform(mesh, tree, target))
+    result = safe_transfer(mesh, coordinates(mesh), result)
     assign(mesh, result)
     fitted = BVHTree.FromPolygons(result, [tuple(p.vertices) for p in mesh.polygons])
     # 旧モデルには首まで下毛の色が焼き込まれている。新しい境界の両側で、
@@ -309,6 +311,9 @@ def main():
             / (0.115 + 0.235 * side + 0.195 * back - 0.125 * side * front_of_ear)
         )
         fade *= 1 - 0.19 * side * ramp((0.037 - y) / 0.04)
+        if person["hair"]["style"] == "fringe":
+            # 長い毛で覆われる側頭部は、カードの隙間から刈り上げの地肌を出さない。
+            fade = max(fade, ramp((d + 0.055) / 0.18) * ramp((a - 0.45) / 0.50))
         old = np.array(tint[i].color[:3])
         base = 1 - side * ramp((0.044 - y) / 0.09) * np.array([0.13, 0.17, 0.18])
         shade = base * (1 - fade) + np.array([0.033, 0.026, 0.022]) * fade

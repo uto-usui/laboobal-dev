@@ -7,6 +7,7 @@ import numpy as np
 from mathutils.bvhtree import BVHTree
 
 from complexion import HEIGHT, ORIGIN, WIDTH, bilinear
+from study.check_ears import overlaps
 from study.settings import person
 from study.transfer import assign, coordinates, ramp
 
@@ -301,5 +302,7 @@ def finish():
     fitted = BVHTree.FromPolygons(
         coordinates(mesh), [tuple(p.vertices) for p in mesh.polygons]
     )
+    if overlaps(mesh, coordinates(mesh)):
+        raise ValueError("耳の仕上げで交差が発生しました。fit.ear を調整してください")
     brows(fitted)
     albedo()

@@ -28,7 +28,16 @@ def profile(number):
         "shirt",
     ):
         raise ValueError("未対応の髪または衣服です")
+    if len(data["pose"]) != 3:
+        raise ValueError("斜めからの確認用に体と首、頭の角度を指定してください")
     hair = data["hair"]
+    if (
+        hair["style"] == "fringe"
+        and not {"lift", "sweep", "fall", "density", "ends"} <= hair.keys()
+    ):
+        raise ValueError(
+            "前髪の持ち上げ、流れ、襟足の長さ、密度、毛先の座標を指定してください"
+        )
 
     def curve(xs, *rows):
         if not all(b > a for a, b in pairwise(xs)) or any(

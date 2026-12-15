@@ -10,21 +10,39 @@ import {
 } from '../../src/demos/mitaka-station/people/hero-skin.ts'
 
 test('個別モデルの GLB で肌と虹彩だけが sRGB、法線と毛流れはリニア', () => {
-  const bytes = readFileSync(
-    new URL('../../src/demos/mitaka-station/people/hero.glb', import.meta.url),
-  )
-  const end = 20 + bytes.readUInt32LE(12)
-  const doc = JSON.parse(bytes.toString('utf8', 20, end))
-  const transfer = (name) => {
-    const image = doc.images.find((i) => i.name === name)
-    assert.equal(image.mimeType, 'image/ktx2')
-    const offset = end + 8 + (doc.bufferViews[image.bufferView].byteOffset ?? 0)
-    // KTX2 のデータ形式記述子の transferFunction。色以外で sRGB 復号すると法線が傾く。
-    return bytes[offset + bytes.readUInt32LE(offset + 48) + 14]
+  for (const number of [11, 18]) {
+    const profile = JSON.parse(
+      readFileSync(
+        new URL(`./study/profiles/${number}.json`, import.meta.url),
+        'utf8',
+      ),
+    )
+    const bytes = readFileSync(
+      new URL(
+        `../../src/demos/mitaka-station/people/${profile.asset}.glb`,
+        import.meta.url,
+      ),
+    )
+    const end = 20 + bytes.readUInt32LE(12)
+    const doc = JSON.parse(bytes.toString('utf8', 20, end))
+    assert.deepEqual(doc.asset.extras.portrait, {
+      version: 1,
+      skin: profile.skin.response,
+      trim: [profile.hair.temple, profile.hair.nape],
+    })
+    assert.ok(!doc.images.some((i) => i.name === 'Pores'))
+    const transfer = (name) => {
+      const image = doc.images.find((i) => i.name === name)
+      assert.equal(image.mimeType, 'image/ktx2')
+      const offset =
+        end + 8 + (doc.bufferViews[image.bufferView].byteOffset ?? 0)
+      // KTX2 のデータ形式記述子の transferFunction。色以外で sRGB 復号すると法線が傾く。
+      return bytes[offset + bytes.readUInt32LE(offset + 48) + 14]
+    }
+    for (const name of ['Complexion', 'Iris']) assert.equal(transfer(name), 2)
+    for (const name of ['Cavity', 'SkinRoughness', 'FlameNormal', 'BundleFlow'])
+      assert.equal(transfer(name), 1)
   }
-  for (const name of ['Complexion', 'Iris']) assert.equal(transfer(name), 2)
-  for (const name of ['Cavity', 'SkinRoughness', 'FlameNormal', 'BundleFlow'])
-    assert.equal(transfer(name), 1)
 })
 
 test('散乱の表は平面で拡散反射に戻り、曲面の明暗の境では赤が最も遠くまで届く', () => {
