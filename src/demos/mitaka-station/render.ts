@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { prepareFrost } from './architectural-materials'
 import { createFullscreenScene, FULLSCREEN_VERTEX } from '../../shared/gl'
 import { closeShadow } from './people/light'
 import { patinaGLSL, residue, trafficWear } from './patina'
@@ -501,6 +502,14 @@ export function architecture() {
             color*=1.-(.68*exp(-ds*48.)+.27*exp(-ds*3.8))*soft(gap.y-.08,.33);
           }
         }
+        if(hall && p.x>19.17 && n.y<-.9 && abs(p.y-9.04)<.003){
+          float joint=lane(p.z,.135);
+          float slot=1.-smoothstep(.0008,.0029+fwidth(p.z)*.48,joint);
+          float seam=1.-smoothstep(.001,.005+fwidth(p.x)*.5,lane(p.x,2.7));
+          float spot=length(vec2(lane(p.x-20.7,2.4),lane(p.z+22.5,2.4)));
+          color=vec3(.675,.588,.52)*(1.-.53*slot-.13*seam+.19*soft(spot,.5));
+          color+=vec3(.22,.088,.023)*soft(p.x-25.36,1.1)*soft(lane(p.z,19.),1.35);
+        }
         color*=1.+fade*(grain(floor((p.xy+p.z*vec2(.3,.7))*156.))-.5)*.042;
         float fog=1.-exp(-dist*dist*(hall?.000013:.000034));
         gl_FragColor=vec4(mix(color,mix(vec3(.32,.394,.535),vec3(.811,.433,.218),smoothstep(.4,1.,view.x)),fog),1.);
@@ -740,6 +749,7 @@ export function lighting(
     common.viewport.value.set(width, height)
     common.mirror.value = null
     if (!software) common.mirror.value = reflected()
+    if (!software) prepareFrost(scene, renderer, camera)
     renderer.setRenderTarget(frame)
     renderer.render(scene, camera)
     current.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)

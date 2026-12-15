@@ -1,6 +1,6 @@
 import { escalators } from './escalator'
 import { upperLanding } from './amenities'
-import { liftGlass } from './lift-displays'
+import { elevators } from './elevators'
 import { stores } from './interiors'
 import { posters } from './posters'
 import * as T from 'three'
@@ -100,7 +100,7 @@ export function station(scene: T.Scene) {
   const { box } = batch
   const signs = createSigns(scene)
   const poster = posters(scene)
-  liftGlass(scene, parts.material.uniforms.insideMap)
+  elevators(scene, parts.material.uniforms.insideMap, box, signs.sign)
   stores(scene, box, signs.sign, parts.material.uniforms.insideMap)
   concourse(box, signs.sign)
   upperLanding(scene, box, signs.sign)

@@ -150,7 +150,8 @@ for (const z of islands) {
   }
   block('fire', 51.36, z, 0.43, 0.42, 0, 1.58)
   block('support', 0.92, z, 1.85, 2.21, 0, 5.52)
-  block('lift', 23, z, 2, 2.4, 0, height + 3.2)
+  // 扉を正面から見た間口は 2.88 m。写真の縦横比からの推定で、描画と通行の境を共用する。
+  block('lift', 23, z, 2.43, 2.88, 0, height + 3.04)
   // 支柱の間にベンチと自販機が入るよう、ホームの端ではなく駅の中心から割り付ける。
   const lastColumn = Math.floor((halfLength(z) - 4) / 8) * 8
   for (let x = -lastColumn; x <= lastColumn; x += 8) {

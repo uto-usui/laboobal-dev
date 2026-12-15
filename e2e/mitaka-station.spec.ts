@@ -216,6 +216,26 @@ test('mitaka-station の柱と備品は重ならず、両側に通路が残る',
   }
 })
 
+test('mitaka-station の東通路で各エレベーターの扉まで進み、囲いの外を回れる', () => {
+  const lifts = blocks.filter((b) => b.kind === 'lift')
+  expect(lifts.map((b) => b.z)).toEqual(islands)
+  for (const b of lifts) {
+    const p = { x: 21.3, y: height, z: b.z }
+    move(p, 3, 0)
+    const front = b.x - b.w / 2 - radius
+    expect(p.x).toBeLessThanOrEqual(front + 0.001)
+    expect(p.x).toBeGreaterThan(front - 0.1)
+    move(p, 0, 2.03)
+    move(p, 3.5, 0)
+    expect(p.x).toBeGreaterThan(b.x + b.w / 2 + radius)
+    move(p, 0, -2.03)
+    expect(p.z).toBeCloseTo(b.z)
+    move(p, -3, 0)
+    expect(p.x).toBeGreaterThanOrEqual(b.x + b.w / 2 + radius - 0.001)
+    expect(p.y).toBe(height)
+  }
+})
+
 test('mitaka-station の1・2番線で東の自販機と回収箱をよけて上り口に回れる', () => {
   const { x, z, w, d } = eastDrinks
   // 東から見て左の機体、中央寄りの回収箱、右の機体の前まで歩く。

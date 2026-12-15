@@ -100,6 +100,12 @@ export function passengerDecoder() {
   })
   return {
     loader,
+    // 駅の掲示にも同じ KTX2 ワーカーを使う。静止中も展開後に一度だけ描き直す。
+    async texture(url: string) {
+      const map = await pool.textures.loadAsync(url)
+      invalidate()
+      return map
+    },
     dispose() {
       if (disposed) return
       disposed = true

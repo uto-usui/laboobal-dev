@@ -322,6 +322,15 @@ export function paving(scene: T.Scene) {
         c=vec3(.73,.64,.49)*(.73+.15*v+.039*grain-.43*edge);
         c+=vec3(.69,.60,.41)*strip*(.2+.72*glare);
       }
+      if(p.x>20.6){
+        // 東の通路は半枚ずつずれる薄茶の石。タイルの個体差、細かな斑点、通行の擦れ。
+        vec2 spot=vec2(p.x-23.,mod(p.y+9.5,19.)-9.5);
+        vec2 ll=abs(spot)-vec2(1.215,1.44);
+        float ao=smoothstep(.0,.42,length(max(ll,0.)));
+        float powder=fract(sin(dot(floor(p*52.),vec2(73.,23.)))*1623.);
+        c=vec3(1.16,.79,.508)*(.84+.39*v+.31*(grain-.5)+.18*(powder-.5)-.46*seam);
+        c*=.58+.42*ao;
+      }
       gl_FragColor=vec4(c,.644);
     }`,
   })
@@ -332,6 +341,7 @@ export function paving(scene: T.Scene) {
     [16.1, 19.12, -16.84, -2.12],
     [7.15, 19.12, 2.12, 16.84],
     [19.12, 25.8, -24.75, 16.84],
+    [20.6, 25.8, 16.84, 24.75],
   ]) {
     const floor = new T.Mesh(new T.PlaneGeometry(right - left, far - near), mat)
     floor.rotation.x = -Math.PI / 2

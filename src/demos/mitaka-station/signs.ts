@@ -29,7 +29,7 @@ export function createSigns(scene: T.Scene) {
   const canvas = document.createElement('canvas')
   const w = 768,
     h = 156,
-    rows = 13
+    rows = 14
   canvas.width = w * 4
   canvas.height = h * rows
   const ctx = canvas.getContext('2d')!

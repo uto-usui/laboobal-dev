@@ -123,219 +123,8 @@ export function concourse(box: Box, sign: Sign) {
       continue
     if (b.kind === 'gate') gates(b, box, sign)
     else if (b.kind === 'upper') upperEntrance(box, sign)
-    else if (b.kind === 'lift') {
-      box(x, h / 2, z, w, h, d, surface(0xd0ccc0, 'panel'))
-      // 広い囲いと細いサッシを分け、掲示のない側も乳白のガラスで受ける。
-      for (const side of [-1, 1]) {
-        if (side > 0 && z <= 0) continue
-        const face = z + side * (d / 2 + 0.012)
-        box(
-          x,
-          floor + 1.56,
-          face,
-          w - 0.07,
-          3.1,
-          0.022,
-          surface(0xb9c6b9, 'glass'),
-        )
-        for (const i of [-1, 0, 1])
-          box(
-            x + i * (w / 2 - 0.03),
-            floor + 1.56,
-            face + side * 0.017,
-            0.047,
-            3.12,
-            0.048,
-            steel,
-          )
-        box(x, floor + 0.076, face + side * 0.019, w, 0.152, 0.05, navy)
-      }
-      if (z <= 0) {
-        // 横通路を北へ進むと、エレベーターの側面に発車標、下に掲示枠が見える。
-        const front = z + d / 2
-        box(
-          x,
-          floor + 1.56,
-          front + 0.014,
-          w,
-          3.12,
-          0.024,
-          surface(0xb0b7ae, 'glass'),
-        )
-        for (const k of [-1, 1]) {
-          box(
-            x + k * 0.959,
-            floor + 1.565,
-            front + 0.029,
-            0.081,
-            3.13,
-            0.064,
-            steel,
-          )
-          box(
-            x + k * 0.677,
-            floor + 3.27,
-            front + 0.051,
-            0.026,
-            2.17,
-            0.051,
-            dark,
-          )
-          box(
-            x + k * 0.417,
-            floor + 1.653,
-            front + 0.054,
-            0.828,
-            1.039,
-            0.043,
-            steel,
-          )
-          box(
-            x + k * 0.417,
-            floor + 1.653,
-            front + 0.079,
-            0.773,
-            0.976,
-            0.02,
-            0xf4f1da,
-          )
-          for (let i = 0; i < 4; i++) {
-            const at = x + k * (0.109 + i * 0.206)
-            box(
-              at,
-              floor + 0.994,
-              front + 0.109,
-              0.181,
-              0.231,
-              0.048,
-              i % 2 ? 0xd7da83 : 0xe9e2d0,
-            )
-            box(
-              at,
-              floor + 1.062,
-              front + 0.135,
-              0.134,
-              0.016,
-              0.006,
-              i % 2 ? 0x716854 : 0x496a48,
-            )
-            for (let j = 0; j < 3; j++)
-              box(
-                at,
-                floor + 1.029 - 0.018 * j,
-                front + 0.135,
-                0.113,
-                0.009,
-                0.006,
-                0x887867,
-              )
-            box(at, floor + 0.92, front + 0.152, 0.197, 0.094, 0.047, steel)
-          }
-        }
-        box(x, floor + 0.07, front + 0.035, w, 0.14, 0.089, dark)
-        box(x, floor + 2.53, front + 0.058, 1.789, 0.689, 0.074, 0x28252c)
-        if (z === 0) {
-          box(
-            21.63,
-            floor + 2.94,
-            1.293,
-            0.561,
-            0.15,
-            0.561,
-            0x56362a,
-            0,
-            Math.PI / 2,
-            'post',
-          )
-          box(21.63, floor + 3.73, 1.304, 0.028, 1.075, 0.038, dark)
-        }
-      }
-      for (const base of [0, floor]) {
-        for (const side of [-1, 1]) {
-          const front = x + side * (w / 2 + 0.025)
-          if (base === floor && side === 1 && z >= 0) {
-            for (const k of [-1, 1]) {
-              box(
-                front,
-                base + 1.59,
-                z + 1.157 * k,
-                0.111,
-                3.16,
-                0.075,
-                0x9c876f,
-              )
-              box(
-                front,
-                base + 1.59 + 1.492 * k,
-                z,
-                0.115,
-                0.102,
-                2.28,
-                0x9c876f,
-              )
-            }
-            box(front + 0.048, base + 2.354, z, 0.068, 0.454, 2.268, 0x544136)
-            sign('es-glass', z, front + 0.09, base + 2.354, z, 2.238, 0.412, 1)
-            if (!z)
-              sign(
-                'lockers',
-                0,
-                front + 0.08,
-                base + 2.031,
-                z - 0.96,
-                0.335,
-                0.151,
-                1,
-              )
-            continue
-          }
-          box(front, base + 1.2, z, 0.08, 2.4, 1.73, navy)
-          for (const k of [-1, 1])
-            box(
-              front + side * 0.05,
-              base + 1.1,
-              z + k * 0.37,
-              0.06,
-              2.2,
-              0.72,
-              surface(0xbfc4c1, 'metal'),
-            )
-          box(
-            front + side * 0.07,
-            base + 1.15,
-            z + 0.97,
-            0.05,
-            0.44,
-            0.15,
-            dark,
-          )
-          for (const k of [-1, 1]) {
-            box(
-              front + side * 0.087,
-              base + 1.365,
-              z + k * 0.347,
-              0.032,
-              0.965,
-              0.143,
-              0x2d393b,
-            )
-          }
-          if (base === floor && z === 19)
-            sign(
-              'lift-local',
-              0,
-              front + side * 0.086,
-              base + 2.475,
-              z,
-              1.78,
-              0.453,
-              side,
-            )
-        }
-      }
-      box(x - 1.25, 3.04, z, 0.28, 0.78, 2.82, navy)
-      sign('landing', z, x - 1.4, 3.04, z, 2.72, 0.71, -1)
-    } else {
+    else if (b.kind === 'lift') continue
+    else {
       const column = b.kind === 'column'
       box(
         x,
@@ -436,7 +225,7 @@ export function concourse(box: Box, sign: Sign) {
   }
   board(-8.25, 4.68, 3.76, 0.596, 'junction', -1, 0, 9.13)
   board(-24.1, -7.73, 1.82, 0.46, 'wc-arrow', 1)
-  board(21.87, 6.05, 2.53, 0.442, 'cross-passage', 0)
+  board(21.87, 6.05, 2.53, 0.442, 'cross-passage', 0, 0, 8.68)
   for (const z of [-10.19, 4.06]) {
     board(
       6.91,
@@ -457,7 +246,7 @@ export function concourse(box: Box, sign: Sign) {
       'end-passage',
       -1,
       z,
-      8.84,
+      8.72,
       z < 0 ? 'north-corner' : undefined,
     )
   }

@@ -4,51 +4,8 @@ import type { service } from './traffic'
 
 type Row = ReturnType<typeof service>['row']
 
-// 掲示枠の色だけ現地の写真に合わせ、期間限定の広告の代わりに季節の絵を描く。
-function prints() {
-  return [0, 1].map((index) => {
-    const canvas = document.createElement('canvas')
-    canvas.width = 256
-    canvas.height = 320
-    const c = canvas.getContext('2d')!
-    const gradient = c.createLinearGradient(0, 0, 184, 320)
-    gradient.addColorStop(0, index ? '#625888' : '#b4cf78')
-    gradient.addColorStop(1, index ? '#a99cc9' : '#dbe7a8')
-    c.fillStyle = gradient
-    c.fillRect(0, 0, 256, 320)
-    c.fillStyle = index ? '#ffedd3' : '#fff5df'
-    c.beginPath()
-    c.arc(128, 139, index ? 77 : 94, 0, Math.PI * 2)
-    c.fill()
-    c.fillStyle = index ? '#8375a5' : '#679764'
-    for (let i = 0; i < 13; i++) {
-      c.beginPath()
-      c.ellipse(
-        128 + 54 * Math.sin(i * 2.4),
-        139 + 54 * Math.cos(i * 2.4),
-        21,
-        8,
-        -i * 2.4,
-        0,
-        Math.PI * 2,
-      )
-      c.fill()
-    }
-    c.fillStyle = '#fff9ec'
-    c.fillRect(0, 252, 256, 68)
-    for (let i = 0; i < 12; i++) {
-      c.fillStyle = i === 0 ? '#5c6860' : '#a49893'
-      c.fillRect(18, 261 + 4 * i, 154 + 47 * Math.sin(i * 7), i ? 1.4 : 3)
-    }
-    const map = new T.CanvasTexture(canvas)
-    map.colorSpace = T.SRGBColorSpace
-    return new T.MeshBasicMaterial({ map })
-  })
-}
-
-// 東の横通路で南から見える2面。主改札前と同じ列車から、先に発車する1本を選ぶ。
+// 東の横通路で南から見える2面。主改札前と同じ列車から、発車の早い順に並べる。
 export function liftDisplays(scene: T.Scene) {
-  const posters = prints()
   const signs = blocks
     .filter((b) => b.kind === 'lift' && b.z <= 0)
     .map(({ x, z, d }) => {
@@ -61,20 +18,11 @@ export function liftDisplays(scene: T.Scene) {
       map.colorSpace = T.SRGBColorSpace
       map.anisotropy = 4
       const panel = new T.Mesh(
-        new T.PlaneGeometry(1.71, 0.598),
+        new T.PlaneGeometry(1.635, 0.568),
         new T.MeshBasicMaterial({ map }),
       )
-      panel.position.set(x, height + 2.53, z + d / 2 + 0.099)
+      panel.position.set(x, height + 2.639, z + d / 2 + 0.158)
       scene.add(panel)
-      for (const [i, material] of posters.entries()) {
-        const poster = new T.Mesh(new T.PlaneGeometry(0.739, 0.945), material)
-        poster.position.set(
-          x + (i - 0.5) * 0.834,
-          height + 1.653,
-          z + d / 2 + 0.094,
-        )
-        scene.add(poster)
-      }
       function text(
         s: string,
         x: number,
@@ -113,27 +61,20 @@ export function liftDisplays(scene: T.Scene) {
       let previous = ''
       return (rows: Row[], until: number[]) => {
         const first = up ? 4 : 2
-        const row = rows[first + Number(until[first + 1] < until[first])]
-        const key = `${row.track}/${row.time}`
+        const order = [first, first + 1].sort((a, b) => until[a] - until[b])
+        const key = order.map((i) => rows[i].time).join('/') + order[0]
         if (previous === key) return
         previous = key
-        const rapid = row.type === '快速'
-        const stations = up
-          ? rapid
-            ? '吉祥寺、西荻窪、荻窪、阿佐ケ谷'
-            : '中野、新宿、四ツ谷、御茶ノ水'
-          : rapid
-            ? '武蔵境、東小金井、武蔵小金井'
-            : '国分寺、立川、日野、豊田'
-        c.fillStyle = '#151319'
+        c.fillStyle = '#242028'
         c.fillRect(0, 126, 960, 226)
-        const green = '#59f55b',
-          orange = '#ff9c37'
-        text(row.type, 49, 188, 82, 287, rapid ? green : orange)
-        text([...row.destination].join('　'), 352, 188, 83, 237, orange)
-        text(row.time, 614, 188, 90, 217, green)
-        text(String(row.track), 853, 188, 88, 77, orange)
-        text(stations, 48, 291, 77, 857, orange)
+        order.forEach((i, j) => {
+          const row = rows[i]
+          const center = 181 + j * 106
+          text(row.type, 51, center, 78, 285, '#ffb84d')
+          text([...row.destination].join('　'), 357, center, 79, 220, '#ffb84d')
+          text(row.time, 608, center, 82, 226, '#57ef95')
+          text(String(row.track), 860, center, 82, 65, '#ffb84d')
+        })
         c.fillStyle = '#120b1744'
         for (let y = 130; y < 352; y += 5) c.fillRect(0, y, 960, 1)
         for (let x = 0; x < 960; x += 5) c.fillRect(x, 126, 1, 226)
@@ -150,7 +91,7 @@ export function liftDisplays(scene: T.Scene) {
     new T.CircleGeometry(0.254, 48),
     new T.MeshBasicMaterial({ map: clock }),
   )
-  dial.position.set(21.63, height + 2.94, 1.373)
+  dial.position.set(21.44, height + 2.699, 1.59)
   scene.add(dial)
   let lastMinute = -1
   return (rows: Row[], until: number[], minute: number) => {
@@ -189,43 +130,5 @@ export function liftDisplays(scene: T.Scene) {
     }
     ctx.restore()
     clock.needsUpdate = true
-  }
-}
-
-// 東のエスカレーターを上がると、ガラスの腰のすりガラス越しに昇降路の枠が見える。
-export function liftGlass(scene: T.Scene, room: T.IUniform) {
-  const shape = new T.PlaneGeometry(2.28, 2.95)
-  const mat = new T.ShaderMaterial({
-    uniforms: { room },
-    vertexShader: `
-      varying vec3 world;
-      varying vec2 st;
-      void main(){
-        st=uv;
-        world=(modelMatrix*vec4(position,1.)).xyz;
-        gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
-      }`,
-    fragmentShader: `
-      varying vec3 world;
-      varying vec2 st;
-      uniform samplerCube room;
-      void main(){
-        vec3 eye=normalize(cameraPosition-world);
-        float clear=smoothstep(.31,.53,st.y+.023*st.x);
-        vec3 r=reflect(-eye,vec3(1.,0.,0.));
-        float post=1.-smoothstep(.012,.022,abs(fract(st.x*4.+.09)-.5));
-        vec3 shaft=mix(vec3(.058,.068,.075),vec3(.014,.023,.026),post);
-        vec3 color=mix(vec3(.284,.336,.277),shaft,clear);
-        color+=textureLod(room,r,mix(4.,1.3,clear)).rgb*(.12+.39*clear);
-        color+=.035*smoothstep(.95,1.,cos(24.*r.y+3.*r.z));
-        gl_FragColor=vec4(color,1.);
-      }`,
-  })
-  for (const b of blocks) {
-    if (b.kind !== 'lift' || b.z < 0) continue
-    const glass = new T.Mesh(shape, mat)
-    glass.rotation.y = Math.PI / 2
-    glass.position.set(b.x + b.w / 2 + 0.044, height + 1.595, b.z)
-    scene.add(glass)
   }
 }
