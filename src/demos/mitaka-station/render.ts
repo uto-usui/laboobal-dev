@@ -143,6 +143,15 @@ export function architecture() {
         vec2 a=(1.-smoothstep(vec2(.002),w+.002,d))*min(vec2(1.),.009/w);
         return 1.-max(a.x,a.y)*.52-.115*grain(floor(q));
       }
+      // 遠くで目地が1画素より細くなっても、隣の画素へ濃さを分配して線を残す。
+      float graniteJoint(vec2 q){
+        vec2 pixel=max(fwidth(q),vec2(.0001));
+        vec2 d=abs(fract(q+.5)-.5);
+        vec2 radius=max(vec2(.0035),pixel*.59);
+        vec2 line=clamp((radius-d)/pixel+.5,0.,1.);
+        line*=1.-smoothstep(vec2(.051),vec2(.24),pixel);
+        return max(line.x,line.y);
+      }
       float sunMask(vec3 point){
         vec3 coord=(sunMatrix*vec4(point+.056*n,1.)).xyz*.5+.5;
         float shadow=0.;
@@ -164,6 +173,9 @@ export function architecture() {
         vec4 wear=texture2D(surfaceMap,plane*.104);
         bool hall=p.y>5.92 && abs(p.z)<26. && p.x<(p.z<${bay.south}?${bay.east}+.1:26.1) && p.x>-39.;
         bool stone=coating.z==1. && n.y>.99&&(abs(p.y-6.)<.004||abs(p.y)<.004);
+        float plaza=stone && hall && p.x<7.16?smoothstep(-15.,-7.,p.x)*smoothstep(-14.,-9.,p.z):0.;
+        float tileSize=plaza>0. ? .60 : .48;
+        vec3 floorGlow=vec3(0.);
         float metal=coating.x;
         vec4 dust=texture2D(surfaceMap,plane*.317);
         vec3 marks=texture2D(depositMap,plane/7.23+.131*wear.rg*.06).rgb;
@@ -177,7 +189,7 @@ export function architecture() {
         vec2 slopes=(micro.rg-.5)*mix(.06,.19,float(stone))+(wear.rg-.5)*.028;
         vec3 N=normalize(n+(abs(n.y)>.7?vec3(slopes.x,0.,slopes.y):(abs(n.x)>.7?vec3(0.,slopes.y,slopes.x):vec3(slopes,0.))));
         float roughness=clamp(coating.y+(wear.a-.5)*.48+(micro.a-.5)*.23,.19,.94);
-        if(stone)roughness=clamp(roughness-.205*track-.1*rain+.135*(dust.g-.5),.18,.91);
+        if(stone)roughness=clamp(roughness-.061*plaza-.205*track-.1*rain+.135*(dust.g-.5),.18,.91);
         vec3 f0=mix(vec3(.04),tint,metal);
         vec3 warm=vec3(1.,.692,.39);
         vec3 cool=vec3(.47,.64,.87);
@@ -205,9 +217,9 @@ export function architecture() {
           }
           if(n.y>.99 && abs(y)<.004){
             float shade=texture2D(hallShade,p.xz/64.+.5).r;
-            vec2 q=p.xz/.48;
+            vec2 q=p.xz/tileSize;
             float scratch=grain(floor(p.xz*128.))-.5;
-            float tile=paving(p.xz,.48,micro,dust);
+            float tile=mix(paving(p.xz,tileSize,micro,dust),1.,plaza);
             // 反射方向と天井の交点。石の表面の小さな凹凸で映り込みがにじむ。
             vec2 hit=p.xz-view.xz*4.2/max(.07,view.y);
             hit+=.043*(grain(floor(q))-.5)+slopes*1.45;
@@ -228,6 +240,8 @@ export function architecture() {
             vec3 reflection=textureLod(mirror,uv+slopes*.042,blur).rgb;
             float reflectance=(.038+.26*edge)*(.46+1.5*track+.79*rain);
             color+=min(reflection,vec3(1.45))*reflectance*(1.5-wear.a);
+            // 映り込んだ天井灯はにじみだけを残し、光源の強さには上限を設ける。
+            floorGlow=clamp(reflection-.27,0.,1.85)*(.098+.125*edge)*shade;
             color*=shade*shade;
           }else if(abs(n.y)<.1){
             color*=.3+.7*smoothstep(0.,1.,y);
@@ -363,7 +377,7 @@ export function architecture() {
           float residue=clamp(mark*2.5*(.64+track),0.,.77);
           color*=1.-trackDark-.1*smoothstep(.51,.72,wear.b)+.41*(dust.b-.5);
           // 広場は切り出した石ごとの微細な斑点。ホームは線路方向に伸びる摩耗と研磨跡。
-          vec2 slab=floor(p.xz/(hall?.48:.32));
+          vec2 slab=floor(p.xz/(hall?tileSize:.32));
           float batch=grain(slab+vec2(17.,-36.))-.5;
           if(hall){
             vec2 grainUV=p.xz*vec2(.361,.42)+vec2(batch,grain(slab));
@@ -381,21 +395,19 @@ export function architecture() {
             color*=1.+fade*(.122*batch+.64*shine-.16*rainEdge);
             color+=vec3(.94,.79,.56)*max(0.,shine-.012)*(.047+.072*track);
           }
-          // 吹き抜けと南口は白い天井の拡散光が回る。目地を細く、鏡像は弱く残す。
-          if(hall && p.x<7.16){
-            float plaza=smoothstep(-15.,-7.,p.x)*smoothstep(-14.,-9.,p.z);
-            vec2 q=p.xz/.48;
-            vec2 aa=max(vec2(.001),fwidth(q));
-            vec2 joint=(1.-smoothstep(vec2(.001),aa+.003,min(fract(q),1.-fract(q))))*min(vec2(1.),.006/aa);
-            float grit=grain(floor(p.xz*495.))-.5;
+          if(plaza>0.){
+            float line=graniteJoint(p.xz/tileSize);
+            // 色むらは縮小した石の模様から拾い、細粒は遠方で弱める。
+            float grit=texture2D(surfaceMap,p.xz*.56).b-.5;
+            float fleck=(grain(floor(p.xz*357.))-.5)*(1.-smoothstep(3.6,8.,dist));
             float worn=track*(.08+.23*wear.b)+.09*rain;
-            float mineral=.84+.118*batch+.21*(dust.a-.5)+.155*(micro.b-.5)+grit*.368;
+            float mineral=.725+.158*batch+.18*(dust.a-.5)+.16*(micro.b-.5)+grit*.47+fleck*.385;
             float shade=texture2D(hallShade,p.xz/64.+.5).r;
             float roof=soft(p.z+3.4,7.1);
-            vec3 diffuse=vec3(.95,.938,.93)*(1.+.22*roof)*(1.-.285*smoothstep(-1.,4.5,p.x));
-            diffuse+=vec3(.081,.022,.008)*soft(p.x-6.5,4.);
-            vec3 granite=diffuse*(mineral-worn-.43*max(joint.x,joint.y))*(.13+.87*shade);
-            color=mix(color,granite+.27*color,plaza);
+            vec3 diffuse=vec3(.95,.946,.935)*(1.+.14*roof)*(1.-.218*smoothstep(-1.,4.5,p.x));
+            diffuse+=vec3(.065,.022,.008)*soft(p.x-6.5,4.);
+            vec3 granite=diffuse*max(.08,mineral-worn)*(.13+.87*shade);
+            color=mix(color,(granite+.25*color+floorGlow)*(1.-.464*line),plaza);
           }
           color*=1.-residue;
           color=mix(color,vec3(.029,.022,.019)*(.64+micro.a),gum*(hall?.46:.81));
