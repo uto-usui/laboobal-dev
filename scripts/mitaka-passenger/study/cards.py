@@ -256,6 +256,14 @@ def bake(arm):
             if near.any():
                 short.append((paths[near], radii[near]))
             center, across, normal, up, width, u, depth = frame(paths)
+            # 束の末端ほど板を細くし、毛の半径も一緒に落として先端の黒い塊を防ぐ。
+            taper = person["hair"].get("taper", 0)
+            if taper and name != "Nape":
+                t = np.linspace(0, 1, len(width))
+                scale = 1 - taper * (0.18 + 0.82 * t * t)
+                width *= scale
+                u *= scale
+                radii = radii * scale * (1 - 0.52 * taper * t)
             rgba, field = raster(center, width, u, depth, radii, layer, name)
             if rgba[:, :, 3].max() > 0.185:
                 tiles.append((layer, center, across, normal, up, width, rgba, field))
