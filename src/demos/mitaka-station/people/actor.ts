@@ -32,6 +32,7 @@ const distant = new Set([
   'Ankles',
   'Outsoles',
   'Uppers',
+  'BootShaft',
   'Instep',
   'BagCloth',
   'BagLeather',

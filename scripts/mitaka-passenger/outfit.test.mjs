@@ -156,6 +156,7 @@ test('配布用の全 GLB を共有バッファと合わせて展開できる', 
     '../../people/passenger.glb',
     '../../people/hero.glb',
     '../../people/sheet18.glb',
+    '../../people/sheet35.glb',
     ...entries.map((p) => p.file).filter((file) => file?.endsWith('.glb')),
   ]
   for (const file of models) {

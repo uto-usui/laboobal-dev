@@ -388,6 +388,23 @@ test('mitaka-station で広場の誘導線を横切る乗客同士が重なら�
   }
 })
 
+test('mitaka-station の35番は既存の入場列を変えずに先頭から5m先を歩く', () => {
+  const group = passengers()
+  const first = group[0],
+    extra = group.at(-1)!
+  expect(first.sheet).toBe(18)
+  expect(extra.sheet).toBe(35)
+  expect(group.filter((person) => person.sheet === 35)).toHaveLength(1)
+  expect(extra.route).toEqual(first.route)
+  expect(extra.speed).toBe(first.speed)
+  const length = Math.hypot(
+    first.route[1][0] - first.route[0][0],
+    first.route[1][1] - first.route[0][1],
+  )
+  expect(extra.distance + length - first.distance).toBeCloseTo(5)
+  expect(group[1].distance - extra.distance).toBeCloseTo(8)
+})
+
 test('mitaka-station の冒頭30秒は主改札前を横切る人と入退場する人が重ならない', () => {
   const people = passengers()
   const player = { x: -23, y: height, z: -5 }

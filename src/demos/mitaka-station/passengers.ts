@@ -30,6 +30,7 @@ export interface Passenger {
   spaceX?: number
   spaceZ?: number
   spaceTurn?: number
+  sheet?: 18 | 35
   phone: boolean
   companion?: 'speak' | 'listen'
   stop?: { track: number; exchange: ReturnType<typeof ride> }
@@ -183,6 +184,11 @@ export function passengers() {
     p.beltRoute = { r, clock: 0, ride, walking: false }
     carry(p, ride, 0)
   }
+  // 既存の番号、歩行位相、服の抽選順を保つため追加分は最後に置く。
+  // 18 番が入る北側の列で、隣の列と並ばないように、先頭から 5 m 先を同じ速さで歩かせる。
+  people[0].sheet = 18
+  add(people[0].route, 9 + 5, people[0].speed)
+  people[people.length - 1].sheet = 35
   return people
 }
 

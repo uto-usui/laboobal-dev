@@ -2,7 +2,8 @@ import manifest from '../assets/passengers/index.json'
 import { passengers } from '../passengers'
 import { planOutfits, type Part } from './outfit'
 import { loadPassenger, loadPassengerRig } from './passenger'
-import sheetUrl from './sheet18.glb?url'
+import blue from './sheet18.glb?url'
+import knit from './sheet35.glb?url'
 import { loadWardrobe } from './wardrobe-loader'
 
 // ビルド後も部品名からハッシュ付きの URL を引く。ここでは URL だけを集める。
@@ -12,36 +13,46 @@ const urls = import.meta.glob<string>('../assets/passengers/*/*.{glb,bin}', {
   import: 'default',
 })
 
-// 主改札から入る先頭の一人。配役を決めてから差し替え、後続の組み合わせをずらさない。
-const sheetIndex = 0
+// 番号を保ったまま通常の配役を先に決め、選ばれた経路だけ専用モデルにする。
+const order = passengers().map((p) => p.sheet)
+const cast = { 18: { url: blue, scale: 1 }, 35: { url: knit, scale: 0.955 } }
 
-export async function loadStationPassengers(count = passengers().length) {
+export async function loadStationPassengers(count = order.length) {
   const wardrobe = loadWardrobe(manifest as Part[], (path) => {
     const url = urls[`../assets/passengers/${path}`]
     if (!url) throw new Error(`Missing part: ${path}`)
     return new URL(url, document.baseURI)
   })
   // 専用のモデルが取得できない場合だけ、同じ経路を通常の乗客に任せる。
-  const [base, player, portrait] = await Promise.allSettled([
+  const assigned = [
+    ...new Set(order.slice(0, count).filter((id) => id !== undefined)),
+  ]
+  const [base, player, ...models] = await Promise.allSettled([
     wardrobe,
     loadPassenger(),
-    count > sheetIndex ? loadPassengerRig(sheetUrl) : undefined,
-  ])
-  const sheet = portrait.status === 'fulfilled' ? portrait.value : undefined
+    ...assigned.map((id) => loadPassengerRig(cast[id].url)),
+  ] as const)
+  const rigs = new Map<number, Awaited<ReturnType<typeof loadPassengerRig>>>()
+  models.forEach((result, i) => {
+    if (result.status === 'fulfilled') rigs.set(assigned[i], result.value)
+  })
+  const release = () => {
+    for (const rig of rigs.values()) rig.dispose()
+  }
   if (base.status === 'rejected') {
-    sheet?.dispose()
+    release()
     if (player.status === 'fulfilled') player.value.dispose()
     throw base.reason
   }
   const library = base.value
   if (player.status === 'rejected') {
-    sheet?.dispose()
+    release()
     await library.dispose()
     throw player.reason
   }
   const hero = player.value
   const dispose = () => {
-    sheet?.dispose()
+    release()
     hero.dispose()
     return library.dispose()
   }
@@ -51,13 +62,15 @@ export async function loadStationPassengers(count = passengers().length) {
     )
       .flat()
       .slice(0, count)
-    await library.prepare(
-      sheet ? outfits.filter((_, i) => i !== sheetIndex) : outfits,
-    )
+    await library.prepare(outfits.filter((_, i) => !rigs.has(order[i] ?? -1)))
     return {
       outfits,
       create(seed = 0, id?: number, fitting?: (() => void)[]) {
-        if (id === sheetIndex && sheet) return sheet.create(seed, { scale: 1 })
+        const role = id === undefined ? undefined : order[id]
+        if (role) {
+          const rig = rigs.get(role)
+          if (rig) return rig.create(seed, { scale: cast[role].scale })
+        }
         return id === undefined
           ? hero.create(seed)
           : library.create(outfits[id], seed, fitting)

@@ -9,8 +9,8 @@ import {
   skin,
 } from '../../src/demos/mitaka-station/people/hero-skin.ts'
 
-test('個別モデルの GLB で肌と虹彩だけが sRGB、法線と毛流れはリニア', () => {
-  for (const number of [11, 18]) {
+test('個別モデルの GLB で色の画像は sRGB、法線と毛流れはリニア', () => {
+  for (const number of [11, 18, 35]) {
     const profile = JSON.parse(
       readFileSync(
         new URL(`./study/profiles/${number}.json`, import.meta.url),
@@ -38,6 +38,12 @@ test('個別モデルの GLB で肌と虹彩だけが sRGB、法線と毛流れ�
         end + 8 + (doc.bufferViews[image.bufferView].byteOffset ?? 0)
       // KTX2 のデータ形式記述子の transferFunction。色以外で sRGB 復号すると法線が傾く。
       return bytes[offset + bytes.readUInt32LE(offset + 48) + 14]
+    }
+    if (profile.clothes === 'winter') {
+      assert.equal(transfer('TweedCloth'), 2)
+      assert.equal(transfer('TweedWeave'), 1)
+      for (const name of ['PleatedSkirt', 'BootShaft', 'Stockings'])
+        assert.ok(doc.meshes.some((m) => m.name === name))
     }
     for (const name of ['Complexion', 'Iris']) assert.equal(transfer(name), 2)
     for (const name of ['Cavity', 'SkinRoughness', 'FlameNormal', 'BundleFlow'])
