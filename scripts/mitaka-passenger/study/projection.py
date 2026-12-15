@@ -2,16 +2,16 @@
 
 import bpy
 import numpy as np
-from mathutils.bvhtree import BVHTree
-
 from complexion import bilinear, texture
+from mathutils.bvhtree import BVHTree
 from study.settings import person
 from study.transfer import nearest, ply, ramp, read
 
 
-def camera(folder, key, faces):
-    v, f = ply(folder / f"posed_{key}.ply")
-    assert np.array_equal(f, faces)
+def camera(folder, key, faces, v=None):
+    if v is None:
+        v, f = ply(folder / f"posed_{key}.ply")
+        assert np.array_equal(f, faces)
     data = read(folder / f"camera_{key}.json")
     pose, cam = data["flame"], data["camera"]
     # posed は表情込みだが剛体回転は別。6D の2行を正規直交化してからビュー変換する。

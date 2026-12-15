@@ -52,13 +52,9 @@ export async function verify(number) {
   a.root.updateMatrixWorld(true)
   const bind = head.matrixWorld.clone().invert()
   const data = new Uint8Array(size * size * 4)
-  function pixels(angle) {
+  function pixels(angle, side) {
     const m = new T.Matrix4().multiplyMatrices(head.matrixWorld, bind)
-    const center = new T.Vector3(
-      Math.sign(angle) * 0.076,
-      1.567,
-      0.036,
-    ).applyMatrix4(m)
+    const center = new T.Vector3(side * 0.076, 1.567, 0.036).applyMatrix4(m)
     const direction = new T.Vector3(
       Math.sin(angle),
       0,
@@ -75,13 +71,17 @@ export async function verify(number) {
   }
   // 髪を隠して検査する範囲が映ることを先に確認し、空の描画を合格にしない。
   hair.visible = false
-  const views = [-90, -45, 45, 90].map((angle) => ({
-    angle,
-    bare: pixels(T.MathUtils.degToRad(angle)),
-    exposed: 0,
-    max: 0,
-    frames: 0,
-  }))
+  // 横から隠れていても正面から耳垂が見える場合がある。左右別に正面も調べる。
+  const views = [-1, 1].flatMap((side) =>
+    [0, 15, 45, 90].map((angle) => ({
+      side,
+      angle,
+      bare: pixels(T.MathUtils.degToRad(angle * side), side),
+      exposed: 0,
+      max: 0,
+      frames: 0,
+    })),
+  )
   hair.visible = true
   let x = 0,
     z = 0
@@ -92,7 +92,7 @@ export async function verify(number) {
     z += (Math.cos(h) * v) / 60
     a.update(x, 6, z, h, 1 / 60, undefined, v / 60, v)
     for (const row of views) {
-      const n = pixels(T.MathUtils.degToRad(row.angle))
+      const n = pixels(T.MathUtils.degToRad(row.angle * row.side), row.side)
       row.frames++
       if (n) row.exposed++
       row.max = Math.max(row.max, n)
