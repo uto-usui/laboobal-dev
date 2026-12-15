@@ -188,6 +188,7 @@ node --test scripts/mitaka-passenger/outfit.test.mjs
 out=.work/passenger/passengers
 blender -b --factory-startup --python-exit-code 1 --python scripts/mitaka-passenger/export-crowd.py -- .work/passenger --out "$out"
 node scripts/mitaka-passenger/compress.mjs .work/passenger
+node scripts/mitaka-passenger/distribute.mjs
 pnpm exec biome format --write src/demos/mitaka-station/{assets/passengers,people/passenger.json}
 node --test scripts/mitaka-passenger/outfit.test.mjs
 ```
@@ -197,7 +198,8 @@ node --test scripts/mitaka-passenger/outfit.test.mjs
 ## 配布用の圧縮
 
 - 未圧縮の基準体と全品の書き出しを作業用ディレクトリにそろえてから、[compress.mjs](compress.mjs) を実行します。入力画像と設定が同じときは作業用の basis フォルダに保存した結果を使います。basisu を替えたら別の作業用ディレクトリを使います。
-- 色と法線は元の解像度で KTX2 の UASTC に、粗さは ETC1S にします。髪は毛先の透過判定が変わるため、PNG と UV をそのまま使います。
+- 色と法線は元の解像度で KTX2 の UASTC に、粗さは ETC1S にします。髪の色と透明度も UASTC にし、毛束の番号だけは整数を保つため PNG にします。髪の UV は丸めません。
 - EXT_meshopt_compression で頂点と三角形を圧縮します。法線と接線の向きは八面体の投影で 14 ビットに丸め、0〜1 に収まる服や肌の UV は 16 ビットにします。体型変形と遠景の間引きが参照する頂点座標は丸めません。体型の格子は gzip で可逆圧縮します。
-- 複数の GLB で一致する画像、頂点属性や三角形の列を `public/mitaka-station/passengers/` の共通 bin にまとめます。基準体と部品の GLB、格子の bin、JSON、共通 bin は一緒に更新してください。共通 bin の名前は内容で変わります。旧版を片付けるときは GLB に残る参照を確認してください。
+- [distribute.mjs](distribute.mjs) は個別の人物を含む全 GLB を対象に、内容が一致する画像、頂点属性や三角形の列を `public/mitaka-station/passengers/` の共通 bin にまとめます。基準体と部品の GLB、格子の bin、JSON、共通 bin は一緒に更新してください。共通 bin の名前は内容で変わります。旧版を片付けるときは GLB に残る参照を確認してください。
+- 肌は [距離に応じて細かい段を読み足す](../../src/demos/mitaka-station/people/skin-detail.ts)ため、GLB と同時に近景用の bin も更新します。単体の GLB だけを別の場所にコピーすると、共通の部品と近景用の肌を読めません。[近くと遠くの確認手順](study/README.md#駅用の画像を分ける)も参照してください。
 - [decoder.ts](../../src/demos/mitaka-station/people/decoder.ts) で three 同梱の MeshoptDecoder と KTX2Loader を使います。Basis の JS と WASM は Vite が同じサイトの `_astro/` に出力します。別のサーバーや CDN の設定は不要です。[デコーダーの許諾](../../public/mitaka-station/passengers/LICENSES.txt)も配布します。

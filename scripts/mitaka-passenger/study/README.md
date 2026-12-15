@@ -59,7 +59,7 @@ python3 "$study/person.py" "$number" install
 node node_modules/.pnpm/vite@*/node_modules/vite/bin/vite.js --port 5317 --strictPort
 ```
 
-`install` は設定と GLB の印、サイズと骨を確認し、`src/demos/mitaka-station/people/` の該当モデルを更新します。確認用の [単体ページ](http://localhost:5317/scripts/mitaka-passenger/?sheet=18&location) で `view(0)`、`view(45)`、`view(90)`、`view(180)` の順に見ます。`atStation("gate", 0, 0.72, 1.46)` と `atStation("platform", 0, 0.72, 1.46)` で改札と西日の色、角膜の反射を比べます。
+`install` は設定と GLB の印、サイズと骨を確認し、`src/demos/mitaka-station/people/` の該当モデルを更新した後、全員分の共通データと近景用の画像をまとめ直します。確認用の [単体ページ](http://localhost:5317/scripts/mitaka-passenger/?sheet=18&location) で `view(0)`、`view(45)`、`view(90)`、`view(180)` の順に見ます。`atStation("gate", 0, 0.72, 1.46)` と `atStation("platform", 0, 0.72, 1.46)` で改札と西日の色、角膜の反射を比べます。
 
 既存の 11 番、18 番、35 番は駅にも反映されます。新しい人物の駅での配役は [station-passengers.ts](../../../src/demos/mitaka-station/people/station-passengers.ts) で行います。既存の人を置き換える場合は先に通常の配役を決め、ほかの人がずれないようにします。個別の描画を使うかどうかは GLB の `asset.extras.portrait.version` で決めます。印のない乗客は従来の描画です。
 
@@ -68,6 +68,14 @@ python3 -m unittest discover -s scripts/mitaka-passenger/study
 node --test scripts/mitaka-passenger/outfit.test.mjs scripts/mitaka-passenger/portrait.test.mjs
 pnpm verify
 ```
+
+### 駅用の画像を分ける
+
+`install` が [配布用の処理](../distribute.mjs) を呼びます。新しい人物も `Complexion`、`FlameNormal` を 3072 角で作り、主役以外には固有のファイル名を付けます。以前の顔の `Pores` と `SkinGloss` も対象です。
+
+1. 骨、服、髪の輪郭は初めから同じ形を使います。顔の色と法線は主人公が 1536 角、乗客が 384 角から始まります。カメラから身長倍率で補正した距離が 2.7 m 未満で 1536 角、1.15 m 未満で 3072 角まで読みます。ソフトウェア描画では初期の解像度を使います。
+2. 近づいたら、KTX2 の索引と足りない段だけを取ります。縮小段は元のまま使い、展開が終わるまで手元の画像を描きます。髪の透明度や骨の姿勢は切り替えません。回線を絞って近づき、輪郭や立ち位置が飛ばないことを見ます。離れて再度近づいたときに同じ画像を取り直さないことも確認します。
+3. 共通の bin と近景用の bin は `public/mitaka-station/passengers/` に出ます。ファイル名のハッシュは中身から決まります。法線は同じ大きさでも顔ごとに異なります。部品のテストで全段を復元し、使い終えた古い bin を片付ける前に、参照が残っていないことを全員の GLB で確かめます。
 
 ### R6 から R14 で分かったこと
 
@@ -85,6 +93,13 @@ pnpm verify
 - CPU では `nvidia-smi` 自体がないことがあります。手順 1 で「GPU がありません」と表示されたら GPU に切り替え、最初から実行します。
 
 ### 35 番の服とウェーブ
+
+[顔と髪](../../../src/demos/mitaka-station/progress/m82/head35.webp)、[全身](../../../src/demos/mitaka-station/progress/m82/full35.webp)、[主改札の近景](../../../src/demos/mitaka-station/progress/m82/near35.webp)は上が調整前、下が調整後です。
+
+- `waves` では `crown` で分け目からの高さ、`wave` で肩までのうねり、`curl` で裾の外はねを m 単位で調整します。前髪の一部は頬をかすめて耳へ流します。背面では束ごとに山をずらし、中央の髪を左右に割らないようにします。仕上げの束はカード化した後の正面と横で見ます。
+- 長い髪を短髪と同じ幅の画像に詰めると、斜めから見た細い束や縮小した毛先で点状に地肌が抜けました。板の内側だけに下毛を足して根元から先へ薄くし、`longHair` の印があるときだけ異方性フィルターを使います。接写のほか、2〜3 m 離れた背中を明るい服に重ねて確かめます。
+- 白い服では、まず反射色の一番明るい成分を 1 以内に置きます。白色灯で灰色に沈む場合は `Ivory` の間接光の強さを調整します。リブの山と谷が残るかを襟と袖の両方で見ます。ツイードは糸の位置と太さに揺れを付け、格子より細かな毛羽を色と法線に加えます。
+- 小さな笑みは `fit.smile_lift` で口角と頬を持ち上げ、唇の赤みも同じ高さへ移します。肌の光を除いた後で頬と唇を調整します。目は正面と斜めを比べ、開きと `fit.fold` の二重の線を別々に確認します。
 
 - 3 方向とも小さな笑みです。無表情の横顔から色を取れないため、口角から頬にかかるしわの投影を全方向で弱めて地色を残しました。
 - 体の表面は MPFB の女性寄りの体型を 95% 混ぜ、頭の当てはめに向けて首から上で変形を戻します。骨は従来の乗客と共通です。[冬服](winter.py)は白いリブ編みのタートルネック、ツイードの台形スカートと黒いロングブーツです。裾は左右で別の太ももに追従し、中央で重みを混ぜます。
@@ -182,7 +197,7 @@ blender -b --factory-startup "$out/strands.blend" --python-exit-code 1 -P "$stud
 
 ## 駅で使う主人公に書き出す（R12）
 
-R11 の頭部を撮るときに `--save` で保存した、照明とカメラ付きの正面のシーンを使います。元のシーンは残し、`cards.blend` と圧縮前の GLB を別のフォルダに書き出します。[圧縮](../compress.mjs)には `basisu` が必要です。実行ファイルの場所は `BASISU` で指定できます。駅で差し替えるファイルは主人公の `hero.glb` だけです。
+R11 の頭部を撮るときに `--save` で保存した、照明とカメラ付きの正面のシーンを使います。元のシーンは残し、`cards.blend` と圧縮前の GLB を別のフォルダに書き出します。[圧縮](../compress.mjs)には `basisu` が必要です。実行ファイルの場所は `BASISU` で指定できます。駅で使うときは現在の `person.py` の手順に従います。
 
 ```sh
 out=.work/r12
@@ -195,7 +210,7 @@ node --test scripts/mitaka-passenger/outfit.test.mjs
 
 [毛束の変換](cards.py)では Clump と Noise を適用したあとの根元・中間・先端が近い束をまとめます。長さ方向に 12 区間、幅方向に 2 区間の板を曲げ、毛先が離れる場所ほど細かく束を分けます。耳のまわりや襟足の短い毛は頭皮にも投影します。どの画素も透過判定を通らない板を省いた結果、下毛 542 枚、中間 1,136 枚、輪郭 343 枚の計 2,021 枚になりました。近くで 97,008 三角形です。従来の 143,174 三角形から約 32% 減りました。遠くでは頂点の `_BUNDLE` を使って板ごとに間引きます。
 
-- `Strands-Cards` は 1 束 32 × 80 画素の色と透明度です。評価後の毛の太さから画素に占める面積を積算し、端は徐々に薄くします。縮小時の色移りを防ぐため周囲に 4 画素の余白を設けました。透過判定に使うため PNG を保ち、既存の MSAA と alpha-to-coverage で描きます。
+- `Strands-Cards` は 1 束 32 × 80 画素の色と透明度です。評価後の毛の太さから画素に占める面積を積算し、端は徐々に薄くします。縮小時の色移りを防ぐため周囲に 4 画素の余白を設けました。透明度を色と一緒に KTX2 へ変換し、MSAA と alpha-to-coverage で描きます。
 - `Strands-ID` は 1 束 1 画素です。8 ビット整数で R + 256 × G が束番号、B が下毛から順に 0、1、2 です。未使用の画素は白です。
 - `BundleFlow` の RG は板の上での毛の向き、B は板からの深さ、A は根元から毛先までの位置です。RG は各値を 2 倍して 1 を引き、B は 0.5 を引いて 24 mm を掛けて戻します。
 
