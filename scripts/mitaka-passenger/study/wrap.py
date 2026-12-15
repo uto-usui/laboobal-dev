@@ -4,8 +4,8 @@ from math import cos, exp, pi, sin, tau
 
 import numpy as np
 from anatomy import neck_section
-from mesh import Surface, blend, ease, material
-from parts.lower import SIDES, leg_weight, sections, weave
+from mesh import Surface, blend, ease, material, relief
+from parts.lower import SIDES, leg_weight, sections
 from tailor import arm_weight, trunk
 
 
@@ -14,18 +14,28 @@ def bell(v):
 
 
 SKIN = np.array([0.972, 0.632, 0.522])
-CREPE = np.array([1.098, 0.816, 0.697])
+OAT = np.array([0.968, 0.755, 0.605])
+
+
+def knit():
+    # 二本の糸の撚りと編み目。凹凸は実寸で作り、色と粗さは同じ法線画像を参照する。
+    v, u = np.mgrid[:512, :512] * (tau / 512)
+    rng = np.random.default_rng(3309)
+    twist = np.sin(61 * u + 1.72 * np.cos(v * 44))
+    yarn = np.cos(44 * v + 1.67 * np.sin(61 * u))
+    grain = rng.normal(0, 0.000035, v.shape)
+    return relief("OatKnit", grain + 0.000063 * twist + 0.000045 * yarn, 0.162, 0.137)
 
 
 def cloth(arm):
-    fabric = material("Crepe", (1, 1, 1), 0.81, weave("CrepeWeave", True), vertex=True)
+    fabric = material("OatKnit", (1, 1, 1), 0.78, knit(), vertex=True)
     top = Surface()
     body = sections(
         [
             (0.95, 0.173, 0.133, 0.014),
-            (1.006, 0.149, 0.119, 0.022),
-            (1.080, 0.127, 0.099, 0.024),
-            (1.153, 0.136, 0.108, 0.024),
+            (1.006, 0.136, 0.109, 0.022),
+            (1.080, 0.116, 0.094, 0.024),
+            (1.153, 0.129, 0.103, 0.024),
             (1.223, 0.153, 0.125, 0.029),
             (1.27, 0.156, 0.124, 0.028),
             (1.323, 0.156, 0.106, 0.022),
@@ -58,30 +68,31 @@ def cloth(arm):
         a = tau * (u - 0.5)
         s, c = sin(a), cos(a)
         # 斜めの合わせは腰の一点に集め、そこから反対の肩へ伸ばす。
-        opening = 0.150 * max(0, 1 - abs(s) / 0.68) ** 1.25 if c > 0 else 0
+        opening = 0.153 * max(0, 1 - abs(s) / 0.64) ** 1.12 if c > 0 else 0
         # 肩の先は腕の球面に沿って落とし、合わせ目の先端を立たせない。
-        opening += 0.012 * bell((abs(s) - 0.71) / 0.19)
+        opening += 0.018 * bell((abs(s) - 0.75) / 0.205)
         h = 0.967 + v * (
             1.419 - 0.967 - opening - 0.022 * abs(s) ** 2 - 0.017 * abs(s) ** 4
         )
         rx, rz, cz = body(h)
         x = rx * s
-        d = h - 1.032 - 1.02 * (0.124 - x)
-        folds = bell((h - 1.073) / 0.14)
-        bunch = sin((h - 1.038) * 125 / (1.17 - s * 0.44) + 3 * s)
-        seam = 0.008 * bell(d / 0.014) - 0.004 * bell((d - 0.010) / 0.005)
-        fold = (
-            0.0055 * bunch * folds
-            + 0.0016 * sin(23 * a + 39 * h) * folds
-            + 0.002 * bell((1 - v) / 0.01)
+        # 合わせの端を左肩から胸の V、脇の結び目へ下ろす。厚みのすぐ下に陰を置く。
+        dx = 0.116 - x
+        d = h - 1.038 - 1.94 * dx
+        front = max(c, 0)
+        seam = 0.011 * bell(d / 0.016) - 0.003 * bell((d - 0.022) / 0.012)
+        fan = (h - 1.039) / (0.076 + max(0.012, dx))
+        folds = bell((h - 1.062) / 0.137)
+        gathers = sin(25 * fan + 2.8 * sin(a * 2.1) + 0.27 * sin(h * 109))
+        overlap = sin(111 * d + 1.43 * sin(h * 37)) * bell((d + 0.047) / 0.122)
+        fold = 0.0018 * sin(22 * a + 42 * h) * folds + 0.0028 * bell((1 - v) / 0.014)
+        fold += front * (seam + 0.0043 * overlap + 0.0065 * gathers * folds)
+        shade = 1 - front * (
+            0.41 * bell((d - 0.022) / 0.012)
+            + 0.135 * (1 - overlap) * abs(overlap)
+            + 0.142 * folds * (1 - gathers)
         )
-        fold += max(c, 0) * (seam + 0.0045 * bell(d / 0.105) * sin(d * 127))
-        shade = (
-            1
-            - 0.33 * bell((d - 0.012) / 0.006) * max(c, 0)
-            - 0.17 * folds * (1 - bunch) / 2
-            - 0.17 * abs(s) ** 6
-        )
+        shade -= 0.14 * abs(s) ** 6
         z = (
             cz
             + (rz + fold) * c
@@ -90,10 +101,10 @@ def cloth(arm):
             * bell((abs(s) - 0.36) / 0.35)
             * max(c, 0)
         )
-        bodice.add(((rx + fold) * s, h, z), trunk(h), (u * 5, v * 3), CREPE * shade)
+        bodice.add(((rx + fold) * s, h, z), trunk(h), (u * 5, v * 3), OAT * shade)
 
-    columns = 140
-    bodice.grid(columns, 98, panel)
+    columns = 192
+    bodice.grid(columns, 129, panel)
     edge_start = len(bodice.v) - (columns + 1)
 
     # 開いた衿の端から肩へ折り返す見返し。正面の V の深さは保つ。
@@ -109,7 +120,7 @@ def cloth(arm):
         target = edge + shoulder * (end - edge)
         pos = (1 - v) * np.array([x, h, z]) + v * target
         pos[1] += 0.003 * sin(pi * v)
-        bodice.add(pos, trunk(pos[1]), (5 * u, 3 + v * 0.21), CREPE * (1 - 0.145 * v))
+        bodice.add(pos, trunk(pos[1]), (5 * u, 3 + v * 0.21), OAT * (1 - 0.145 * v))
 
     bodice.grid(columns, 11, facing)
 
@@ -117,13 +128,13 @@ def cloth(arm):
     def knot(u, v):
         a, b = u * tau, v * tau
         r = 0.016 + 0.009 * cos(b) + 0.002 * sin(3 * a + b)
-        x = 0.124 + r * cos(a) * 0.73
+        x = 0.113 + r * cos(a) * 0.73
         h = 1.038 + 1.25 * r * sin(a)
         bodice.add(
-            (x, h, 0.083 + 0.012 * sin(b) - 0.73 * (x - 0.124)),
+            (x, h, 0.075 + 0.012 * sin(b) - 0.73 * (x - 0.113)),
             trunk(h),
             (u, v),
-            CREPE * (0.87 + 0.1 * cos(3 * a)),
+            OAT * (0.87 + 0.1 * cos(3 * a)),
         )
 
     bodice.grid(44, 22, knot)
@@ -144,10 +155,14 @@ def cloth(arm):
 
         def arm_skin(u, v, side=side, sign=sign):
             a = u * tau
-            h = 0.813 + 0.508 * v
+            h = 0.813 + 0.492 * v
             cx, z, r = armshape(h)
+            # 脇の下では上腕が身頃の内側まで続かないよう、内側だけを袖ぐりに沿わせる。
+            underarm = ease((h - 1.147) / 0.095)
+            across = sign * r * sin(a)
+            across += underarm * (0.006 - 0.65 * min(0, across))
             top.add(
-                (sign * cx + r * sin(a), h, z + 1.21 * r * cos(a)),
+                (sign * (cx + across), h, z + 1.21 * r * cos(a)),
                 arm_weight(h, side),
                 (u, v),
                 SKIN * (0.94 - 0.25 * v**8),
@@ -158,22 +173,26 @@ def cloth(arm):
         def sleeve(u, v, side=side, sign=sign):
             a = u * tau
             outer = sin(a) * sign
-            h = 1.259 + v * 0.149 - 0.021 * outer * (1 - v)
+            h = 1.287 + v * 0.117 + 0.011 * outer * (1 - v)
             cx, cz, r = armshape(h)
-            cap = ease((h - 1.31) / 0.099)
+            cap = ease((h - 1.324) / 0.080)
             r = (
-                0.053
-                + 0.007 * v
+                0.054
+                + 0.003 * v
                 + 0.0015 * sin(9 * a + 4 * v)
                 + 0.002 * bell((v - 0.024) / 0.015)
             ) * (1 - cap**3)
             w = {k: q * (1 - cap) for k, q in arm_weight(h, side).items()}
             w["spine_03"] = cap
             bodice.add(
-                (sign * (cx - 0.052 * cap) + r * sin(a), h, cz + r * 1.18 * cos(a)),
+                (
+                    sign * (cx + 0.003 - 0.045 * cap) + r * sin(a),
+                    h,
+                    cz + r * 1.18 * cos(a),
+                ),
                 w,
                 (u * 2, v * 2),
-                CREPE * (0.97 - 0.18 * max(0, -outer)),
+                OAT * (0.97 - 0.18 * max(0, -outer)),
             )
 
         bodice.grid(48, 34, sleeve)
@@ -188,8 +207,8 @@ def cloth(arm):
             (0.836, 0.188, 0.145, 0.01),
             (0.902, 0.185, 0.141, 0.009),
             (0.955, 0.172, 0.133, 0.017),
-            (1.012, 0.153, 0.119, 0.025),
-            (1.047, 0.142, 0.109, 0.023),
+            (1.012, 0.138, 0.111, 0.025),
+            (1.047, 0.126, 0.104, 0.023),
         ]
     )
 
@@ -198,12 +217,12 @@ def cloth(arm):
         s, c = sin(a), cos(a)
         h = 0.373 + v * 0.674
         rx, rz, cz = cut(h)
-        shift = h - 1.035 + 0.51 * (0.133 - rx * s)
+        shift = h - 1.035 + 0.46 * (0.113 - rx * s)
         fold = (0.003 * sin(10 * a + 4 * v) + 0.002 * sin(17 * a - 5 * v)) * (1 - v)
         fold += 0.002 * bell((h - 0.379) / 0.003)
         fold += (
-            0.0048
-            * bell(shift / 0.125)
+            0.0074
+            * bell(shift / 0.148)
             * sin(shift * (104 + 17 * s) + 0.7 * sin(8 * a))
             * max(0, c)
         )
@@ -222,13 +241,13 @@ def cloth(arm):
             1
             - 0.22 * bell((h - 0.970) / 0.008)
             - 0.17 * bell((abs(a) - pi / 2) / 0.016)
-            + fold * 11
+            + fold * 19
         )
         skirt.add(
             (x, h + 0.002 * sin(5 * a) * (1 - v), cz + (rz + fold) * c),
             w,
             (u * 5, v * 4),
-            CREPE * shade,
+            OAT * shade,
         )
 
     skirt.grid(100, 76, hem)

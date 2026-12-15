@@ -281,6 +281,9 @@ export async function loadPassengerRig(url = baseUrl) {
         })
       : faceMaterial
   const shoe: Heel | undefined = gltf.parser.json.asset.extras?.heel
+  const wrap = gltf.parser.json.materials.some(
+    (m: { name: string }) => m.name === 'OatKnit',
+  )
   function create(seed = 0, dress?: Dress) {
     const scale = dress?.scale ?? 1
     const build = {
@@ -359,6 +362,10 @@ export async function loadPassengerRig(url = baseUrl) {
     }
     for (const [name, pitch] of Object.entries(dress?.posture ?? {}))
       rotate(name, pitch)
+    const palm = wrap
+      ? ['r', 'l'].map((side) => find(`hand_${side}`))
+      : undefined
+    const wristPoint = new T.Vector3()
     if (dress?.coat) {
       // 裾が手に重ならないよう、コートのときだけ手を左右に約 3 cm 離す。
       rotate('upperarm_l', 0, 0, 0.057)
@@ -586,6 +593,21 @@ export async function loadPassengerRig(url = baseUrl) {
         const bend = limb.solve(pelvis, dy)
         const joint = joints[i]
         for (const set of joint.kneeFolds) set(clamp(bend / 1.2, 0, 1))
+      }
+      if (palm) {
+        // 歩幅を変えず、手首が腰の幅に入るときだけ上腕を外へ開く。
+        // 骨盤の向きを基準にし、前に振った手は胴から離れるほど補正を弱める。
+        for (const [i, wrist] of palm.entries()) {
+          const sign = i === 0 ? -1 : 1
+          pelvis.worldToLocal(wrist.getWorldPosition(wristPoint))
+          const clear =
+            0.239 +
+            0.027 * state.amount -
+            0.045 * T.MathUtils.smoothstep(Math.abs(wristPoint.z), 0.11, 0.24)
+          const gap = clear - sign * wristPoint.x
+          const push = 0.5 * (gap + Math.hypot(gap, 0.009))
+          joints[i].upper.rotateZ(sign * clamp(push / 0.49, 0, 0.25))
+        }
       }
       root.updateMatrixWorld(true)
       activity?.hold()

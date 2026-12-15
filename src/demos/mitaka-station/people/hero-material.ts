@@ -57,13 +57,27 @@ export async function portrait(parser: GLTFParser, textures: Set<T.Texture>) {
         `,
           )
       }
-    } else if (name === 'Crepe') {
+    } else if (name === 'OatKnit') {
       mat.onBeforeCompile = (program) => {
         program.fragmentShader = program.fragmentShader.replace(
           '#include <aomap_fragment>',
           `
           #include <aomap_fragment>
-          reflectedLight.indirectDiffuse += diffuseColor.rgb*vec3(.285,.204,.165);
+          reflectedLight.indirectDiffuse += diffuseColor.rgb*vec3(1.126,.572,.486);
+        `,
+        )
+        program.fragmentShader = program.fragmentShader.replace(
+          '#include <roughnessmap_fragment>',
+          `
+          #include <roughnessmap_fragment>
+          #ifdef USE_NORMALMAP
+            // 編み地の法線の撚りで糸の濃淡と光沢をそろえ、遠くは縮小画像に任せる。
+            vec2 fiber=texture2D(normalMap,vNormalMapUv,-.87).rg-.5;
+            fiber+=texture2D(normalMap,vNormalMapUv*.31,-.6).gr-.5;
+            float melange=clamp(dot(fiber,vec2(3.07,-2.3)),-.48,.46);
+            diffuseColor.rgb*=1.+melange;
+            roughnessFactor=clamp(roughnessFactor-.37*melange,.52,.92);
+          #endif
         `,
         )
       }
