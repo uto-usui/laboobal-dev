@@ -336,6 +336,11 @@ export function concourse(box: Box, sign: Sign) {
     for (const delta of [-0.108, -0.036, 0.036, 0.108])
       box(-12.25, floor + 0.019, z + delta, 22.5, 0.006, 0.022, 0xe1bc56)
   }
+  // 5・6番線の西階段から北壁の窓に沿って折れる。
+  guide(-7.037, -20.608, 3.215, false)
+  guide(-3.587, -22.216, 6.9, true)
+  for (const z of [-19, -22.216])
+    box(-7.037, floor + 0.034, z, 0.494, 0.012, 0.489, 0xefbd44)
   guide(-1, 1.68, 41.36, false)
   guide(-1, 22.36, 10.8, true)
   for (const z of [-15.8, -5, 5, 15.8])
@@ -364,6 +369,17 @@ function ceiling(box: Box) {
 
     for (let j = 2.5; j < d; j += 5) {
       const lane = z - d / 2 + j
+      // 北の窓の前は横梁を切り、窓に直交する照明レールへつなぐ。
+      if (lane === -22.5) {
+        for (const [center, width] of [
+          [-19.5, 17],
+          [13, 26],
+        ]) {
+          box(center, 10.37, lane, width, 0.26, 0.48, 0x354552)
+          box(center, 10.21, lane, width, 0.08, 0.22, 0xf8efd3)
+        }
+        continue
+      }
       if (lane > 11) {
         box(x, 10.347, lane, w, 0.295, 0.26, cream)
         box(x, 10.171, lane, w, 0.07, 0.074, steel)

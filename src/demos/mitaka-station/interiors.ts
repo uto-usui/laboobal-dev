@@ -1,3 +1,4 @@
+import { northLockers } from './north-lockers'
 import { foldingTables, packs, riceFront, skewers } from './south-deli'
 import { westPrint, type Prints } from './west-print'
 import { surface } from './finishes'
@@ -654,6 +655,7 @@ export function stores(
   eastShops.forEach((z, i) => eastWall(face, z, i === 0))
   const prints = westPrint(scene)
   southRow(face, prints, box)
+  northLockers(box, face(0, 0, south), prints)
   prints.finish()
   passageCeilings(face)
   cafeWindows(face)

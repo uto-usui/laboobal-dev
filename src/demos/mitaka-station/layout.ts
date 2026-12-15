@@ -165,6 +165,44 @@ for (const [start, end] of [
 }
 for (const side of [-1, 1])
   block('amenity', bay.east - 0.45, -19 + side * 1.33, 0.7, 0.46, height, 3.04)
+// 北壁に正対する列と、東の昇降路の向かいの小型ロッカーは別の場所。
+export const northBank = { x: -4.48, z: -24.418, w: 4.149, d: 0.682 }
+block(
+  'amenity',
+  northBank.x,
+  northBank.z,
+  northBank.w,
+  northBank.d,
+  height,
+  2.01,
+)
+block(
+  'amenity',
+  northBank.x + northBank.w / 2 + 1.068,
+  -24.538,
+  1.804,
+  0.277,
+  height,
+  2.074,
+)
+block(
+  'amenity',
+  northBank.x - northBank.w / 2 - 0.327,
+  -24.285,
+  0.263,
+  0.29,
+  height,
+  1.48,
+)
+block(
+  'amenity',
+  northBank.x - northBank.w / 2 - 1.511,
+  -24.24,
+  0.852,
+  0.44,
+  height,
+  1.16,
+)
 export const lockers = { x: 20.655, z: -22.03, w: 0.51, d: 1.56 }
 block('amenity', lockers.x, lockers.z, lockers.w, lockers.d, height, 2.08)
 // アトレ口の西隣は窓。壁と同じ位置で歩行を止め、向こうに客席を描く。

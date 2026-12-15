@@ -17,6 +17,7 @@ import {
   escalator,
   rampSpan,
   rampHeight,
+  northBank,
   routeHeight,
   enclosed,
   blocks,
@@ -771,6 +772,20 @@ test('mitaka-station の広場から北と南の売場を通り、東の横通�
       expect(clearance).toBeLessThanOrEqual(radius + 0.061)
     }
   }
+})
+
+test('mitaka-station の北壁ではロッカーの前で止まり、手前から西階段へ曲がれる', () => {
+  const p: Walker = { x: northBank.x, z: -19, y: height }
+  move(p, 0, -6)
+  const front = northBank.z + northBank.d / 2
+  expect(p.z - front).toBeGreaterThanOrEqual(radius - 0.001)
+  expect(p.z - front).toBeLessThan(radius + 0.061)
+  move(p, 0, -22.216 - p.z)
+  move(p, -7.037 - p.x, 0)
+  move(p, 0, -19 - p.z)
+  move(p, -1.7, 0)
+  expect(p.ramp?.top).toBe(westStair)
+  expect(p.ramp?.z).toBe(-19)
 })
 
 test('mitaka-station の南通路と売り場の下を通る階段で床が重ならない', () => {

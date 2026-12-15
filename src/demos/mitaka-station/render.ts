@@ -174,6 +174,9 @@ export function architecture() {
         bool hall=p.y>5.92 && abs(p.z)<26. && p.x<(p.z<${bay.south}?${bay.east}+.1:26.1) && p.x>-39.;
         bool stone=coating.z==1. && n.y>.99&&(abs(p.y-6.)<.004||abs(p.y)<.004);
         float plaza=stone && hall && p.x<7.16?smoothstep(-15.,-7.,p.x)*smoothstep(-14.,-9.,p.z):0.;
+        if(stone&&hall&&p.x<0.&&p.z< -16.){
+          plaza=max(plaza,smoothstep(-12.,-7.,p.x)*smoothstep(16.,19.,-p.z));
+        }
         float tileSize=plaza>0. ? .60 : .48;
         vec3 floorGlow=vec3(0.);
         float metal=coating.x;
@@ -563,6 +566,10 @@ export function architecture() {
           color=wood?tint*vec3(1.66,1.57,1.49)*(.97+.45*(fiber-.5)):vec3(.82,.744,.67);
           if(p.y>13.)color+=vec3(.46,.207,.31)*glow+vec3(.77,.48,.23)*warmLine;
           if(p.y<11.)color+=vec3(.30,.265,.233)*soft(lane(p.z-14.9,5.),1.);
+          if(p.z< -18.&&p.x<0.&&p.x> -12.){
+            float bleed=soft(p.z+23.79,3.08);
+            color+=bleed*(vec3(.58,.04,.26)*soft(p.x+5.55,1.65)+vec3(.08,.27,.18)*soft(p.x+8.3,1.5));
+          }
           color*=1.-.58*slit;
         }else if(coating.z==10.){
           color=tint*(.87-.24*n.x+.18*n.y+.05*wear.b)+.08*bevel;

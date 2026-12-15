@@ -58,7 +58,7 @@ try {
             34,
             j % 2 ? bg : '#283e59',
           )
-        text(name, 176, 71, 61, 310, white)
+        text(name, 163, 71, 58, 288, white)
         text(sub, 175, 137, 29, 291, accent)
       })
     }

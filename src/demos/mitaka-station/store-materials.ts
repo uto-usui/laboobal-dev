@@ -319,6 +319,8 @@ export function shopParts(scene: T.Scene, cube: T.IUniform) {
                 inside*=.49;
               }
               c*=mix(1.,kind==3.?.48:.29,inside);
+              // 北壁前の誘導シートは店の奥行きによる減光から外す。
+              if(h<.028&&p.z< -20.&&p.x<0.) c=tint*1.14;
               gl_FragColor=vec4(c*(1.+.036*fleck),1.);
             `
             }
