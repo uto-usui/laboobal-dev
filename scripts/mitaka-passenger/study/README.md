@@ -82,7 +82,7 @@ uv run --python 3.12 --with mediapipe==1.4.0 --with pillow "$study/person.py" "$
 3. `waves`、`straight` の人と `inspection.bounds` を指定した人は[髪の外形](#長い髪の外形と目元を確かめる)も測ります。`inspection` に設定した部位の歩行検査が続きます。目印の検出は光や髪でずれるので、採寸図を拡大し、服や隣の人が外縁に混ざっていないことを確認します。設定画入りの画像は手元だけで扱います。
 4. 主改札と西日の光で正面、斜め、真横、背面を撮り、歩行時の襟や肩と髪の重なり、裾と脚、靴底の接地も見ます。設定を直した場合は `build`、`install`、`inspect` をやり直します。
 
-既存の 11 番、18 番、35 番は駅にも反映されます。新しい人物の駅での配役は [station-passengers.ts](../../../src/demos/mitaka-station/people/station-passengers.ts) で行います。既存の人を置き換える場合は先に通常の配役を決め、ほかの人がずれないようにします。個別の描画を使うかどうかは GLB の `asset.extras.portrait.version` で決めます。印のない乗客は従来の描画です。
+11 番、18 番、33 番、35 番は駅にも反映されます。新しい人物の駅での配役は [station-passengers.ts](../../../src/demos/mitaka-station/people/station-passengers.ts) で行います。既存の人を置き換える場合は先に通常の配役を決め、ほかの人がずれないようにします。個別の描画を使うかどうかは GLB の `asset.extras.portrait.version` で決めます。印のない乗客は従来の描画です。
 
 ```sh
 python3 -m unittest discover -s scripts/mitaka-passenger/study
@@ -91,6 +91,11 @@ pnpm verify
 ```
 
 ### 33 番のワンピースとサンダルを調整する
+
+[同じ投影の顔](../../../src/demos/mitaka-station/progress/m94/projection33.webp)、主改札の光での[顔と髪](../../../src/demos/mitaka-station/progress/m94/head33.webp)と[全身](../../../src/demos/mitaka-station/progress/m94/full33.webp)、[駅での歩行](../../../src/demos/mitaka-station/progress/m94/walk33.webp)を確認できます。33 番は南の入口から広場へ向かって秒速 1.15 m で歩き、惣菜店の手前を通って戻ります。身長の資料はないので、駅では基準体の 0.96 倍にしています。
+
+- 3 方向とも口を閉じた笑みを残します。服の下で肌の網目を省くと、同じ顔でも口角の頂点番号が変わります。33 番では 35 番の唇の中央に使った番号が顎の下を指しました。転写前の肌で両口角と合わせ目の UV と位置を照合し、`fit.mouth_anchors.skin` を選び直します。`fit.mouth_scale` で口幅を調整したときは、採色時にその倍率を戻して唇の色の境界を保ちます。
+- 長い髪の下毛には共通の画像の密な部分を使います。斜めの前髪は、転写後の額とこめかみから距離を測って毛束を沿わせます。後ろ髪は服に沿って奥行きの異なる層に分け、肩と背中から離しておきます。
 
 - [巻きワンピース](wrap.py) は胸元の合わせと腰に寄せたしわを同じ位置に集めます。身頃の下とスカートの上は腰と同じ重みを持たせ、膝下の裾は左右の太ももからすねへ重みを渡します。歩行中は正面だけでなく、脚を引くときの膝裏と、曲がるときの左右の裾も確認します。
 - [ストレートの黒髪](straight.py) は背中に沿わせて肩より下を胸の骨に追従させます。斜めの前髪は眉の上から横に流し、耳の周囲は弧を描く下毛で覆います。毛先の高さは `hair.length`（床からの m）、分け目は `hair.part`（中心からの m）、色は `hair.tint` で調整します。
@@ -209,7 +214,7 @@ node scripts/mitaka-passenger/study/compare-light.mjs .work/portraits/35 --layer
 python3 scripts/mitaka-passenger/study/hair-outline.py .work/portraits/35
 ```
 
-正面と斜めで頭頂や毛先が切れないよう、撮影時に四辺を 256 px ずつ広げた `lighting/hair-front.png` と `lighting/hair-angle.png` を使います。カメラの位置、焦点距離の画素数、顔の倍率は変えません。[外形を測る処理](hair-outline.py)は元の設定画から同じ範囲を取り、頭頂から目までの高さと、目・口・顎・肩での左右の端と幅を `hair-outline.json` に出します。肩の行は目から顎までの距離の 48% だけ顎から下げた目安です。設定画とモデルを同じ行で測ります。黄と緑の線が入る `ref-hair-front.webp` と `ref-hair-angle.webp` は手元だけに置きます。
+正面と斜めで頭頂や毛先が切れないよう、撮影時に四辺を 256 px ずつ広げた `lighting/hair-front.png` と `lighting/hair-angle.png` を使います。カメラの位置、焦点距離の画素数、顔の倍率は変えません。[外形を測る処理](hair-outline.py)は元の設定画から同じ範囲を取り、頭頂から目までの高さと、目・口・顎・肩での左右の端と幅を `hair-outline.json` に出します。肩の行は目から顎までの距離の 48% だけ顎から下げた目安です。33 番は髪を背中へ流すため、この高さでは肩に隠れて両端を測れません。`inspection.shoulder` を 0.12 にし、設定画とモデルの両方で髪が見える顎下の首の高さを測りました。通常の肩幅の値とは分けて扱います。設定画とモデルを同じ行で測ります。黄と緑の線が入る `ref-hair-front.webp` と `ref-hair-angle.webp` は手元だけに置きます。
 
 - 暗い髪と明るい背景・服を想定しています。明度 113 未満が横に 8 px 続く区間から、上は 6 行続く位置、幅は上下 5 行を含む 11 行の左右端の中央値を取ります。隣の人物や暗い服を含むときは、採寸図を見ながら `--bounds 0 1300`（左端と右端の次の画素）と `--threshold 113` を調整し、変更前後で条件をそろえます。色で分けられないときは線を信用せず外縁を目で追います。
 - [35 番の設定](profiles/35.json)の `hair.envelope` は m 単位です。頭頂の持ち上げ量を `lift`、分け目の横ずれを `part`、高さ `levels` ごとの表層の張り出し量を `volume` で指定します。正面で高さと幅を合わせてから斜めで前後の張りを見ます。肩の前と後ろを通る束を分け、板の中心を曲げても両端の間隔は残します。別の体格では [毛束の経路](waves.py) も襟の位置に合わせ、歩行時の食い込みと耳の露出を調べます。
