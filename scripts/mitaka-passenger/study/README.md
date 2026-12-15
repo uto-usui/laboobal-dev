@@ -116,3 +116,20 @@ node --test scripts/mitaka-passenger/outfit.test.mjs
 [顔](../../../src/demos/mitaka-station/progress/m78/heads.webp)と[全身](../../../src/demos/mitaka-station/progress/m78/full.webp)は上から R11 の Cycles、R12 と R13 の駅です。[改札内とホーム](../../../src/demos/mitaka-station/progress/m78/lights.webp)、[後頭部と襟足](../../../src/demos/mitaka-station/progress/m78/hair.webp)、[目元](../../../src/demos/mitaka-station/progress/m78/eyes.webp)、[画面サイズ別の輪郭](../../../src/demos/mitaka-station/progress/m78/edges.webp)は上が R12、下が R13 です。[歩行動画](../../../src/demos/mitaka-station/progress/m78/walk.mp4)は改札内で歩いて止まり、カメラを横に回すところまでです。
 
 `node --test scripts/mitaka-passenger/portrait.test.mjs` で、KTX2 の色の指定、散乱の表、three.js のシェーダーに主人公用の処理が入っていることを確かめます。
+
+## 耳、肌色、眉と下まぶた（R14）
+
+R11 のシーンから R12 の手順で書き出す際、最後に `--finish` を加えると、[主人公専用の仕上げ](finish.py)を加えたモデルになります。R13 の出力を読み直して重ねる必要はありません。
+
+```sh
+out=.work/r14
+blender -b --factory-startup .work/r11/heads/portrait.blend --python-exit-code 1 -P scripts/mitaka-passenger/study/export.py -- .work/passenger .work/colab/out-flame/x "$out" --finish
+node scripts/mitaka-passenger/compress.mjs "$out" --hero-cards
+node --test scripts/mitaka-passenger/outfit.test.mjs scripts/mitaka-passenger/portrait.test.mjs
+```
+
+- [耳の接写](../../../src/demos/mitaka-station/progress/m79/ears.webp)では、耳輪と対輪の間、耳甲介、外耳道の入口が分かるようにしました。中立形状で見えていたくぼみが、耳の外周に合わせた段階で浅くなっていたためです。対輪が枝分かれするところで裏の面と交差しないように、頂点の移動量を隣同士で一度だけならしました。[耳の上](../../../src/demos/mitaka-station/progress/m79/temple.webp)は短い下毛を残し、長い毛の板は先端に向かって薄くしています。
+- [肌の比較](../../../src/demos/mitaka-station/progress/m79/lights.webp)は、左から改札内、ホームの西日、屋根の下です。設定画を投影した色を線形に戻し、髪や唇が混じりにくい肌色の範囲で周囲の光を推定しました。広い明暗を割り引き、額と左右の頬、首の色をもとに反射色を決めました。改札内の白色灯で見た色を基準に、主人公の頭部に限って暖色と寒色の照明に対する反応を調整しています。照明の推定には限界があり、ホームでは西日の色が残ります。
+- [眉と涙袋](../../../src/demos/mitaka-station/progress/m79/brows.webp)は正面と斜めの比較です。瞳の間隔を 62 mm と仮定し、傾きを除いた設定画の眉の上縁と下縁を左右別に読みました。眉頭は毛を立て、中央から眉尻は寝かせています。下まぶたのすぐ下に約 0.7 mm のふくらみを付け、その下の細いくぼみをわずかに暗くしました。
+
+[顔の 4 方向](../../../src/demos/mitaka-station/progress/m79/heads.webp)と[全身の 4 方向](../../../src/demos/mitaka-station/progress/m79/full.webp)も上が R13、下が R14 です。ほかの乗客には適用していません。
