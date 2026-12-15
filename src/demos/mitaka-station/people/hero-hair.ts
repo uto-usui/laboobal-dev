@@ -30,6 +30,11 @@ vec3 scatterHair(vec3 L, vec3 V, vec3 N, vec3 pigment) {
   vec3 TT = M.y*T2*exp(-3.65*azimuth-3.98)*pow(dye,vec3(.65/cosD));
   vec3 TRT = M.z*T2*FT*exp(17.*azimuth-16.78)*pow(dye,vec3(.8/cosD));
 
+  #ifdef LONG_HAIR
+    // 長い毛束の表面反射と内部反射を強め、暗い束でも毛流れが見えるようにする。
+    R*=1.48;
+    TRT*=1.85;
+  #endif
   // 同じ束の光源側を探す。板より手前に出た毛が奥の毛を隠す。
   vec2 offset = vec2(dot(L,vTangent),dot(L,vBitangent))*2.6;
   vec4 edge = texture2D(bundleFlow,vMapUv+offset/vec2(textureSize(bundleFlow,0)));
@@ -119,7 +124,7 @@ export function hair(program: Shader, flow: T.Texture, trimShape: T.Vector2) {
             float band=dot(strand,normalize(panel+V))-.09;
             float glint=exp(-band*band*16.)*smoothstep(.05,.8,dot(normal,V));
             reflectedLight.indirectSpecular+=hemisphereLights[0].skyColor*
-              (.035*glint*mix(.44,1.,section.x))*closeHair;
+              (.050*glint*mix(.46,1.,section.x))*closeHair;
           #endif
           reflectedLight.indirectSpecular+=min(reflection,vec3(.045))*hemisphereLights[0].skyColor*
             (.38+1.1*smoothstep(-.29,.9,dot(normal,top)))*closeHair;
@@ -139,6 +144,11 @@ export function hair(program: Shader, flow: T.Texture, trimShape: T.Vector2) {
         strand=normalize(vTangent*flow.x-vBitangent*max(.08,flow.y));
         section=strandInfo.ba;
         diffuseColor.rgb*=mix(1.,1.10+.30*section.y,closeHair);
+        #ifdef LONG_HAIR
+          // アトラス上の同じ帯は根元から先まで同じ強さで色を変える。
+          float bundle=floor(vMapUv.x*64.)+64.*floor(vMapUv.y*float(textureSize(bundleFlow,0).y)/80.);
+          diffuseColor.rgb*=.84+.32*fract(sin(bundle*71.93)*4732.77);
+        #endif
         diffuseColor.rgb+=trimLine*vec3(.073,.047,.035);
       }
     `,

@@ -169,6 +169,9 @@ def brows(fitted):
         )
         y += rng.normal(0, 0.46, (n, 1)) + 0.43 * np.sin(t * np.pi)
         thick = rng.uniform(0.076, 0.138, (n, 1)) * (1 - 0.84 * t)
+        if "spread" in measurements:
+            y += (root - 0.5) * measurements["spread"]
+            thick *= 1.16
         strips[mask, :, :, 0] = sign * x[:, :, None] * 0.001
         strips[mask, :, :, 1] = (
             y[:, :, None] + thick[:, :, None] * [-0.5, 0.5]
@@ -256,6 +259,16 @@ def albedo():
         if "temple_clean" in person["skin"]:
             clear = np.exp(-(((x - 52) / 14) ** 4) - ((height - 1580) / 14) ** 4)
             ratio += (1 - ratio) * (clear * person["skin"]["temple_clean"])[:, :, None]
+        if "midtone" in person["skin"]:
+            # 照明を除いた局所の色の差だけを使う。目の下から鼻筋までを残し、
+            # 唇やまつ毛の暗さ、こめかみに映り込む髪は強めない。
+            mid = ramp((height - 1534) / 16) * ramp((1594 - height) / 12)
+            mid *= ramp((55 - x) / 14)
+            ratio += (
+                person["skin"]["midtone"]
+                * mid[:, :, None]
+                * np.clip(ratio - 1, -0.32, 0.24)
+            )
         balance = target * ratio
         patch += (balance - patch) * amount[:, :, None]
         # 刈り上げの下毛まで肌と同じ比率で明るくしない。耳輪の上で
@@ -363,6 +376,25 @@ def finish():
         tint[:, :3] *= 1 - 0.61 * brow[:, None]
         mesh.color_attributes["Color"].data.foreach_set("color", tint.ravel())
         assign(mesh, v / 1000)
+    if "lash" in person["fit"]:
+        # features.py の左右の順。上の縁、上まつ毛、下まつ毛の順に並ぶ。
+        lashes = bpy.data.objects["Lash"].data
+        rows = coordinates(lashes).reshape(2, -1, 3)
+        for side in rows:
+            edge = side[:159].reshape(3, 53, 3)
+            edge[:, :, 2] += 0.00028
+            edge[1:, :, 1] += np.array([0.00016, 0.00034])[:, None]
+            fans = side[159 : 159 + 31 * 3 * 10].reshape(93, 5, 2, 3)
+            center = fans.mean(axis=2, keepdims=True)
+            fans += (fans - center) * 0.82
+            t = np.linspace(0, 1, 5)[None, :, None]
+            fans[:, :, :, 2] += 0.00032 + 0.0005 * t
+            fans[:, :, :, 1] += (
+                person["fit"]["lash"]
+                * t**2
+                * (0.73 + 0.27 * np.cos(1.33 * np.arange(93)))[:, None, None]
+            )
+        assign(lashes, rows.reshape(-1, 3))
     mesh = bpy.data.objects["Skin"].data
     fitted = BVHTree.FromPolygons(
         coordinates(mesh), [tuple(p.vertices) for p in mesh.polygons]

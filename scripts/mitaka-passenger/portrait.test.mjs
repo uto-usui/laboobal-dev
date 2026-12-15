@@ -30,6 +30,8 @@ test('個別モデルの GLB で色の画像は sRGB、法線と毛流れはリ�
       skin: profile.skin.response,
       trim: [profile.hair.temple, profile.hair.nape],
     })
+    const skin = doc.materials.find((m) => m.name === 'Skin')
+    assert.deepEqual(skin.extras.iris, profile.skin.iris)
     assert.ok(!doc.images.some((i) => i.name === 'Pores'))
     const transfer = (name) => {
       const image = doc.images.find((i) => i.name === name)
@@ -91,4 +93,15 @@ test('three.js の照明の更新で個別モデルの計算が抜け落ちな�
   assert.match(eye.fragmentShader, /texture2D\(map,uv\)/)
   assert.match(lens.fragmentShader, /getIBLRadiance\(look,/)
   assert.match(lens.vertexShader, /objectNormal=normalize\(mix\(/)
+})
+
+test('虹彩の倍率と角膜の反射の中心を同じ設定から読む', () => {
+  const profile = new T.Vector4(1.075, 0.03062, 0.03165, 1.58385)
+  for (const name of ['Eye', 'Cornea']) {
+    const shader = { ...T.ShaderLib.physical, uniforms: {} }
+    eyes(shader, name, 1, profile)
+    assert.equal(shader.uniforms.irisProfile.value, profile)
+    if (name === 'Eye') assert.match(shader.fragmentShader, /\/irisProfile.x/)
+    else assert.match(shader.vertexShader, /irisProfile.w/)
+  }
 })

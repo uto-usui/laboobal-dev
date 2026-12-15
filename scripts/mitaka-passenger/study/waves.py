@@ -164,18 +164,137 @@ def cheek_lock(paths, index):
     t = np.linspace(0, 1, 13)
     phase = np.sin(3.73 * index)
     fan = np.cos(1.96 * index + 2.3 * sign)
-    x = np.array([2, 9, 17, 24, 32, 42, 55, 63, 68, 74, 83, 94, 103])
+    x = np.array([0, 6, 19, 30, 38, 44, 52, 61, 68, 75, 86, 101, 115])
     y = np.array(
-        [1665, 1673, 1675, 1669, 1656, 1638, 1617, 1593, 1578, 1569, 1567, 1568, 1574]
+        [1675, 1695, 1703, 1699, 1682, 1659, 1633, 1608, 1586, 1571, 1559, 1552, 1549]
     )
-    z = np.array([79, 90, 110, 119, 124, 130, 127, 132, 132, 124, 117, 109, 99])
+    z = np.array([74, 96, 112, 124, 133, 142, 146, 144, 138, 127, 116, 109, 95])
     spread = np.sin(t * pi)
     target = np.stack(
         [
-            sign * (x + (5 * phase + 2 * sign) * spread + t * fan * 9),
-            y + 17 * fan * t + 5 * phase * spread,
+            -8 * (1 - t) ** 2
+            + sign * (x + (4 * phase + 2 * sign) * spread + t * fan * 9),
+            y + 14 * fan * t + 5 * phase * spread,
             z + (5 * phase + 6 * fan) * spread,
         ],
         axis=1,
     )
     return (target[None] / 1000) + (paths - paths.mean(0)) * 0.33
+
+
+def envelope(p, center, k, name, index, settings, offset):
+    """正面での外幅と、斜めで見える前後の張りを分けて合わせる。"""
+    x, y, z = p
+    cx, cy, cz = center[k]
+    side = np.sign(cx)
+    u = abs(cx)
+
+    def fade(t):
+        a = min(max(t, 0), 1)
+        return a * a * (3 - 2 * a)
+
+    # 表層を持ち上げる。全ての束の根元を浮かせない。
+    layer = 0.78 + 0.21 * np.sin(index * 1.93)
+    outer = fade((u - 0.065) / 0.031)
+    back = fade((0.044 - cz) / 0.103)
+    up = fade((y - 1.624) / 0.070)
+    p[1] += settings["lift"] * up * layer
+    # こめかみと頬の外側の束は空気を含む。耳前の下毛と襟に触れる毛は残す。
+    loft = float(np.interp(cy, settings["levels"], settings["volume"]))
+    fullness = outer * layer * (1 - 0.8 * back)
+    if (name == "Mantle" and index % 3 == 0) or name == "Fringe":
+        fullness *= fade((cy - 1.585) / 0.065)
+    fullness *= 1 - 0.41 * fade((1.605 - y) / 0.060)
+    p[0] += side * loft * fullness
+    if z > 0.045 and y < 1.58:
+        # 設定画の横から見た幅には奥行きも効く。顔の両脇で奥へ回り込ませる。
+        fall = fade((1.58 - y) / 0.071) * fade((abs(x) - 0.076) / 0.044)
+        if name == "Fringe":
+            p[2] -= 0.024 * fall * fade((y - 1.42) / 0.065)
+        elif name == "Mantle" and index % 3 != 0:
+            p[2] -= 0.038 * fall
+    # 後ろの毛を斜めから見たときに肩の向こうへ張り出させない。
+    if z < -0.025:
+        tuck = fade((1.59 - y) / 0.16) * fade((-z - 0.025) / 0.072)
+        p[0] *= 1 - tuck * (0.32 + 0.24 * fade((1.48 - y) / 0.12))
+        p[2] += max(0, -0.109 - z) * tuck * 0.75
+    # 分け目から前髪を立ち上げ、額に沿って左右に扇状に散らす。
+    fringe = fade((z - 0.058) / 0.056) * fade((cy - 1.527) / 0.095)
+    p[0] += settings["part"] * fade((cy - 1.59) / 0.065) * (1 - fade(u / 0.076))
+    p[2] += fringe * (0.009 + 0.005 * np.cos(2.4 * index))
+    if name == "Fringe":
+        p[0] += (
+            side
+            * 0.010
+            * np.exp(-(((cy - 1.535) / 0.039) ** 2))
+            * fade((abs(x) - 0.075) / 0.02)
+        )
+        p[0] -= side * 0.002 * np.exp(-(((cy - 1.631) / 0.030) ** 2))
+
+    if z > 0.08 and y < 1.458:
+        p[0] *= 1 - 0.13 * fade((1.458 - y) / 0.104) * fade((abs(x) - 0.083) / 0.042)
+
+    # 短い層は耳の後ろから肩へ流す。胸に下ろす層と同じ奥行きまで前へ出さない。
+    if name == "Mantle" and index % 3:
+        fall = fade((1.54 - y) / 0.065)
+        p[0] += side * (0.123 + 0.010 * np.sin(index * 0.82) - abs(p[0])) * fall * 0.88
+        p[2] += (0.026 + 0.039 * np.cos(index * 0.86) - p[2]) * fall
+        p[1] += (1.422 + 0.010 * np.sin(index * 1.4) - p[1]) * fade((k - 8) / 4)
+    if name == "Fringe":
+        p[2] -= (
+            max(0, p[2] - 0.100) * fade((1.531 - y) / 0.058) * fade((y - 1.425) / 0.046)
+        )
+    if z > 0.08 and y < 1.45:
+        p[0] *= 1 - 0.17 * fade((1.45 - y) / 0.06)
+    # 耳を覆う層の一部を、首から肩の前へ回す。肩先に沿って外へ返す。
+    if name == "Mantle" and index % 3 == 1:
+        end = fade((k - 7) / 4)
+        flow = np.sin(2.46 * index)
+        p[0] += end * (side * (0.106 + 0.016 * flow + 0.036 * fade((k - 9) / 3)) - p[0])
+        p[1] += end * (
+            1.373 + 0.018 * np.sin(index * 2.2) + 0.038 * fade((12 - k) / 3) - p[1]
+        )
+        p[2] += end * (0.083 + 0.009 * np.cos(index) - p[2])
+        p += offset * end * 0.72
+        p[0] -= 0.006 * end
+    if z < -0.025 and y < 1.54:
+        p[0] *= 1 - 0.12 * fade((1.536 - y) / 0.08)
+    if name == "Fringe" and y < 1.53:
+        # 真横から見たときも滑らかに襟を回り込み、肩を過ぎてから外へ向く。
+        fall = fade((1.53 - y) / 0.073)
+        layer = np.cos(index * 1.729)
+        bend = fade((1.412 - y) / 0.086)
+        xx = 0.086 + 0.014 * layer + (0.040 + 0.014 * np.sin(index * 2.4)) * bend
+        zz = 0.091 + 0.049 * fade((1.49 - y) / 0.112) - 0.012 * layer
+        p[0] += fall * (side * xx - p[0]) * 0.76
+        p[2] += fall * (zz - p[2]) * 0.81
+        p[1] += bend * (0.009 + 0.016 * np.sin(index))
+        p += offset * fall * 0.48
+    if name == "Mantle" and index % 3 == 2:
+        # 短い束は肩先にかかるところで広げ、横から見た奥行きを残す。
+        p += offset * fade((1.54 - y) / 0.065) * 0.45
+        p[0] += side * 0.011 * fade((1.49 - y) / 0.067)
+    if name == "Mantle" and index % 3 == 1:
+        p[2] = max(
+            p[2],
+            (0.155 - 0.057 * fade((abs(p[0]) - 0.065) / 0.059))
+            * fade((1.468 - p[1]) / 0.065),
+        )
+
+
+def part_lock(paths, index, settings):
+    """分け目から両側に立ち上がる短い下毛で、前髪の奥を覆う。"""
+    sign = np.sign(paths[-1, -1, 0])
+    t = np.linspace(0, 1, 13)
+    phase = np.cos(1.93 * index)
+    base = settings["part"] + 0.004 * np.sin(index)
+    x = base + sign * (0.002 + 0.074 * t**1.36)
+    y = 1.649 + 0.050 * np.sin(1.12 * np.pi * t) + 0.006 * phase
+    z = (
+        0.131
+        + 0.021 * np.sin(1.3 * np.pi * t)
+        - 0.013 * t
+        + 0.009 * np.sin(2.62 * index)
+    )
+    center = np.stack([x, y, z], axis=1)
+    return center[None] + (paths - paths.mean(0)) * 0.45

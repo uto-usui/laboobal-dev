@@ -98,6 +98,7 @@ for (const file of files.filter((f) => f.endsWith('.glb'))) {
     }
     skin.extras = {
       sclera: profile.skin.sclera,
+      iris: profile.skin.iris,
       cavity: append('Cavity'),
       microNormal: append('Micro'),
     }

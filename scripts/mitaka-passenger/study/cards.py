@@ -7,6 +7,7 @@ from mathutils.bvhtree import BVHTree
 from mesh import Surface, blend, ease, material, texture, xyz
 from study.settings import person
 from study.transfer import coordinates, nearest, ramp
+from study.waves import cheek_lock, envelope, part_lock
 
 COLS = 64
 W, H = 32, 80
@@ -267,6 +268,7 @@ def bake(arm):
     bundle_ids = []
     # ID 順に下毛、中間、輪郭。頭頂と前髪には長い束を多く割り当てる。
     layout = person["hair"]["cards"]
+
     short = []
     for name, counts in layout.items():
         if not any(counts):
@@ -275,13 +277,15 @@ def bake(arm):
             lock = (
                 person["hair"]["style"] == "waves"
                 and name == "Fringe"
-                and index % 13 == 0
+                and index % 7 == 0
             )
-            if lock:
-                from study.waves import cheek_lock
-
+            split = name == "Fringe" and "envelope" in person["hair"] and index % 7 == 1
+            if split:
+                lock = True
+                paths = part_lock(paths, index, person["hair"]["envelope"])
+            elif lock:
                 paths = cheek_lock(paths, index)
-                radii = radii * 0.29
+                radii = radii * 0.42
             near = np.linalg.norm(np.diff(paths, axis=1), axis=2).sum(axis=1) < 0.028
             if near.any():
                 short.append((paths[near], radii[near]))
@@ -304,7 +308,7 @@ def bake(arm):
                 if person["hair"]["style"] == "waves":
                     # 表面の細い束だけ少し明るくして流れを見せる。
                     rgba[:, :, :3] *= (
-                        1.12 if lock else 1 + 0.058 * np.sign(np.cos(index * 2.37))
+                        1.14 if lock else 1 + 0.089 * np.sign(np.cos(index * 2.37))
                     )
                 tiles.append(
                     (layer, center, across, normal, up, width, rgba, field, lock, name)
@@ -453,17 +457,27 @@ def bake(arm):
                         - 0.010 * ease(abs(p[0]) / 0.055)
                     )
                     p[0] += np.sign(p[0]) * crown * 0.003
-                    if center[-1, 2] < -0.05:
+                    if "envelope" in person["hair"]:
+                        envelope(
+                            p,
+                            center,
+                            k,
+                            name,
+                            j,
+                            person["hair"]["envelope"],
+                            across[k] * width[k] * edge * 0.5,
+                        )
+                    if center[-1, 2] < -0.05 and not (name == "Mantle" and j % 3 == 1):
                         # 肩から下で内側に巻いた束も、背中の編み地の外に残す。
                         p[2] -= max(0, p[2] + 0.109) * ease((1.45 - p[1]) / 0.063)
                     # 肩にかかる部分を胸に追従させる。根元は頭の回転を保つ。
-                    if center[-1, 2] > 0.065:
+                    if center[-1, 2] > 0.065 and not (name == "Mantle" and j % 3 == 1):
                         p[2] = max(
                             p[2],
-                            (0.163 - 0.037 * ease((abs(p[0]) - 0.055) / 0.080))
+                            (0.153 - 0.033 * ease((abs(p[0]) - 0.055) / 0.080))
                             * ease((1.49 - p[1]) / 0.088),
                         )
-                    if abs(p[2] - 0.022) < 0.09 and p[1] < 1.50:
+                    if name != "Fringe" and abs(p[2] - 0.022) < 0.09 and p[1] < 1.50:
                         p[0] += (
                             side
                             * max(0, 0.100 - side * p[0])

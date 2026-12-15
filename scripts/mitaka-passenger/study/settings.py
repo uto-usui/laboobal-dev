@@ -48,6 +48,16 @@ def profile(number):
         ):
             raise ValueError(f"{path.name} の曲線の順序と点数を確認してください")
 
+    iris = data["skin"].get("iris")
+    if iris is not None and (len(iris) != 4 or min(iris) <= 0):
+        raise ValueError("虹彩の倍率と中心の座標は正の値で指定してください")
+    if "envelope" in hair:
+        shape = hair["envelope"]
+        curve(shape["levels"], shape["volume"])
+        if len(shape["levels"]) < 2 or not {"lift", "part"} <= shape.keys():
+            raise ValueError(
+                "髪の高さと幅を2組以上、頭頂の高さと分け目の位置を指定してください"
+            )
     curve(*hair["line"])
     if hair["style"] != "waves":
         curve(*hair["trim" if hair["style"] == "raised" else "ends"])

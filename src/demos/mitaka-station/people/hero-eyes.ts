@@ -1,3 +1,4 @@
+import type { Vector4 } from 'three'
 import type { Shader } from './hero-material'
 
 // glTF の UV は左右の瞳を中心とした 16 mm 四方の正面投影。
@@ -12,6 +13,9 @@ const iris = `
   float side=sign(dx.x*dy.y-dx.y*dy.x);
   vec2 drift=side*vec2(dot(viewDir,tx),dot(viewDir,ty))/max(vec2(length(tx),length(ty)),vec2(1e-12));
   uv-=drift*.065*(1.-smoothstep(.34,.53,length(uv-.5)));
+  #ifdef PORTRAIT_IRIS
+    uv=.5+(uv-.5)/irisProfile.x;
+  #endif
   vec3 fibers=texture2D(map,uv).rgb;
   float r=length(uv-.5);
   vec3 iris=mix(vec3(.004,.003,.002),vec3(.076,.038,.018),smoothstep(.144,.17,r));
@@ -27,6 +31,13 @@ const cornea = `
   diffuseColor.a=.18+.35*F;
   float highlight=smoothstep(.32,.86,max(max(wet.r,wet.g),wet.b));
   outgoingLight=wet*(.057+.4*F+.29*highlight)+min(totalSpecular,vec3(2.5));
+  #ifdef PORTRAIT_IRIS
+    // 上から入る二つの光の像を角膜の法線で動かす。視線が外れたら縁で消す。
+    vec3 ray=reflect(-look,normal);
+    float primary=pow(max(0.,dot(ray,normalize(vec3(-.38,.62,1.)))),78.);
+    float second=pow(max(0.,dot(ray,normalize(vec3(.19,.57,1.)))),120.);
+    outgoingLight+=vec3(.91,.96,1.)*(primary*7.+second*4.7)*smoothstep(.42,.9,dot(look,normal));
+  #endif
   // 天井灯の細い像に幅を持たせる。平行光の像は角膜の向きに合わせる。
   #ifdef USE_ENVMAP
     vec3 broad=getIBLRadiance(look,normal,.29);
@@ -40,7 +51,17 @@ const cornea = `
   #endif
 `
 
-export function eyes(program: Shader, name: string, sclera = 1) {
+export function eyes(
+  program: Shader,
+  name: string,
+  sclera = 1,
+  profile?: Vector4,
+) {
+  if (profile) {
+    program.uniforms.irisProfile = { value: profile }
+    program.vertexShader = `uniform vec4 irisProfile;\n${program.vertexShader}`
+    program.fragmentShader = `uniform vec4 irisProfile;\n${program.fragmentShader}`
+  }
   if (name === 'Cornea') {
     // 開口を動かさず、虹彩の上だけ曲率半径 8 mm の角膜として反射させる。
     // スキニングの前に求めると、頭を振っても反射の中心が瞳からずれない。
@@ -48,7 +69,11 @@ export function eyes(program: Shader, name: string, sclera = 1) {
       '#include <beginnormal_vertex>',
       `
       #include <beginnormal_vertex>
-      vec2 lens=position.xy-vec2(sign(position.x)*.0316,1.5854);
+      #ifdef PORTRAIT_IRIS
+        vec2 lens=position.xy-vec2(position.x<0.?-irisProfile.y:irisProfile.z,irisProfile.w);
+      #else
+        vec2 lens=position.xy-vec2(sign(position.x)*.0316,1.5854);
+      #endif
       vec3 dome=normalize(vec3(lens,sqrt(max(.000016,.000064-dot(lens,lens)))));
       float curvature=1.-smoothstep(.0055,.011,length(lens));
       objectNormal=normalize(mix(objectNormal,dome,curvature));
