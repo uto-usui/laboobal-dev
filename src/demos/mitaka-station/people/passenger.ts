@@ -404,9 +404,20 @@ export async function loadPassengerRig(url = baseUrl) {
       elbowFolds: folds.get(`Elbow_${side}`) ?? [],
     }))
     const activity = dress ? commuter(root, seed, dress) : undefined
+    const loose =
+      gltf.parser.json.asset.extras?.relaxedHands && !grip && !dress?.strap
+        ? ['r', 'l'].map((side, i) => ({
+            sign: i === 0 ? -1 : 1,
+            thumb: find(`thumb_01_${side}`),
+            digits: ['index', 'middle', 'ring', 'pinky'].map((name) =>
+              [1, 2, 3].map((j) => find(`${name}_0${j}_${side}`)),
+            ),
+          }))
+        : []
     const corrected = [
       ...new Set([
         ...deltas.keys(),
+        ...loose.flatMap(({ thumb, digits }) => [thumb, ...digits.flat()]),
         ...joints.flatMap(({ upper, elbow }) => [upper, elbow]),
         ...(activity?.bones ?? []),
         pelvis,
@@ -559,6 +570,25 @@ export async function loadPassengerRig(url = baseUrl) {
       chest.rotateY(rad * motion.turn.chest[0] * follow)
       chest.rotateZ(rad * motion.turn.chest[2] * follow)
       neck.rotateY(rad * motion.turn.neck[0] * follow)
+      // 素手は小指側を深く曲げ、腕が戻るときに少しほどく。
+      // 荷物を握る姿勢はここを通さず、スマホを持つときは後段の姿勢を優先する。
+      for (const hand of loose) {
+        const bend =
+          1 +
+          state.amount *
+            0.13 *
+            hand.sign *
+            Math.cos(2 * Math.PI * state.phase - 0.55)
+        for (const [i, [first, middle, last]] of hand.digits.entries()) {
+          const angle = -hand.sign * (0.76 + i * 0.137) * bend
+          first.rotateX(0.123 - i * 0.078)
+          first.rotateZ(0.255 * angle)
+          middle.rotateZ(0.42 * angle)
+          last.rotateZ(0.197 * angle)
+        }
+        hand.thumb.rotateX(0.185)
+        hand.thumb.rotateZ(-hand.sign * 0.13)
+      }
       if (passenger) activity?.pose(passenger, time, dt, state, reset)
       // gait の姿勢はモデルの単位。接地アンカー用の移動量も同じ単位に戻す。
       for (const [i, limb] of legs.entries()) {

@@ -271,5 +271,6 @@
     "heel": -0.042,
     "ball": 0.136,
     "stride": 0.82
-  }
+  },
+  "relaxedHands": true
 }

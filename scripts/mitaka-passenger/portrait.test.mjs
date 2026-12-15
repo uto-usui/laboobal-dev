@@ -25,6 +25,7 @@ test('個別モデルの GLB で色の画像は sRGB、法線と毛流れはリ�
     )
     const end = 20 + bytes.readUInt32LE(12)
     const doc = JSON.parse(bytes.toString('utf8', 20, end))
+    assert.equal(doc.asset.extras.relaxedHands, profile.relaxedHands)
     assert.deepEqual(doc.asset.extras.portrait, {
       version: 1,
       skin: profile.skin.response,

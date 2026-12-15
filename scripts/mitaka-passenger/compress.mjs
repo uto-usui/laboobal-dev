@@ -77,6 +77,7 @@ for (const file of files.filter((f) => f.endsWith('.glb'))) {
     doc.asset.extras = {
       ...doc.asset.extras,
       heel: profile.heel,
+      relaxedHands: profile.relaxedHands,
       portrait: {
         version: 1,
         skin: profile.skin.response,
