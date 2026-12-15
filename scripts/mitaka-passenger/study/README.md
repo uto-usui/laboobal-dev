@@ -1,10 +1,91 @@
-# 設定画 11 の目と髪を Blender で比べる
+# 設定画から駅の人物を作る
+
+## 人物を一人足す手順
+
+[11 番の主人公](profiles/11.json)と[18 番の乗客](profiles/18.json)の例があります。番号ごとに 1 つの JSON で作り分けます。切り出し、組み立て、駅への反映は [person.py](person.py) にまとめました。以下はリポジトリのルートで 18 番を作り直す例です。新しい番号では、その人に近い設定ファイルを複製し、少なくとも番号、出力名、当てはめ結果の場所、採寸値を変えます。
+
+### 1. 設定画を用意し、顔の範囲を決める
+
+背景と光が均一な、正面、斜め、真横、背面の順に並んだ全身画を使います。6144 角の拡大版を `.work/people-sheets/hires/18.jpg` に置きます。ジャケットの色を採る場合は 2048 角の原寸版も `.work/people-sheets/18.jpg` に置きます。目と眉、耳、顎の輪郭が読み取れることを確認します。
+
+| 設定                          | 決め方                                                                                                                                                                                                                                                                                |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `number`, `asset`, `flame`    | 設定画の番号、拡張子を除く固有のファイル名、`.work/colab/` の下に置く結果のフォルダ名です。                                                                                                                                                                                           |
+| `crops`, `smile`              | 左上を原点とする 3 つの正方形の左、上、右、下の画素座標です。笑っている向きだけを `smile` に列挙します。18 番は空です。                                                                                                                                                               |
+| `landmarker`, `eyes`, `brows` | 正面の顔を含む 1000 角の中心 X と上端 Y、左右の目と眉の曲線、仕上げ用の眉の幅と色です。瞳間を 62 mm と仮定し、目頭から目尻に向かって測ります。眉尻の細さと毛の流れは別に確認します。                                                                                                  |
+| `reference`, `fit`            | 3 方向の下地用切り出しは各 720 × 845 画素です。左端 3 個と上端、切り出し内での正面の目印、目と眉を隠す楕円、頬の参照点を指定します。`anchors` は元の頭と仮合わせ後の点の組です。単位は mm、Y が上、Z が前です。FLAME に移す前の大まかな形を決めます。                                 |
+| `hair`                        | `line` は方位角と生え際の仰角の対応です。単位はラジアンです。`raised` は前髪を上げて `trim` で生え際を調整し、`fringe` は `ends` で横位置ごとの毛先の高さを mm で指定します。`part` は分け目の X 座標で、単位は m です。`cards` は部位ごとに内・中・外の 3 層に配る板の目標枚数です。 |
+| `skin`, `clothes`             | 投影色、照明を除いた反射色、首や頬の色差、涙袋の高さ・深さ・明暗、駅での照明への応答を調整します。服と靴は `jacket` と `shirt` の 2 組です。異なる髪の構造や服の型が必要なら、その作り方は別に追加します。                                                                            |
+
+```sh
+study=scripts/mitaka-passenger/study
+number=18
+uv run --with pillow "$study/person.py" "$number" prepare
+```
+
+`.work/colab/input/18/` に 1024 角の顔 3 枚と `crops.json` ができます。別人の顔や隣の向きが含まれず、鼻先と顎が切れていないことを確認します。目と眉を取り直すときは次も実行し、出力を確認して設定の `eyes` に写します。自動測定の値が前髪の影に引かれている場合は正面と斜めを重ねて補正します。
+
+```sh
+curl -fL https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task -o .work/face_landmarker.task
+uv run --python 3.12 --with mediapipe==1.3.0 --with pillow "$study/landmarks.py" ".work/people-sheets/hires/$number.jpg" .work/face_landmarker.task ".work/eyes-$number.json" --number "$number"
+```
+
+### 2. Colab で 3 方向を同時に当てはめる
+
+1. [flame-fit.ipynb](flame-fit.ipynb) を Colab で開き、GPU ランタイムに接続します。自分で利用許諾を得た FLAME 2020・2023 の zip を用意します。配布物には含めません。
+2. Drive を使うなら `MyDrive/mitaka-colab/flame/` に 2 つの zip を、`MyDrive/mitaka-colab/input/18/` に切り出した 4 ファイルを置きます。手順 2 の入力方法を `upload` にして直接選ぶこともできます。`SHEET` を 18 にして上から順に実行します。
+3. 手順 7 で正面、斜め、真横の順を確かめます。手順 9 では 3 方向で形を共有し、表情と向きは別に解きます。手順 10 の重ね合わせで鼻先、顎、目の位置を確認します。
+4. 手順 11 の zip を設定の `flame` に対応する場所に展開します。18 番は `.work/colab/out-flame18/` です。下の階層を含めて `flame_canonical.ply` が 1 つだけになるようにします。同じフォルダに `posed_*.ply`, `camera_*.json`, `crop.json`, `crops.json`, `views.json` が必要です。切り出しを変えたら古い結果を使わずにやり直します。
+
+元画像、モデル本体、当てはめた網目と実行済みノートブックは手元で管理し、コミットしません。
+
+### 3. 手元で組み立て、4 方向から見る
+
+[MPFB と 100STYLE の入力](../README.md#glb-を作り直す)、Blender 5.2、Node.js と `basisu` が必要です。共通の入力は `.work/passenger` に置きます。ほかの場所を使う場合は `--input`、番号別の作業場所を変える場合は `--out`、圧縮コマンドの場所は環境変数 `BASISU` で指定できます。
+
+```sh
+python3 "$study/person.py" "$number" build
+```
+
+この 1 回で仮合わせ、FLAME への転写、3 方向からの肌の投影、ヘアカーブ、Cycles 撮影、カードと法線の焼き付け、GLB 書き出し、KTX2・meshopt 圧縮まで進みます。途中で止めて見るなら `build` の代わりに `preview`、確認後に `pack` を実行します。設定を直したら `build` からやり直します。
+
+- `.work/portraits/18/pics/` に出る 4 枚はカードにする前の毛の線です。額をどこまで覆うか、後頭部の丸み、もみあげ、襟足と耳の位置を見ます。耳や涙袋の最終調整はこのあとです。
+- 最終形は `cards.blend`、配布用のファイルは `packed/sheet18.glb` です。画像の明るさや色は駅の光でも確認します。ここまで駅のファイルは変わりません。
+
+### 4. ブラウザと駅で確認する
+
+```sh
+python3 "$study/person.py" "$number" install
+node node_modules/.pnpm/vite@*/node_modules/vite/bin/vite.js --port 5317 --strictPort
+```
+
+`install` は設定と GLB の印、サイズと骨を確認し、`src/demos/mitaka-station/people/` の該当モデルを更新します。確認用の [単体ページ](http://localhost:5317/scripts/mitaka-passenger/?sheet=18&location) で `view(0)`、`view(45)`、`view(90)`、`view(180)` の順に見ます。`atStation("gate", 0, 0.72, 1.46)` と `atStation("platform", 0, 0.72, 1.46)` で改札と西日の色、角膜の反射を比べます。
+
+既存の 11 番と 18 番は駅にも反映されます。新しい人物の駅での配役は [station-passengers.ts](../../../src/demos/mitaka-station/people/station-passengers.ts) で行います。既存の人を置き換える場合は先に通常の配役を決め、ほかの人がずれないようにします。個別の描画を使うかどうかは GLB の `asset.extras.portrait.version` で決めます。印のない乗客は従来の描画です。
+
+```sh
+python3 -m unittest discover -s scripts/mitaka-passenger/study
+node --test scripts/mitaka-passenger/outfit.test.mjs scripts/mitaka-passenger/portrait.test.mjs
+pnpm verify
+```
+
+### R6 から R14 で分かったこと
+
+- 正面のテクスチャだけでは輪郭の違いが残ります。先に中立形状に合わせ、各表情の同じ面から色を読みます。笑顔のしわは無表情の横顔を優先し、3 方向とも無表情なら頬の正面の色を残します。
+- 肌の明暗をそのまま凹凸にすると元の光が二重に出ます。広い明暗を取り除き、白色灯の下で頬・額・首を測ります。西日だけで決めません。
+- 毛の被覆率は記録に使います。形は分け目、前髪の毛先、耳の上と襟足を設定画から読みます。毛の線と板を同じ画角で比べます。
+- 目と眉は左右別に測り、頭の変形後にも開口を確認します。涙袋は厚み、上の明るさ、下の陰の 3 つを合わせます。耳輪の外形が合っても耳甲介と外耳道のくぼみが潰れるので横顔で確認します。
+- PyTorch 2.6 以降の既定では、この手順の Pixel3DMM の重みを読み込めないことがあります。ノートブックでは出所を確認した重みの推定と当てはめの子プロセスでだけ [TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD](https://docs.pytorch.org/docs/main/miscellaneous_environment_variables.html) を 1 にしています。未知の重みには使わないでください。
+
+## 設定画 11 での検討記録
+
+以下は開発時の各段階の記録です。現在の配布モデルを作る場合は上の手順を使います。
 
 [顔の 4 方向](../../../src/demos/mitaka-station/progress/m74/heads.webp)・[全身](../../../src/demos/mitaka-station/progress/m74/full.webp)・[目と眉](../../../src/demos/mitaka-station/progress/m74/eyes.webp)・[肌の条件比較](../../../src/demos/mitaka-station/progress/m74/skin.webp)を Cycles で描きました。ここでは [従来の頭部](../hero/fit.py)を使っています。R11 までは手元のシーンだけで比べ、R12 で駅の主人公を書き換えます。
 
 ## 目と眉
 
-設定画の正面から MediaPipe で 478 点を検出し、両瞳の傾きを除いてから、瞳間が既存の頭の 62 mm になるように換算しました。片目につき上下 16 点（目頭と目尻を共有）、眉は上下 5 点ずつを [eyes11.json](eyes11.json) に収めています。撮影時の笑顔で細くなった目も含む推定です。
+設定画の正面から MediaPipe で 478 点を検出し、両瞳の傾きを除いてから、瞳間が既存の頭の 62 mm になるように換算しました。片目につき上下 16 点（目頭と目尻を共有）、眉は上下 5 点ずつを [11 番の設定](profiles/11.json) に収めています。撮影時の笑顔で細くなった目も含む推定です。
 
 [上下の曲線](../eye_shape.py)を左右別に補間し、まぶた、眼球の見える範囲、まつげ、角膜の縁を合わせます。眼窩の幅は従来のままです。最大の開きは本人の右目が設定画 7.40 mm、変形後 7.30 mm、左目が設定画 7.20 mm、変形後 7.12 mm でした。採寸を指定しない人は従来の曲線を使います。
 
