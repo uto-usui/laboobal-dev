@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { Vector2 } from 'three'
-import script from '../src/demos/toy-town/assets/nido-tooru.json' with {
+import script from '../src/demos/toy-town/assets/kawazoe.json' with {
   type: 'json',
 }
 import { nearest, type Target } from '../src/demos/toy-town/encounters'
@@ -72,9 +72,9 @@ test('toy-town は最初の話を読み終えたときだけ一人を決め、�
 })
 
 for (const [index, route] of script.choices.entries()) {
-  test(`toy-town の「二度通る」で${route.flag}を選んだあとも一人ずつ印が移り同じカフェに戻る`, () => {
+  test(`toy-town の「この駅で降りる」で${route.flag}を選んだあとも一人ずつ印が移り同じカフェに戻る`, () => {
     const { town, passage, story, first, p, step } = setup()
-    expect(story.count).toBe(4)
+    expect(story.count).toBe(5)
     const opening = story.scene(first)!
     const readings = [{ t: first, pages: opening.pages }]
     opening.finish()
@@ -106,15 +106,15 @@ for (const [index, route] of script.choices.entries()) {
     const guest = story.destination(passage)!
     expect(guest.guest).toBe(true)
     expect(guest.label).toBe(script.endName)
-    const son = { ...first, speaker: undefined, guest: guest.label }
-    const choice = story.scene(son)!
+    const cleaner = { ...first, speaker: undefined, guest: guest.label }
+    const choice = story.scene(cleaner)!
     expect(choice.pages).toEqual(script.end.flat())
     expect(story.flag).toBeUndefined()
-    const reopened = story.scene(son)!
+    const reopened = story.scene(cleaner)!
     expect(reopened.pages).toEqual(choice.pages)
     expect(reopened.choices).toEqual(choice.choices)
     reopened.finish(reopened.choices![index])
-    expect(story.scene(son)).toBeUndefined()
+    expect(story.scene(cleaner)).toBeUndefined()
     expect(story.flag).toEqual(route.flag)
     expect(story.destination(passage)?.label).toBe('出口')
     passage.inside = false
@@ -145,23 +145,25 @@ for (const [index, route] of script.choices.entries()) {
         outside.z + town.origin.y * town.size - door.z,
       ),
     ).toBeLessThan(2.5)
-    const last = story.scene(son)!
+    const last = story.scene(cleaner)!
     expect(last.pages).toEqual(route.finale.pages.flat())
+    expect(last.pages.at(-1)).toBe('おかえりなさい')
+    expect(last.pages.at(-2)).toContain('押しあてた。')
     const pages =
       readings.flatMap((r) => r.pages).length +
       choice.pages.length +
       last.pages.length
     expect([route.flag, pages]).toEqual(
       [
-        ['nido-soko', 31],
-        ['nido-hana', 32],
+        ['kawazoe-bira', 33],
+        ['kawazoe-hana', 34],
       ][index],
     )
     expect(story.item).toBeUndefined()
     last.finish()
     expect(story.item).toEqual(route.finale.item)
     expect(story.destination(passage)).toBeUndefined()
-    for (const speaker of [...readings.map((r) => r.t), son]) {
+    for (const speaker of [...readings.map((r) => r.t), cleaner]) {
       expect(story.scene(speaker)).toBeUndefined()
     }
   })
@@ -192,7 +194,7 @@ test('toy-town の花屋で始め、通りに候補がないときはカフェ�
   }
   const florist = visit(1, 'flowers')
   const first = story.scene(florist)!
-  expect(first.pages).toEqual(script.beats[0].flowers!.flat())
+  expect(first.pages).toEqual(script.beats[0].any.flat())
   first.finish()
   expect(story.destination(passage)?.kind).toBe('exit')
   passage.inside = false
@@ -204,23 +206,21 @@ test('toy-town の花屋で始め、通りに候補がないときはカフェ�
   expect(story.destination(passage)?.kind).toBe('person')
   expect(story.marked(clerk)).toBe(true)
   const second = story.scene(clerk)!
-  expect(second.pages).toEqual(script.beats[1].cafe!.flat())
+  expect(second.pages).toEqual(script.beats[1].any.flat())
   second.finish()
   expect(story.scene(florist)?.pages).toEqual(first.pages)
   expect(story.scene(clerk)?.pages).toEqual(second.pages)
 })
 
 test('toy-town の近くにカフェがない区画でも、戻ったときに同じ店に入れる', () => {
-  const { town, passage, story, step, p } = setup()
-  const start = { i: 42, j: -7, slot: 0 }
-  const first: Target = {
-    topic: 'shopper',
-    speaker: start,
-    x: 0,
-    z: 0,
-    height: 2,
-    seed: 0,
+  // 何段目にどの区画へ着いても、店が見つからない条件を再現する。
+  class NoCafe extends Town {
+    override districtAt(i: number, j: number) {
+      const b = super.districtAt(i, j)
+      return { ...b, doors: b.doors.filter((d) => d.kind !== 'cafe') }
+    }
   }
+  const { town, passage, story, step, p, first } = setup(new NoCafe())
   story.scene(first)!.finish()
   let last = first
   for (let i = 1; i < script.beats.length; i++) last = step(last).t

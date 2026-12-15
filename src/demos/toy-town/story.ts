@@ -1,5 +1,5 @@
 import { Vector2 } from 'three'
-import script from './assets/nido-tooru.json' with { type: 'json' }
+import script from './assets/kawazoe.json' with { type: 'json' }
 import type { Target, Topic, Speaker } from './encounters'
 import type { Passage, Entrance } from './rooms'
 import type { Town } from './town'
