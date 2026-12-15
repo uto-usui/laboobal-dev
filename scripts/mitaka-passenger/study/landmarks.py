@@ -56,6 +56,9 @@ def main():
     p.add_argument("model", type=Path)
     p.add_argument("output", type=Path)
     p.add_argument("--number", type=int, default=11)
+    p.add_argument(
+        "--oblique", action="store_true", help="斜めの目頭と目尻の X 座標も表示する"
+    )
     args = p.parse_args()
     data = profile(args.number)
     x, y, span = data["landmarker"]
@@ -70,6 +73,26 @@ def main():
         result = detector.detect(
             mp.Image(image_format=mp.ImageFormat.SRGB, data=np.array(crop))
         )
+        if args.oblique:
+            # 転写時の斜めの制約は、元の画素数に関わらず Colab と同じ 1024 角で取る。
+            with Image.open(args.sheet) as im:
+                slanted = (
+                    im.crop(data["crops"]["three_quarter"])
+                    .convert("RGB")
+                    .resize((1024, 1024), Image.Resampling.LANCZOS)
+                )
+            face = detector.detect(
+                mp.Image(image_format=mp.ImageFormat.SRGB, data=np.asarray(slanted))
+            )
+            if not face.face_landmarks:
+                raise ValueError("斜めの切り出し範囲を確認してください")
+            print(
+                "fit.oblique_corners",
+                [
+                    round(face.face_landmarks[0][i].x * 1024, 2)
+                    for i in [133, 33, 362, 263]
+                ],
+            )
     if not result.face_landmarks or len(result.face_landmarks[0]) != 478:
         raise ValueError("正面の顔を含む切り出し範囲を指定してください")
     pts = np.array([(p.x * span, p.y * span) for p in result.face_landmarks[0]])

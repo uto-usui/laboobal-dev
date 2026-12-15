@@ -85,12 +85,12 @@ def camera_difference(mesh, iris, lens, gate_height):
         )
 
 
-def at_gate(mesh, eyes, target, eye_y, distance):
-    # 主改札での接写は縦 535 mm、カメラまで 2.55 m。視線を水平にして測る。
+def at_gate(mesh, eyes, span, target, eye_y, distance):
+    # 主改札での接写は人物ごとの縦幅、カメラまで 2.55 m。視線を水平にして測る。
     def screen(v):
         return (v[:, :2] - [0, target]) / (2.594 - v[:, 2:]) * [
-            1180 * 2.55 / 0.535,
-            -1180 * 2.55 / 0.535,
+            1180 * 2.55 / span,
+            -1180 * 2.55 / span,
         ] + 590
 
     rows = [round(eye_y + k * distance) for k in (0.5, 1.25)]
@@ -208,9 +208,14 @@ def measure(number, folder, gate):
     mesh, eyes, pupils = delivered(
         root / "src/demos/mitaka-station/people" / (data["asset"] + ".glb")
     )
-    camera_difference(mesh, pupils, lens, gate[0] if gate else 1.58)
+    camera_difference(
+        mesh,
+        pupils,
+        lens,
+        gate[0] if gate else data.get("inspection", {}).get("target", 1.58),
+    )
     if gate:
-        at_gate(mesh, eyes, *gate)
+        at_gate(mesh, eyes, data.get("inspection", {}).get("span", 0.335), *gate)
     stages = {
         "posed": (posed * scale + offset, faces),
         "neutral": (neutral * scale + offset, faces),

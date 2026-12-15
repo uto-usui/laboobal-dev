@@ -7,6 +7,7 @@ import os
 import shutil
 import struct
 import subprocess
+import sys
 from pathlib import Path
 
 from settings import VIEWS, check_boxes, profile
@@ -92,7 +93,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("number", type=int)
     parser.add_argument(
-        "stage", choices=["prepare", "build", "install", "preview", "pack"]
+        "stage", choices=["prepare", "build", "install", "preview", "pack", "inspect"]
     )
     parser.add_argument(
         "--input", type=Path, default=WORK / "passenger", help="MPFB と歩行データ"
@@ -101,6 +102,8 @@ def main():
         "--out", type=Path, default=WORK / "portraits", help="番号別の作業フォルダの親"
     )
     parser.add_argument("--samples", type=int, default=24)
+    parser.add_argument("--model", type=Path, default=WORK / "face_landmarker.task")
+    parser.add_argument("--origin", default="http://localhost:5317")
     args = parser.parse_args()
     data = profile(args.number)
     num = f"{args.number:02d}"
@@ -149,6 +152,29 @@ def main():
             *params,
         )
 
+    if args.stage == "inspect":
+        check("packed")
+        if not args.model.is_file():
+            parser.error("顔の検出モデルを --model で指定してください")
+        validate_model(MODELS / name, data)
+        blender("outline", None, num, out)
+        run("node", HERE / "compare-light.mjs", out, args.origin)
+        run(sys.executable, HERE / "measurements.py", out, args.model.resolve())
+        inspection = data.get("inspection", {})
+        if data["hair"]["style"] == "waves" or "bounds" in inspection:
+            run(
+                sys.executable,
+                HERE / "hair-outline.py",
+                out,
+                "--bounds",
+                *map(str, inspection.get("bounds", [0, 1300])),
+                "--threshold",
+                str(inspection.get("threshold", 113)),
+            )
+        if "eye" in inspection or "ears" in inspection:
+            run("node", HERE / "check-coverage.mjs", num, args.origin)
+        return
+
     fit = out / "fit"
     pictures = out / "pics"
     if args.stage != "pack":
@@ -165,6 +191,9 @@ def main():
             pictures,
             "--size",
             "640",
+            "--frame",
+            str(data.get("inspection", {}).get("target", 1.58)),
+            str(data.get("inspection", {}).get("span", 0.335)),
             "--samples",
             str(args.samples),
             "--save",

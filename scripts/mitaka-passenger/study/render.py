@@ -113,6 +113,7 @@ def main():
         "--angles", nargs="+", default=["front", "angle", "side", "back"]
     )
     parser.add_argument("--skin", type=Path)
+    parser.add_argument("--frame", nargs=2, type=float, default=(1.58, 0.335))
     parser.add_argument("--full", action="store_true")
     parser.add_argument("--save", action="store_true")
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1 :])
@@ -161,8 +162,8 @@ def main():
                 obj.matrix_world = delta
         for lamp, base in lights:
             lamp.matrix_world = Matrix.Rotation(-yaw, 4, "Z") @ base
-        center = Vector((0, -0.044, 1.58))
-        cam.data.ortho_scale = 0.335
+        center = Vector((0, -0.044, args.frame[0]))
+        cam.data.ortho_scale = args.frame[1]
         if label == "eye":
             center = Vector((0, -0.127, 1.585))
             cam.data.ortho_scale = 0.15

@@ -33,7 +33,7 @@ function calibrated(camera, origin, lens) {
 export async function compare(lens) {
   const { number } = lens
   const profile = await fetch(
-    `/scripts/mitaka-passenger/study/profiles/${number}.json`,
+    `/scripts/mitaka-passenger/study/profiles/${String(number).padStart(2, '0')}.json`,
   ).then((r) => r.json())
   const renderer = new T.WebGLRenderer({ preserveDrawingBuffer: true })
   renderer.setSize(1024, 1024)
@@ -83,8 +83,7 @@ export async function compare(lens) {
     camera.projectionMatrixInverse.copy(previous).invert()
     renderer.setSize(1024, 1024)
   }
-  const span = number === 35 ? 0.535 : 0.335
-  const target = number === 35 ? 1.469 : 1.58
+  const { span = 0.335, target = 1.58 } = profile.inspection ?? {}
   camera.position.copy(origin).add(new T.Vector3(0, target, 2.594))
   camera.fov = 2 * T.MathUtils.radToDeg(Math.atan(span / 5.1))
   camera.updateProjectionMatrix()

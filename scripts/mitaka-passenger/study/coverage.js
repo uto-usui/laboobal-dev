@@ -4,7 +4,7 @@ import { loadPassengerRig } from '../../../src/demos/mitaka-station/people/passe
 
 export async function verify(number) {
   const profile = await fetch(
-    `/scripts/mitaka-passenger/study/profiles/${number}.json`,
+    `/scripts/mitaka-passenger/study/profiles/${String(number).padStart(2, '0')}.json`,
   ).then((r) => r.json())
   const renderer = new T.WebGLRenderer()
   configurePassengerTextures(renderer)
@@ -16,13 +16,20 @@ export async function verify(number) {
   scene.add(a.root)
   const head = a.root.getObjectByName('head')
   const skin = a.root.getObjectByName('Skin')
+  const eye = a.root.getObjectByName('Eye')
+  const { ears, eye: focus } = profile.inspection ?? {}
+  if (!ears && !focus) throw new Error('検査する耳か目の位置を設定してください')
   const hair = a.root.getObjectByName('HairCards')
   a.root.traverse((o) => {
     if (o.isMesh) o.visible = o === skin || o === hair
   })
+  eye.material = new T.MeshBasicMaterial({ color: 0x00ff00 })
   // 顔や首を数えないよう、変形前の耳とすぐ周囲の肌だけを赤くする。
   skin.material = new T.MeshBasicMaterial()
   skin.material.onBeforeCompile = (program) => {
+    const [x, y0, y1, z0, z1] = ears ?? [1, 0, 0, 0, 0]
+    program.uniforms.earBounds = { value: new T.Vector4(y0, y1, z0, z1) }
+    program.uniforms.earSide = { value: x }
     program.vertexShader =
       'varying vec3 rest;\n' +
       program.vertexShader.replace(
@@ -30,11 +37,11 @@ export async function verify(number) {
         '#include <begin_vertex>\nrest=position;',
       )
     program.fragmentShader =
-      'varying vec3 rest;\n' +
+      'varying vec3 rest; uniform vec4 earBounds; uniform float earSide;\n' +
       program.fragmentShader.replace(
         '#include <opaque_fragment>',
         `
-   bool ear=abs(rest.x)>.064 && rest.y>1.531 && rest.y<1.604 && rest.z>.006 && rest.z<.066;
+   bool ear=abs(rest.x)>earSide && rest.y>earBounds.x && rest.y<earBounds.y && rest.z>earBounds.z && rest.z<earBounds.w;
    outgoingLight=vec3(ear?1.:0.,0.,0.);
    #include <opaque_fragment>`,
       )
@@ -52,9 +59,23 @@ export async function verify(number) {
   a.root.updateMatrixWorld(true)
   const bind = head.matrixWorld.clone().invert()
   const data = new Uint8Array(size * size * 4)
-  function pixels(angle, side) {
+  function pixels(angle, side, eyes = false) {
     const m = new T.Matrix4().multiplyMatrices(head.matrixWorld, bind)
-    const center = new T.Vector3(side * 0.076, 1.567, 0.036).applyMatrix4(m)
+    const center = eyes
+      ? new T.Vector3().fromArray(focus)
+      : new T.Vector3(
+          ears[0] + 0.012,
+          (ears[1] + ears[2]) / 2,
+          (ears[3] + ears[4]) / 2,
+        )
+    center.x *= side
+    center.applyMatrix4(m)
+    if (eye.visible !== eyes) {
+      // 斜めの視点で、奥側の目の一部を手前の目の欠けとして数えない。
+      camera.zoom = eyes ? 2 : 1
+      camera.updateProjectionMatrix()
+      eye.visible = eyes
+    }
     const direction = new T.Vector3(
       Math.sin(angle),
       0,
@@ -66,13 +87,14 @@ export async function verify(number) {
     renderer.render(scene, camera)
     renderer.readRenderTargetPixels(target, 0, 0, size, size, data)
     let count = 0
-    for (let i = 0; i < data.length; i += 4) if (data[i] > 127) count++
+    for (let i = eyes ? 1 : 0; i < data.length; i += 4)
+      if (data[i] > 127) count++
     return count
   }
   // 髪を隠して検査する範囲が映ることを先に確認し、空の描画を合格にしない。
   hair.visible = false
   // 横から隠れていても正面から耳垂が見える場合がある。左右別に正面も調べる。
-  const views = [-1, 1].flatMap((side) =>
+  const views = (ears ? [-1, 1] : []).flatMap((side) =>
     [0, 15, 45, 90].map((angle) => ({
       side,
       angle,
@@ -82,7 +104,17 @@ export async function verify(number) {
       frames: 0,
     })),
   )
-  hair.visible = true
+  // 目の緑の画素を、同じ姿勢で髪を描く前後に数える。正面は両目、斜めは手前の目を見る。
+  const gaze = (focus ? [-1, 1] : []).flatMap((side) =>
+    [0, 30, 45].map((angle) => ({
+      side,
+      angle,
+      bare: Infinity,
+      covered: 0,
+      max: 0,
+      frames: 0,
+    })),
+  )
   let x = 0,
     z = 0
   for (let i = 0; i <= 175; i++) {
@@ -91,19 +123,32 @@ export async function verify(number) {
     x += (Math.sin(h) * v) / 60
     z += (Math.cos(h) * v) / 60
     a.update(x, 6, z, h, 1 / 60, undefined, v / 60, v)
+    hair.visible = true
     for (const row of views) {
       const n = pixels(T.MathUtils.degToRad(row.angle * row.side), row.side)
       row.frames++
       if (n) row.exposed++
       row.max = Math.max(row.max, n)
     }
+    for (const row of gaze) {
+      const angle = T.MathUtils.degToRad(row.angle * row.side)
+      hair.visible = false
+      const bare = pixels(angle, row.side, true)
+      hair.visible = true
+      const blocked = bare - pixels(angle, row.side, true)
+      row.frames++
+      row.bare = Math.min(row.bare, bare)
+      if (blocked > 0) row.covered++
+      row.max = Math.max(row.max, blocked)
+    }
   }
   if (renderer.getContext().getError()) throw new Error('WebGL error')
   target.dispose()
+  eye.material.dispose()
   skin.material.dispose()
   hair.material.dispose()
   a.dispose()
   rig.dispose()
   renderer.dispose()
-  return views
+  return { ears: views, eyes: gaze }
 }

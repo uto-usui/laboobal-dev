@@ -1,6 +1,7 @@
 """python3 -m unittest discover -s scripts/mitaka-passenger/study で実行。"""
 
 import ast
+import hashlib
 import json
 import subprocess
 import sys
@@ -59,6 +60,48 @@ class PersonTest(unittest.TestCase):
             (result / "crops.json").write_text(json.dumps(meta))
             with self.assertRaises(ValueError):
                 person.flame_dir(selection)
+
+    def test_inspect(self):
+        # 別の人物の画像と混ぜず、採寸に必要な順で外部コマンドへ同じ番号を渡す。
+        for number in [18, 35]:
+            with TemporaryDirectory() as folder:
+                out = Path(folder).resolve() / str(number)
+                out.mkdir()
+                stamp = hashlib.sha256(
+                    json.dumps(profile(number), sort_keys=True).encode()
+                ).hexdigest()
+                (out / "packed.sha256").write_text(stamp)
+                model = Path(folder) / "points.task"
+                model.touch()
+                args = [
+                    "person.py",
+                    str(number),
+                    "inspect",
+                    "--out",
+                    folder,
+                    "--model",
+                    str(model),
+                ]
+                with (
+                    patch.object(sys, "argv", args),
+                    patch.object(person, "flame_dir", return_value=out),
+                    patch.object(person, "validate_model"),
+                    patch.object(subprocess, "run") as command,
+                ):
+                    person.main()
+                    calls = [call.args[0] for call in command.call_args_list]
+                    self.assertIn(str(number), calls[0])
+                    self.assertTrue(all(out in call for call in calls[:3]))
+                    scripts = [
+                        arg.name
+                        for cmd in calls
+                        for arg in cmd
+                        if isinstance(arg, Path) and arg.suffix in [".py", ".mjs"]
+                    ]
+                    expected = ["outline.py", "compare-light.mjs", "measurements.py"]
+                    if number == 35:
+                        expected.extend(["hair-outline.py", "check-coverage.mjs"])
+                    self.assertEqual(scripts, expected)
 
     def test_notebook(self):
         notebook = json.loads((person.HERE / "flame-fit.ipynb").read_text())

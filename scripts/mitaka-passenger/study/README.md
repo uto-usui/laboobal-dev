@@ -27,8 +27,10 @@ uv run --with pillow "$study/person.py" "$number" prepare
 
 ```sh
 curl -fL https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task -o .work/face_landmarker.task
-uv run --python 3.12 --with mediapipe==1.3.0 --with pillow "$study/landmarks.py" ".work/people-sheets/hires/$number.jpg" .work/face_landmarker.task ".work/eyes-$number.json" --number "$number"
+uv run --python 3.12 --with mediapipe==1.4.0 --with pillow "$study/landmarks.py" ".work/people-sheets/hires/$number.jpg" .work/face_landmarker.task ".work/eyes-$number.json" --number "$number" --oblique
 ```
+
+2 桁未満の番号も、ファイル名とフォルダ名は 2 桁にそろえます。新しい人は顔や服の近い人の設定を複製し、番号、出力名、入力範囲を先に直します。斜めの目の X 座標は `--oblique` の出力で確認します。前髪や笑みで誤検出した場合は 1024 角の斜めの画像で読み直します。
 
 ### 2. Colab で 3 方向を同時に当てはめる
 
@@ -39,7 +41,13 @@ uv run --python 3.12 --with mediapipe==1.3.0 --with pillow "$study/landmarks.py"
 
 元画像、モデル本体、当てはめた網目と実行済みノートブックは手元で管理し、コミットしません。
 
-### 3. 手元で組み立て、4 方向から見る
+### 3. 表情、髪、確認用の位置を設定する
+
+- `smile` は笑顔の向きの一覧です。無表情を作るときは中立の面を使い、笑っていない向きの色を優先します。3 方向とも笑顔で閉じた口角を保つ場合は、組み立て前に[表情の転写](#全方向が笑顔のとき)を読み、`fit.mouth_anchors` と `fit.oblique_corners` を組で決めます。後から `smile_lift` を重ねません。歯が見える場合には、この口の閉じ方は使えません。
+- 長いウェーブは[長い髪の作り方](#長い髪の作り方)に沿って毛束と生え際を分けて設定します。`inspection` に接写の高さ `target`、写す縦幅 `span`、目を覆わないことを調べる場合は `eye`、耳を隠す場合だけ `ears` を指定します。単位は m です。目と耳の座標は[歩行中の検査](#耳と前髪の検査)で説明します。
+- `inspection.bounds` と `inspection.threshold` は髪の採寸用です。隣の人物が入る場合は横の検査範囲を、背景の色が違う場合は明度の境を調整します。
+
+### 4. 手元で組み立て、4 方向から見る
 
 [MPFB と 100STYLE の入力](../README.md#glb-を作り直す)、Blender 5.2、Node.js と `basisu` が必要です。共通の入力は `.work/passenger` に置きます。ほかの場所を使う場合は `--input`、番号別の作業場所を変える場合は `--out`、圧縮コマンドの場所は環境変数 `BASISU` で指定できます。
 
@@ -52,7 +60,7 @@ python3 "$study/person.py" "$number" build
 - `.work/portraits/18/pics/` に出る 4 枚はカードにする前の毛の線です。額をどこまで覆うか、後頭部の丸み、もみあげ、襟足と耳の位置を見ます。耳や涙袋の最終調整はこのあとです。
 - 最終形は `cards.blend`、配布用のファイルは `packed/sheet18.glb` です。画像の明るさや色は駅の光でも確認します。ここまで駅のファイルは変わりません。
 
-### 4. ブラウザと駅で確認する
+### 5. ブラウザと駅で確認する
 
 ```sh
 python3 "$study/person.py" "$number" install
@@ -61,6 +69,19 @@ node node_modules/.pnpm/vite@*/node_modules/vite/bin/vite.js --port 5317 --stric
 
 `install` は設定と GLB の印、サイズと骨を確認し、`src/demos/mitaka-station/people/` の該当モデルを更新した後、全員分の共通データと近景用の画像をまとめ直します。確認用の [単体ページ](http://localhost:5317/scripts/mitaka-passenger/?sheet=18&location) で `view(0)`、`view(45)`、`view(90)`、`view(180)` の順に見ます。`atStation("gate", 0, 0.72, 1.46)` と `atStation("platform", 0, 0.72, 1.46)` で改札と西日の色、角膜の反射を比べます。
 
+同じ作業場所を使って次の確認を実行します。Vite は起動したまま、別のターミナルで番号を指定します。別のポートなら `--origin`、組み立て時に作業場所を変えた場合は同じ `--out` を渡します。
+
+```sh
+study=scripts/mitaka-passenger/study
+number=18
+uv run --python 3.12 --with mediapipe==1.4.0 --with pillow "$study/person.py" "$number" inspect
+```
+
+1. まず [輪郭](#顔が丸く見えるときに確かめること)を計算し、`outline.html` と `camera.json` を作ります。口角を転写した場合は `stage-marks.json` も見ます。
+2. 次に[同じ投影での撮影](#同じ-glb-でカメラと光を別々に比べる)と[目印の採寸](#同じ投影で目口眉と肌を確かめる)を行います。設定画と GLB にそれぞれ目印を重ねた `ref-front.png` と `ref-three_quarter.png`、`landmarks.json`、主改札の `lighting/station.png` を見ます。
+3. `waves` の人と `inspection.bounds` を指定した人は[髪の外形](#長い髪の外形と目元を確かめる)も測ります。`inspection` に設定した部位の歩行検査が続きます。目印の検出は光や髪でずれるので、採寸図を拡大し、服や隣の人が外縁に混ざっていないことを確認します。設定画入りの画像は手元だけで扱います。
+4. 主改札と西日の光で正面、斜め、真横、背面を撮り、歩行時の襟や肩と髪の重なり、裾と脚、靴底の接地も見ます。設定を直した場合は `build`、`install`、`inspect` をやり直します。
+
 既存の 11 番、18 番、35 番は駅にも反映されます。新しい人物の駅での配役は [station-passengers.ts](../../../src/demos/mitaka-station/people/station-passengers.ts) で行います。既存の人を置き換える場合は先に通常の配役を決め、ほかの人がずれないようにします。個別の描画を使うかどうかは GLB の `asset.extras.portrait.version` で決めます。印のない乗客は従来の描画です。
 
 ```sh
@@ -68,6 +89,14 @@ python3 -m unittest discover -s scripts/mitaka-passenger/study
 node --test scripts/mitaka-passenger/outfit.test.mjs scripts/mitaka-passenger/portrait.test.mjs
 pnpm verify
 ```
+
+### 33 番で新しく必要になるもの
+
+次の 3 点はまだ実装していません。
+
+- ベージュの半袖ワンピースは [冬服](winter.py) の上下をそのままつなぐと膝の動きに対応できません。前身頃の重なり、片脇で布を寄せるしわ、膝下までの細い裾を一体で作り、骨盤から左右の太もも、膝へ重みを分けます。階段の上り下りや方向転換で脚が開いたときに裾を広げる補正も検討します。
+- 長い黒髪は後ろへまっすぐ落ち、片側の耳が見え、前髪は額を斜めに横切ります。`waves` で波をゼロにしても肩の前へ返す経路が残ります。背中に沿って胸骨にも追従させる層と、額で終わる短い束を別にします。耳を隠す検査は省き、目の検査は残します。髪が長いときは肩より下の丈も背面で見ます。
+- ヒールは前足部と細いかかとが接地するサンダルです。足指、足首のストラップ、ヒールを作り、[接地の計算](../../../src/demos/mitaka-station/people/passenger.ts)で共通になっている足首の高さと前後の支点を靴ごとに設定できるようにします。足首の初期角度と踏み返し、歩幅を合わせ、平地と段差で支点が滑らないか確認します。
 
 ### 顔が丸く見えるときに確かめること
 
@@ -150,6 +179,14 @@ uv run --python 3.12 --with mediapipe==1.4.0 --with pillow "$study/measurements.
 
 [35 番の 4 方向](../../../src/demos/mitaka-station/progress/m83/head35.webp)、[耳と目元](../../../src/demos/mitaka-station/progress/m83/detail35.webp)、[白い服に重なる毛先](../../../src/demos/mitaka-station/progress/m83/tips35.webp)で調整の前後を比べられます。
 
+#### 長い髪の作り方
+
+- `hair.style` が `waves` のときは、背面の長い毛、耳を覆う層、前髪、遊び毛を別にします。頭頂からこめかみの外形を先に合わせ、肩の前後でどこを通るかを決めます。襟を避けた後で板の両端と中央の折れをならします。肩にかかる毛の変形は胸へ移し、目の横で終わる前髪は頭に追従させます。
+- カーテン状の前髪を足す場合は `hair.envelope.part` で分け目をずらし、`hair.curtain` に根元から頬骨の外へ向かう 13 点を置きます。各点は左右に広がる距離、床からの高さ、体の原点より前に出る距離（mm）です。左右に展開した後、`inspection.eye` の位置を基準に目尻で前に出すぎた束を耳側へ流します。額の下毛は転写後の肌との交点を求めて表面に沿わせます。前髪を額へ下ろす型はこの曲線と別に設計します。
+- 1 枚は余白を除くと 24 × 72 画素です。長い束では密な中央の被覆を残し、外縁と先端では細い毛ごとに透け始める位置をずらします。束全体の色差を強めると太い縞に見えるので、近くでは毛流れに沿って色と反射を細かく変え、画面上で細くなれば平均へ戻します。斜めから見たときの板の角と、明るい服に重なる毛先を確認します。
+
+35 番の[分け目、斜めの毛流れ、肩の毛先](../../../src/demos/mitaka-station/progress/m88/texture35.webp)と[主改札の 4 方向](../../../src/demos/mitaka-station/progress/m88/head35.webp)は上が変更前、下が変更後です。[同じ投影](../../../src/demos/mitaka-station/progress/m88/hair35.webp)も駅と同じ人物の材質を通ります。[表面反射と内部反射を外した場合](../../../src/demos/mitaka-station/progress/m88/reflection35.webp)と見比べ、太い縞が色の塗り分けと反射のどちらに由来するかを切り分けます。共通の描画を変えた場合は[短い髪の人](../../../src/demos/mitaka-station/progress/m88/check.webp)も比べます。
+
 #### 長い髪の外形と目元を確かめる
 
 上の `compare-light.mjs` と `measurements.py` を実行してから、次のように測ります。
@@ -166,7 +203,10 @@ python3 scripts/mitaka-passenger/study/hair-outline.py .work/portraits/35
 
 35 番の[髪の比較](../../../src/demos/mitaka-station/progress/m87/hair35.webp)では、正面の目の高さでの幅が 614 px から 739 px になりました（設定画 742 px）。斜めの肩では 975 px から 794 px になり、設定画の 739 px よりまだ広めです。[目元](../../../src/demos/mitaka-station/progress/m87/eyes35.webp)は眉の毛の上下幅を広げても検出点の間隔がほぼ変わりませんでした。毛の端と検出点の位置は分けて見ます。[反射の比較](../../../src/demos/mitaka-station/progress/m87/reflection35.webp)では、毛流れに沿う表面反射と内部反射を外した画像を上に並べました。最後に[主改札の 4 方向](../../../src/demos/mitaka-station/progress/m87/head35.webp)と[ほかの人物](../../../src/demos/mitaka-station/progress/m87/check.webp)も確認します。
 
-#### 耳の検査
+#### 耳と前髪の検査
+
+- `inspection.eye` は片目の中心 [X の絶対値, Y, Z] です。配布時の姿勢で虹彩の中央を測ります。正面と左右の 30 度、45 度から、同じフレームの髪なしと髪ありで緑にした眼球が何画素見えるか比べます。`bare` は髪なしの最小値、`covered` は髪で欠けたフレーム数、`max` は最も多く欠けた画素数です。髪を描いて目が 1 画素でも減れば検査を不合格にします。
+- `inspection.ears` は耳を囲う [X の絶対値の下限, Y の下限, Y の上限, Z の下限, Z の上限] です。耳を見せる髪型ではこの項目を省きます。
 
 髪で耳を隠す人は、配布用の GLB を入れた後に Vite を起動したまま [耳の検査](check-coverage.mjs) を実行します。35 番は耳輪が頭の中心から最大約 85 mm まで出ます。耳の中央で `hair.ear_clearance` を 0.092 m にし、頬と襟足に向けて緩やかに戻しました。耳の横で終わる短い束には、肩で外へはねる動きを付けません。
 
@@ -218,7 +258,7 @@ uv run --with pillow scripts/mitaka-passenger/study/cheeks.py 35 .work/head0.jpg
 - `waves` では `crown` で分け目からの高さ、`wave` で肩までのうねり、`curl` で裾の外はねを m 単位で調整します。前髪の一部は頬をかすめて耳へ流します。背面では束ごとに山をずらし、中央の髪を左右に割らないようにします。仕上げの束はカード化した後の正面と横で見ます。
 - 長い髪を短髪と同じ幅の画像に詰めると、斜めから見た細い束や縮小した毛先で点状に地肌が抜けました。板の内側だけに下毛を足して根元から先へ薄くし、`longHair` の印があるときだけ異方性フィルターを使います。接写のほか、2〜3 m 離れた背中を明るい服に重ねて確かめます。
 - 白い服では、まず反射色の一番明るい成分を 1 以内に置きます。白色灯で灰色に沈む場合は `Ivory` の間接光の強さを調整します。リブの山と谷が残るかを襟と袖の両方で見ます。ツイードは糸の位置と太さに揺れを付け、格子より細かな毛羽を色と法線に加えます。
-- 小さな笑みは `fit.smile_lift` で口角と頬を持ち上げ、唇の赤みも同じ高さへ移します。肌の光を除いた後で頬と唇を調整します。目は正面と斜めを比べ、開きと `fit.fold` の二重の線を別々に確認します。
+- 35 番の笑みは両口角と唇中央の転写で残します。肌の光を除いた後で頬と唇を調整します。目は正面と斜めを比べ、開きと `fit.fold` の二重の線を別々に確認します。
 
 - 3 方向とも小さな笑みです。無表情の横顔から色を取れないため、口角から頬にかかるしわの投影を全方向で弱めて地色を残しました。
 - 体の表面は MPFB の女性寄りの体型を 95% 混ぜ、頭の当てはめに向けて首から上で変形を戻します。骨は従来の乗客と共通です。[冬服](winter.py)は白いリブ編みのタートルネック、ツイードの台形スカートと黒いロングブーツです。裾は左右で別の太ももに追従し、中央で重みを混ぜます。
