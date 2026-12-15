@@ -165,6 +165,28 @@ try {
         c.fillRect(25, 78 + i * 20, 307 - (i % 3) * 29, 8)
       }
     })
+    // 折箱の帯とパックの白いシールは案内札の下の余白を共有する。
+    for (const [i, [item, price]] of [
+      ['香ばし唐揚げ', 480],
+      ['鶏の照り焼き', 630],
+      ['山椒つくね', 265],
+      ['若鶏重', 810],
+      ['豆おこわ', 520],
+    ].entries()) {
+      tile(`sticker${i}`, i * 105, 954, 104, 70, '#fffefa', () => {
+        text(item, 52, 15, 14, 96)
+        c.fillStyle = ink
+        c.fillRect(5, 26, 94, 1)
+        c.fillStyle = '#5d5953'
+        for (let row = 0; row < 3; row++) {
+          for (let j = 0; j < 13 - row; j++)
+            c.fillRect(6 + j * 4, 32 + row * 5, 2 + (j % 2), 2)
+        }
+        for (let k = 0; k < 23; k++)
+          c.fillRect(6 + k * 2, 49, 1 + (k % 4 === 1 ? 1 : 0), 13 - (k % 3))
+        text(`¥${price}`, 76, 44, 15, 39)
+      })
+    }
     return { url: canvas.toDataURL(), rects }
   })
   const dest = 'src/demos/mitaka-station/assets/west-print'

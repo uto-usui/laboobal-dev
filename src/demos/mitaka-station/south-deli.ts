@@ -1,3 +1,4 @@
+import { packedMeals } from './packed-meals'
 import { type Face, steel } from './store-materials'
 import { mealTable, packTable } from './store-layout'
 import type { Print } from './west-print'
@@ -144,69 +145,35 @@ export function skewers({ add, glass }: Face, put: Print, w: number) {
   }
   for (let i = 0; i < 4; i++)
     add(0, 2.444, -0.343 - i * 0.522, w, 0.044, 0.022, white)
-  // 串は手前に持ち手を残す。ガラスの棚とケースの脚元は同じ調子の淡い木。
+  // 透明な上棚の縁と手前の縦札を別々に見せる。
   add(0, 0.354, -0.027, w - 0.08, 0.435, 0.037, 0xe9d0ab, 'wood')
   for (let i = 0; i < 6; i++)
     add(0, 0.184 + 0.039 * i, -0.004, w - 0.084, 0.011, 0.018, 0xb1855f, 'wood')
   put('chicken', 0, 0.492, -0.003, 0.561, 0.146)
-  glass(0, 1.013, -0.42, w - 0.122, 0.522, -Math.PI / 2)
+  glass(0, 0.96, -0.225, w - 0.112, 0.391, -Math.PI / 2)
+  glass(0, 0.789, -0.024, w - 0.112, 0.338)
+  add(0, 0.962, -0.028, w - 0.1, 0.013, 0.033, steel)
+  for (const s of [-1, 1])
+    add(s * (w / 2 - 0.075), 0.794, -0.033, 0.022, 0.335, 0.023, steel)
   for (const y of [0.634, 0.81]) {
     add(0, y, -0.023, w - 0.108, 0.018, 0.032, steel)
     add(0, y + 0.012, -0.027, w - 0.12, 0.008, 0.02, 0xfffbde, 'light')
   }
   for (let i = 0; i < 9; i++) {
-    const x = (i - 4) * 0.324
+    const x = ((i - 4.32) * (w - 0.072)) / 9
     const id = (['price0', 'price1', 'price2', 'price3'] as const)[i % 4]
     add(x, 0.727, -0.042, 0.094, 0.151, 0.013, lead)
     put(id, x, 0.727, -0.032, 0.082, 0.139)
   }
 }
 
-export function packs({ add, glass }: Face, put: Print) {
+export function packs(f: Face, put: Print) {
+  const { add } = f
   const { w, d } = packTable
   add(0, 0.386, 0, w - 0.035, 0.769, d - 0.051, lead)
   add(0, 0.786, 0, w, 0.037, d, 0x9e9b99)
   add(0, 0.431, d / 2, 0.999 * w, 0.728, 0.033, 0x959392, 'paint', 'drape')
-  for (let i = 0; i < 6; i++) {
-    const x = ((i - 2.5) * w) / 6 + 0.007 * Math.sin(i * 2)
-    for (let layer = 0; layer < 2 + (i % 3); layer++) {
-      const y = 0.816 + layer * 0.065
-      add(x, y, 0.005, 0.209, 0.017, 0.248, 0xf7f5dd)
-      for (let j = 0; j < 12; j++) {
-        const a = j * 8.32 + i + layer
-        add(
-          x + ((j % 4) - 1.5) * 0.043,
-          y + 0.029 + 0.005 * Math.sin(a),
-          0.076 - 0.074 * Math.floor(j / 4),
-          0.048,
-          0.041,
-          0.069,
-          [0x7f3816, 0xc89146, 0xb06525, 0x874225, 0x6e8b40][
-            (i + j + layer) % 5
-          ],
-          'food',
-          'globe',
-          0.075 * Math.sin(a),
-          0.25 * Math.cos(a),
-          0.23 * Math.sin(a),
-        )
-      }
-      for (const sign of [-1, 1]) {
-        add(x + sign * 0.104, y + 0.034, 0.126, 0.004, 0.052, 0.006, steel)
-        add(x, y + 0.059, 0.006 + sign * 0.125, 0.214, 0.006, 0.005, steel)
-      }
-      add(x + 0.033, y + 0.033, 0.134, 0.051, 0.051, 0.003, 0xe6d3ac, 'wrap')
-      glass(x, y + 0.035, 0.131, 0.208, 0.051)
-      glass(x, y + 0.059, 0.006, 0.21, 0.25, -Math.PI / 2)
-      add(x + 0.033, y + 0.061, 0.049, 0.051, 0.003, 0.163, 0xfcf6e2, 'wrap')
-      for (const s of [-1, 1])
-        add(x + s * 0.105, y + 0.061, 0.006, 0.005, 0.004, 0.25, steel)
-    }
-    if (i % 2) {
-      add(x, 0.894, 0.204, 0.119, 0.194, 0.013, lead)
-      put(i === 3 ? 'price4' : 'price5', x, 0.894, 0.213, 0.105, 0.182)
-    }
-  }
+  packedMeals(f, put)
 }
 
 export function foldingTables({ add }: Face, put: Print) {
@@ -228,13 +195,42 @@ export function foldingTables({ add }: Face, put: Print) {
     put(s < 0 ? 'path0' : 'path1', pole, 1.102, -0.138, 0.228, 0.135)
     for (let j = -1; j <= 1; j++) {
       const u = x + j * 0.236
-      for (let k = 0; k < 2 + j + s * (j === 0 ? 1 : 0); k++) {
-        const y = 0.81 + k * 0.061
-        add(u, y, 0, 0.218, 0.056, 0.181, j === 1 ? 0x773829 : 0xd9b37c, 'wood')
-        add(u, y + 0.03, 0, 0.224, 0.01, 0.185, 0x5e3927, 'wood')
-        add(u - 0.029, y + 0.037, 0, 0.052, 0.005, 0.19, white)
+      const count = j === 0 ? 2 : s === j ? 3 : 1
+      for (let k = 0; k < count; k++) {
+        const y = 0.782 + k * 0.049
+        const dx = u + 0.007 * Math.sin(4 * j + 3 * k)
+        const v = 0.032 + 0.007 * Math.cos(j * 3 + k)
+        const walnut = j === 1 || (j === 0 && s > 0)
+        // 木の折りと薄いかぶせ蓋の段差に、影になる隙間を取る。
+        add(
+          dx,
+          y + 0.019,
+          v,
+          0.207,
+          0.038,
+          0.177,
+          walnut ? 0x804027 : 0xdab07b,
+          'wood',
+        )
+        add(dx, y + 0.039, v, 0.21, 0.003, 0.181, 0x492816)
+        add(
+          dx,
+          y + 0.045,
+          v,
+          0.216,
+          0.008,
+          0.187,
+          walnut ? 0x9c562e : 0xe4c48d,
+          'wood',
+        )
+        const band = dx + (j === 1 ? -0.033 : 0.018)
+        add(band, y + 0.05, v, 0.047, 0.002, 0.19, 0xf0e7db)
+        add(band, y + 0.024, v + 0.094, 0.047, 0.047, 0.002, 0xe9d9c2)
+        put('sticker4', band, y + 0.024, v + 0.096, 0.046, 0.033)
+        put('sticker4', band, y + 0.0515, v, 0.044, 0.032, 1, 0, -Math.PI / 2)
       }
     }
-    put(s < 0 ? 'price6' : 'price5', x, 0.856, 0.151, 0.08, 0.146)
+    add(x, 0.845, 0.157, 0.076, 0.133, 0.012, 0x4b3024)
+    put('price6', x, 0.845, 0.165, 0.068, 0.124)
   }
 }

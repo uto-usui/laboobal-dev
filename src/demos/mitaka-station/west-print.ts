@@ -20,6 +20,9 @@ export function westPrint(scene: T.Scene) {
       h: number,
       brightness = 1,
       depth = 0,
+      pitch = 0,
+      spin = 0,
+      rows: readonly [number, number] = [0, 1],
     ) => {
       const [left, top, width, tall] = cells[key]
       const layers = depth ? 8 : 1
@@ -32,14 +35,25 @@ export function westPrint(scene: T.Scene) {
           [1, 1],
           [0, 1],
         ]) {
+          const dx = w * (a - 0.5),
+            dy = h * (b - 0.5)
+          const dz = v - (i * depth) / layers
           vertices.push(
-            x + dir * (u + w * (a - 0.5)),
-            height + y + h * (b - 0.5),
-            z + dir * (v - (i * depth) / layers),
+            x +
+              dir *
+                (u +
+                  dx * Math.cos(spin) +
+                  dy * Math.sin(pitch) * Math.sin(spin)),
+            height + y + dy * Math.cos(pitch),
+            z +
+              dir *
+                (dz +
+                  dy * Math.sin(pitch) * Math.cos(spin) -
+                  dx * Math.sin(spin)),
           )
           uv.push(
             (left + 2 + a * (width - 4)) / 1536,
-            (top + 2 + (1 - b) * (tall - 4)) / 1024,
+            (top + 2 + rows[1 - b] * (tall - 4)) / 1024,
           )
           tones.push(tone, tone, tone)
         }

@@ -17,6 +17,50 @@ const baseColors = {
 }
 type Food = keyof typeof baseColors
 
+// 冷蔵ケースの奥へ順に重ね、串の向きはそろえる。焼き目と個数はトレーごとに変える。
+function grill(
+  { add }: Face,
+  x: number,
+  y: number,
+  z: number,
+  w: number,
+  index: number,
+  rand: () => number,
+) {
+  const menu = index % 4
+  const rows = 4 + Math.floor(3 * rand())
+  const span = Math.min(0.245, w - 0.023)
+  const color = [0xbc864c, 0x883a14, 0x592513, 0x8c481c][menu]
+  add(x, y, z, w, 0.024, 0.264, 0xb5aa85, 'metal', 'dish')
+  add(x, y + 0.01, z, w - 0.033, 0.006, 0.219, 0x755733)
+  for (let j = 0; j < rows; j++) {
+    const u = x + (rand() - 0.5) * 0.046
+    const v = z + 0.094 - j * 0.039
+    const h = y + 0.033 + rand() * 0.004 + j * 0.002
+    const angle = (rand() - 0.5) * 0.092
+    add(u, h, v, span, 0.004, 0.004, 0xe6bd7d, 'wood', 'slab', 0, 0, angle)
+    const count = menu === 3 ? 2 : 4
+    for (let k = 0; k < count; k++) {
+      const d = span * (((k + 0.5) * 0.68) / count - 0.433)
+      const onion = menu === 0 && k === 2
+      add(
+        u + d,
+        h,
+        v - angle * d,
+        (0.696 * span) / count,
+        0.032 + 0.008 * rand(),
+        0.039,
+        onion ? 0xdbc594 : color,
+        'glaze',
+        menu === 3 ? 'mince' : 'slice',
+        0.36 * rand(),
+        0.14 * rand(),
+        angle + 0.21 * (rand() - 0.5),
+      )
+    }
+  }
+}
+
 function tray(
   face: Face,
   kind: Food,
@@ -30,6 +74,7 @@ function tray(
   const rand = stock(
     baseColors[kind] + index * 257 + Math.floor(197 * x + 59 * y),
   )
+  if (kind === 'chicken') return grill(face, x, y, z, w, index, rand)
   const sweet = [
     'donut',
     'tart',
@@ -106,24 +151,6 @@ function tray(
         )
       continue
     }
-    if (kind === 'chicken' && index % 3 !== 0) {
-      add(u, y + 0.042, v, 0.009, 0.012, 0.268, 0xe8bd7a, 'wood')
-      for (let i = -1; i <= 1; i++)
-        add(
-          u + 0.007 * Math.sin(seed + i),
-          y + 0.053,
-          v + 0.033 * i,
-          0.063,
-          0.054,
-          0.038,
-          [0x8a3515, 0xc3743d, 0xba5327][i + 1],
-          'food',
-          'globe',
-          0,
-          0.27 * Math.sin(seed),
-        )
-      continue
-    }
     switch (kind) {
       case 'donut':
         add(u, y + 0.04, v, 0.1, 0.105, 0.1, 0xbf6529, 'food', 'ring')
@@ -190,27 +217,9 @@ function tray(
           0.12,
         )
         break
-      case 'chicken':
       case 'salad': {
-        const colors =
-          kind === 'salad'
-            ? [0x39722c, 0x85ac29, 0xb8321e, 0xe3b962, 0xffecbc]
-            : [0xe7cd9b, 0x722f14, 0xbd5823, 0x697e31, 0xcc7027]
+        const colors = [0x39722c, 0x85ac29, 0xb8321e, 0xe3b962, 0xffecbc]
         const portion = Math.round(fill * (3 + rand() * 4))
-        if (kind === 'chicken') {
-          add(
-            u,
-            y + 0.023,
-            v,
-            0.106,
-            0.025,
-            0.101,
-            menu % 2 ? 0x8e3721 : 0xd7b775,
-            'paint',
-            'drum',
-          )
-          add(u, y + 0.037, v, 0.112, 0.008, 0.108, 0xe4a153, 'paint', 'drum')
-        }
         for (let j = 0; j < portion; j++) {
           const a = seed + 2.4 * j
           add(
@@ -272,7 +281,7 @@ function tray(
         break
     }
   }
-  if (kind !== 'chicken' && rand() > 0.15)
+  if (rand() > 0.15)
     ticket(
       face,
       x,
@@ -325,6 +334,13 @@ export function counter(face: Face, kind: Food, x: number, w: number) {
     )
     if (j > 0)
       add(x, y - 0.019, v + 0.1, w - 0.016, 0.023, 0.039, trim, 'light')
+    if (kind === 'chicken') {
+      // 縦札と二段のトレーに同じ番号を使う。札は手元の肉を隠さないよう左に寄せる。
+      const span = w / 9
+      for (let i = 0; i < 9; i++)
+        tray(face, kind, x + (i - 4) * span, y + 0.013, v, span - 0.014, i)
+      continue
+    }
     // 同じ段のトレーも料理によって幅が違う。最後に半端な隙間が残らないように割り振る。
     const n = Math.max(
       2,
@@ -347,7 +363,12 @@ export function counter(face: Face, kind: Food, x: number, w: number) {
       left += span
     }
   }
-  if (flat) return
+  if (flat) {
+    // 奥の箱とレジを支える天板。手前はガラスを通して串を見下ろせる。
+    add(x, 0.946, -0.604, w, 0.037, 0.397, base, 'wood')
+    add(x, 0.933, -0.404, w, 0.008, 0.024, 0xffead1, 'light')
+    return
+  }
   // 分割した円弧の一片ずつにガラスと縦枠を載せる。
   const sections = Math.ceil(w / (round ? 0.84 : 1.43))
   function segment(y: number, z: number, h: number, angle: number) {

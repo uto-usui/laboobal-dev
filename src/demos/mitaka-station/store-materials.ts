@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { deliShapes, lidLight, roastLight } from './deli-shapes'
 import { height, bay } from './layout'
 
 // 店の正面から見て右が +x、手前が +z。面取りと曲面ガラスもこの座標で組む。
@@ -10,6 +11,7 @@ export const steel = { color: 0xb8b7b0, finish: 'metal' } as const
 export const gold = { color: 0xc59848, finish: 'metal' } as const
 
 const shapes = {
+  ...deliShapes,
   slab: () => new T.BoxGeometry(),
   // 底にマチがあり、口をつぶして封をした菓子袋。
   pouch: () => {
@@ -86,6 +88,8 @@ const surfaceIndex = {
   food: 4,
   wrap: 5,
   frost: 1,
+  crust: 6,
+  glaze: 7,
 }
 type Part = { matrix: T.Matrix4; color: number; finish: number; recess: number }
 
@@ -195,7 +199,7 @@ export function shopParts(scene: T.Scene, cube: T.IUniform) {
   }
   function finish() {
     for (const [shape, items] of groups) {
-      const glass = shape === 'pane'
+      const glass = shape === 'pane' || shape === 'lid'
       const geometry = shapes[shape]()
       geometry.setAttribute(
         'surface',
@@ -244,8 +248,12 @@ export function shopParts(scene: T.Scene, cube: T.IUniform) {
             vec3 r=reflect(-view,N);
             float edge=pow(1.-clamp(dot(view,N),0.,1.),3.);
             ${
-              glass
-                ? `
+              shape === 'lid'
+                ? lidLight
+                : shape === 'slice' || shape === 'crisp' || shape === 'mince'
+                  ? roastLight
+                  : glass
+                    ? `
               float rim=1.-smoothstep(.0,.009,min(st.x,1.-st.x));
               vec3 env=textureLod(room,r,1.45+kind*4.).rgb;
               vec3 c=env*vec3(.81,.93,1.)+vec3(.055,.085,.087)+rim*.3;
@@ -255,7 +263,7 @@ export function shopParts(scene: T.Scene, cube: T.IUniform) {
               if(p.z>24.5)c+=vec3(.31,.32,.33)*smoothstep(.2,.83,r.y);
               gl_FragColor=vec4(c,.115+.43*edge+rim*.24+kind*.67);
             `
-                : `
+                    : `
               float h=p.y-6.;
               float a=p.x+p.z;
               float fleck=hash(floor(vec2(a,p.y)*530.))-.5;
