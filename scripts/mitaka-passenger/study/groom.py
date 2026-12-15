@@ -5,9 +5,8 @@ from pathlib import Path
 
 import bpy
 import numpy as np
-from mathutils.bvhtree import BVHTree
-
 from hero.hair import outline as hairline
+from mathutils.bvhtree import BVHTree
 from parts.hair import ORIGIN
 from sheet18.hair import outline as low_hairline
 from study.settings import person
@@ -89,6 +88,9 @@ def strands(name, points, material, groups, density, loose=False, *, textured=Fa
         if name == "Tips":
             group = 0.91
         distance = 0.0036 if loose else 0.00252
+    if style["style"] == "waves":
+        group = 0.58 if loose else 0.87
+        distance *= 0.46
     modifier(
         obj,
         groups[CLUMP],

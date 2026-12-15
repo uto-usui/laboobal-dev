@@ -292,8 +292,21 @@ def finish():
             lift = person["fit"].get("smile_lift", 0)
             lip = np.exp(-(((abs(x) - 21) / 12) ** 2) - ((y - 1516) / 9) ** 2)
             apple = np.exp(-(((abs(x) - 37) / 21) ** 2) - ((y - 1550) / 16) ** 2)
+            apple *= person["fit"].get("cheek_lift", 1)
             y += lift * (lip + 0.61 * apple) * ramp((z - 95) / 25)
             z += lift * (0.66 * apple - 0.35 * lip) * ramp((z - 95) / 25)
+            if "taper" in person["fit"]:
+                # 設定画と同じ高さで測った幅の差。唇の内側、耳の付け根、首を動かさない。
+                heights, amount = person["fit"]["taper"]
+                shape = np.interp(y, heights, amount)
+                side = ramp((abs(x) - 19) / 24)
+                chin = ramp((1504 - y) / 24)
+                x *= 1 - shape * (side + (1 - side) * chin) * ramp((z - 28) / 39)
+                # 白い襟の手前で、顎下に隠れる首だけ照り返しを抑える。
+                throat = (
+                    ramp((1512 - y) / 32) * ramp((y - 1410) / 32) * ramp((116 - z) / 29)
+                )
+                tint[:, :3] *= 1 - 0.56 * throat[:, None]
             # 頬に合わせた光の補正が顎の下や口角の影まで赤くしないようにする。
             if "jaw" in person["skin"]:
                 lower = ramp((1542 - y) / 28) * ramp((y - 1450) / 30)

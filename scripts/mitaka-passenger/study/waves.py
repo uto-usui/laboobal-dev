@@ -38,7 +38,7 @@ def grow(style, rng, project, strands):
             if front
             else a + sign * (0.43 * (1 - s)) * catch
         )
-        az += 0.09 * np.sin(7 * t + 9 * s) * catch
+        az += 0.025 * np.sin(4 * t + 5 * s) * catch
         if front:
             # 分け目から少し前へ落としてから耳の方向へ流す。
             az -= (
@@ -65,22 +65,24 @@ def grow(style, rng, project, strands):
         cap[:, 0] = root[:, 0]
         # 耳前のウェーブは頬をかすめ、背中側は首のくびれで一度すぼまる。
         q = np.maximum((t - 0.32) / 0.68, 0)
-        phase = 7.2 * s + 0.44 * jitter()
+        phase = 2.6 * s + 0.21 * jitter() - 1.15
         end = style["length"] + np.clip(0.015 * jitter(), -0.035, 0.035)
         if front:
             end += 0.018 + 0.014 * np.cos(phase)
-        wave = style["wave"] * np.sin(phase + 9 * q + 1.5 * np.sin(3 * q))
+        # 耳より下で大きく一度うねる。高さに合わせて隣の束で山をそろえる。
+        angle = (0.3 * q - 0.055) * 2 * pi / style["wavelength"]
+        wave = style["wave"] * np.sin(angle + phase) * ramp((q - 0.10) / 0.30)
         f = ramp((q - 0.14) / 0.41)
         if front:
             x = sign * (
-                0.071 + 0.014 * s + f * (0.025 + 0.010 * s) + wave + 0.005 * jitter()
+                0.070 + 0.010 * s + f * (0.019 + 0.009 * s) + wave + 0.005 * jitter()
             )
             z = (
-                0.076
-                + 0.038 * (1 - s)
+                0.089
+                + 0.029 * (1 - s)
                 + f * (0.039 * s + 0.020)
                 + 0.004 * jitter()
-                + 0.011 * np.sin(phase + 8 * q)
+                + 0.005 * np.sin(phase + angle)
             )
         else:
             x = sign * (
@@ -93,7 +95,7 @@ def grow(style, rng, project, strands):
                 0.021
                 - 0.094 * np.sin(s * pi / 2)
                 - f * (0.095 - 0.062 * np.sin(s * pi / 2))
-                + 0.009 * np.sin(phase + 8 * q)
+                + 0.006 * np.sin(phase + angle)
                 + 0.003 * jitter()
             )
         # 肩を越すところで毛を前後に振り分け、それより上では耳を包む。
@@ -106,20 +108,13 @@ def grow(style, rng, project, strands):
                 -0.091 - 0.014 * np.sin(s * pi / 2) + ramp((y - 1.385) / 0.094) * 0.142,
             )
         if front:
-            # 数束だけ頬の手前を通す。輪郭を同じ直線で切らない。
-            x += sign * 0.013 * np.sin(15 * q + phase) * np.sin(pi * q)
-            x += sign * (
-                0.012 * np.sin(12 * q + 1.1) * np.sin(pi * q)
-                - 0.009 * np.sin(6 * q + 1.55)
-            )
+            x += sign * 0.004 * np.sin(5 * q + 0.5) * np.sin(pi * q)
         if side:
             # 鎖骨の上に着く短い層を耳の前後へ。肩を横切る毛先はニットの表面で止める。
             stop = 1.413 + np.abs(0.013 * jitter()) + 0.038 * np.sin(phase) ** 2
             y = 1.591 + (stop - 1.591) * q
-            x = sign * (
-                0.082 + 0.021 * q + 0.014 * np.sin(phase + 7 * q) + 0.005 * jitter()
-            )
-            z = 0.115 - 0.191 * s - 0.013 * np.sin(phase + 5 * q) - 0.022 * q
+            x = sign * (0.082 + 0.021 * q + 0.68 * wave + 0.005 * jitter())
+            z = 0.109 - 0.190 * s - 0.006 * np.sin(phase + angle) - 0.022 * q
             # 一部の束は耳の後ろに流して、肩口で長さをそろえない。
             trail = ramp((s - 0.53) / 0.33)
             z -= trail * 0.054 * ramp((q - 0.24) / 0.60)
@@ -128,13 +123,19 @@ def grow(style, rng, project, strands):
         if not front and not side:
             # つむじの下で左右の分かれ目が縦に割れないようにする。
             x -= sign * 0.013 * s**5
-        if not front:
-            x += (
+        # 肩を越える束の外側だけを返す。後ろ中央は左右に割らない。
+        turn = style["curl"] * ramp((q - 0.595) / 0.26) * (0.88 + 0.23 * np.sin(6 * s))
+        if not side:
+            x += sign * turn * (1 if front else np.cos(s * pi / 2))
+            if not front:
+                z -= turn * np.sin(s * pi / 2)
+        if not side:
+            # うなじで内側に入り、肩を過ぎた毛先だけ外へ開く。
+            x -= (
                 sign
-                * 0.008
-                * np.sin(11 * q + 1.1)
-                * np.sin(pi * q)
-                * np.cos(s * pi / 2)
+                * 0.015
+                * np.exp(-(((q - 0.62) / 0.18) ** 2))
+                * (1 if front else 1 - s)
             )
         drape = np.stack([x, y, z], axis=-1)
         mix = ramp((t - 0.29) / 0.216)[:, :, None]
@@ -167,7 +168,7 @@ def cheek_lock(paths, index):
     y = np.array(
         [1665, 1673, 1675, 1669, 1656, 1638, 1617, 1593, 1578, 1569, 1567, 1568, 1574]
     )
-    z = np.array([79, 90, 110, 119, 124, 130, 136, 138, 139, 133, 126, 115, 101])
+    z = np.array([79, 90, 110, 119, 124, 130, 127, 132, 132, 124, 117, 109, 99])
     spread = np.sin(t * pi)
     target = np.stack(
         [

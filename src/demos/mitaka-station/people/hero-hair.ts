@@ -113,6 +113,14 @@ export function hair(program: Shader, flow: T.Texture, trimShape: T.Vector2) {
           vec3 V=isOrthographic?vec3(0.,0.,1.):normalize(vViewPosition);
           vec3 lamp=normalize(top+.24*V);
           vec3 reflection=scatterHair(lamp,V,normal,diffuseColor.rgb);
+          #ifdef LONG_HAIR
+            // 天井の帯状の光を頭頂から肩へ続く毛流れで受け、束の深さで弱める。
+            vec3 panel=normalize(top+.42*V+vec3(-.32,0.,0.));
+            float band=dot(strand,normalize(panel+V))-.09;
+            float glint=exp(-band*band*16.)*smoothstep(.05,.8,dot(normal,V));
+            reflectedLight.indirectSpecular+=hemisphereLights[0].skyColor*
+              (.035*glint*mix(.44,1.,section.x))*closeHair;
+          #endif
           reflectedLight.indirectSpecular+=min(reflection,vec3(.045))*hemisphereLights[0].skyColor*
             (.38+1.1*smoothstep(-.29,.9,dot(normal,top)))*closeHair;
         }
