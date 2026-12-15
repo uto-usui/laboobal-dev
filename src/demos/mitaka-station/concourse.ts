@@ -35,7 +35,7 @@ function gates(b: Block, box: Box, sign: Sign) {
       color: Coating,
     ) {
       if (west) box(b.x + x, floor + y, b.z + off + z, w, h, d, color)
-      else box(b.x + off + z, floor + y, b.z - x, d, h, w, color)
+      else box(b.x + off + z, floor + y, b.z + 2.84 - x, d, h, w, color)
     }
     part(0, 0.47, 0, 1.72, 0.9, 0.3, steel)
     part(0, 0.94, 0, 1.86, 0.12, 0.34, navy)
@@ -102,10 +102,9 @@ function gates(b: Block, box: Box, sign: Sign) {
     sign('south-exit', 0, -27.628, floor + 3.26, 2.975, 5.95, 0.65, 1)
     sign('north-exit', 0, -27.628, floor + 3.26, -2.975, 5.95, 0.65, 1)
   } else {
-    box(0, floor + 3.19, 24.9, 4, 0.94, 0.24, 0x415238)
-    sign('south-name', 0, 0, floor + 3.25, 24.765, 2.23, 0.52, 2)
-    box(0, floor + 2.648, 24.9, 1.73, 0.3, 0.23, 0x353432)
-    sign('atre-gate', 0, 0, floor + 2.648, 24.764, 1.63, 0.247, 2)
+    // 南の改札機は入口から奥へ下がる。通行は従来どおり商業施設の境まで。
+    box(0, floor + 2.648, 27.69, 2.47, 0.3, 0.23, 0x962732)
+    sign('atre-gate', 0, 0, floor + 2.648, 27.564, 2.34, 0.247, 2)
   }
 }
 

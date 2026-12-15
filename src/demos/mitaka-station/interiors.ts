@@ -1,3 +1,5 @@
+import { trimBatch } from './atrium'
+import { plazaFronts } from './plaza-fronts'
 import { marketDisplay, deliDisplay, takeaway } from './store-displays'
 import { boxedMeals, islandTop } from './merchandise'
 import type * as T from 'three'
@@ -445,9 +447,9 @@ function eastWall(face: Front, z: number, papa: boolean) {
 function southRow(face: Front) {
   const front = face(7.15, deli.z, west)
   const corner = face(7.15, 8.7, west)
-  eave(front, deli.d, 'green', 1.04, true)
+  eave(front, deli.d, undefined, 0, true)
   lights(front, deli.d, -0.601)
-  counter(corner, 'salad', 0, 4.973)
+  counter(corner, 'salad', 0.71, 3.49)
   shelves(face(10.952, 8.37, west), 2.31, -0.043, true)
   corner.add(0.41, 2.247, -0.988, 3.97, 0.392, 1.19, steel)
   for (let i = -3; i <= 3; i++) {
@@ -675,6 +677,9 @@ export function stores(
   southRow(face)
   passageCeilings(face)
   cafeWindows(face)
+  const trim = trimBatch(scene, cube)
+  plazaFronts(face, box, trim.add)
+  trim.finish()
   finish()
 }
 
@@ -683,10 +688,18 @@ function cafeWindows(face: Front) {
   const { add, glass, picture } = face(-1.8, 24.8, north)
   const wood = 0x95683e,
     stain = 0x402820
-  add(2.75, -0.02, -2.94, 13.42, 0.052, 6.34, 0xc7a676, 'wood')
+  add(2.75, -0.02, -2.94, 13.42, 0.052, 6.34, 0xead9bf)
+  add(-1.81, 0.014, -2.91, 3.62, 0.013, 6.11, 0xe8d3b1)
+  for (let i = 0; i < 11; i++)
+    add(-1.81, 0.023, -0.56 * i, 3.62, 0.003, 0.009, 0x927a65)
+  for (let i = 0; i < 3; i++)
+    add(-1.81, 0.025, -0.036 * i, 3.52, 0.016, 0.014, steel)
   add(2.76, 3.48, -2.9, 13.42, 0.184, 6.39, 0xf4d9b3)
-  add(2.76, 1.73, -6, 13.42, 3.46, 0.22, 0xd0ae86)
-  add(2.76, 3.99, -0.13, 13.42, 1.025, 0.23, 0xe5d2af)
+  add(2.76, 1.73, -6, 13.42, 3.46, 0.22, 0xeee7dc)
+  add(0.089, 1.64, -3.1, 0.13, 3.28, 5.89, 0xf4dfc7)
+  for (let i = 0; i < 6; i++)
+    add(-1.76, 3.27, -0.72 - i * 0.85, 2.97, 0.057, 0.16, 0xfffbed, 'light')
+  add(2.76, 3.99, -0.13, 13.42, 1.025, 0.23, 0xf6e8da)
   for (const x of [-3.83, 9.17]) {
     add(x, 1.75, -3.05, 0.206, 3.5, 6.1, 0x9f754b, 'wood')
     for (let j = 0; j < 9; j++)
@@ -700,7 +713,7 @@ function cafeWindows(face: Front) {
       add(u + j * 0.108, 1.739, 0.036, 0.024, 3.38, 0.03, stain, 'wood')
     if (i === 3) continue
     const mid = u + 1.425
-    for (const y of [0.12, 1.085, 2.19, 3.318]) {
+    for (const y of [0.12, 3.318]) {
       add(mid, y, -0.043, 2.37, 0.062, 0.071, 0xc9b398, 'metal')
     }
     glass(mid, 1.737, -0.058, 2.36, 3.17)
@@ -790,6 +803,8 @@ function cafeWindows(face: Front) {
   }
   // 改札の横は縦長の電照案内。内容が時期で変わるので行の位置と色を描く。
   add(0.275, 1.453, 0.108, 0.624, 1.588, 0.135, 0x2b262a)
+  for (const i of [-1, 1])
+    add(0.275 + i * 0.311, 1.453, 0.16, 0.017, 1.592, 0.051, steel)
   picture(
     0.275,
     1.453,
@@ -797,37 +812,43 @@ function cafeWindows(face: Front) {
     0.543,
     1.48,
     (c) => {
-      c.fillStyle = '#f5f3ef'
+      c.fillStyle = '#bbd4ed'
       c.fillRect(0, 0, 0.543, 1.48)
-      for (let j = 0; j < 11; j++) {
-        c.fillStyle = j % 4 === 0 ? '#924b53' : '#7e806a'
-        c.fillRect(0.038, 0.072 + j * 0.119, 0.467, 0.024)
-        for (let k = 0; k < 3; k++)
+      c.fillStyle = '#253c5d'
+      c.font = '600 .049px system-ui'
+      c.fillText('フロアガイド', 0.033, 0.069)
+      for (let i = 0; i < 3; i++) {
+        const y = 0.106 + i * 0.405
+        c.fillStyle = '#faf9f7'
+        c.fillRect(0.02, y, 0.506, 0.39)
+        c.fillStyle = '#38476c'
+        c.fillText(`${4 - i}F`, 0.041, y + 0.062)
+        for (let j = 0; j < 10; j++) {
+          c.fillStyle = ['#e8b39c', '#c1dbf1', '#d6cb98', '#ddd8cf'][
+            (j + i) % 4
+          ]
           c.fillRect(
-            0.048,
-            0.116 + 0.018 * k + j * 0.119,
-            0.25 + 0.141 * Math.abs(Math.sin(j + k)),
+            0.045 + (j % 5) * 0.092,
+            y + 0.082 + Math.floor(j / 5) * 0.089,
+            0.088,
+            0.08,
+          )
+        }
+        for (let j = 0; j < 4; j++) {
+          c.fillStyle = '#67616d'
+          c.fillRect(
+            0.04,
+            y + 0.279 + j * 0.027,
+            0.29 + 0.079 * Math.sin(i + j),
             0.006,
           )
+        }
       }
     },
     1.35,
   )
   for (let i = -2; i <= 2; i++) {
     add(0.275 + i * 0.117, 0.536, 0.144, 0.102, 0.207, 0.051, 0x8dab5e)
-    add(0.275 + i * 0.117, 0.494, 0.199, 0.121, 0.116, 0.067, stain)
-  }
-  for (let i = 0; i < 51; i++) {
-    add(
-      -3.7 + 0.075 * i,
-      3.54 + 0.053 * Math.sin(5 * i),
-      0.001,
-      0.126,
-      0.209,
-      0.178,
-      i % 3 === 1 ? 0x69824c : 0x405a31,
-      'paint',
-      'globe',
-    )
+    add(0.275 + i * 0.117, 0.494, 0.199, 0.121, 0.116, 0.067, steel)
   }
 }

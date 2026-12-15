@@ -546,6 +546,26 @@ export function architecture() {
           color=vec3(.805,.787,.767)*(1.-.42*soft(gap,.0035)-.11*soft(gap,.013));
           color*=.48+.52*smoothstep(5.3,7.23,p.y);
         }
+        if(coating.z==14.){
+          vec2 q=plane*vec2(1.42,1.1);
+          vec2 id=floor(q);
+          float first=8.,second=8.;
+          for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){
+            vec2 k=id+vec2(float(i),float(j));
+            vec2 delta=k+vec2(grain(k),grain(k+3.1))-q;
+            float d=dot(delta,delta);
+            second=min(second,max(first,d));
+            first=min(first,d);
+          }
+          float line=1.-smoothstep(.002,.008+fwidth(q.x),second-first);
+          color=tint*(1.103-.28*line-.08*wear.a);
+        }
+        if(p.z>23.05&&p.z<24.94&&p.x>-11.&&p.x<2.81&&coating.z==11.){
+          float line=exp(-5.*abs(p.y-10.24));
+          if(abs(n.z)>.7)color=vec3(.96,.679,.373)*(.99+.09*micro.r);
+          color+=vec3(1.9,1.19,.39)*line;
+          color+=vec3(.52,.36,.19)*soft(lane(p.x-1.89,1.53),.38);
+        }
         if(hall && p.x>19.17 && n.y<-.9 && abs(p.y-9.04)<.003){
           float joint=lane(p.z,.13);
           float slot=1.-smoothstep(.0008,.0029+fwidth(p.z)*.48,joint);

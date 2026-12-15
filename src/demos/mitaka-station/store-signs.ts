@@ -45,7 +45,6 @@ type Label =
   | 'papa'
   | 'rice'
   | 'sushi'
-  | 'green'
 function title(ctx: CanvasRenderingContext2D, label: Label, x: number) {
   switch (label) {
     case 'mini':
@@ -119,27 +118,6 @@ function title(ctx: CanvasRenderingContext2D, label: Label, x: number) {
         '400',
       )
       break
-    case 'green':
-      text(
-        ctx,
-        'Green',
-        x - 0.69,
-        0.286,
-        1.04,
-        0.27,
-        '#2d5526',
-        'Georgia,serif',
-      )
-      text(
-        ctx,
-        'gourmet',
-        x + 0.58,
-        0.286,
-        1.34,
-        0.27,
-        '#84a92e',
-        'Georgia,serif',
-      )
   }
 }
 
@@ -166,16 +144,16 @@ export function eave(
       glow.addColorStop(1, '#c8bba2')
       ctx.fillStyle = glow
       ctx.fillRect(0, 0, w, 0.54)
-      ctx.lineWidth = 0.008
+      ctx.lineWidth = 0.011
       ctx.strokeStyle = '#9c886c90'
       ctx.shadowColor = '#fff'
       ctx.shadowOffsetY = -3
       for (let i = -0.2; i < w; i += 1.22) {
         ctx.beginPath()
         ctx.moveTo(i, 0.54)
-        ctx.lineTo(i + 0.46, 0)
-        ctx.lineTo(i + 0.92, 0.54)
-        ctx.lineTo(i + 1.1, 0)
+        ctx.lineTo(i + 0.42 + 0.13 * Math.sin(i * 3.91), 0)
+        ctx.lineTo(i + 0.81 + 0.14 * Math.cos(i * 2.79), 0.54)
+        ctx.lineTo(i + 1.12 + 0.04 * Math.sin(i), 0)
         ctx.moveTo(i, 0.4)
         ctx.bezierCurveTo(i + 0.5, 0.44, i + 0.48, 0.27, i + 1.22, 0.4)
         ctx.stroke()
@@ -187,8 +165,10 @@ export function eave(
   if (louvers) {
     add(0, 3.67, -0.156, w, 1.24, 0.03, 0xefbd82)
     add(0, 3.33, -0.147, w, 0.499, 0.032, 0xffd699, 'light')
-    for (let i = 0; i < 10; i++)
-      add(0, 3.16 + i * 0.12, -0.064, w, 0.061, 0.13, 0x533b2c, 'wood')
+    for (let i = 0; i < 6; i++) {
+      add(0, 3.153 + i * 0.202, -0.069, w, 0.083, 0.165, 0x82573d, 'wood')
+      add(0, 3.118 + i * 0.202, 0.008, w, 0.018, 0.024, 0x473328)
+    }
     for (let i = 0.34; i < w; i += 1.48)
       add(i - w / 2, 3.66, -0.145, 0.028, 1.14, 0.035, 0x392b22)
   }

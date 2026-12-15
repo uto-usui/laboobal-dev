@@ -297,7 +297,11 @@ export function counter(face: Face, kind: Food, x: number, w: number) {
   add(x, 0.122, -0.08, w - 0.05, 0.031, 0.05, trim, 'light')
   add(x, (bottom + 0.15) / 2, -0.45, w, bottom - 0.15, 0.798, base, 'wood')
   if (kind === 'pastry') add(x, 0.324, -0.045, w, 0.127, 0.016, 0x991934)
-  if (kind === 'potato' || kind === 'salad')
+  if (kind === 'salad') {
+    add(x, 0.103, -0.048, w, 0.12, 0.089, 0xf8f7ee)
+    add(x, 0.429, -0.044, w, 0.065, 0.073, 0xfffef8)
+  }
+  if (kind === 'potato')
     for (let i = 0; i < 7; i++)
       add(x, 0.18 + 0.036 * i, -0.04, w, 0.014, 0.021, 0x211d1c)
   add(x, bottom, -0.441, w, 0.054, 0.83, frame)

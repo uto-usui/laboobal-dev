@@ -33,7 +33,15 @@ export const posts = [
   rect(17.57, 17.72, 5.51, 5.69),
 ]
 export const eastShops = [-10.25, 5.3]
+// 広場の惣菜店の前は上階を支える独立柱。柱の手前は回り込める。
+export const plazaPosts = [6.17, 11.21, 16.71].map((z) =>
+  rect(6.2, 6.54, z - 0.14, z + 0.14),
+)
+export const stairWall = rect(6.99, 18.93, 21.02, 21.12)
+export const stairFrames = [7.55, 9.32, 11.22]
 export const storeBlocks = [
+  ...plazaPosts,
+  stairWall,
   bakery,
   ...market,
   kiosk,

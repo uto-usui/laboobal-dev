@@ -441,16 +441,6 @@ export function wayfinding(c: CanvasRenderingContext2D, id: string, z: number) {
       c.fillText(label[i], 0, 0)
       c.restore()
     }
-  } else if (id === 'upper-name' || id === 'south-name') {
-    const upstairs = id === 'upper-name'
-    box(0, 0, 768, 156, upstairs ? '#d6c5a5' : '#455238')
-    c.font = '500 119px Georgia, serif'
-    c.fillStyle = upstairs ? '#bc2543' : white
-    c.textBaseline = 'middle'
-    c.textAlign = 'center'
-    c.fillText('atré', 291, 75)
-    c.font = 'italic 500 101px Georgia,serif'
-    c.fillText('vie', 470, 85)
   } else if (id === 'muji') {
     box(0, 0, 768, 156, '#781f34')
     text('無印良品   500', 384, 78, 87, 527, white, 700)

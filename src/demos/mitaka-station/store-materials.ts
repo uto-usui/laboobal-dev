@@ -141,6 +141,7 @@ export function shopParts(scene: T.Scene, cube: T.IUniform) {
       draw: (ctx: CanvasRenderingContext2D) => void,
       bright = 1,
       density = 430,
+      depth = 0,
     ) {
       const canvas = document.createElement('canvas')
       canvas.width = Math.min(3072, Math.ceil(w * density))
@@ -151,17 +152,26 @@ export function shopParts(scene: T.Scene, cube: T.IUniform) {
       const map = new T.CanvasTexture(canvas)
       map.colorSpace = T.SRGBColorSpace
       map.anisotropy = 8
-      const mesh = new T.Mesh(
-        new T.PlaneGeometry(),
-        new T.MeshBasicMaterial({
-          map,
-          alphaTest: 0.22,
-          color: new T.Color(bright, bright, bright),
-        }),
-      )
-      place(u, y, v, w, h, 1)
-      mesh.applyMatrix4(part.matrix)
-      scene.add(mesh)
+      const material = new T.MeshBasicMaterial({
+        map,
+        alphaTest: 0.22,
+        color: new T.Color(bright, bright, bright),
+      })
+      if (depth) {
+        // 正面の切り抜きを同じ描画命令の中で重ね、小口に影を付ける。
+        const relief = new T.InstancedMesh(new T.PlaneGeometry(), material, 9)
+        for (let i = 0; i < 9; i++) {
+          place(u, y, v - (depth * i) / 8, w, h, 1)
+          relief.setMatrixAt(i, part.matrix)
+          relief.setColorAt(i, new T.Color().setScalar(i ? 0.22 : 1))
+        }
+        scene.add(relief)
+      } else {
+        const mesh = new T.Mesh(new T.PlaneGeometry(), material)
+        place(u, y, v, w, h, 1)
+        mesh.applyMatrix4(part.matrix)
+        scene.add(mesh)
+      }
     }
     return { add, glass, picture }
   }
@@ -224,6 +234,7 @@ export function shopParts(scene: T.Scene, cube: T.IUniform) {
               float strip=fract((p.x+p.z+1.7*r.x+2.4*r.z)*.47);
               c+=vec3(1.,.95,.84)*.84*smoothstep(.94,1.,strip)*smoothstep(.05,.24,r.y);
               c+=kind*(.42+.055*sin(p.y*390.));
+              if(p.z>24.5)c+=vec3(.31,.32,.33)*smoothstep(.2,.83,r.y);
               gl_FragColor=vec4(c,.115+.43*edge+rim*.24+kind*.67);
             `
                 : `
@@ -272,6 +283,14 @@ export function shopParts(scene: T.Scene, cube: T.IUniform) {
               if(p.x>11.05&&p.x<20.56&&p.z>5.37&&p.z<9.1){
                 float warm=.63+.37*pow(.5+.5*cos(7.35*p.x),3.);
                 c+=tint*vec3(.44,.29,.13)*warm*exp(-.88*abs(h-1.15));
+              }
+              if(p.z>24.5 && p.x>-11. && p.x<3.) {
+                c+=tint*vec3(.39,.34,.293);
+                inside*=.35;
+              }
+              if(p.z>5.9 && p.z<16.84 && p.x>7.1 && p.x<11.2 && h<2.51) {
+                c+=tint*vec3(.45,.42,.4);
+                inside*=.49;
               }
               c*=mix(1.,kind==3.?.48:.29,inside);
               gl_FragColor=vec4(c*(1.+.036*fleck),1.);
@@ -359,7 +378,7 @@ export function paving(scene: T.Scene) {
   // 階段と上階行きエスカレーターの開口をまたがない。
   for (const [left, right, near, far] of [
     [-11, 2.2, 23.36, 24.8],
-    [4.92, 7.15, -8.4, 5.38],
+    [4.92, 7, -8.4, 5.38],
     [5.53, 7.15, 5.38, 16.84],
     [5.31, 7, 16.84, 21.55],
     [7.15, 16.1, -16.84, -5.65],

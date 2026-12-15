@@ -233,8 +233,7 @@ export function upperEntrance(box: Box, sign: Sign) {
       )
   }
   box(7.08, floor + 4.44, z, 0.39, 0.18, 3.32, 0x6e5338)
-  box(7.2, floor + 3.842, z, 0.487, 1.07, 3.34, 0xded0b0)
-  sign('upper-name', 0, 6.947, floor + 3.817, z, 2.345, 0.611, -1)
+  box(7.2, floor + 3.842, z, 0.487, 1.07, 3.34, surface(0xf4eadc, 'fascia'))
 }
 
 // 4階でエスカレーターを降りたところ。3階から見通せる棚と照明まで作る。

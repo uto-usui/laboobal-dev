@@ -1,3 +1,4 @@
+import { stairWall, stairFrames } from './store-layout'
 import { ivy } from './ivy'
 import { atrium } from './atrium'
 import { escalators } from './escalator'
@@ -104,6 +105,8 @@ export function station(scene: T.Scene) {
   const { box } = batch
   const signs = createSigns(scene)
   const poster = posters(scene)
+  for (const [i, x] of stairFrames.entries())
+    poster(i, x, 7.534, stairWall.z - stairWall.d / 2 - 0.078, 0.785, 1.247, 2)
   elevators(scene, parts.material.uniforms.insideMap, box, signs.sign)
   stores(scene, box, signs.sign, parts.material.uniforms.insideMap)
   concourse(box, signs.sign)

@@ -781,3 +781,14 @@ test('mitaka-station のアトレ口の窓と南のラックを通り抜けな�
   expect(cafe.z).toBeLessThanOrEqual(24.8 - radius + 0.001)
   expect(cafe.z).toBeGreaterThan(24.4)
 })
+
+test('mitaka-station の惣菜店前は柱で止まり、柱の間からケースに近づける', () => {
+  const p = { x: 5, y: height, z: 11.21 }
+  move(p, 3, 0)
+  expect(p.x).toBeLessThanOrEqual(6.2 - radius)
+  expect(p.x).toBeGreaterThan(6.2 - radius - 0.061)
+  move(p, 0, -2)
+  move(p, 2, 0)
+  expect(p.x).toBeCloseTo(7.15 - radius, 1)
+  expect(p.y).toBe(height)
+})

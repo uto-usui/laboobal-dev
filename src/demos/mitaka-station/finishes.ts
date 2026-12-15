@@ -16,6 +16,7 @@ export const finishes = {
   soffit: [0, 0.49, 11],
   granite: [0, 0.66, 12],
   cladding: [0, 0.62, 13],
+  fascia: [0, 0.54, 14],
   metal: [0.81, 0.31, 0],
   handrail: [0.875, 0.31, 0],
   cap: [0.96, 0.31, 0],
