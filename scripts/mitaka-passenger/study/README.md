@@ -97,10 +97,22 @@ node --test scripts/mitaka-passenger/outfit.test.mjs
 
 [肌の法線](surfaces.py)には R11 と同じ縮尺で中立形状の法線を補間し、肌の UV に合わせて接空間に移したものを使います。目や口のように両者の面が合わない場所では効きを弱め、写真の明るさを使わずに作った毛穴と重ねます。白目と角膜の位置やまぶたの開きは R11 のまま、左右の瞳の中心を基準に虹彩の模様を投影します。
 
-次の描画の検討に使う画像は、材質の `extras` から glTF の `images` 配列を引けます。髪の `bundleId` と `bundleFlow`、肌のくぼみの `cavity` と細かい法線の `microNormal` は同梱するだけで、現在のシェーダーは読みません。
+次の描画の検討に使う画像は、材質の `extras` から glTF の `images` 配列を引けます。髪の `bundleId` と `bundleFlow`、肌のくぼみの `cavity` と細かい法線の `microNormal` を同梱しました。R12 の時点では描画に使わず、R13 で毛流れとくぼみを読み始めます。
 
 ### 比較
 
 [顔と髪](../../../src/demos/mitaka-station/progress/m77/heads.webp)と[全身](../../../src/demos/mitaka-station/progress/m77/full.webp)は上段が R11 の Cycles、下段が駅のブラウザ表示です。正投影の Cycles に対し、ブラウザでは同じ高さが収まるように透視投影の画角を狭めました。[駅での変更前後](../../../src/demos/mitaka-station/progress/m77/browser.webp)と[歩行動画](../../../src/demos/mitaka-station/progress/m77/walk.mp4)では、額を出した前髪と短くした襟足を確認できます。
 
 [同じ照明の Cycles で毛の線と板を比べる](../../../src/demos/mitaka-station/progress/m77/cards.webp)と、板では後頭部の細い毛の流れが少しまとまります。駅ではさらに後頭部が暗く、前髪の先端と襟足の境が硬く見えます。鼻の反射は強く、目のまわりの影は濃く、耳の縁に光が透けません。毛の向きに沿った反射と影、肌の中での光の広がり、角膜の映り込みは次の描画の検討に残します。
+
+## 駅での肌、髪、目の描画（R13）
+
+[主人公専用の材質](../../../src/demos/mitaka-station/people/hero-material.ts)を、R12 の GLB を読み込んだときにだけ適用します。駅の照明や露出、乗客の材質は共通の設定を保ちます。重い計算は近くで使い、透視投影では髪と肌の細部を 4.4 m までに弱め、角膜も近くでだけ描きます。
+
+- [髪](../../../src/demos/mitaka-station/people/hero-hair.ts)は [Brian Karis の講演資料](https://blog.selfshadow.com/publications/s2016-shading-course/karis/s2016_pbs_epic_hair.pdf)を参考に、表面反射 R、内部反射 TRT、透過 TT を毛流れに沿って計算します。光源側に少しずらした画素との深さの差で、束の中の反射を弱めます。隣の板が落とす影までは扱いません。襟足は変形前の座標で透過率を調整し、MSAA のある環境では alpha-to-coverage で輪郭を抜きます。
+- [肌](../../../src/demos/mitaka-station/people/hero-skin.ts)は粗さの違う 2 つの GGX 反射を重ね、くぼみと法線の傾きで反射を抑えます。肌の中での光の散乱は、円弧の曲率と光の入射角ごとに赤・緑・青の広がりを積分した 96 × 32 画素の表で近似します。全画面を縦横にぼかす方式に比べ、処理が主人公の肌の画素に限られ、白目や髪の色も混ざりません。一方、別の部位が落とす影の縁を越えて光を広げる効果は再現しません。
+- [目](../../../src/demos/mitaka-station/people/hero-eyes.ts)では、駅で撮った環境マップを角膜と涙の縁に映し、視線に応じて虹彩をずらします。虹彩の奥行きは約 1 mm、角膜の反射に使う曲率半径は 8 mm と仮定しました。まぶたや眼球の形は変えていません。
+
+[顔](../../../src/demos/mitaka-station/progress/m78/heads.webp)と[全身](../../../src/demos/mitaka-station/progress/m78/full.webp)は上から R11 の Cycles、R12 と R13 の駅です。[改札内とホーム](../../../src/demos/mitaka-station/progress/m78/lights.webp)、[後頭部と襟足](../../../src/demos/mitaka-station/progress/m78/hair.webp)、[目元](../../../src/demos/mitaka-station/progress/m78/eyes.webp)、[画面サイズ別の輪郭](../../../src/demos/mitaka-station/progress/m78/edges.webp)は上が R12、下が R13 です。[歩行動画](../../../src/demos/mitaka-station/progress/m78/walk.mp4)は改札内で歩いて止まり、カメラを横に回すところまでです。
+
+`node --test scripts/mitaka-passenger/portrait.test.mjs` で、KTX2 の色の指定、散乱の表、three.js のシェーダーに主人公用の処理が入っていることを確かめます。
