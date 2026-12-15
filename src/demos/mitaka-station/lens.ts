@@ -63,7 +63,8 @@ export const lensGLSL = /* glsl */ `
   uniform sampler2D exposure;
   // 前景の縁に遠景の色が回り込まないよう、奥行きの差が大きい点は混ぜない。
   vec3 focus(float distanceToEye,vec2 shift,vec3 base){
-    float coc=smoothstep(14.,82.,distanceToEye)*1.63+2.7*(1.-smoothstep(.31,1.95,distanceToEye));
+    // すれ違う人の目や手前の案内板までぼけないよう、前ぼけはレンズの直前に限る。
+    float coc=smoothstep(14.,82.,distanceToEye)*1.63+2.7*(1.-smoothstep(.13,.49,distanceToEye));
     coc*=clamp(.00114/texel.y,.8,1.6);
     if(coc<.2&&length(shift/texel)<.3)return base;
     vec3 sum=base;

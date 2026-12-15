@@ -278,6 +278,12 @@ def albedo():
             brow = np.exp(-(((height - center) / np.maximum(1.0, span)) ** 2))
             brow *= ramp((x - 11) / 7) * ramp((60 - x) / 10)
             target *= 1 - brow[:, :, None] * pigment
+        if shadow := person["skin"].get("malar"):
+            # 目から口へ向かう途中の頬骨の下。正面照明で失う陰を反射色に少し残す。
+            hollow = np.exp(
+                -(((x - 48) / 14) ** 2) - ((height - 1532 - 0.36 * (x - 42)) / 12) ** 2
+            )
+            target *= 1 - shadow * hollow[:, :, None]
         balance = target * ratio
         if "throat_shadow" in person["skin"]:
             # 赤の飽和で頬の起伏が消える。白色点に近い画素の明度を

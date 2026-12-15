@@ -17,7 +17,13 @@ export function stationPreview(renderer, library) {
   // 駅と同じ処理で距離別の髪の間引き、環境反射と透過を設定する。
   const person = actors(library, material, false)()
   scene.add(person.root)
-  return (place = 'gate', angle = 0, distance = 1.12, look = 1.32) => {
+  return (
+    place = 'gate',
+    angle = 0,
+    distance = 1.12,
+    look = 1.32,
+    portraitElevation,
+  ) => {
     const platform = place === 'platform'
     const x = platform ? -54 : -21,
       y = platform ? 0 : height,
@@ -29,9 +35,20 @@ export function stationPreview(renderer, library) {
     const a = yaw + (angle * Math.PI) / 180
     camera.position.set(
       x + Math.sin(a) * distance,
-      y + look + 0.035,
+      y +
+        look +
+        (portraitElevation == null
+          ? 0.035
+          : 0.127 + Math.tan(portraitElevation) * (distance - 0.12)),
       z + Math.cos(a) * distance,
     )
+    // 同じ範囲を写すときもカメラの高さで顎の見える幅が変わる。
+    // 顔の正面を比べる場合だけ、設定画から求めた見下ろし角を使う。
+    camera.fov =
+      portraitElevation == null
+        ? 55
+        : 2 * T.MathUtils.radToDeg(Math.atan(0.326 / distance))
+    camera.updateProjectionMatrix()
     camera.lookAt(x, y + look, z)
     camera.updateMatrixWorld()
     render(true)

@@ -143,6 +143,8 @@ export async function compare(lens, layers = false) {
   hairFrame('hair-front')
   mode = 'gate'
   shoot('flameGate')
+  mode = 'shadow'
+  shoot('flameSide')
   if (lens.angle) {
     calibrated(camera, origin, lens.angle)
     mode = 'soft'

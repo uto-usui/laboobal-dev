@@ -101,6 +101,60 @@ def appearance(points, image):
     return result
 
 
+face = [
+    127,
+    234,
+    93,
+    132,
+    58,
+    172,
+    136,
+    150,
+    149,
+    176,
+    148,
+    152,
+    377,
+    400,
+    378,
+    379,
+    365,
+    397,
+    288,
+    361,
+    323,
+    454,
+    356,
+    389,
+    251,
+    284,
+    332,
+    297,
+    338,
+    10,
+    109,
+    67,
+    103,
+    54,
+    21,
+    162,
+]
+
+
+def widths(points, rows):
+    """左右の輪郭を同じ高さで切る。こめかみは前髪で隠れるので推定値。"""
+    a = points[face]
+    b = np.roll(a, -1, axis=0)
+    result = {}
+    for name, y in rows.items():
+        use = (a[:, 1] > y) != (b[:, 1] > y)
+        x = a[use, 0] + (b[use, 0] - a[use, 0]) * (y - a[use, 1]) / (
+            b[use, 1] - a[use, 1]
+        )
+        result[name] = float(np.ptp(x)) if len(x) >= 2 else None
+    return result
+
+
 def measurements(points):
     axis = points[473] - points[468]
     d = np.linalg.norm(axis)
@@ -183,6 +237,23 @@ def main():
                 }
                 board.paste(draw(img, points, col), (x, 0))
             board.save(args.folder / f"ref-{view}.png")
+            if view == "front":
+                eye = np.asarray(pair["sheet"]["points"])[[468, 473]]
+                distance = np.linalg.norm(eye[0] - eye[1])
+                rows = {
+                    label: round(float(eye[:, 1].mean() + k * distance))
+                    for label, k in [
+                        ("temple", -0.08),
+                        ("cheekbone", 0.50),
+                        ("angle", 1.02),
+                        ("jaw", 1.25),
+                        ("chin", 1.5),
+                    ]
+                }
+                for label, data in pair.items():
+                    data["outline_rows"] = rows
+                    data["widths"] = widths(np.asarray(data["points"]), rows)
+                    print(label, "輪郭", data["widths"])
             results[view] = pair
             for key, reference_value in pair["sheet"]["appearance"].items():
                 model = pair["model"]["appearance"][key]
