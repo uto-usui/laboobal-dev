@@ -128,6 +128,11 @@ export async function compare(lens) {
   shoot('flame')
   mode = 'gate'
   shoot('flameGate')
+  if (lens.angle) {
+    calibrated(camera, origin, lens.angle)
+    mode = 'soft'
+    shoot('angle')
+  }
   // 同じ画面上の顔の大きさでレンズだけを比較するため、頬の奥行きを基準に引く。
   mode = 'soft'
   camera.quaternion.identity()

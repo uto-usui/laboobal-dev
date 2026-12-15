@@ -198,7 +198,13 @@ def measure(number, folder, gate):
     ).T
     uv = view[:, :2] / (-view[:, 2:]) * [1, -1] * lens["focal"] + lens["center"]
     assert np.max(np.abs(uv - screen(neutral * scale + offset))) < 0.001
-    (folder / "camera.json").write_text(json.dumps({"number": number, **lens}))
+    (oblique,) = [
+        k for k, v in read(flame.parent / "views.json").items() if v == "three_quarter"
+    ]
+    angle = portrait_camera(flame.parent, oblique, faces, crop, scale, offset)
+    (folder / "camera.json").write_text(
+        json.dumps({"number": number, **lens, "angle": angle})
+    )
     mesh, eyes, pupils = delivered(
         root / "src/demos/mitaka-station/people" / (data["asset"] + ".glb")
     )
@@ -231,6 +237,19 @@ def measure(number, folder, gate):
                 name: round(line[index][2] - line[index][1], 2)
                 for name, line in lines.items()
             },
+        )
+    if anchors := data["fit"].get("mouth_anchors"):
+        from study.stage_marks import trace
+
+        trace(
+            folder,
+            flame.parent,
+            scale,
+            offset,
+            anchors,
+            {"front": lens, "three_quarter": angle},
+            mesh[0],
+            eyes,
         )
     preview(root / f".work/people-sheets/hires/{number:02d}.jpg", box, lines, folder)
     (folder / "outline.json").write_text(
