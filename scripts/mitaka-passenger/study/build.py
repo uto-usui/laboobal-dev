@@ -20,7 +20,7 @@ folder, original, sheet, out = map(Path, args[:4])
 out.mkdir(parents=True, exist_ok=True)
 relief = "--photo-relief" in args
 bpy.ops.wm.read_factory_settings(use_empty=True)
-points, faces, weights, rig = fit(folder)
+points, faces, weights, rig = fit(folder, person.get("female", 0))
 arm = rig_object(rig)
 eyes = None if "--common-eyes" in args else load_eyes(person["eyes"])
 build(
@@ -50,6 +50,10 @@ if person["clothes"] == "jacket":
     from hero.jacket import dress
 
     dress(arm, original)
+elif person["clothes"] == "winter":
+    from study.winter import dress
+
+    dress(arm, points, faces, weights)
 else:
     from sheet18.shirt import dress
 

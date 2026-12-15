@@ -227,7 +227,7 @@ def albedo():
         cheek = np.exp(-(((x - 41) / 23) ** 2) - ((height - 1558) / 17) ** 2)
         target = target * (
             1
-            - lip[:, :, None] * [0.04, 0.27, 0.13]
+            - lip[:, :, None] * person["skin"].get("lip", [0.04, 0.27, 0.13])
             - stubble[:, :, None] * person["skin"]["stubble"]
             + cheek[:, :, None] * person["skin"]["cheek"]
         )
@@ -240,6 +240,10 @@ def albedo():
         amount *= ramp((level[:, :, 3] - 0.08) / 0.46)
         # 手は別の光の下でも服の袖とつながるよう、手専用の予約領域は触らない。
         amount[(j / w < 0.12) & (i / h > 0.88)] = 0
+        # こめかみにかかる毛を肌の色として残さない。立体の毛束の下には近くの地色を使う。
+        if "temple_clean" in person["skin"]:
+            clear = np.exp(-(((x - 52) / 14) ** 4) - ((height - 1580) / 14) ** 4)
+            ratio += (1 - ratio) * (clear * person["skin"]["temple_clean"])[:, :, None]
         balance = target * ratio
         patch += (balance - patch) * amount[:, :, None]
         # 刈り上げの下毛まで肌と同じ比率で明るくしない。耳輪の上で

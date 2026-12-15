@@ -57,7 +57,7 @@ function encodeImage(image, data) {
   // 毛先の透過判定が数画素ずれるので、髪だけ元の PNG を残す。
   if (image.name.startsWith('Strands')) return data
   // 顔の色と毛穴は UASTC、粗さだけ ETC1S にする。
-  const color = /^(Complexion|SkinGloss|Iris)/.test(image.name)
+  const color = /^(Complexion|SkinGloss|Iris|TweedCloth)/.test(image.name)
   const options = [
     '-ktx2',
     '-mipmap',

@@ -3,6 +3,7 @@
 from math import cos, exp, pi, sin, sqrt, tau
 
 import numpy as np
+
 from mesh import Surface, blend, ease, material, relief
 from tailor import knee_creases, roll
 
@@ -467,6 +468,7 @@ def skirt(arm, sheer):
 
 
 def footwear(arm, key, instep_only=False, trail=False, *, sand=False):
+    boot = key == "boots"
     runner = key == "sneakers"
     pump = key == "pumps"
     end = 0.204 if runner else 0.197
@@ -482,6 +484,8 @@ def footwear(arm, key, instep_only=False, trail=False, *, sand=False):
         else (0.071, 0.032, 0.019)
     )
     sole = np.array((0.64, 0.603, 0.536) if runner else (0.019, 0.016, 0.015))
+    if boot:
+        leather = np.array([0.012, 0.010, 0.014])
     if sand:
         leather = np.array((0.405, 0.239, 0.132))
         sole = np.array((0.62, 0.525, 0.392))
@@ -737,7 +741,7 @@ def footwear(arm, key, instep_only=False, trail=False, *, sand=False):
                             vamp(details, t, z, 0.0026, np.array((0.58, 0.54, 0.46)))
 
                         details.grid(14, 3, tape, sign * position > 0)
-        elif not pump:
+        elif not pump and not boot:
 
             def strap(u, v):
                 t = (2 * u - 1) * 0.85
@@ -806,6 +810,8 @@ def footwear(arm, key, instep_only=False, trail=False, *, sand=False):
     )
     if pump:
         instep.build("Instep", material("Sheer", (1, 1, 1), 0.71, vertex=True), arm)
+    if boot:
+        return
     # 既存スラックスの靴だけを替えたときにも、裾の内側が空洞にならないようにする。
     stockings(arm, False, True)
 

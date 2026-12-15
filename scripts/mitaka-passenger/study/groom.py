@@ -133,6 +133,8 @@ def hair_material():
 
 
 def boundary(a, raised):
+    if style["style"] == "waves":
+        return np.interp(abs((a + pi) % tau - pi), *style["line"])
     if style["style"] == "fringe":
         return low_hairline(a, style["line"])
     base = hairline(a, style["line"])
@@ -308,7 +310,13 @@ def grow(raised=False):
         surface = np.concatenate([root, root + np.cumsum(step, axis=1)], axis=1)
         height = lift * np.sin(t * (2.68 - 0.65 * forehead - 0.27 * top))
         guide = surface + normals * height
-        if style["style"] == "fringe":
+        if style["style"] == "waves":
+            # 従来の立ち上げる短い前髪は使わない。分け目から外側へ倒す。
+            guide[:, :, 0:1] += part * forehead * 0.012 * t
+            guide[:, :, 1:2] -= 0.018 * forehead * t * t
+            guide[:, :, 1:2] -= temple * 0.018 * t
+            crest *= 0
+        elif style["style"] == "fringe":
             # 頭頂は寝かせつつ束に沿って高さを変え、額の上では表層の前髪に道を空ける。
             wave = np.sin(159 * root[:, :, 0:1] + 85 * root[:, :, 2:3])
             guide[:, :, 1:2] += (
@@ -514,6 +522,14 @@ def grow(raised=False):
         return strands("Tips", paths, mat, groups, np.full(locks, 0.93), textured=True)
 
     layer("Crop", 10400, 8)
+    if style["style"] == "waves":
+        from study.waves import grow as drape
+
+        def collect(name, paths, density, loose):
+            strands(name, paths, mat, groups, density, loose, textured=True)
+
+        drape(style, rng, project, collect)
+        return
     neckline()
     layer("Flyaway", 720, 3, True)
     if style["style"] == "fringe":

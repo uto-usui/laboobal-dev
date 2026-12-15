@@ -97,6 +97,12 @@ def image_colors(folder, path, points, target, surface, faces, tree):
             weight *= (0.63 if name == "three_quarter" else 1) * (
                 1 - (0.74 if name in person["smile"] else 0) * neutral * cheeks
             )
+        if name in person["smile"] and len(person["smile"]) == 3:
+            # 3枚とも笑顔なら、使える無表情のビューがない。口角と頬の折れは下地を優先する。
+            fold = np.exp(
+                -(((abs(x) - 0.029) / 0.012) ** 2) - ((y - 1.531) / 0.026) ** 2
+            )
+            weight *= 1 - 0.84 * fold
         box = np.array(boxes[f"face_{name}.jpg"])
         uv = project(q, cam, crop, box, 1024)
         color = bilinear(sheet, *uv.T)
@@ -169,6 +175,10 @@ def bake(folder, path, mesh, result, target, surface, faces, tree):
     # まぶた・眉・鼻孔の影を肌に二重に焼かない。
     nose = np.exp(-(((y - 1.541) / 0.009) ** 2) - (x / 0.020) ** 4)
     alpha *= 1 - 0.88 * nose
+    if len(person["smile"]) == 3:
+        alpha *= 1 - 0.92 * np.exp(
+            -(((abs(x) - 0.028) / 0.013) ** 2) - ((y - 1.528) / 0.019) ** 2
+        )
     active = alpha > 0.001
     colors, confidence = image_colors(
         folder, path, pos[active], target, surface, faces, tree

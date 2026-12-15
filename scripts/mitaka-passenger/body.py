@@ -37,7 +37,7 @@ PORTRAIT = {
 }
 
 
-def load(folder):
+def load(folder, female=0):
     root = Path(folder) / "core/src/mpfb/data"
     vertices, faces, groups = [], [], defaultdict(set)
     for line in (root / "3dobjs/base.obj").read_text().splitlines():
@@ -69,6 +69,25 @@ def load(folder):
         for k, ids in groups.items()
         if k.startswith("joint-")
     }
+    # 関節の基準は共通に保ち、同じ頂点番号の男女の体型を足元と身長で合わせて混ぜる。
+    # 目の位置を使う顔は後の FLAME 転写で決めるので、首で変位を徐々に戻す。
+    if female:
+        original = points.copy()
+        points[:] = vertices
+        apply_targets(
+            {
+                "macrodetails/asian-female-young": 0.86,
+                "macrodetails/caucasian-female-young": 0.14,
+                "macrodetails/universal-female-young-minmuscle-averageweight": 0.15,
+            },
+            1,
+        )
+        body = points[list(groups["body"])]
+        points[:, 1] -= body[:, 1].min()
+        points *= 1.676 / np.ptp(body[:, 1])
+        points[:, 1] += 0.022
+        weight = female * np.clip((1.465 - original[:, 1]) / 0.09, 0, 1)
+        points[:] = original + (points - original) * weight[:, None]
     apply_targets(PORTRAIT, scale)
     weights = defaultdict(dict)
     for name, pairs in json.loads(
@@ -79,10 +98,10 @@ def load(folder):
     return points, faces, joint, weights
 
 
-def fit(folder):
+def fit(folder, female=0):
     from mathutils import Vector
 
-    p, faces, joints, weights = load(folder)
+    p, faces, joints, weights = load(folder, female)
     rig = {}
 
     def bone(name, parent, point):
@@ -97,7 +116,7 @@ def fit(folder):
         )
     for side, s in [("l", 1), ("r", -1)]:
 
-        def limb(name, parent, point):
+        def limb(name, parent, point, side=side):
             bone(
                 name + "_" + side,
                 parent if parent in rig else parent + "_" + side,
