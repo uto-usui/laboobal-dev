@@ -13,7 +13,8 @@ export function controls(
   talk: () => void,
 ) {
   // 記事の中では、札と街のどちらを触っても同じ条件で縦スクロールを通す。
-  touchGate(canvas.parentElement!)
+  const area = canvas.parentElement!
+  touchGate(area)
   if (window === window.top) prompt.style.touchAction = 'pinch-zoom'
   const keys = new Set<string>()
   // 仮想キーボードなどで物理キーの位置が届かないときはキー名を使う。
@@ -56,7 +57,9 @@ export function controls(
   prompt.addEventListener('click', (e) => {
     if (!e.detail) talk()
   })
-  canvas.addEventListener('pointermove', (e) => {
+  // WebKit では canvas が捕捉中でも、タップの pointerup は札の文字に届く。
+  // どちらに届いても同じ指の動きと指離しを拾えるよう、共通の親で受ける。
+  area.addEventListener('pointermove', (e) => {
     if (e.pointerId !== id) return
     drag.set(e.clientX, e.clientY).sub(down)
     // 一度歩き出したら、指を元の位置に戻しても話しかけない。
@@ -67,7 +70,7 @@ export function controls(
     'pointercancel',
     'lostpointercapture',
   ] as const) {
-    canvas.addEventListener(type, (e) => {
+    area.addEventListener(type, (e) => {
       if (e.pointerId !== id) return
       const tapped =
         type === 'pointerup' &&
