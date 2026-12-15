@@ -37,7 +37,7 @@ vec3 scatterHair(vec3 L, vec3 V, vec3 N, vec3 pigment) {
 
   #ifdef LONG_HAIR
     // 長い毛束の表面反射と内部反射を強め、暗い束でも毛流れが見えるようにする。
-    R*=1.42*fiberTint;
+    R*=1.28*fiberTint;
     TRT*=1.85*fiberTint;
   #endif
   // 同じ束の光源側を探す。板より手前に出た毛が奥の毛を隠す。
@@ -62,7 +62,7 @@ export function hair(program: Shader, flow: T.Texture, trimShape: T.Vector2) {
   program.uniforms.trimShape = { value: trimShape }
   program.uniforms.bundleFlow = { value: flow }
   const trim =
-    'varying float trimLine, temple;\n#ifdef LONG_HAIR\nvarying float ends;\n#endif\n'
+    'varying float trimLine, temple;\n#ifdef LONG_HAIR\nvarying float ends,belowEar;\n#endif\n'
   program.vertexShader =
     'uniform vec2 trimShape;\n#ifdef LONG_HAIR\nvarying float tuft;\n#endif\n' +
     trim +
@@ -72,6 +72,7 @@ export function hair(program: Shader, flow: T.Texture, trimShape: T.Vector2) {
     #include <begin_vertex>
     #ifdef LONG_HAIR
       tuft=sin(position.x*64.+position.y*9.+position.z*20.);
+      belowEar=1.-smoothstep(1.51,1.62,position.y);
       ends=1.-smoothstep(1.359,1.454,position.y);
     #endif
     // 刈り上げの境界は、首を振っても襟足と耳の後ろに追従させる。
@@ -87,6 +88,22 @@ export function hair(program: Shader, flow: T.Texture, trimShape: T.Vector2) {
     program.fragmentShader
       .replace('#include <lights_physical_pars_fragment>', fiber + lighting)
       .replace(
+        '#include <map_fragment>',
+        `
+        #ifdef LONG_HAIR
+          // 細い毛は横方向の縮小で消えやすい。近景でだけ一段細かい縮小画像を使う。
+          float nearBlend=(1.-.92*ends)*(1.-smoothstep(1.6,3.5,length(vViewPosition)));
+          float outer=smoothstep(.19,.65,1.-vMapUv.y);
+          vec4 texel=texture2D(map,vMapUv,-.95*nearBlend);
+          diffuseColor.rgb*=texel.rgb;
+          diffuseColor.a=texel.a;
+          float strandMix=clamp(texel.r/.104-.93,-.69,.87);
+        #else
+          #include <map_fragment>
+        #endif
+        `,
+      )
+      .replace(
         '#include <alphatest_fragment>',
         `
       #if defined(LONG_HAIR) && defined(HAIR_COVERAGE) && !defined(ALPHA_TO_COVERAGE)
@@ -94,10 +111,10 @@ export function hair(program: Shader, flow: T.Texture, trimShape: T.Vector2) {
           diffuseColor.a=opacity;
         }else{
           float span=clamp(fwidth(diffuseColor.a),.25,.57);
-          float area=smoothstep(max(.02,alphaTest-span*.51),.35+span*.39,diffuseColor.a);
+          float area=smoothstep(max(.02,alphaTest-span*.51),mix(.35,.44,nearBlend*outer)+span*.39,diffuseColor.a);
           if(area<mix(.145,.075,ends))discard;
           // 濃い下毛は不透明のまま残す。肩より下の毛先でだけ被覆率を連続にする。
-          diffuseColor.a=mix(smoothstep(.07,.26,area),min(1.,area*1.12),ends);
+          diffuseColor.a=mix(smoothstep(.055,mix(.26,.47,nearBlend*outer),area),min(1.,area*1.12),ends);
         }
       #elif defined(ALPHA_TO_COVERAGE)
         float filterWidth=clamp(fwidth(diffuseColor.a),.25,.57);
@@ -130,7 +147,7 @@ export function hair(program: Shader, flow: T.Texture, trimShape: T.Vector2) {
             float band=dot(strand,normalize(panel+V))-.09;
             float glint=exp(-band*band*26.)*smoothstep(.05,.8,dot(normal,V));
             reflectedLight.indirectSpecular+=hemisphereLights[0].skyColor*
-              (.067*glint*mix(.46,1.,section.x)*fiberTint)*closeHair;
+              (.065*glint*mix(.46,1.,section.x)*fiberTint)*closeHair;
           #endif
           reflectedLight.indirectSpecular+=min(reflection,vec3(.045))*hemisphereLights[0].skyColor*
             (.38+1.1*smoothstep(-.29,.9,dot(normal,top)))*closeHair;
@@ -152,7 +169,10 @@ export function hair(program: Shader, flow: T.Texture, trimShape: T.Vector2) {
         diffuseColor.rgb*=mix(1.,1.10+.30*section.y,closeHair);
         #ifdef LONG_HAIR
           // 細い明暗と光沢はアトラスの毛に追従させ、色の差を板単位で付けない。
-          fiberTint=.92+.8*(section.x-.5)+.12*tuft;
+          float contrast=mix(1.,max(.15,1.+.44*strandMix),nearBlend);
+          fiberTint=(.91+.72*(section.x-.5)+.085*tuft)*mix(1.,contrast,.9);
+          diffuseColor.rgb*=mix(contrast,.77+.42*(contrast-1.),belowEar);
+          fiberTint*=1.-.3*belowEar;
           diffuseColor.rgb*=mix(1.,1.+.085*tuft,closeHair);
         #endif
         diffuseColor.rgb+=trimLine*vec3(.073,.047,.035);

@@ -290,9 +290,9 @@ def part_lock(paths, index, settings):
     sign = np.sign(paths[-1, -1, 0])
     t = np.linspace(0, 1, 13)
     phase = np.cos(1.93 * index)
-    base = settings["part"] + 0.007 * np.sin(index)
-    x = base + sign * (0.001 + 0.067 * t**1.21)
-    y = 1.649 + 0.049 * np.sin(1.10 * np.pi * t) + 0.006 * phase
+    base = settings["part"] + 0.006 * np.sin(index)
+    x = base + sign * (0.001 + 0.072 * t**1.23)
+    y = 1.648 + 0.050 * np.sin(1.10 * np.pi * t) + 0.005 * phase
     z = 0.151 - 0.036 * t + 0.004 * np.sin(2.62 * index)
     # 額に向かう層とつむじへ向かう層を分け、分け目に奥行きを出す。
     if index % 4 == 1:

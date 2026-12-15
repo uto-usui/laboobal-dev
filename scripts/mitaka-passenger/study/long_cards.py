@@ -10,7 +10,7 @@ W, H, PAD = 80, 528, 8
 
 
 def fibers(rng, row):
-    count = [186, 80, 52, 30, 12][row]
+    count = [195, 82, 42, 22, 9][row]
     t = (np.arange(H)[:, None] - PAD + 0.5) / (H - 2 * PAD)
 
     def uniform(lo, hi):
@@ -23,10 +23,10 @@ def fibers(rng, row):
     x = W / 2 + root * (0.93 + 0.07 * t) + 2.5 * np.sin(phase + t * 6)
     x += uniform(-4, 4) * t + 1.6 * np.sin(uniform(0, 6.28) + uniform(3, 9) * t)
     depth = uniform(-1, 1)
-    shade = uniform(0.55, 1.53) + 0.14 * depth
-    end = uniform(0.65, 1.0) + 0.055 * np.cos(phase)
+    shade = uniform(0.45, 1.51) + 0.22 * depth
+    end = uniform(0.70 if row < 3 else 0.64, 1.0) + 0.055 * np.cos(phase)
     end = np.minimum(0.997, end)
-    thickness = uniform(0.55, 1.15) * ramp((end - t) / 0.19) * ramp((t + 0.002) / 0.13)
+    thickness = uniform(0.46, 1.11) * ramp((end - t) / 0.19) * ramp((t + 0.002) / 0.13)
     slope = np.gradient(x, axis=0) * 0.33
     image = np.zeros((H, W, 4), "f")
     for step in (0, 1):
@@ -44,7 +44,7 @@ def fibers(rng, row):
     fade = ramp((np.minimum(np.arange(W), W - 1 - np.arange(W)) - PAD + 0.5) / 6)
     color = np.zeros_like(image)
     # 毛のない画素にも近くの髪色を置き、縮小で輪郭が黒くなるのを防ぐ。
-    tone = np.where(cover > 0, tone, 1.0) * (0.84 + 0.16 * np.sin(np.pi * t))
+    tone = np.where(cover > 0, tone, 1.0) * (0.74 + 0.26 * np.sin(np.pi * t))
     color[:, :, :3] = tone[:, :, None] * [0.329, 0.249, 0.238]
     color[:, :, 3] = (1 - np.exp(-cover * 1.05)) * fade
     field = np.empty_like(image)
@@ -90,6 +90,10 @@ def strips(cards, normals, tiles):
     v[:, :, :, 1] -= (
         0.006 * crown[:, :, None] * ramp((6 - np.arange(25)) / 6)[None, :, None]
     )
+    # 毛先は鎖骨へ沿う位置を保ち、上半分に残る鋭い折れをならす。
+    mid = v[:, 2:] + v[:, :-2] - 2 * v[:, 1:-1]
+    strength = ramp((v[:, 1:-1, :, 1] - 1.53) / 0.08)
+    v[:, 1:-1] += np.clip(mid, -0.004, 0.004) * 0.30 * strength[:, :, :, None]
     out = Surface()
     for j, tile in enumerate(tiles):
         layer, *_, lock, name = tile
@@ -101,6 +105,29 @@ def strips(cards, normals, tiles):
             row = 0
         else:
             row = 1 if j % 3 else 2
+        # 外の細い毛は内側の厚い板と重ねず、数 mm だけ外へゆるく浮かせる。
+        if lock or name in ("Fringe", "Drape", "Mantle") and j % 5 == 2:
+            row = 4 if lock and j % 4 == 1 else 3
+            t = np.linspace(0, 1, 25)
+            phase = j * 2.68
+            loft = np.sin(np.pi * t) ** 1.5
+            # 目の高さと耳を覆う内層は元のガイドを保つ。
+            front = ramp((v[j, :, 0, 2] - 0.060) / 0.035)
+            loft *= 1 - front * ramp((0.052 - abs(v[j, :, 0, 1] - 1.584)) / 0.025)
+            if name == "Mantle":
+                loft *= ramp((v[j, :, 0, 1] - 1.58) / 0.041)
+
+            center = v[j].mean(axis=1, keepdims=True)
+            delta = v[j] - center
+            spread = np.linalg.norm(delta[:, 0], axis=1)
+            size = np.maximum(spread, 0.007 + 0.003 * np.sin(phase))
+            v[j] += (
+                delta * ((size / np.maximum(0.0001, spread) - 1) * loft)[:, None, None]
+            )
+            rise = (0.0035 + 0.003 * np.sin(phase + 4 * t)) * loft
+            v[j] += rise[:, None, None] * n[j][:, :, [0, 2, 1]] * [1, 1, -1]
+            # 一部の束だけ、中心から離れるに従って流れを外へ散らす。
+            v[j, :, :, 0] += (loft * 0.0028 * np.sin(phase + 5 * t))[:, None]
         col = (j * 5 + j // COLS) % COLS
         for k in range(25):
             for i in (0, 1):
