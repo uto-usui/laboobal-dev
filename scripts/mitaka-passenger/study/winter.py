@@ -3,7 +3,6 @@
 from math import cos, exp, pi, sin, tau
 
 import numpy as np
-
 from mesh import Surface, blend, ease, material, relief, texture
 from parts.lower import SIDES, footwear, leg_weight, sections
 from tailor import arm_weight, elbow_creases, roll, sleeve_folds, trunk
@@ -15,8 +14,8 @@ def bell(x):
 
 def knit():
     v, u = np.mgrid[0:512, 0:512] / 512
-    yarn = np.cos(2 * pi * 18 * u + 0.23 * np.sin(2 * pi * 40 * v))
-    nap = 0.00032 * yarn + 0.00010 * np.sin(tau * (74 * v + 8 * u))
+    yarn = np.cos(2 * pi * 12 * u + 0.23 * np.sin(2 * pi * 40 * v))
+    nap = 0.00041 * yarn + 0.00010 * np.sin(tau * (74 * v + 8 * u))
     return material(
         "Ivory", (1, 1, 1), 0.89, relief("Ribbing", nap, 0.089, 0.09), vertex=True
     )
@@ -24,7 +23,7 @@ def knit():
 
 def sweater(arm, points):
     cloth = Surface()
-    ivory = np.array([0.904, 0.890, 0.866])
+    ivory = np.array([1.0, 0.993, 0.976])
     # 体型から胸の前後幅を測る。体の表面を直接出さず、脇と腰に少し余裕を残す。
     x, y, z = points.T
     chest = z[(np.abs(x) < 0.115) & (y > 1.204) & (y < 1.29)]
@@ -153,19 +152,19 @@ def tweed():
     cross = np.cos(tau * (v * 62 + u * 7)) * 0.5 + 0.5
 
     def thread(a, b):
-        t = a * 8 + 0.021 * np.sin(tau * 5 * b) + 0.009 * noise
-        return np.exp(-(((t - np.round(t)) / 0.058) ** 2)) * (
+        t = a * 8 + 0.026 * np.sin(tau * 5 * b) + 0.025 * noise
+        return np.exp(-(((t - np.round(t)) / 0.092) ** 2)) * (
             0.47 + 0.53 * np.sin(tau * (b * 66 + a)) ** 2
         )
 
     yarn = thread(u, v) * 0.63 + thread(v, u) * 0.53 + 0.30 * thread(u + 0.035, v)
     value = np.clip(
-        0.161 + 0.101 * noise + 0.036 * cross + yarn * (0.58 + 0.30 * noise),
+        0.185 + 0.153 * noise + 0.043 * cross + yarn * (0.295 + 0.37 * noise),
         0.035,
         0.89,
     )
     norm = relief(
-        "TweedWeave", 0.0005 * yarn + 0.00014 * noise + 0.00019 * cross, 0.23, 0.23
+        "TweedWeave", 0.0005 * yarn + 0.00021 * noise + 0.00019 * cross, 0.23, 0.23
     )
     mat = material("Tweed", (1, 1, 1), 0.85, norm, vertex=True)
     tree = mat.node_tree

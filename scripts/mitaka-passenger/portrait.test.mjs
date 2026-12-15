@@ -34,10 +34,14 @@ test('個別モデルの GLB で色の画像は sRGB、法線と毛流れはリ�
     const transfer = (name) => {
       const image = doc.images.find((i) => i.name === name)
       assert.equal(image.mimeType, 'image/ktx2')
-      const offset =
-        end + 8 + (doc.bufferViews[image.bufferView].byteOffset ?? 0)
+      const view = doc.bufferViews[image.bufferView]
+      const uri = doc.buffers[view.buffer].uri
+      const source = uri
+        ? readFileSync(new URL(`../../public${uri}`, import.meta.url))
+        : bytes.subarray(end + 8)
+      const offset = view.byteOffset ?? 0
       // KTX2 のデータ形式記述子の transferFunction。色以外で sRGB 復号すると法線が傾く。
-      return bytes[offset + bytes.readUInt32LE(offset + 48) + 14]
+      return source[offset + source.readUInt32LE(offset + 48) + 14]
     }
     if (profile.clothes === 'winter') {
       assert.equal(transfer('TweedCloth'), 2)
@@ -45,7 +49,8 @@ test('個別モデルの GLB で色の画像は sRGB、法線と毛流れはリ�
       for (const name of ['PleatedSkirt', 'BootShaft', 'Stockings'])
         assert.ok(doc.meshes.some((m) => m.name === name))
     }
-    for (const name of ['Complexion', 'Iris']) assert.equal(transfer(name), 2)
+    for (const name of ['Complexion', 'Iris', 'Strands-Cards'])
+      assert.equal(transfer(name), 2)
     for (const name of ['Cavity', 'SkinRoughness', 'FlameNormal', 'BundleFlow'])
       assert.equal(transfer(name), 1)
   }

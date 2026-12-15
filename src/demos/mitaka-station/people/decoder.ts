@@ -1,3 +1,4 @@
+import { deferSkin } from './skin-detail'
 import { LoadingManager, type Texture, WebGLRenderer } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js'
@@ -6,7 +7,12 @@ import script from 'three/addons/libs/basis/basis_transcoder.js?url'
 import wasm from 'three/addons/libs/basis/basis_transcoder.wasm?url'
 
 let renderer: WebGLRenderer | undefined
-export function configurePassengerTextures(gl: WebGLRenderer) {
+let invalidate = () => {}
+export function configurePassengerTextures(
+  gl: WebGLRenderer,
+  redraw = () => {},
+) {
+  invalidate = redraw
   renderer = gl
 }
 
@@ -26,7 +32,12 @@ function createTextures() {
     gl.dispose()
     gl.forceContextLoss()
   }
-  return { renderer, textures, users: 0 }
+  return {
+    renderer,
+    textures,
+    users: 0,
+    buffers: new Map<string, Promise<ArrayBuffer>>(),
+  }
 }
 
 let shared: ReturnType<typeof createTextures> | undefined
@@ -42,7 +53,7 @@ export function passengerDecoder() {
     .setMeshoptDecoder(MeshoptDecoder)
   // GLTFLoader のキャッシュは GLB ごとに独立している。外部の共通バッファと、
   // 同じ設定で使う画像の展開結果だけを、この乗客ライブラリ内で共有する。
-  const buffers = new Map<string, Promise<ArrayBuffer>>()
+  const buffers = pool.buffers
   const images = new Map<string, Promise<Texture>>()
   loader.register((parser) => {
     const doc = parser.json
@@ -58,9 +69,25 @@ export function passengerDecoder() {
       const view = doc.bufferViews[doc.images[source].bufferView]
       const uri = doc.buffers[view.buffer].uri
       const load = () =>
-        decode(texture, source, decoder).then((map) => {
+        decode(texture, source, decoder).then(async (map) => {
           // GLTFLoader は画像の失敗を null にする。肌や服が欠けたまま操作を始めない。
           if (!map) throw new Error('Missing passenger texture')
+          const detail = doc.images[source].extras?.detail
+          if (detail) {
+            // 個々の画像はすでに転送済みなので、元の GLB から縮小分だけ残す。
+            const data: ArrayBuffer = await parser.getDependency(
+              'buffer',
+              view.buffer,
+            )
+            const start = view.byteOffset ?? 0
+            deferSkin(
+              map,
+              detail,
+              data.slice(start, start + view.byteLength),
+              pool.textures,
+              invalidate,
+            )
+          }
           return map
         })
       if (!uri) return load()
@@ -77,10 +104,11 @@ export function passengerDecoder() {
       if (disposed) return
       disposed = true
       if (--pool.users === 0) {
+        buffers.clear()
         pool.textures.dispose()
         if (pool === shared) shared = undefined
       }
-      buffers.clear()
+
       images.clear()
     },
   }

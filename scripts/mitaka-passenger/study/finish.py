@@ -4,9 +4,8 @@ from itertools import pairwise
 
 import bpy
 import numpy as np
-from mathutils.bvhtree import BVHTree
-
 from complexion import HEIGHT, ORIGIN, WIDTH, bilinear
+from mathutils.bvhtree import BVHTree
 from study.check_ears import overlaps
 from study.settings import person
 from study.transfer import assign, coordinates, ramp
@@ -220,7 +219,9 @@ def albedo():
             - forehead[:, :, None] * person["skin"]["forehead"]
         )
         # 光のむらを除いた後で、唇の赤みと口のまわりの青みを戻す。
-        lip = ramp((26 - x) / 10) * np.exp(-(((height - 1515) / 7) ** 2))
+        lift = person["fit"].get("smile_lift", 0)
+        center = 1515 + lift * ((x / 22) ** 2 - 0.5)
+        lip = ramp((26 - x) / 10) * np.exp(-(((height - center) / 7) ** 2))
         stubble = (
             np.exp(-(((height - 1501) / 33) ** 2)) * ramp((52 - x) / 26) * (1 - lip)
         )
@@ -287,7 +288,22 @@ def finish():
             )
             y += wing * 1.47 * (person["fit"]["wing"] / 0.97)
             z += cheek * 1.46 * (person["fit"]["cheek"] / 1.15)
+            # 中立の頭に口を閉じた笑みを戻す。口角の高さを唇の色にも反映する。
+            lift = person["fit"].get("smile_lift", 0)
+            lip = np.exp(-(((abs(x) - 21) / 12) ** 2) - ((y - 1516) / 9) ** 2)
+            apple = np.exp(-(((abs(x) - 37) / 21) ** 2) - ((y - 1550) / 16) ** 2)
+            y += lift * (lip + 0.61 * apple) * ramp((z - 95) / 25)
+            z += lift * (0.66 * apple - 0.35 * lip) * ramp((z - 95) / 25)
         lower_lid(v, tint)
+        # 上まぶたの弧に沿った浅い二重の折れ目。
+        fold = person["fit"].get("fold", 0)
+        if fold:
+            x, y, z = v.T
+            u = (abs(x) - 32) / 16
+            line = 1592.9 - 5.4 * u**2 + 1.4 * u
+            crease = np.exp(-(((y - line) / 1.1) ** 2) - u**4) * ramp((z - 106) / 19)
+            z -= fold * crease
+            tint[:, :3] *= 1 - fold * crease[:, None]
         # 密集する眉の根元を薄く落とし、隙間から地肌だけが明るく見えるのを防ぐ。
         x, y, z = v.T
         u = abs(x)

@@ -30,7 +30,16 @@ export async function portrait(parser: GLTFParser, textures: Set<T.Texture>) {
   textures.add(scatter)
   return (mat: T.MeshStandardMaterial) => {
     const name = mat.name
-    if (name === 'HairCards') {
+    if (name === 'Ivory') {
+      // 天井灯の下で白い編み地が灰色に沈む分だけ、拡散光の回り込みを補う。
+      mat.onBeforeCompile = (program) => {
+        program.fragmentShader = program.fragmentShader.replace(
+          '#include <aomap_fragment>',
+          '#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= 1.86;',
+        )
+      }
+    } else if (name === 'HairCards') {
+      if (extras('HairCards').longHair && mat.map) mat.map.anisotropy = 8
       mat.onBeforeCompile = (program) => hair(program, flow, haircut)
     } else if (name === 'Skin') {
       mat.defines = { ...mat.defines, PASSENGER_SKIN: 1 }

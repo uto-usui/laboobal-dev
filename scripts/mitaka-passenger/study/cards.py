@@ -2,9 +2,8 @@
 
 import bpy
 import numpy as np
-from mathutils.bvhtree import BVHTree
-
 from complexion import bilinear
+from mathutils.bvhtree import BVHTree
 from mesh import Surface, blend, ease, material, texture, xyz
 from study.settings import person
 from study.transfer import coordinates, nearest, ramp
@@ -175,6 +174,11 @@ def raster(center, width, u, depth, radii, layer, name):
     opacity = 0.65 * opacity + 0.175 * (
         np.roll(opacity, -1, 1) + np.roll(opacity, 1, 1)
     )
+    # 長い束は1画素に入る毛が少ない。下毛を連続させ、毛先と外の遊び毛だけを透かす。
+    if person["hair"]["style"] == "waves" and layer != 2 and name != "Crop":
+        core = ramp((0.98 - np.arange(H) / H) / 0.24)[:, None]
+        middle = np.sin(np.pi * (np.arange(W) + 0.5) / W) ** 3
+        opacity += (1 - opacity) * core * middle * (0.08 if name == "Fringe" else 0.42)
     # 帯の直線が見えないよう、縁の数画素で被覆率を連続的に落とす。
     edge = ramp((np.minimum(np.arange(W), W - 1 - np.arange(W)) - PAD + 0.5) / 3)
     rgba[:, :, 3] = opacity * envelope[:, None] * (1 - 0.89 * short) * edge
@@ -263,7 +267,17 @@ def bake(arm):
     for name, counts in layout.items():
         if not any(counts):
             continue
-        for layer, paths, radii in bundles(name, counts):
+        for index, (layer, paths, radii) in enumerate(bundles(name, counts)):
+            lock = (
+                person["hair"]["style"] == "waves"
+                and name == "Fringe"
+                and index % 10 == 0
+            )
+            if lock:
+                from study.waves import cheek_lock
+
+                paths = cheek_lock(paths, index)
+                radii = radii * 0.44
             near = np.linalg.norm(np.diff(paths, axis=1), axis=2).sum(axis=1) < 0.028
             if near.any():
                 short.append((paths[near], radii[near]))
@@ -278,7 +292,9 @@ def bake(arm):
                 radii = radii * scale * (1 - 0.52 * taper * t)
             rgba, field = raster(center, width, u, depth, radii, layer, name)
             if rgba[:, :, 3].max() > 0.185:
-                tiles.append((layer, center, across, normal, up, width, rgba, field))
+                tiles.append(
+                    (layer, center, across, normal, up, width, rgba, field, lock)
+                )
         print(name, len(tiles), "cards so far")
     if short:
         undergrowth(short)
@@ -286,7 +302,7 @@ def bake(arm):
     atlas = np.zeros((rows * H, COLS * W, 4), "f")
     flow = np.zeros_like(atlas)
     ids = np.ones((rows, COLS, 3), "f")
-    for j, (layer, center, across, normal, up, width, rgba, field) in enumerate(
+    for j, (layer, center, across, normal, up, width, rgba, field, lock) in enumerate(
         sorted(tiles, key=lambda tile: tile[0])
     ):
         y, x = divmod(j, COLS)
@@ -305,7 +321,7 @@ def bake(arm):
                     (y * H + PAD + (H - 2 * PAD) * k / 12) / (H * rows),
                 )
                 weight = {"head": 1}
-                if person["hair"]["style"] == "waves":
+                if person["hair"]["style"] == "waves" and not lock:
                     # 束の中心だけでなく左右の端にも襟からの間隔を取る。
                     axis = p[[0, 2]] - [0, 0.023]
                     length = np.linalg.norm(axis)
@@ -324,12 +340,42 @@ def bake(arm):
                     # 曲線を束にまとめたときに均されたうねりを戻す。左右で山の位置をずらし、
                     # 肩を過ぎた毛先の長さと開きにも差を付ける。
                     px, py, pz = p
-                    sign = np.sign(px)
-                    wave = 0.010 * np.sin(
-                        54 * (py - 1.32) + 5 * pz + 3 * abs(px) + 1.2 * sign
+                    # 同じ束の左右の端は同位相で曲げ、隣の束とは山をずらす。
+                    phase = 27 * center[-1, 0] + 11 * center[-1, 2] + 0.95 * np.sin(j)
+                    wave = person["hair"]["wave"] * np.sin(47 * (py - 1.32) + phase)
+                    curl = (
+                        person["hair"]["curl"]
+                        * ease((k - 8) / 3)
+                        * (0.60 + 0.48 * np.sin(j))
                     )
                     end = ease((1.6 - py) / 0.128)
-                    p[0] += sign * end * (wave + 0.007 * ease((1.43 - py) / 0.10))
+                    front = ease((pz - 0.05) / 0.055)
+                    side = np.sign(center[-1, 0])
+                    # 襟に沿って内側へ絞り、肩の下で外に向ける。背面の中央は割らない。
+                    flare = curl - 0.023 * np.exp(-(((k - 9) / 1.3) ** 2))
+                    p[0] += end * (
+                        wave * (1 - 0.63 * front) + side * flare * ease(abs(px) / 0.065)
+                    )
+                    # 頬に触れる毛と耳へ流れる毛の間隔をずらす。
+                    p[0] += (
+                        side
+                        * front
+                        * (0.013 * np.sin(j * 5) - 0.010)
+                        * np.exp(-(((py - 1.595) / 0.053) ** 2))
+                    )
+                    p[2] += (
+                        front
+                        * (0.009 + 0.009 * np.sin(j))
+                        * np.exp(-(((py - 1.592) / 0.058) ** 2))
+                    )
+                    if center[-1, 2] > 0.065:
+                        p[0] += (
+                            side
+                            * (0.062 - min(0.062, side * p[0]))
+                            * ease((1.56 - py) / 0.045)
+                        )
+                    if pz < -0.06:
+                        p[2] -= end * (0.012 * np.cos(43 * py + phase) + 0.5 * curl)
                     p[2] -= (
                         end
                         * 0.010
@@ -337,9 +383,15 @@ def bake(arm):
                         * ease((pz - 0.072) / 0.042)
                     )
                     p[1] += (
-                        0.022 * ease((1.46 - py) / 0.12) * np.sin(72 * p[0] + 8 * p[2])
+                        0.014 * ease((1.46 - py) / 0.12) * np.sin(72 * p[0] + 8 * p[2])
                     )
                     # 肩にかかる部分を胸に追従させる。根元は頭の回転を保つ。
+                    if center[-1, 2] > 0.065:
+                        p[2] = max(
+                            p[2],
+                            (0.163 - 0.037 * ease((abs(p[0]) - 0.055) / 0.080))
+                            * ease((1.49 - p[1]) / 0.088),
+                        )
                     weight = blend("spine_03", "head", ease((p[1] - 1.437) / 0.105))
                 index = cards.add(p, weight, uv)
                 normals.append(xyz(unit(up[k] + across[k] * edge * 0.12)))

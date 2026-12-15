@@ -3,7 +3,6 @@
 from math import pi
 
 import numpy as np
-
 from parts.hair import ORIGIN
 from study.transfer import ramp
 
@@ -59,22 +58,26 @@ def grow(style, rng, project, strands):
             1.24 if loose else 1
         )
         cap += normal * (puff * np.sin(1.81 * ramp(t / 0.49)))[:, :, None]
+        # 分け目を出た髪をいったん上に起こし、頬に向かって落とす。
+        cap[:, :, 1] += (
+            style["crown"] * ramp((b - 0.56) / 0.64) * np.sin(pi * ramp(t / 0.37))
+        )
         cap[:, 0] = root[:, 0]
         # 耳前のウェーブは頬をかすめ、背中側は首のくびれで一度すぼまる。
         q = np.maximum((t - 0.32) / 0.68, 0)
         phase = 7.2 * s + 0.44 * jitter()
         end = style["length"] + np.clip(0.015 * jitter(), -0.035, 0.035)
         if front:
-            end += 0.032 + 0.014 * np.cos(phase)
+            end += 0.018 + 0.014 * np.cos(phase)
         wave = style["wave"] * np.sin(phase + 9 * q + 1.5 * np.sin(3 * q))
         f = ramp((q - 0.14) / 0.41)
         if front:
             x = sign * (
-                0.075 + 0.020 * s + f * (0.035 + 0.012 * s) + wave + 0.005 * jitter()
+                0.071 + 0.014 * s + f * (0.025 + 0.010 * s) + wave + 0.005 * jitter()
             )
             z = (
-                0.051
-                + 0.044 * (1 - s)
+                0.076
+                + 0.038 * (1 - s)
                 + f * (0.039 * s + 0.020)
                 + 0.004 * jitter()
                 + 0.011 * np.sin(phase + 8 * q)
@@ -114,7 +117,7 @@ def grow(style, rng, project, strands):
             stop = 1.413 + np.abs(0.013 * jitter()) + 0.038 * np.sin(phase) ** 2
             y = 1.591 + (stop - 1.591) * q
             x = sign * (
-                0.095 + 0.023 * q + 0.014 * np.sin(phase + 7 * q) + 0.005 * jitter()
+                0.082 + 0.021 * q + 0.014 * np.sin(phase + 7 * q) + 0.005 * jitter()
             )
             z = 0.115 - 0.191 * s - 0.013 * np.sin(phase + 5 * q) - 0.022 * q
             # 一部の束は耳の後ろに流して、肩口で長さをそろえない。
@@ -136,8 +139,8 @@ def grow(style, rng, project, strands):
         drape = np.stack([x, y, z], axis=-1)
         mix = ramp((t - 0.29) / 0.216)[:, :, None]
         path = cap * (1 - mix) + drape * mix
-        for _ in range(2):
-            path[:, 1:-1] = 0.2 * path[:, :-2] + 0.6 * path[:, 1:-1] + 0.2 * path[:, 2:]
+        # 何度もならすと、肩で外へ返る山が消える。
+        path[:, 1:-1] = 0.2 * path[:, :-2] + 0.6 * path[:, 1:-1] + 0.2 * path[:, 2:]
         # 背中までの長い束は転写した線のまま、髪の内外に子毛を散らす。
         offset = rng.normal(0, 0.0024, (locks, count, 1, 3))
         ends = rng.normal(0, 0.0055, (locks, count, 1, 3))
@@ -151,3 +154,27 @@ def grow(style, rng, project, strands):
     sweep("Mantle", 3680, 11, side=True)
     sweep("Fringe", 2050, 9, True)
     sweep("Flyaway", 580, 4, False, True)
+
+
+def cheek_lock(paths, index):
+    """前髪の表層だけを頬まで垂らし、耳に向かって外へ返す。"""
+    sign = np.sign(paths[-1, -1, 0])
+    # 額から目尻までを短い線で分け、長い前髪と同じ角度の板が重なるのを避ける。
+    t = np.linspace(0, 1, 13)
+    phase = np.sin(3.73 * index)
+    fan = np.cos(1.96 * index)
+    x = np.array([2, 9, 17, 24, 32, 41, 52, 59, 63, 69, 77, 90, 100])
+    y = np.array(
+        [1665, 1673, 1675, 1669, 1656, 1638, 1617, 1593, 1578, 1565, 1558, 1556, 1563]
+    )
+    z = np.array([79, 90, 110, 119, 124, 130, 136, 137, 132, 126, 124, 117, 104])
+    spread = np.sin(t * pi)
+    target = np.stack(
+        [
+            sign * (x + (5 * phase + 2 * sign) * spread + t * fan * 9),
+            y + 18 * fan * t + 5 * phase * spread,
+            z + (5 * phase + 6 * fan) * spread,
+        ],
+        axis=1,
+    )
+    return (target[None] / 1000) + (paths - paths.mean(0)) * 0.28

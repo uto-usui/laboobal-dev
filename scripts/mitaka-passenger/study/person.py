@@ -124,6 +124,8 @@ def main():
         check("packed")
         validate_model(packed, data)
         shutil.copyfile(packed, MODELS / name)
+        # 個別の作り直しでも共通バッファと近景用の差分を更新する。
+        subprocess.run(["node", HERE.parent / "distribute.mjs"], check=True, cwd=ROOT)
         print(MODELS / name)
         return
     flame = flame_dir(data)

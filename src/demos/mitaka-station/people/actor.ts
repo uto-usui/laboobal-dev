@@ -1,3 +1,4 @@
+import { skinDetail } from './skin-detail'
 import * as T from 'three'
 import type { loadPassenger } from './passenger'
 import { detail } from './detail'
@@ -85,6 +86,7 @@ export function actors(
     // 同じスキンの服・肌・髪には、1人分の骨行列を送ればよい。
     const rig = meshes[0].skeleton
     const bob = meshes.some((mesh) => mesh.name.includes('__bob__'))
+    const refine: ((d: number) => void)[] = []
     const parts = meshes.map((mesh) => {
       if (
         mesh.skeleton.bones.length === rig.bones.length &&
@@ -94,6 +96,8 @@ export function actors(
       mesh.boundingSphere = bound
       mesh.frustumCulled = true
       const mat = mesh.material as T.MeshStandardMaterial
+      const sharpen = skinDetail(mat as T.MeshPhysicalMaterial)
+      if (sharpen) refine.push(sharpen)
       const original = mat.onBeforeCompile.bind(mat)
       const key = mat.customProgramCacheKey()
       const masked = mat.alphaTest > 0
@@ -205,6 +209,7 @@ export function actors(
       if (!person.root.visible) return
       // 同じ距離でも小柄な人は小さく映る。境界付近の往復で頻繁に切り替えない。
       const d = distance / person.root.scale.x
+      if (!software && d < 2.7) for (const apply of refine) apply(d)
       const level =
         d > 25 * (previous >= 3 ? 0.85 : 1)
           ? 3

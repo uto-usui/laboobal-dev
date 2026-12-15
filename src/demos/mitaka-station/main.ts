@@ -30,7 +30,9 @@ const gl = createGlStage(canvas, {
   },
 })
 if (gl) {
-  configurePassengerTextures(gl)
+  configurePassengerTextures(gl, () => {
+    dirty = true
+  })
   const loading = stage.querySelector<HTMLElement>('.loading')!
   const timer = window.setTimeout(() => {
     loading.hidden = false

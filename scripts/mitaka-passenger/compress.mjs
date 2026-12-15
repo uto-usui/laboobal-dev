@@ -1,11 +1,10 @@
 // node scripts/mitaka-passenger/compress.mjs .work/passenger
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { MeshoptEncoder as encoder } from 'meshoptimizer'
+import { encodeImage, glb, hash, pack } from './packing.mjs'
 
 const input = process.argv[2]
 const option = process.argv[3]
@@ -50,41 +49,6 @@ assert(input, 'Missing folder containing passenger.glb and passengers/')
 const station = 'src/demos/mitaka-station'
 const cache = join(input, 'basis')
 mkdirSync(cache, { recursive: true })
-function hash(data) {
-  return createHash('sha256').update(data).digest('hex').slice(0, 20)
-}
-function encodeImage(image, data) {
-  // 毛先の透過判定が数画素ずれるので、髪だけ元の PNG を残す。
-  if (image.name.startsWith('Strands')) return data
-  // 顔の色と毛穴は UASTC、粗さだけ ETC1S にする。
-  const color = /^(Complexion|SkinGloss|Iris|TweedCloth)/.test(image.name)
-  const options = [
-    '-ktx2',
-    '-mipmap',
-    '-mip_filter',
-    'box',
-    ...(color ? ['-mip_srgb'] : ['-linear', '-mip_linear']),
-    ...(/Roughness/.test(image.name)
-      ? ['-q', '212']
-      : ['-uastc', '-uastc_level', '2', '-ktx2_zstandard_level', '15']),
-  ]
-  const prefix = join(cache, `${hash(data)}-${hash(options.join(' '))}`)
-  const output = `${prefix}.ktx2`
-  if (!existsSync(output)) {
-    console.log('Basis', image.name)
-    writeFileSync(`${prefix}.png`, data)
-    execFileSync(process.env.BASISU ?? 'basisu', [
-      ...options,
-      '-file',
-      `${prefix}.png`,
-      '-output_file',
-      output,
-    ])
-  }
-  const bytes = readFileSync(output)
-  assert.equal(bytes.toString('ascii', 1, 7), 'KTX 20')
-  return bytes
-}
 const ext = 'EXT_meshopt_compression'
 const basis = 'KHR_texture_basisu'
 const entries = single
@@ -128,13 +92,14 @@ for (const file of files.filter((f) => f.endsWith('.glb'))) {
       return doc.images.push({ name, mimeType: 'image/png', bufferView }) - 1
     }
     hair.extras = {
+      ...(profile.hair.style === 'waves' ? { longHair: true } : {}),
       bundleFlow: append('BundleFlow'),
       bundleId: append('Strands-ID'),
     }
     skin.extras = { cavity: append('Cavity'), microNormal: append('Micro') }
   }
   const images = (doc.images ?? []).map((i) =>
-    encodeImage(i, views[i.bufferView]),
+    encodeImage(i, views[i.bufferView], cache),
   )
   if (option === '--hero-face') {
     projectFace(join(station, 'people', file), doc, images)
@@ -213,7 +178,7 @@ for (const { doc, views, images, file } of models) {
     )
   })
   for (const [index, image] of (doc.images ?? []).entries()) {
-    if (!image.name.startsWith('Strands')) image.mimeType = 'image/ktx2'
+    if (image.name !== 'Strands-ID') image.mimeType = 'image/ktx2'
     views[image.bufferView] = images[index]
     doc.bufferViews[image.bufferView].byteLength = images[index].length
   }
@@ -245,23 +210,6 @@ for (const { doc, views, images, file } of models) {
   }
 }
 
-function pack() {
-  const offsets = new Map(),
-    buffers = []
-  let length = 0
-  return {
-    append(bytes, id) {
-      if (id && offsets.has(id)) return offsets.get(id)
-      const start = length
-      if (id) offsets.set(id, start)
-      const pad = Buffer.alloc(-bytes.length & 3)
-      buffers.push(bytes, pad)
-      length += bytes.length + pad.length
-      return start
-    },
-    finish: () => Buffer.concat(buffers),
-  }
-}
 const shared = pack()
 for (const [data, id] of contentIds)
   if (uses.get(id).size > 1) shared.append(data, id)
@@ -273,21 +221,6 @@ function save(path, data) {
   console.log(path, data.length)
 }
 if (!single) save(`public${uri}`, common)
-function glb(doc, binary) {
-  const json = Buffer.from(JSON.stringify(doc))
-  const padded = (json.length + 3) & ~3
-  const result = Buffer.alloc(28 + padded + binary.length, 32)
-  result.write('glTF')
-  result.writeUInt32LE(2, 4)
-  result.writeUInt32LE(result.length, 8)
-  result.writeUInt32LE(padded, 12)
-  result.write('JSON', 16)
-  json.copy(result, 20)
-  result.writeUInt32LE(binary.length, 20 + padded)
-  result.write('BIN\0', 24 + padded)
-  binary.copy(result, 28 + padded)
-  return result
-}
 // Blender は同じ形状でも接線の丸めが変わることがある。顔だけ替えるときは、
 // 既存の主人公から画像以外のバッファをそのまま引き継ぐ。
 function projectFace(path, source, images) {

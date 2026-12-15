@@ -1,3 +1,5 @@
+import { restoreLevels } from '../../src/demos/mitaka-station/people/skin-detail.ts'
+import { hash } from './packing.mjs'
 import { gunzipSync } from 'node:zlib'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -161,6 +163,7 @@ test('配布用の全 GLB を共有バッファと合わせて展開できる', 
   ]
   for (const file of models) {
     const bytes = readFileSync(new URL(file, directory))
+    assert.ok(bytes.length < 100_000_000)
     const end = 20 + bytes.readUInt32LE(12)
     const doc = JSON.parse(bytes.toString('utf8', 20, end))
     const buffers = doc.buffers.map(({ uri, byteLength }, index) => {
@@ -243,7 +246,6 @@ test('配布用の全 GLB を共有バッファと合わせて展開できる', 
       const skin = doc.materials.find((m) => m.name === 'Skin')
       assert.equal(doc.images[skin.extras.cavity].name, 'Cavity')
 
-      assert.ok(bytes.length < 100_000_000)
       const hair = doc.materials.find((m) => m.name === 'HairCards')
       assert.equal(doc.images[hair.extras.bundleFlow].name, 'BundleFlow')
       assert.equal(doc.images[hair.extras.bundleId].name, 'Strands-ID')
@@ -280,13 +282,50 @@ test('配布用の全 GLB を共有バッファと合わせて展開できる', 
     }
     for (const image of doc.images ?? []) {
       const data = source(doc.bufferViews[image.bufferView])
-      if (image.name.startsWith('Strands')) {
+      if (image.name === 'Strands-ID') {
         assert.equal(image.mimeType, 'image/png')
         assert.equal(data.toString('ascii', 1, 4), 'PNG')
       } else {
         assert.equal(image.mimeType, 'image/ktx2')
         assert.equal(data.toString('ascii', 1, 7), 'KTX 20')
         assert.ok(data.readUInt32LE(40) > 1)
+        if (/^(Pores|Complexion|FlameNormal|SkinGloss)/.test(image.name)) {
+          const hero = file.endsWith('/hero.glb')
+          let level = data
+          const detail = image.extras.detail
+          assert.equal(detail.length, hero ? 1 : 2)
+          assert.equal(data.readUInt32LE(20), hero ? 1536 : 384)
+          for (const { uri, header } of detail) {
+            const top = readFileSync(
+              new URL(`../../public${uri}`, import.meta.url),
+            )
+            assert.equal(uri, `/mitaka-station/passengers/${hash(top)}.bin`)
+            const raw = (b) =>
+              b.buffer.slice(b.byteOffset, b.byteOffset + b.length)
+            const full = Buffer.from(
+              restoreLevels(raw(level), raw(top), header),
+            )
+            const levels = full.readUInt32LE(40)
+            assert.equal(header, 80 + 24 * levels)
+            assert.equal(
+              full.readUInt32LE(20),
+              level.readUInt32LE(20) === 384 ? 1536 : 3072,
+            )
+            let offset = full.length
+            for (let i = 0; i < levels; i++) {
+              const at = 80 + 24 * i
+              const start = Number(full.readBigUInt64LE(at))
+              assert.equal(start + Number(full.readBigUInt64LE(at + 8)), offset)
+              offset = start
+            }
+            // 遠景と近景の同じ縮小段に再圧縮による差がない。
+            assert.deepEqual(
+              full.subarray(offset, level.length),
+              level.subarray(offset),
+            )
+            level = full
+          }
+        }
       }
     }
   }
