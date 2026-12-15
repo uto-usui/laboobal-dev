@@ -74,11 +74,26 @@ test('toy-town は最初の話を読み終えたときだけ一人を決め、�
 for (const [index, route] of script.choices.entries()) {
   test(`toy-town の「二度通る」で${route.flag}を選んだあとも一人ずつ印が移り同じカフェに戻る`, () => {
     const { town, passage, story, first, p, step } = setup()
-    story.scene(first)!.finish()
-    const second = step(first)
-    const third = step(second.t)
-    expect(third.pages).toEqual(script.beats[2].any.flat())
+    expect(story.count).toBe(4)
+    const opening = story.scene(first)!
+    const readings = [{ t: first, pages: opening.pages }]
+    opening.finish()
+    for (const [i, beat] of script.beats.entries()) {
+      if (i) {
+        expect(story.guiding).toBe(false)
+        expect(story.destination(passage)?.kind).toBe('person')
+        readings.push(step(readings[i - 1].t))
+      }
+      expect(readings[i].pages).toEqual(beat.any.flat())
+      expect(story.progress).toBe(i + 1)
+    }
+    expect(story.guiding).toBe(true)
     const morning = story.destination(passage)!
+    expect(morning.kind).toBe('cafe')
+    const again = story.scene(readings.at(-1)!.t)!
+    expect(again.pages).toEqual(script.beats.at(-1)!.any.flat())
+    again.finish()
+    expect(story.destination(passage)).toEqual(morning)
     const door = town.districtAt(0, 0).doors.find((d) => d.kind === 'cafe')!
     expect(morning.seed).toBe(door.seed)
     expect(morning.guest).toBe(false)
@@ -104,19 +119,16 @@ for (const [index, route] of script.choices.entries()) {
     expect(story.destination(passage)?.label).toBe('出口')
     passage.inside = false
     passage.progress = 0
-    const fourth = step(first)
-    expect(fourth.pages).toEqual(route.then[0].any.flat())
-    const fifth = step(fourth.t)
-    expect(fifth.pages).toEqual(route.then[1].any.flat())
+    for (const [i, beat] of route.then.entries()) {
+      expect(story.destination(passage)?.kind).toBe('person')
+      // この経路のカフェと最初の話し手は同じ区画にいる。
+      const next = step(i ? readings.at(-1)!.t : first)
+      expect(next.pages).toEqual(beat.any.flat())
+      readings.push(next)
+    }
     const outside = story.destination(passage)!
     // 結末の直前まで、分岐の前後を問わず全員から同じ話を聞ける。
-    for (const [speaker, lines] of [
-      [first, script.beats[0].any.flat()],
-      [second.t, second.pages],
-      [third.t, third.pages],
-      [fourth.t, fourth.pages],
-      [fifth.t, fifth.pages],
-    ] as const) {
+    for (const { t: speaker, pages: lines } of readings) {
       const repeated = story.scene(speaker)!
       expect(repeated.pages).toEqual(lines)
       repeated.finish()
@@ -135,52 +147,72 @@ for (const [index, route] of script.choices.entries()) {
     ).toBeLessThan(2.5)
     const last = story.scene(son)!
     expect(last.pages).toEqual(route.finale.pages.flat())
+    const pages =
+      readings.flatMap((r) => r.pages).length +
+      choice.pages.length +
+      last.pages.length
+    expect([route.flag, pages]).toEqual(
+      [
+        ['nido-soko', 31],
+        ['nido-hana', 32],
+      ][index],
+    )
     expect(story.item).toBeUndefined()
     last.finish()
     expect(story.item).toEqual(route.finale.item)
     expect(story.destination(passage)).toBeUndefined()
-    for (const speaker of [first, second.t, third.t, fourth.t, fifth.t, son]) {
+    for (const speaker of [...readings.map((r) => r.t), son]) {
       expect(story.scene(speaker)).toBeUndefined()
     }
   })
 }
 
-test('toy-town で通りに候補がいないときは店を案内し、入ると店員に印が移る', () => {
+test('toy-town の花屋で始め、通りに候補がないときはカフェの店員に案内する', () => {
   class EmptyStreets extends Town {
     override districtAt(i: number, j: number) {
       const b = super.districtAt(i, j)
-      if (!i && !j) return b
       return {
         ...b,
         population: [],
-        doors: b.doors.filter((d) => d.shop === 'flowers'),
+        doors: b.doors.filter((d) => d.shop === 'flowers' || d.shop === 'cafe'),
       }
     }
   }
-  const { town, passage, p, story, first } = setup(new EmptyStreets())
-  story.scene(first)!.finish()
+  const { town, passage, p, story } = setup(new EmptyStreets())
+  function visit(j: number, shop: 'flowers' | 'cafe') {
+    const door = town.districtAt(0, j).doors.find((d) => d.shop === shop)!
+    passage.inside = true
+    passage.progress = 1
+    passage.boundary.set(door.x, door.z + j * town.size)
+    passage.room = new Room(door)
+    passage.room.toWorld(p.set(0, -1))
+    const person = nearest(town, passage, p, story.marked)!
+    expect(person.topic).toBe(shop)
+    return person
+  }
+  const florist = visit(1, 'flowers')
+  const first = story.scene(florist)!
+  expect(first.pages).toEqual(script.beats[0].flowers!.flat())
+  first.finish()
+  expect(story.destination(passage)?.kind).toBe('exit')
+  passage.inside = false
+  passage.progress = 0
   const goal = story.destination(passage)!
-  expect(goal.label).toBe('入口')
-  const door = town.districtAt(0, 1).doors[0]
-  expect(goal.seed).toBe(door.seed)
-  passage.inside = true
-  passage.progress = 1
-  passage.boundary.set(door.x, door.z + town.size)
-  passage.room = new Room(door)
-  const clerk = story.destination(passage)!
-  p.set(clerk.x, clerk.z + 2.5)
-  const t = nearest(town, passage, p, story.marked)!
-  expect(t.topic).toBe('flowers')
-  expect(story.marked(t)).toBe(true)
-  const shop = story.scene(t)!
-  expect(shop.pages).toEqual(script.beats[1].flowers!.flat())
-  shop.finish()
-  expect(story.scene(t)?.pages).toEqual(shop.pages)
+  expect(goal.kind).toBe('entrance')
+  const clerk = visit(0, 'cafe')
+  expect(goal.seed).toBe(passage.room!.door.seed)
+  expect(story.destination(passage)?.kind).toBe('person')
+  expect(story.marked(clerk)).toBe(true)
+  const second = story.scene(clerk)!
+  expect(second.pages).toEqual(script.beats[1].cafe!.flat())
+  second.finish()
+  expect(story.scene(florist)?.pages).toEqual(first.pages)
+  expect(story.scene(clerk)?.pages).toEqual(second.pages)
 })
 
 test('toy-town の近くにカフェがない区画でも、戻ったときに同じ店に入れる', () => {
   const { town, passage, story, step, p } = setup()
-  const start = { i: 45, j: -9, slot: 1 }
+  const start = { i: 42, j: -7, slot: 0 }
   const first: Target = {
     topic: 'shopper',
     speaker: start,
@@ -190,8 +222,9 @@ test('toy-town の近くにカフェがない区画でも、戻ったときに�
     seed: 0,
   }
   story.scene(first)!.finish()
-  const third = step(step(first).t).t
-  const { i, j } = third.speaker!
+  let last = first
+  for (let i = 1; i < script.beats.length; i++) last = step(last).t
+  const { i, j } = last.speaker!
   const cafe = story.destination(passage)!
   const x = town.origin.x + Math.round(cafe.x / town.size),
     z = town.origin.y + Math.round(cafe.z / town.size)
@@ -260,7 +293,9 @@ test.describe('toy-town の物語を指で読む', () => {
       await expect(dialog).toContainText(words.join(''))
     }
     await close.tap()
-    await expect(page.locator('.story-guide')).toContainText('1/3')
+    await expect(page.locator('.story-guide')).toContainText(
+      `1/${script.beats.length}`,
+    )
     await expect(page.locator('.story-arrow')).toBeVisible()
     await expect(page.locator('.story-pin.edge')).toBeVisible()
     const arrow = page.locator('.story-arrow')
@@ -276,7 +311,9 @@ test.describe('toy-town の物語を指で読む', () => {
       await expect(dialog).toContainText(words.join(''))
     }
     await close.tap()
-    await expect(page.locator('.story-guide')).toContainText('1/3')
+    await expect(page.locator('.story-guide')).toContainText(
+      `1/${script.beats.length}`,
+    )
     expect([
       await arrow.getAttribute('style'),
       await pin.getAttribute('style'),
