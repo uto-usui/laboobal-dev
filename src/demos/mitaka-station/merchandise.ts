@@ -334,14 +334,14 @@ export function boxedMeals(f: Face, chicken: boolean) {
   const heights = chicken ? [1, 3, 2, 1, 4, 2] : [2, 1, 4, 2, 1, 3]
   // 作業台のさらに奥。鶏の売場は焼き台とソース、米の売場にはせいろとしゃもじ。
   if (chicken) {
-    add(0.51, 1.19, -2.793, 1.07, 0.198, 0.39, 0x35322d, 'metal')
+    add(0.51, 1.19, -1.752, 1.07, 0.198, 0.39, 0x35322d, 'metal')
     for (let j = 0; j < 12; j++)
-      add(0.051 + j * 0.084, 1.296, -2.793, 0.024, 0.019, 0.38, steel)
+      add(0.051 + j * 0.084, 1.296, -1.752, 0.024, 0.019, 0.38, steel)
     for (let j = 0; j < 4; j++) {
       add(
         -0.82 + j * 0.11,
         1.215,
-        -2.76,
+        -1.72,
         0.087,
         0.259,
         0.087,
@@ -352,7 +352,7 @@ export function boxedMeals(f: Face, chicken: boolean) {
       add(
         -0.82 + j * 0.11,
         1.372,
-        -2.76,
+        -1.72,
         0.031,
         0.053,
         0.031,
@@ -368,7 +368,7 @@ export function boxedMeals(f: Face, chicken: boolean) {
         add(
           x,
           1.158 + j * 0.15,
-          -2.82,
+          -1.76,
           0.568,
           0.147,
           0.568,
@@ -379,7 +379,7 @@ export function boxedMeals(f: Face, chicken: boolean) {
         add(
           x,
           1.19 + j * 0.15,
-          -2.82,
+          -1.76,
           0.583,
           0.023,
           0.583,
@@ -391,7 +391,7 @@ export function boxedMeals(f: Face, chicken: boolean) {
       add(
         x,
         1.092 + n * 0.15,
-        -2.82,
+        -1.76,
         0.596,
         0.057,
         0.596,
@@ -399,7 +399,7 @@ export function boxedMeals(f: Face, chicken: boolean) {
         'wood',
         'drum',
       )
-      add(x, 1.152 + n * 0.15, -2.82, 0.121, 0.072, 0.077, 0x784925, 'wood')
+      add(x, 1.152 + n * 0.15, -1.76, 0.121, 0.072, 0.077, 0x784925, 'wood')
     }
   }
   piles.forEach((x, i) => {

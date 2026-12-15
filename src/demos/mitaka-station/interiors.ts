@@ -1,6 +1,9 @@
+import { foldingTables, packs, riceFront, skewers } from './south-deli'
+import { westPrint, type Prints } from './west-print'
+import { surface } from './finishes'
 import { trimBatch } from './atrium'
 import { plazaFronts } from './plaza-fronts'
-import { marketDisplay, deliDisplay, takeaway } from './store-displays'
+import { marketDisplay, deliDisplay } from './store-displays'
 import { boxedMeals, islandTop } from './merchandise'
 import type * as T from 'three'
 import type { Box } from './boxes'
@@ -16,6 +19,7 @@ import {
   kiosk,
   rollsShop,
   mealTable,
+  packTable,
   eastShops,
 } from './store-layout'
 import {
@@ -444,7 +448,7 @@ function eastWall(face: Front, z: number, papa: boolean) {
   f.add(0, 2.56, -0.45, w, 0.12, 0.94, ivory)
 }
 
-function southRow(face: Front) {
+function southRow(face: Front, prints: Prints, box: Box) {
   const front = face(7.15, deli.z, west)
   const corner = face(7.15, 8.7, west)
   eave(front, deli.d, undefined, 0, true)
@@ -484,7 +488,14 @@ function southRow(face: Front) {
   const wall = face(deli.x, 16.84, south)
   wall.add(0, 1.25, -0.06, deli.w, 2.5, 0.117, 0xc7b8a5)
   wall.add(0, 3.45, -0.13, deli.w, 1.9, 0.19, 0xd5c6af)
-  takeaway(face(mealTable.x, mealTable.z, north))
+  foldingTables(
+    face(mealTable.x, mealTable.z, north),
+    prints.face(mealTable.x, mealTable.z, -1),
+  )
+  packs(
+    face(packTable.x, packTable.z, north),
+    prints.face(packTable.x, packTable.z, -1),
+  )
   const end = face(20.6, 8.7, east)
   for (const { west: left, east: right, front: z, kind } of southShops) {
     const mid = (left + right) / 2,
@@ -497,13 +508,14 @@ function southRow(face: Front) {
     lights(f, w, -2.21)
     if (kind === 'salad') kitchen(face(9.588, z, north), 2.928, 5.267)
     else if (kind === 'sushi') kitchen(face(18.737, z, north), 2.09, 11.267 - z)
-    else kitchen(f, w, 11.267 - z, true)
+
     const offset = kind === 'salad' ? -0.48 : kind === 'sushi' ? 0.46 : 0
     counter(f, kind, offset, w - 0.072 - Math.abs(offset) * 2)
     if (kind !== 'sushi') {
+      const workZ = kind === 'salad' ? -2.998 : -1.775
       const workWidth = kind === 'salad' ? 2.074 : w - 0.28
-      f.add(0, 0.51, -2.998, workWidth, 1.02, 0.801, steel)
-      f.add(0, 1.04, -2.998, workWidth + 0.06, 0.068, 0.886, ivory)
+      f.add(0, 0.51, workZ, workWidth, 1.02, 0.801, steel)
+      f.add(0, 1.04, workZ, workWidth + 0.06, 0.068, 0.886, ivory)
       if (kind === 'salad')
         for (let i = 0; i < 4; i++) {
           const x = (i - 1.5) * 0.54
@@ -589,56 +601,22 @@ function southRow(face: Front) {
       till(f, -1.181, -0.584, 1.179)
     }
     if (kind === 'bento' || kind === 'chicken') {
-      lintel(f, w, kind === 'bento' ? '米八' : '鶏三和', true)
-      f.add(0, 1.846, -0.421, w - 0.12, 0.024, 0.047, 0xffcf82, 'light')
-      f.add(0, 0.949, -0.666, w - 0.186, 0.041, 0.336, 0x783f27, 'wood')
+      const put = prints.face(mid, z, -1)
+      if (kind === 'bento') {
+        box(
+          mid,
+          height + 2.892,
+          5.58,
+          w,
+          0.744,
+          0.138,
+          surface(0xfdfbf6, 'fascia'),
+        )
+        put('name', 0, 2.803, z - 5.453, 0.937, 0.435, 1.27, 0.053)
+        riceFront(f, put, w)
+      } else skewers(f, put, w)
       boxedMeals(f, kind === 'chicken')
-      // 奥の下ごしらえ台に積み重ねた包材と、棚下の手元灯。
-      f.add(0, 1.91, -2.99, w - 0.36, 0.045, 0.38, 0x715339, 'wood')
-      f.add(0, 1.873, -2.82, w - 0.48, 0.024, 0.054, 0xffe4b0, 'light')
-      for (let j = 0; j < (kind === 'chicken' ? 4 : 7); j++) {
-        const x = kind === 'chicken' ? 1.23 : -1.08
-        f.add(x, 1.1 + 0.039 * j, -2.9, 0.34, 0.035, 0.28, 0xe0c9a8)
-        f.add(x, 1.12 + 0.039 * j, -2.9, 0.353, 0.007, 0.29, 0x8f6942, 'wood')
-      }
-      for (let i = -1; i <= 1; i++) {
-        f.add(
-          i * 1.011,
-          1.728,
-          -0.614,
-          0.108,
-          0.239,
-          0.108,
-          0xffcb7c,
-          'light',
-          'drum',
-        )
-        f.add(i * 1.011, 1.943, -0.614, 0.019, 0.207, 0.019, dark)
-      }
-      f.add(-1.13, 1.062, -0.928, 0.422, 0.343, 0.235, 0x624231, 'wood')
-      till(f, -1.13, -0.893, 1.43)
-      for (const s of [-1, 1]) {
-        f.add(
-          s * (w / 2 - 0.066),
-          1.25,
-          -0.401,
-          0.076,
-          2.5,
-          0.091,
-          dark,
-          'wood',
-        )
-        for (let i = 0; i < 3; i++)
-          f.add(
-            s * (w / 2 - 0.233 - i * 0.086),
-            2.25,
-            -0.426,
-            0.027,
-            0.5,
-            0.039,
-            dark,
-          )
-      }
+      till(f, kind === 'bento' ? -1.13 : 0.19, -0.49, 1.131)
     }
     if (kind === 'salad') {
       f.add(0, 2.154, -1.236, w - 0.15, 0.43, 1.475, steel)
@@ -674,7 +652,9 @@ export function stores(
   supermarket(face)
   central(face)
   eastShops.forEach((z, i) => eastWall(face, z, i === 0))
-  southRow(face)
+  const prints = westPrint(scene)
+  southRow(face, prints, box)
+  prints.finish()
   passageCeilings(face)
   cafeWindows(face)
   const trim = trimBatch(scene, cube)

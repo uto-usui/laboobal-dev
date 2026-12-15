@@ -106,8 +106,8 @@ function tray(
         )
       continue
     }
-    if (kind === 'chicken' && index % 3 === 1) {
-      add(u, y + 0.042, v, 0.009, 0.012, 0.158, 0xb8915a, 'wood')
+    if (kind === 'chicken' && index % 3 !== 0) {
+      add(u, y + 0.042, v, 0.009, 0.012, 0.268, 0xe8bd7a, 'wood')
       for (let i = -1; i <= 1; i++)
         add(
           u + 0.007 * Math.sin(seed + i),
@@ -272,13 +272,13 @@ function tray(
         break
     }
   }
-  if (rand() > 0.15)
+  if (kind !== 'chicken' && rand() > 0.15)
     ticket(
       face,
       x,
       y,
       z + 0.132,
-      kind === 'bento' ? 0x91191e : kind === 'chicken' ? 0x643019 : 0x9a5028,
+      kind === 'bento' ? 0x91191e : 0x9a5028,
       rand,
       kind === 'salad' && y < 0.88 && rand() > 0.84,
     )

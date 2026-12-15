@@ -754,7 +754,8 @@ test('mitaka-station の広場から北と南の売場を通り、東の横通�
   for (const [x, south] of [
     [13.75, 4.98],
     [14.71, 5.38],
-    [16.1, 7.16],
+    [15.18, 7.16],
+    [16.1, 5.18],
     [18.3, 6.25],
   ]) {
     for (const side of [-1, 1]) {
@@ -763,7 +764,7 @@ test('mitaka-station の広場から北と南の売場を通り、東の横通�
       expect(aisle.y).toBe(height)
       expect(aisle.ramp).toBeUndefined()
       // 柱や壁への判定は最大6cmずつ進める。最後の1刻み分は手前で止まる。
-      // 米八の平台と銀色の柱の先は、奥まった惣菜のケースまで歩ける。
+      // 平台と銀色の柱の隙間から、奥まった惣菜のケースまで歩ける。
       const edge = side === 1 ? south : 2
       const clearance = (edge - aisle.z) * side
       expect(clearance).toBeGreaterThanOrEqual(radius - 0.001)

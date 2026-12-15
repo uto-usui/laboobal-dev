@@ -21,6 +21,7 @@ export const rollsShop = rect(13.15, 20.4, -2.16, 2)
 export const deli = rect(7.15, 20.6, 6, 16.84)
 // 米八の平台は売場から離れ、客が通る側まで張り出す。
 export const mealTable = rect(12.68, 14.32, 4.98, 5.43)
+export const packTable = rect(15.59, 17.09, 5.18, 5.63)
 // 柱と床の切り替わりを基準に、店ごとに異なるカウンターまでの距離を見積もる。
 export const southShops = [
   { kind: 'salad', west: 7.15, east: 11.054, front: 6 },

@@ -52,6 +52,24 @@ const shapes = {
     cloth.computeVertexNormals()
     return cloth
   },
+  shade: () => new T.CylinderGeometry(0.2, 0.5, 1, 14),
+  corner: () => {
+    // 卓上から三角に垂れる布。左右の角を上げ、中央に向かって細いひだを寄せる。
+    const g = new T.PlaneGeometry(1, 1, 36, 6)
+    const a = g.attributes.position
+    for (let i = 0; i < a.count; i++) {
+      const x = a.getX(i),
+        t = 0.5 - a.getY(i)
+      a.setXYZ(
+        i,
+        x,
+        0.5 - t * (1 - 1.88 * Math.abs(x)),
+        t * (0.34 + 0.25 * Math.sin(55 * x)),
+      )
+    }
+    g.computeVertexNormals()
+    return g
+  },
   globe: () => new T.SphereGeometry(0.5, 12, 8),
   ring: () => new T.TorusGeometry(0.34, 0.16, 8, 18).rotateX(Math.PI / 2),
   drum: () => new T.CylinderGeometry(0.5, 0.5, 1, 16),
@@ -280,9 +298,17 @@ export function shopParts(scene: T.Scene, cube: T.IUniform) {
                 c*=1.-.69*label*step(.43,sin(st.x*83.))*step(.72,sin(st.y*62.));
                 c+=vec3(.33,.24,.13)*pow(max(0.,r.y),12.);
               }
+              if(p.x>11.05&&p.x<17.7&&p.z>5.37&&p.z<9.69){
+                inside*=.28;
+                c+=tint*vec3(.43,.54,.67);
+              }
               if(p.x>11.05&&p.x<20.56&&p.z>5.37&&p.z<9.1){
                 float warm=.63+.37*pow(.5+.5*cos(7.35*p.x),3.);
                 c+=tint*vec3(.44,.29,.13)*warm*exp(-.88*abs(h-1.15));
+              }
+              if(p.z>5.14&&p.z<5.68&&p.x>15.58&&p.x<17.1&&h<.805){
+                float wool=sin(440.*p.x+3.*sin(27.*p.y))*sin(420.*p.y)*(1.-smoothstep(.002,.007,length(fwidth(p))));
+                c*=vec3(.86,.94,1.075)*(.93+.19*fleck+.13*wool);
               }
               if(p.z>24.5 && p.x>-11. && p.x<3.) {
                 c+=tint*vec3(.39,.34,.293);
@@ -338,7 +364,12 @@ export function paving(scene: T.Scene) {
       float grain=fract(52.982*fract(dot(floor(p*220.),vec2(.06711,.00584))));
       vec3 c=vec3(.277,.149,.067)*(.7+.45*v+.22*grain-.31*seam);
       // 惣菜側だけは柱の奥から明るい正方形タイル。軒下の光は奥のケースへ続く。
-      if(p.x>10.97&&p.x<20.6&&p.y>5.38){
+      if(p.x>11.05&&p.x<17.7&&p.y>2.12&&p.y<=4.92)
+        c=vec3(.64,.396,.232)*(.69+.51*v+.19*(grain-.5)+.28*(cloud(p*7.)-.5)-.39*seam);
+      if(p.x>11.05&&p.x<17.7&&p.y>4.92){
+        vec2 line=min(fract(p/.305),1.-fract(p/.305))/max(fwidth(p/.305),vec2(.001));
+        c=vec3(1.16,1.04,.89)*(.94+.06*grain-.5*(1.-smoothstep(.1,.86,min(line.x,line.y))));
+      }else if(p.x>10.97&&p.x<20.6&&p.y>5.38){
         vec2 q=(p-vec2(11.05,5.38))/.453;
         vec2 line=min(fract(q),1.-fract(q))/max(fwidth(q),vec2(.001));
         float edge=1.-smoothstep(.1,.96,min(line.x,line.y));
