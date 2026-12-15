@@ -295,24 +295,31 @@ def finish():
             apple *= person["fit"].get("cheek_lift", 1)
             y += lift * (lip + 0.61 * apple) * ramp((z - 95) / 25)
             z += lift * (0.66 * apple - 0.35 * lip) * ramp((z - 95) / 25)
-            if "taper" in person["fit"]:
-                # 設定画と同じ高さで測った幅の差。唇の内側、耳の付け根、首を動かさない。
-                heights, amount = person["fit"]["taper"]
-                shape = np.interp(y, heights, amount)
-                side = ramp((abs(x) - 19) / 24)
-                chin = ramp((1504 - y) / 24)
-                x *= 1 - shape * (side + (1 - side) * chin) * ramp((z - 28) / 39)
+            if "jaw" in person["skin"]:
                 # 白い襟の手前で、顎下に隠れる首だけ照り返しを抑える。
                 throat = (
                     ramp((1512 - y) / 32) * ramp((y - 1410) / 32) * ramp((116 - z) / 29)
                 )
                 tint[:, :3] *= 1 - 0.56 * throat[:, None]
-            # 頬に合わせた光の補正が顎の下や口角の影まで赤くしないようにする。
-            if "jaw" in person["skin"]:
+                # 頬に合わせた光の補正が顎の下や口角の影まで赤くしないようにする。
                 lower = ramp((1542 - y) / 28) * ramp((y - 1450) / 30)
                 # 唇と周囲の明暗差は残す。
                 lower *= 1 - 0.54 * np.exp(-((x / 25) ** 4) - ((y - 1515) / 9) ** 2)
                 tint[:, :3] *= 1 + lower[:, None] * person["skin"]["jaw"]
+            if "occlusion" in person["skin"]:
+                from study.ambient import ambient
+
+                ambient(mesh, v / 1000, tint, person["skin"]["occlusion"])
+        elif "sclera" in person["skin"]:
+            # features.py の左右・上下の順。まつ毛の根元の2列を落とし、目頭側へぼかす。
+            upper = tint.reshape(2, 2, 19, 53, 4)[:, 0, :, :, :3]
+            cover = np.sin(np.linspace(0, np.pi, 53)) ** 0.55
+            upper[:, :3] *= (
+                1
+                - np.array([0.94, 0.78, 0.38])[None, :, None, None]
+                * cover[None, None, :, None]
+            )
+            upper[:, 15:] *= 1 - 0.8 * cover[None, None, :, None]
         lower_lid(v, tint)
         # 上まぶたの弧に沿った浅い二重の折れ目。
         fold = person["fit"].get("fold", 0)

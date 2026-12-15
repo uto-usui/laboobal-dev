@@ -17,6 +17,8 @@ const iris = `
   vec3 iris=mix(vec3(.004,.003,.002),vec3(.076,.038,.018),smoothstep(.144,.17,r));
   iris*=1.-.70*smoothstep(.30,.384,r);
   vec3 white=mix(diffuseColor.rgb,vec3(.47,.425,.38),1.-smoothstep(.49,.62,r));
+  // まぶたの直下と両端に陰を残し、虹彩の外だけに白目の反射率を適用する。
+  white*=mix(1.,sclera,smoothstep(.12,.54,uv.y));
   diffuseColor.rgb=fibers*mix(iris,white,smoothstep(.37,.416,r));
   diffuseColor.rgb*=.68+.32*smoothstep(.27,.66,uv.y);
 `
@@ -38,7 +40,7 @@ const cornea = `
   #endif
 `
 
-export function eyes(program: Shader, name: string) {
+export function eyes(program: Shader, name: string, sclera = 1) {
   if (name === 'Cornea') {
     // 開口を動かさず、虹彩の上だけ曲率半径 8 mm の角膜として反射させる。
     // スキニングの前に求めると、頭を振っても反射の中心が瞳からずれない。
@@ -54,12 +56,15 @@ export function eyes(program: Shader, name: string) {
     )
   }
   if (name === 'Eye') {
-    program.fragmentShader = program.fragmentShader
-      .replace('#include <map_fragment>', '')
-      .replace(
-        '#include <color_fragment>',
-        `#include <color_fragment>\n${iris}`,
-      )
+    program.uniforms.sclera = { value: sclera }
+    program.fragmentShader =
+      'uniform float sclera;\n' +
+      program.fragmentShader
+        .replace('#include <map_fragment>', '')
+        .replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>\n${iris}`,
+        )
   }
   program.fragmentShader = program.fragmentShader.replace(
     '#include <opaque_fragment>',

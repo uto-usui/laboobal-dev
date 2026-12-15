@@ -26,6 +26,7 @@ export async function portrait(parser: GLTFParser, textures: Set<T.Texture>) {
     image(extras('HairCards').bundleFlow),
     image(extras('Skin').cavity),
   ])
+  const sclera = extras('Skin').sclera ?? 1
   const scatter = diffusion()
   textures.add(scatter)
   return (mat: T.MeshStandardMaterial) => {
@@ -53,7 +54,7 @@ export async function portrait(parser: GLTFParser, textures: Set<T.Texture>) {
         mat.transparent = true
         mat.depthWrite = false
       }
-      mat.onBeforeCompile = (program) => eyes(program, name)
+      mat.onBeforeCompile = (program) => eyes(program, name, sclera)
     } else return
     mat.customProgramCacheKey = () => `portrait-${name}`
   }

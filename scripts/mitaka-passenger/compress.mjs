@@ -96,7 +96,11 @@ for (const file of files.filter((f) => f.endsWith('.glb'))) {
       bundleFlow: append('BundleFlow'),
       bundleId: append('Strands-ID'),
     }
-    skin.extras = { cavity: append('Cavity'), microNormal: append('Micro') }
+    skin.extras = {
+      sclera: profile.skin.sclera,
+      cavity: append('Cavity'),
+      microNormal: append('Micro'),
+    }
   }
   const images = (doc.images ?? []).map((i) =>
     encodeImage(i, views[i.bufferView], cache),

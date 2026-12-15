@@ -179,6 +179,10 @@ def raster(center, width, u, depth, radii, layer, name):
         core = ramp((0.965 - np.arange(H) / H) / 0.17)[:, None]
         middle = np.sin(np.pi * (np.arange(W) + 0.5) / W) ** 3
         opacity += (1 - opacity) * core * middle * (0.32 if name == "Fringe" else 0.60)
+    if person["hair"]["style"] == "waves" and name in ("Mantle", "Drape", "Fringe"):
+        # 肩口の短い層と長い毛先で、最後に抜ける位置を分ける。
+        fade = 0.36 if name == "Mantle" else 0.26
+        opacity *= ramp((0.99 - np.arange(H) / H) / fade)[:, None]
     # 帯の直線が見えないよう、縁の数画素で被覆率を連続的に落とす。
     edge = ramp((np.minimum(np.arange(W), W - 1 - np.arange(W)) - PAD + 0.5) / 3)
     rgba[:, :, 3] = opacity * envelope[:, None] * (1 - 0.89 * short) * edge
