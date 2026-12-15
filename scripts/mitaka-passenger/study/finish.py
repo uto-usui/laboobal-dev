@@ -294,13 +294,19 @@ def finish():
             apple = np.exp(-(((abs(x) - 37) / 21) ** 2) - ((y - 1550) / 16) ** 2)
             y += lift * (lip + 0.61 * apple) * ramp((z - 95) / 25)
             z += lift * (0.66 * apple - 0.35 * lip) * ramp((z - 95) / 25)
+            # 頬に合わせた光の補正が顎の下や口角の影まで赤くしないようにする。
+            if "jaw" in person["skin"]:
+                lower = ramp((1542 - y) / 28) * ramp((y - 1450) / 30)
+                # 唇と周囲の明暗差は残す。
+                lower *= 1 - 0.54 * np.exp(-((x / 25) ** 4) - ((y - 1515) / 9) ** 2)
+                tint[:, :3] *= 1 + lower[:, None] * person["skin"]["jaw"]
         lower_lid(v, tint)
         # 上まぶたの弧に沿った浅い二重の折れ目。
         fold = person["fit"].get("fold", 0)
         if fold:
             x, y, z = v.T
             u = (abs(x) - 32) / 16
-            line = 1592.9 - 5.4 * u**2 + 1.4 * u
+            line = 1594.1 - 5.1 * u**2 + 1.4 * u
             crease = np.exp(-(((y - line) / 1.1) ** 2) - u**4) * ramp((z - 106) / 19)
             z -= fold * crease
             tint[:, :3] *= 1 - fold * crease[:, None]

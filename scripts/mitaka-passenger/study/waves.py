@@ -162,19 +162,19 @@ def cheek_lock(paths, index):
     # 額から目尻までを短い線で分け、長い前髪と同じ角度の板が重なるのを避ける。
     t = np.linspace(0, 1, 13)
     phase = np.sin(3.73 * index)
-    fan = np.cos(1.96 * index)
-    x = np.array([2, 9, 17, 24, 32, 41, 52, 59, 63, 69, 77, 90, 100])
+    fan = np.cos(1.96 * index + 2.3 * sign)
+    x = np.array([2, 9, 17, 24, 32, 42, 55, 63, 68, 74, 83, 94, 103])
     y = np.array(
-        [1665, 1673, 1675, 1669, 1656, 1638, 1617, 1593, 1578, 1565, 1558, 1556, 1563]
+        [1665, 1673, 1675, 1669, 1656, 1638, 1617, 1593, 1578, 1569, 1567, 1568, 1574]
     )
-    z = np.array([79, 90, 110, 119, 124, 130, 136, 137, 132, 126, 124, 117, 104])
+    z = np.array([79, 90, 110, 119, 124, 130, 136, 138, 139, 133, 126, 115, 101])
     spread = np.sin(t * pi)
     target = np.stack(
         [
             sign * (x + (5 * phase + 2 * sign) * spread + t * fan * 9),
-            y + 18 * fan * t + 5 * phase * spread,
+            y + 17 * fan * t + 5 * phase * spread,
             z + (5 * phase + 6 * fan) * spread,
         ],
         axis=1,
     )
-    return (target[None] / 1000) + (paths - paths.mean(0)) * 0.28
+    return (target[None] / 1000) + (paths - paths.mean(0)) * 0.33

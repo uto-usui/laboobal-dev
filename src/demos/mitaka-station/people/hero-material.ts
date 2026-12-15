@@ -39,7 +39,10 @@ export async function portrait(parser: GLTFParser, textures: Set<T.Texture>) {
         )
       }
     } else if (name === 'HairCards') {
-      if (extras('HairCards').longHair && mat.map) mat.map.anisotropy = 8
+      if (extras('HairCards').longHair && mat.map) {
+        mat.map.anisotropy = 8
+        mat.defines = { ...mat.defines, LONG_HAIR: 1 }
+      }
       mat.onBeforeCompile = (program) => hair(program, flow, haircut)
     } else if (name === 'Skin') {
       mat.defines = { ...mat.defines, PASSENGER_SKIN: 1 }

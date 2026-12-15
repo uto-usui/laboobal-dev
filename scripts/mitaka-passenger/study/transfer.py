@@ -218,6 +218,10 @@ def open_lids(points):
     area = np.exp(-(across**4 + vertical**4)) * ramp((z - 0.10) / 0.023)
     # 目尻側を少し下げ、眉弓の下でも左右の瞳が同じだけ見えるようにする。
     y += area * (0.00065 + person["fit"]["opening"] * (y - 1.585) - 0.00069 * across)
+    # 虹彩の中心は固定し、目頭と目尻を同時に広げる。眼球と肌の境に隙間を残さない。
+    if "eye_width" in person["fit"]:
+        zone = np.exp(-((across / 1.32) ** 6 + vertical**4)) * ramp((z - 0.10) / 0.023)
+        x += np.sign(x) * (abs(x) - 0.032) * (person["fit"]["eye_width"] - 1) * zone
     # 虹彩の中心と下まぶたを保って上側だけを下げる。
     y -= (
         area

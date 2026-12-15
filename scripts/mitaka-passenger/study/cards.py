@@ -176,9 +176,9 @@ def raster(center, width, u, depth, radii, layer, name):
     )
     # 長い束は1画素に入る毛が少ない。下毛を連続させ、毛先と外の遊び毛だけを透かす。
     if person["hair"]["style"] == "waves" and layer != 2 and name != "Crop":
-        core = ramp((0.98 - np.arange(H) / H) / 0.24)[:, None]
+        core = ramp((0.965 - np.arange(H) / H) / 0.17)[:, None]
         middle = np.sin(np.pi * (np.arange(W) + 0.5) / W) ** 3
-        opacity += (1 - opacity) * core * middle * (0.08 if name == "Fringe" else 0.42)
+        opacity += (1 - opacity) * core * middle * (0.14 if name == "Fringe" else 0.55)
     # 帯の直線が見えないよう、縁の数画素で被覆率を連続的に落とす。
     edge = ramp((np.minimum(np.arange(W), W - 1 - np.arange(W)) - PAD + 0.5) / 3)
     rgba[:, :, 3] = opacity * envelope[:, None] * (1 - 0.89 * short) * edge
@@ -271,13 +271,13 @@ def bake(arm):
             lock = (
                 person["hair"]["style"] == "waves"
                 and name == "Fringe"
-                and index % 10 == 0
+                and index % 8 == 0
             )
             if lock:
                 from study.waves import cheek_lock
 
                 paths = cheek_lock(paths, index)
-                radii = radii * 0.44
+                radii = radii * 0.29
             near = np.linalg.norm(np.diff(paths, axis=1), axis=2).sum(axis=1) < 0.028
             if near.any():
                 short.append((paths[near], radii[near]))
@@ -291,7 +291,17 @@ def bake(arm):
                 u *= scale
                 radii = radii * scale * (1 - 0.52 * taper * t)
             rgba, field = raster(center, width, u, depth, radii, layer, name)
+            if lock:
+                # 頬の外に出る短い毛だけを段階的に細くし、束の端を四角く残さない。
+                rgba[:, :, 3] *= 1 - 0.84 * ramp(
+                    (np.arange(H)[:, None] / H - 0.46) / 0.47
+                )
             if rgba[:, :, 3].max() > 0.185:
+                if person["hair"]["style"] == "waves":
+                    # 表面の細い束だけ少し明るくして流れを見せる。
+                    rgba[:, :, :3] *= (
+                        1.12 if lock else 1 + 0.058 * np.sign(np.cos(index * 2.37))
+                    )
                 tiles.append(
                     (layer, center, across, normal, up, width, rgba, field, lock)
                 )
@@ -346,13 +356,16 @@ def bake(arm):
                     curl = (
                         person["hair"]["curl"]
                         * ease((k - 8) / 3)
-                        * (0.60 + 0.48 * np.sin(j))
+                        * (0.48 + 0.48 * np.sin(j))
                     )
                     end = ease((1.6 - py) / 0.128)
                     front = ease((pz - 0.05) / 0.055)
                     side = np.sign(center[-1, 0])
                     # 襟に沿って内側へ絞り、肩の下で外に向ける。背面の中央は割らない。
-                    flare = curl - 0.023 * np.exp(-(((k - 9) / 1.3) ** 2))
+                    # 耳の横で終わる短い束まで肩と同じ距離だけ跳ねさせない。
+                    flare = (curl - 0.023 * np.exp(-(((k - 9) / 1.3) ** 2))) * ease(
+                        (1.495 - py) / 0.1
+                    )
                     p[0] += end * (
                         wave * (1 - 0.63 * front) + side * flare * ease(abs(px) / 0.065)
                     )
@@ -385,6 +398,34 @@ def bake(arm):
                     p[1] += (
                         0.014 * ease((1.46 - py) / 0.12) * np.sin(72 * p[0] + 8 * p[2])
                     )
+                    # 長さのそろった面をほどく。肩先の外側だけを細く上に返す。
+                    fringe = ease((abs(p[0]) - 0.068) / 0.047)
+                    end_amount = ease((1.454 - p[1]) / 0.098)
+                    p[1] += end_amount * fringe * (0.012 + 0.015 * np.cos(2.1 * j))
+                    p[0] += (
+                        side
+                        * fringe
+                        * (0.004 * np.cos(3.4 * j) + 0.005 * np.cos(63 * py + phase))
+                    )
+                    if pz < -0.066:
+                        p[2] -= end_amount * 0.009 * np.sin(2.1 * j)
+                    # 耳輪の外端を越えるまで、頬から襟足へ連続して下毛も外に逃がす。
+                    limit = person["hair"]["ear_clearance"]
+                    mask = ease((abs(p[0]) - 0.039) / 0.022)
+                    mask *= ease((0.089 - abs(p[2] - 0.035)) / 0.043)
+                    mask *= ease((0.096 - abs(p[1] - 1.567)) / 0.039)
+                    p[0] += np.sign(p[0]) * mask * max(0, limit - abs(p[0]))
+                    # 頭頂の高い束ほど外側へ。短い毛先をそろえず丸みを残す。
+                    crown = ease((p[1] - 1.627) / 0.062)
+                    p[1] += crown * (
+                        0.005
+                        + 0.004 * np.cos(5.1 * j)
+                        - 0.010 * ease(abs(p[0]) / 0.055)
+                    )
+                    p[0] += np.sign(p[0]) * crown * 0.003
+                    if center[-1, 2] < -0.05:
+                        # 肩から下で内側に巻いた束も、背中の編み地の外に残す。
+                        p[2] -= max(0, p[2] + 0.109) * ease((1.45 - p[1]) / 0.063)
                     # 肩にかかる部分を胸に追従させる。根元は頭の回転を保つ。
                     if center[-1, 2] > 0.065:
                         p[2] = max(

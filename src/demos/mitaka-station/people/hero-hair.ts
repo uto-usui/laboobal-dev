@@ -51,7 +51,8 @@ const lighting = T.ShaderChunk.lights_physical_pars_fragment.replace(
 export function hair(program: Shader, flow: T.Texture, trimShape: T.Vector2) {
   program.uniforms.trimShape = { value: trimShape }
   program.uniforms.bundleFlow = { value: flow }
-  const trim = 'varying float trimLine, temple;\n'
+  const trim =
+    'varying float trimLine, temple;\n#ifdef LONG_HAIR\nvarying float ends;\n#endif\n'
   program.vertexShader =
     'uniform vec2 trimShape;\n' +
     trim +
@@ -59,6 +60,9 @@ export function hair(program: Shader, flow: T.Texture, trimShape: T.Vector2) {
       '#include <begin_vertex>',
       `
     #include <begin_vertex>
+    #ifdef LONG_HAIR
+      ends=1.-smoothstep(1.359,1.454,position.y);
+    #endif
     // 刈り上げの境界は、首を振っても襟足と耳の後ろに追従させる。
     float side=smoothstep(.005,.043,position.z);
     // 耳の上は下毛が見える長さまで刈り込み、板の先を地肌に溶かす。
@@ -74,7 +78,17 @@ export function hair(program: Shader, flow: T.Texture, trimShape: T.Vector2) {
       .replace(
         '#include <alphatest_fragment>',
         `
-      #ifdef ALPHA_TO_COVERAGE
+      #if defined(LONG_HAIR) && defined(HAIR_COVERAGE) && !defined(ALPHA_TO_COVERAGE)
+        if(opacity<1.){
+          diffuseColor.a=opacity;
+        }else{
+          float span=clamp(fwidth(diffuseColor.a),.25,.57);
+          float area=smoothstep(max(.02,alphaTest-span*.51),.35+span*.39,diffuseColor.a);
+          if(area<mix(.145,.075,ends))discard;
+          // 濃い下毛は不透明のまま残す。肩より下の毛先でだけ被覆率を連続にする。
+          diffuseColor.a=mix(smoothstep(.07,.26,area),min(1.,area*1.12),ends);
+        }
+      #elif defined(ALPHA_TO_COVERAGE)
         float filterWidth=clamp(fwidth(diffuseColor.a),.25,.57);
         diffuseColor.a*=1.-.86*max(trimLine,temple);
         diffuseColor.a=smoothstep(max(.02,alphaTest-filterWidth*.51),

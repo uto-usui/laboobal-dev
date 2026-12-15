@@ -102,6 +102,9 @@ export function actors(
       const key = mat.customProgramCacheKey()
       const masked = mat.alphaTest > 0
       const coverage = masked && material.uniforms.coverage.value
+      // ニットの上に重なる細い毛先は、先に描いた服の色に混ぜる。
+      // 全身が透けるときは他の髪型と同じ深度の描画に戻す。
+      const tips = coverage && mat.defines?.LONG_HAIR === 1
       if (coverage) mat.defines = { ...mat.defines, HAIR_COVERAGE: 1 }
       const nape = bob && mesh.name.split('__').at(-1) === 'Skin'
       mat.customProgramCacheKey = () => `westLight-${masked}-${nape}-${key}`
@@ -184,14 +187,15 @@ export function actors(
           return
         }
         const fading = alpha < 1
-        mat.alphaToCoverage = coverage && !fading
+        mat.alphaToCoverage = coverage && !fading && !tips
+        if (tips) mat.blending = fading ? T.NormalBlending : T.CustomBlending
+        mesh.renderOrder = fading ? 91 : tips ? 4 : 0
         if (mat.transparent !== fading) {
           mat.transparent = fading
           mat.forceSinglePass = true
           mat.depthWrite = !fading
           mat.depthFunc = fading ? T.EqualDepth : T.LessEqualDepth
           mat.needsUpdate = true
-          mesh.renderOrder = fading ? 91 : 0
         }
         if (fading && !depth) depth = depthOf(mesh, mat)
         if (depth) {
