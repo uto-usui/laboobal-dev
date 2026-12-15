@@ -1,0 +1,122 @@
+"""長い毛を密度別の共通アトラスに描き、曲げた毛束を長さ方向に細分する。"""
+
+import numpy as np
+from mesh import Surface
+from study.transfer import ramp
+
+# 上下左右の余白を除くと 64 × 512。横一列が同じ密度の異なる毛流れ。
+COLS, ROWS = 8, 5
+W, H, PAD = 80, 528, 8
+
+
+def fibers(rng, row):
+    count = [186, 80, 52, 30, 12][row]
+    t = (np.arange(H)[:, None] - PAD + 0.5) / (H - 2 * PAD)
+
+    def uniform(lo, hi):
+        return rng.uniform(lo, hi, (1, count))
+
+    # 根元に集まる小さな束を分けて、途中で交差させる。抜ける場所は毛ごとに変える。
+    group = rng.integers(0, 13, count)
+    phase = rng.uniform(0, 6.28, 13)[group]
+    root = uniform(-26, 26)
+    x = W / 2 + root * (0.93 + 0.07 * t) + 2.5 * np.sin(phase + t * 6)
+    x += uniform(-4, 4) * t + 1.6 * np.sin(uniform(0, 6.28) + uniform(3, 9) * t)
+    depth = uniform(-1, 1)
+    shade = uniform(0.55, 1.53) + 0.14 * depth
+    end = uniform(0.65, 1.0) + 0.055 * np.cos(phase)
+    end = np.minimum(0.997, end)
+    thickness = uniform(0.55, 1.15) * ramp((end - t) / 0.19) * ramp((t + 0.002) / 0.13)
+    slope = np.gradient(x, axis=0) * 0.33
+    image = np.zeros((H, W, 4), "f")
+    for step in (0, 1):
+        j = np.floor(x).astype(int) + step
+        hits = np.maximum(0, 1 - abs(x - j)) * thickness
+        idx = (j.clip(0, W - 1) + np.arange(H)[:, None] * W).ravel()
+        for k, val in enumerate((hits, hits * shade, hits * depth, hits * slope)):
+            image[:, :, k] += np.bincount(idx, val.ravel(), minlength=W * H).reshape(
+                H, W
+            )
+    cover = image[:, :, 0]
+    tone, height, tilt = (
+        image[:, :, 1:] / np.maximum(cover[:, :, None], 1e-7)
+    ).transpose(2, 0, 1)
+    fade = ramp((np.minimum(np.arange(W), W - 1 - np.arange(W)) - PAD + 0.5) / 6)
+    color = np.zeros_like(image)
+    # 毛のない画素にも近くの髪色を置き、縮小で輪郭が黒くなるのを防ぐ。
+    tone = np.where(cover > 0, tone, 1.0) * (0.84 + 0.16 * np.sin(np.pi * t))
+    color[:, :, :3] = tone[:, :, None] * [0.329, 0.249, 0.238]
+    color[:, :, 3] = (1 - np.exp(-cover * 1.05)) * fade
+    field = np.empty_like(image)
+    field[:, :, 0] = 0.5 + 0.5 * tilt
+    field[:, :, 1] = 1.0
+    field[:, :, 2] = 0.5 + 0.24 * height
+    field[:, :, :3] = np.round(field[:, :, :3] * 24) / 24
+    field[:, :, 3] = np.clip(t, 0, 1)
+    return color, field
+
+
+def atlas():
+    # 人物の乱数と切り離し、KTX2 圧縮後も同じデータを共有する。
+    rng = np.random.default_rng(2401)
+    color = np.empty((ROWS * H, COLS * W, 4), "f")
+    field = np.empty_like(color)
+    ids = np.zeros((ROWS, COLS, 3), "f")
+    for r in range(ROWS):
+        for c in range(COLS):
+            rect = np.s_[r * H : (r + 1) * H, c * W : (c + 1) * W]
+            color[rect], field[rect] = fibers(rng, r)
+            ids[r, c] = [(r * COLS + c) / 255, 0, r / 255]
+    return color, field, ids
+
+
+def interpolate(points):
+    # 13 点のガイドを 25 点にする。点の間は前後の接線を使ってつなぐ。
+    tangents = np.gradient(points, axis=1)
+    v = np.empty((len(points), 25, *points.shape[2:]))
+    v[:, ::2] = points
+    v[:, 1::2] = 0.5 * (points[:, :-1] + points[:, 1:]) + 0.125 * (
+        tangents[:, :-1] - tangents[:, 1:]
+    )
+    return v
+
+
+def strips(cards, normals, tiles):
+    v = interpolate(np.array(cards.v).reshape(-1, 13, 3, 3)[:, :, [0, 2]])
+    n = interpolate(np.array(normals).reshape(-1, 13, 3, 3)[:, :, [0, 2]])
+    n /= np.maximum(np.linalg.norm(n, axis=-1, keepdims=True), 1e-7)
+    # 頭頂を折り返す短い束は根元を少し内側に入れる。
+    crown = ramp((v[:, :, 0, 1] - 1.653) / 0.044)
+    v[:, :, :, 1] -= (
+        0.006 * crown[:, :, None] * ramp((6 - np.arange(25)) / 6)[None, :, None]
+    )
+    out = Surface()
+    for j, tile in enumerate(tiles):
+        layer, *_, lock, name = tile
+        if layer == 2:
+            row = 4
+        elif lock:
+            row = 3 if j % 3 else 2
+        elif layer == 0 or name == "Mantle" and j % 3 == 0:
+            row = 0
+        else:
+            row = 1 if j % 3 else 2
+        col = (j * 5 + j // COLS) % COLS
+        for k in range(25):
+            for i in (0, 1):
+                a = j * 39 + (k // 2) * 3 + 2 * i
+                weight = cards.w[a]
+                if k % 2:
+                    nxt = cards.w[a + 3]
+                    weight = {
+                        bone: 0.5 * (weight.get(bone, 0) + nxt.get(bone, 0))
+                        for bone in sorted(weight.keys() | nxt.keys())
+                    }
+                uv = (
+                    (col * W + PAD + (W - 2 * PAD) * i) / (W * COLS),
+                    (row * H + PAD + (H - 2 * PAD) * k / 24) / (H * ROWS),
+                )
+                idx = out.add(v[j, k, i], weight, uv)
+                if k and i:
+                    out.f.append((idx - 3, idx - 1, idx, idx - 2))
+    return out, n.reshape(-1, 3), np.repeat(np.arange(len(v)), 50)

@@ -76,6 +76,7 @@ for (const file of files.filter((f) => f.endsWith('.glb'))) {
     // 読み手はファイル名ではなく、追加画像を含むことを示す印で描画方法を選ぶ。
     doc.asset.extras = {
       ...doc.asset.extras,
+      heel: profile.heel,
       portrait: {
         version: 1,
         skin: profile.skin.response,
@@ -92,7 +93,9 @@ for (const file of files.filter((f) => f.endsWith('.glb'))) {
       return doc.images.push({ name, mimeType: 'image/png', bufferView }) - 1
     }
     hair.extras = {
-      ...(profile.hair.style === 'waves' ? { longHair: true } : {}),
+      ...(['waves', 'straight'].includes(profile.hair.style)
+        ? { longHair: true, tint: profile.hair.tint }
+        : {}),
       bundleFlow: append('BundleFlow'),
       bundleId: append('Strands-ID'),
     }

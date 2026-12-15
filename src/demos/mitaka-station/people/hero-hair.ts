@@ -10,18 +10,8 @@ vec2 section;
 float closeHair;
 #ifdef LONG_HAIR
 float fiberTint;
-// 同じ束の細い毛はゆるく交差する。隣り合う筋の強さと間隔を変え、
-// 画面で区別できなくなる前に平均色へ戻す。
-float grain(float x, float seed) {
-  float aa=1.-smoothstep(.34,1.12,fwidth(x));
-  vec2 cells=floor(x)+vec2(0.,1.);
-  vec2 value=fract(sin(cells*17.17+seed)*4314.34);
-  return (mix(value.x,value.y,smoothstep(0.,1.,fract(x)))-.5)*aa;
-}
-float fineStrands(vec2 tile, float seed) {
-  float s=tile.x+.022*sin(tile.y*6.+seed)+.016*sin(8.*tile.x+3.*tile.y);
-  return grain(s*58.,seed)*1.12+grain((s-.048*tile.y)*28.,seed+.37)*.59;
-}
+// 隣の板でも色がつながるように、分け目からの距離と高さでゆるく色を変える。
+varying float tuft;
 #endif
 
 vec3 scatterHair(vec3 L, vec3 V, vec3 N, vec3 pigment) {
@@ -74,13 +64,14 @@ export function hair(program: Shader, flow: T.Texture, trimShape: T.Vector2) {
   const trim =
     'varying float trimLine, temple;\n#ifdef LONG_HAIR\nvarying float ends;\n#endif\n'
   program.vertexShader =
-    'uniform vec2 trimShape;\n' +
+    'uniform vec2 trimShape;\n#ifdef LONG_HAIR\nvarying float tuft;\n#endif\n' +
     trim +
     program.vertexShader.replace(
       '#include <begin_vertex>',
       `
     #include <begin_vertex>
     #ifdef LONG_HAIR
+      tuft=sin(position.x*64.+position.y*9.+position.z*20.);
       ends=1.-smoothstep(1.359,1.454,position.y);
     #endif
     // 刈り上げの境界は、首を振っても襟足と耳の後ろに追従させる。
@@ -160,11 +151,9 @@ export function hair(program: Shader, flow: T.Texture, trimShape: T.Vector2) {
         section=strandInfo.ba;
         diffuseColor.rgb*=mix(1.,1.10+.30*section.y,closeHair);
         #ifdef LONG_HAIR
-          vec2 tile=vMapUv*vec2(textureSize(bundleFlow,0))/vec2(32.,80.);
-          float bundle=floor(tile.x)+64.*floor(tile.y);
-          float seed=fract(sin(bundle*71.93)*4732.77);
-          fiberTint=1.+fineStrands(tile,seed*6.283);
-          diffuseColor.rgb*=mix(1.,fiberTint*(.94+.12*seed),closeHair);
+          // 細い明暗と光沢はアトラスの毛に追従させ、色の差を板単位で付けない。
+          fiberTint=.92+.8*(section.x-.5)+.12*tuft;
+          diffuseColor.rgb*=mix(1.,1.+.085*tuft,closeHair);
         #endif
         diffuseColor.rgb+=trimLine*vec3(.073,.047,.035);
       }

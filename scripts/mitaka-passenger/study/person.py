@@ -161,7 +161,7 @@ def main():
         run("node", HERE / "compare-light.mjs", out, args.origin)
         run(sys.executable, HERE / "measurements.py", out, args.model.resolve())
         inspection = data.get("inspection", {})
-        if data["hair"]["style"] == "waves" or "bounds" in inspection:
+        if data["hair"]["style"] in ("waves", "straight") or "bounds" in inspection:
             run(
                 sys.executable,
                 HERE / "hair-outline.py",

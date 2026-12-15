@@ -23,12 +23,13 @@ def profile(number):
     for x, y, r, b in data["crops"].values():
         if not (0 <= x < r and 0 <= y < b and r - x == b - y):
             raise ValueError("顔の範囲は設定画内の正方形で指定してください")
-    if data["hair"]["style"] not in ("raised", "fringe", "waves") or data[
+    if data["hair"]["style"] not in ("raised", "fringe", "waves", "straight") or data[
         "clothes"
     ] not in (
         "jacket",
         "shirt",
         "winter",
+        "wrap",
     ):
         raise ValueError("未対応の髪または衣服です")
     if len(data["pose"]) != 3:
@@ -76,7 +77,7 @@ def profile(number):
             "笑みを転写するときは斜めの目の4点を指定し、口角の追加補正を外してください"
         )
     curve(*hair["line"])
-    if hair["style"] != "waves":
+    if hair["style"] not in ("waves", "straight"):
         curve(*hair["trim" if hair["style"] == "raised" else "ends"])
     brows = data["brows"]
     curve(brows["shadeX"], brows["shade"])

@@ -75,7 +75,7 @@ def frame(paths):
     tangent = unit(np.gradient(center, axis=0))
     # 頭皮の外向きに板を曲げる。根から先へ平行移動してねじれと反転を避ける。
     up = unit((center - [0, 1.604, 0.034]) * [1.1, 0.86, 0.85])
-    if person["hair"]["style"] == "waves":
+    if person["hair"]["style"] in ("waves", "straight"):
         up = unit(
             (center - [0, 1.604, 0.034])
             * np.stack(
@@ -175,15 +175,6 @@ def raster(center, width, u, depth, radii, layer, name):
     opacity = 0.65 * opacity + 0.175 * (
         np.roll(opacity, -1, 1) + np.roll(opacity, 1, 1)
     )
-    # 長い束は1画素に入る毛が少ない。下毛を連続させ、毛先と外の遊び毛だけを透かす。
-    if person["hair"]["style"] == "waves" and layer != 2 and name != "Crop":
-        core = ramp((0.965 - np.arange(H) / H) / 0.17)[:, None]
-        middle = np.sin(np.pi * (np.arange(W) + 0.5) / W) ** 3
-        opacity += (1 - opacity) * core * middle * (0.32 if name == "Fringe" else 0.60)
-    if person["hair"]["style"] == "waves" and name in ("Mantle", "Drape", "Fringe"):
-        # 肩口の短い層と長い毛先で、最後に抜ける位置を分ける。
-        fade = 0.36 if name == "Mantle" else 0.26
-        opacity *= ramp((0.99 - np.arange(H) / H) / fade)[:, None]
     # 帯の直線が見えないよう、縁の数画素で被覆率を連続的に落とす。
     edge = ramp((np.minimum(np.arange(W), W - 1 - np.arange(W)) - PAD + 0.5) / 3)
     rgba[:, :, 3] = opacity * envelope[:, None] * (1 - 0.89 * short) * edge
@@ -192,20 +183,6 @@ def raster(center, width, u, depth, radii, layer, name):
     field[:, :, 1] = 0.5 + 0.5 * np.sqrt(np.maximum(0, 1 - mean[:, :, 0] ** 2))
     field[:, :, 2] = np.clip(0.5 + mean[:, :, 1] / 0.024, 0, 1)
     field[:, :, 3] = np.clip((np.arange(H) - PAD + 0.5) / (H - 2 * PAD), 0, 1)[:, None]
-    if person["hair"]["style"] == "waves":
-        # 細い毛はまとまって途中で抜ける。耳を覆う下毛の中央は連続したままにする。
-        along = np.clip((np.arange(H)[:, None] - PAD) / (H - 2 * PAD), 0, 1)
-        across = np.linspace(-1, 1, W)[None, :]
-        seed = center[3, 0] * 1453 + center[0, 2] * 672
-        s = across + 0.076 * np.sin(along * 7 + seed)
-        stripe = np.cos(s * 27 + seed) * np.sin(s * 13 - along * 3)
-        tip = ramp((along - 0.54) / 0.29)
-        edge = ramp((abs(across) - 0.22) / 0.40)
-        rgba[:, :, 3] *= np.clip(
-            1 + (0.83 * tip + 0.58 * edge) * stripe - 0.21 * edge, 0, 1.0
-        )
-        # 緩やかな根元から毛先までの変化を残し、流れと奥行きは近い値をまとめる。
-        field[:, :, :3] = np.round(field[:, :, :3] * 20) / 20
     return rgba, field
 
 
@@ -276,6 +253,7 @@ def undergrowth(groups):
 
 
 def bake(arm):
+    long = person["hair"]["style"] in ("waves", "straight")
     cards = Surface()
     tiles = []
     normals = []
@@ -313,28 +291,26 @@ def bake(arm):
                 width *= scale
                 u *= scale
                 radii = radii * scale * (1 - 0.52 * taper * t)
-            rgba, field = raster(center, width, u, depth, radii, layer, name)
-            if lock:
-                # 頬の外に出る短い毛だけを段階的に細くし、束の端を四角く残さない。
-                rgba[:, :, 3] *= 1 - 0.79 * ramp(
-                    (np.arange(H)[:, None] / H - 0.46) / 0.47
-                )
-            if rgba[:, :, 3].max() > 0.185:
-                if person["hair"]["style"] == "waves":
-                    # 表面の細い束だけ少し明るくして流れを見せる。
-                    rgba[:, :, :3] *= (
-                        1.09 if lock else 1 + 0.036 * np.sign(np.cos(index * 2.37))
-                    )
-                tiles.append(
-                    (layer, center, across, normal, up, width, rgba, field, lock, name)
-                )
+            rgba = field = None
+            if not long:
+                rgba, field = raster(center, width, u, depth, radii, layer, name)
+                if rgba[:, :, 3].max() <= 0.185:
+                    continue
+            tiles.append(
+                (layer, center, across, normal, up, width, rgba, field, lock, name)
+            )
         print(name, len(tiles), "cards so far")
     if short:
         undergrowth(short)
     rows = (len(tiles) + COLS - 1) // COLS
-    atlas = np.zeros((rows * H, COLS * W, 4), "f")
-    flow = np.zeros_like(atlas)
-    ids = np.ones((rows, COLS, 3), "f")
+    if long:
+        from study import long_cards
+
+        atlas, flow, ids = long_cards.atlas()
+    else:
+        atlas = np.zeros((rows * H, COLS * W, 4), "f")
+        flow = np.zeros_like(atlas)
+        ids = np.ones((rows, COLS, 3), "f")
     tiles.sort(key=lambda tile: tile[0])
     for j, (
         layer,
@@ -350,8 +326,9 @@ def bake(arm):
     ) in enumerate(tiles):
         y, x = divmod(j, COLS)
         tile = np.s_[y * H : (y + 1) * H, x * W : (x + 1) * W]
-        atlas[tile], flow[tile] = rgba, field
-        ids[y, x] = [j % 256 / 255, j // 256 / 255, layer / 255]
+        if not long:
+            atlas[tile], flow[tile] = rgba, field
+            ids[y, x] = [j % 256 / 255, j // 256 / 255, layer / 255]
         for k in range(13):
             for edge in [-1, 0, 1]:
                 p = (
@@ -500,6 +477,10 @@ def bake(arm):
                             * ease((1.50 - p[1]) / 0.040)
                         )
                     weight = blend("spine_03", "head", ease((p[1] - 1.437) / 0.105))
+                if person["hair"]["style"] == "straight":
+                    from study.straight import follow
+
+                    weight = follow(p, name, j, center[k], edge)
                 index = cards.add(p, weight, uv)
                 normals.append(xyz(unit(up[k] + across[k] * edge * 0.12)))
                 bundle_ids.append(j)
@@ -519,6 +500,8 @@ def bake(arm):
     for obj in list(bpy.context.scene.objects):
         if obj.type == "CURVES":
             bpy.data.objects.remove(obj, do_unlink=True)
+    if long:
+        cards, normals, bundle_ids = long_cards.strips(cards, normals, tiles)
     hair = texture("Strands-Cards", atlas)
     hair.alpha_mode = "CHANNEL_PACKED"
     mesh = cards.build(

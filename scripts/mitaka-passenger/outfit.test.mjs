@@ -2,7 +2,7 @@ import { restoreLevels } from '../../src/demos/mitaka-station/people/skin-detail
 import { hash } from './packing.mjs'
 import { gunzipSync } from 'node:zlib'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { test } from 'node:test'
 import * as T from 'three'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
@@ -153,12 +153,14 @@ test('変形は同じ形状で共有し、元の形状と他の体型に影響�
 test('配布用の全 GLB を共有バッファと合わせて展開できる', async () => {
   await MeshoptDecoder.ready
   const common = new Map()
+  const longTextures = new Map()
   let baseRig
   const models = [
     '../../people/passenger.glb',
     '../../people/hero.glb',
-    '../../people/sheet18.glb',
-    '../../people/sheet35.glb',
+    ...readdirSync(new URL('../../people/', directory))
+      .filter((name) => /^sheet\d+\.glb$/.test(name))
+      .map((name) => `../../people/${name}`),
     ...entries.map((p) => p.file).filter((file) => file?.endsWith('.glb')),
   ]
   for (const file of models) {
@@ -252,6 +254,24 @@ test('配布用の全 GLB を共有バッファと合わせて展開できる', 
       for (const name of ['Strands-Cards', 'Iris', 'FlameNormal'])
         assert.ok(doc.images.some((image) => image.name === name))
 
+      if (hair.extras.longHair) {
+        for (const name of ['Strands-Cards', 'BundleFlow', 'Strands-ID']) {
+          const image = doc.images.find((img) => img.name === name)
+          const view = doc.bufferViews[image.bufferView]
+          const uri = doc.buffers[view.buffer].uri
+          assert.ok(uri)
+          const key = [uri, view.byteOffset ?? 0, view.byteLength]
+          if (longTextures.has(name))
+            assert.deepEqual(key, longTextures.get(name))
+          longTextures.set(name, key)
+          if (name !== 'Strands-ID') {
+            const data = source(view)
+            assert.equal(data.readUInt32LE(20), 8 * (64 + 16))
+            assert.equal(data.readUInt32LE(24), 5 * (512 + 16))
+          }
+        }
+      }
+
       // 1 枚の途中で間引かないよう、各三角形の 3 頂点は同じ束に属する。
       const card = doc.meshes
         .flatMap((mesh) => mesh.primitives)
@@ -329,5 +349,10 @@ test('配布用の全 GLB を共有バッファと合わせて展開できる', 
       }
     }
   }
-  assert.equal(common.size, 1)
+  // 共通の骨格や衣装と、長い髪のアトラスの二つに限る。
+  assert.equal(common.size, 2)
+  assert.equal(longTextures.size, 3)
+  assert.equal(new Set([...longTextures.values()].map(([uri]) => uri)).size, 1)
+  for (const [uri, data] of common)
+    assert.equal(uri, `/mitaka-station/passengers/${hash(data)}.bin`)
 })

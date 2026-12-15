@@ -44,6 +44,8 @@ export async function portrait(parser: GLTFParser, textures: Set<T.Texture>) {
     } else if (name === 'HairCards') {
       if (extras('HairCards').longHair && mat.map) {
         mat.map.anisotropy = 8
+        const tint = extras('HairCards').tint
+        if (tint) mat.color.fromArray(tint)
         mat.defines = { ...mat.defines, LONG_HAIR: 1 }
       }
       mat.onBeforeCompile = (program) => hair(program, flow, haircut)
