@@ -19,6 +19,9 @@ const iris = `
   vec3 fibers=texture2D(map,uv).rgb;
   float r=length(uv-.5);
   vec3 iris=mix(vec3(.004,.003,.002),vec3(.076,.038,.018),smoothstep(.144,.17,r));
+  #ifdef PORTRAIT_IRIS
+    iris*=vec3(.84,.60,.46);
+  #endif
   iris*=1.-.70*smoothstep(.30,.384,r);
   vec3 white=mix(diffuseColor.rgb,vec3(.47,.425,.38),1.-smoothstep(.49,.62,r));
   // まぶたの直下と両端に陰を残し、虹彩の外だけに白目の反射率を適用する。
@@ -32,6 +35,8 @@ const cornea = `
   float highlight=smoothstep(.32,.86,max(max(wet.r,wet.g),wet.b));
   outgoingLight=wet*(.057+.4*F+.29*highlight)+min(totalSpecular,vec3(2.5));
   #ifdef PORTRAIT_IRIS
+    // 広い天井の映り込みと小さな光源の像を分け、瞳全体が灰色に浮くのを抑える。
+    outgoingLight*=.46;
     // 上から入る二つの光の像を角膜の法線で動かす。視線が外れたら縁で消す。
     vec3 ray=reflect(-look,normal);
     float primary=pow(max(0.,dot(ray,normalize(vec3(-.38,.62,1.)))),78.);
@@ -83,7 +88,7 @@ export function eyes(
   if (name === 'Eye') {
     program.uniforms.sclera = { value: sclera }
     program.fragmentShader =
-      'uniform float sclera;\n' +
+      '#define IRIS_FIBERS\nuniform float sclera;\n' +
       program.fragmentShader
         .replace('#include <map_fragment>', '')
         .replace(
@@ -100,7 +105,20 @@ export function eyes(
     #ifdef USE_ENVMAP
       if(isOrthographic||length(vViewPosition)<4.4)wet=getIBLRadiance(look,normal,.155);
     #endif
-    ${name === 'Cornea' ? cornea : 'outgoingLight+=wet*(.009+.08*F);'}
+    ${
+      name === 'Cornea'
+        ? cornea
+        : `
+    #ifdef PORTRAIT_IRIS
+      #ifdef IRIS_FIBERS
+        outgoingLight=mix(outgoingLight*.56+diffuseColor.rgb*.4,outgoingLight,smoothstep(.30,.41,r));
+      #endif
+      outgoingLight+=wet*(.003+.08*F);
+    #else
+      outgoingLight+=wet*(.009+.08*F);
+    #endif
+    `
+    }
     #include <opaque_fragment>
   `,
   )
