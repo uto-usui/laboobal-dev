@@ -30,7 +30,7 @@ function calibrated(camera, origin, lens) {
   camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert()
 }
 
-export async function compare(lens) {
+export async function compare(lens, layers = false) {
   const { number } = lens
   const profile = await fetch(
     `/scripts/mitaka-passenger/study/profiles/${String(number).padStart(2, '0')}.json`,
@@ -58,6 +58,9 @@ export async function compare(lens) {
   }
   if (skin.map.image.width !== 3072 || skin.normalMap.image.width !== 3072)
     throw new Error('高精細の肌を取得できませんでした')
+  const study = layers
+    ? (await import('./hair-layers.js')).inspectHair(hair, profile)
+    : null
   const fill = scene.children.find((obj) => obj.isHemisphereLight)
   const dirs = scene.children.filter((obj) => obj.isDirectionalLight)
   const snapshots = dirs.map((o) => o.clone())
@@ -135,6 +138,7 @@ export async function compare(lens) {
   shoot('shadow')
   calibrated(camera, origin, lens)
   mode = 'soft'
+  study?.(shoot, 'front')
   shoot('flame')
   hairFrame('hair-front')
   mode = 'gate'
@@ -142,6 +146,7 @@ export async function compare(lens) {
   if (lens.angle) {
     calibrated(camera, origin, lens.angle)
     mode = 'soft'
+    study?.(shoot, 'slant')
     shoot('angle')
     hairFrame('hair-angle')
   }
