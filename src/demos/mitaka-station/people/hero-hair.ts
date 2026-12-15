@@ -8,6 +8,21 @@ uniform sampler2D bundleFlow;
 vec3 strand;
 vec2 section;
 float closeHair;
+#ifdef LONG_HAIR
+float fiberTint;
+// 同じ束の細い毛はゆるく交差する。隣り合う筋の強さと間隔を変え、
+// 画面で区別できなくなる前に平均色へ戻す。
+float grain(float x, float seed) {
+  float aa=1.-smoothstep(.34,1.12,fwidth(x));
+  vec2 cells=floor(x)+vec2(0.,1.);
+  vec2 value=fract(sin(cells*17.17+seed)*4314.34);
+  return (mix(value.x,value.y,smoothstep(0.,1.,fract(x)))-.5)*aa;
+}
+float fineStrands(vec2 tile, float seed) {
+  float s=tile.x+.022*sin(tile.y*6.+seed)+.016*sin(8.*tile.x+3.*tile.y);
+  return grain(s*58.,seed)*1.12+grain((s-.048*tile.y)*28.,seed+.37)*.59;
+}
+#endif
 
 vec3 scatterHair(vec3 L, vec3 V, vec3 N, vec3 pigment) {
   float l = clamp(dot(strand,L),-.999,.999);
@@ -32,8 +47,8 @@ vec3 scatterHair(vec3 L, vec3 V, vec3 N, vec3 pigment) {
 
   #ifdef LONG_HAIR
     // 長い毛束の表面反射と内部反射を強め、暗い束でも毛流れが見えるようにする。
-    R*=1.48;
-    TRT*=1.85;
+    R*=1.42*fiberTint;
+    TRT*=1.85*fiberTint;
   #endif
   // 同じ束の光源側を探す。板より手前に出た毛が奥の毛を隠す。
   vec2 offset = vec2(dot(L,vTangent),dot(L,vBitangent))*2.6;
@@ -122,9 +137,9 @@ export function hair(program: Shader, flow: T.Texture, trimShape: T.Vector2) {
             // 天井の帯状の光を頭頂から肩へ続く毛流れで受け、束の深さで弱める。
             vec3 panel=normalize(top+.42*V+vec3(-.32,0.,0.));
             float band=dot(strand,normalize(panel+V))-.09;
-            float glint=exp(-band*band*16.)*smoothstep(.05,.8,dot(normal,V));
+            float glint=exp(-band*band*26.)*smoothstep(.05,.8,dot(normal,V));
             reflectedLight.indirectSpecular+=hemisphereLights[0].skyColor*
-              (.050*glint*mix(.46,1.,section.x))*closeHair;
+              (.067*glint*mix(.46,1.,section.x)*fiberTint)*closeHair;
           #endif
           reflectedLight.indirectSpecular+=min(reflection,vec3(.045))*hemisphereLights[0].skyColor*
             (.38+1.1*smoothstep(-.29,.9,dot(normal,top)))*closeHair;
@@ -145,9 +160,11 @@ export function hair(program: Shader, flow: T.Texture, trimShape: T.Vector2) {
         section=strandInfo.ba;
         diffuseColor.rgb*=mix(1.,1.10+.30*section.y,closeHair);
         #ifdef LONG_HAIR
-          // アトラス上の同じ帯は根元から先まで同じ強さで色を変える。
-          float bundle=floor(vMapUv.x*64.)+64.*floor(vMapUv.y*float(textureSize(bundleFlow,0).y)/80.);
-          diffuseColor.rgb*=.84+.32*fract(sin(bundle*71.93)*4732.77);
+          vec2 tile=vMapUv*vec2(textureSize(bundleFlow,0))/vec2(32.,80.);
+          float bundle=floor(tile.x)+64.*floor(tile.y);
+          float seed=fract(sin(bundle*71.93)*4732.77);
+          fiberTint=1.+fineStrands(tile,seed*6.283);
+          diffuseColor.rgb*=mix(1.,fiberTint*(.94+.12*seed),closeHair);
         #endif
         diffuseColor.rgb+=trimLine*vec3(.073,.047,.035);
       }

@@ -157,29 +157,32 @@ def grow(style, rng, project, strands):
     sweep("Flyaway", 580, 4, False, True)
 
 
-def cheek_lock(paths, index):
+def cheek_lock(paths, index, settings):
     """前髪の表層だけを頬まで垂らし、耳に向かって外へ返す。"""
     sign = np.sign(paths[-1, -1, 0])
     # 額から目尻までを短い線で分け、長い前髪と同じ角度の板が重なるのを避ける。
     t = np.linspace(0, 1, 13)
     phase = np.sin(3.73 * index)
     fan = np.cos(1.96 * index + 2.3 * sign)
-    x = np.array([0, 6, 19, 30, 38, 44, 52, 61, 68, 75, 86, 101, 115])
-    y = np.array(
-        [1675, 1695, 1703, 1699, 1682, 1659, 1633, 1608, 1586, 1571, 1559, 1552, 1549]
-    )
-    z = np.array([74, 96, 112, 124, 133, 142, 146, 144, 138, 127, 116, 109, 95])
+    x, y, z = np.array(settings["curtain"]).T
+    part = 1000 * settings["envelope"]["part"]
     spread = np.sin(t * pi)
+    # 目尻の手前で額から少し離し、目の高さでは髪を耳の方に戻す。
     target = np.stack(
         [
-            -8 * (1 - t) ** 2
-            + sign * (x + (4 * phase + 2 * sign) * spread + t * fan * 9),
-            y + 14 * fan * t + 5 * phase * spread,
-            z + (5 * phase + 6 * fan) * spread,
+            part * (1 - t) ** 2
+            + sign * (x + (4 * phase + sign) * spread + t * fan * 7),
+            y + 19 * fan * t + 7 * phase * spread,
+            z + (3 * phase + 3 * fan) * spread - 31 * t**4,
         ],
         axis=1,
     )
-    return (target[None] / 1000) + (paths - paths.mean(0)) * 0.33
+    # 薄い数束だけを額と頬に沿わせ、中央の髪と同じ線で切りそろえない。
+    if index % 7 == 2:
+        target[:, 0] -= sign * (4 + phase * 2.5) * spread
+        target[:, 2] += 5 * spread
+        target[:, 1] -= 6 * spread
+    return (target[None] / 1000) + (paths - paths.mean(0)) * 0.14
 
 
 def envelope(p, center, k, name, index, settings, offset):
@@ -287,14 +290,97 @@ def part_lock(paths, index, settings):
     sign = np.sign(paths[-1, -1, 0])
     t = np.linspace(0, 1, 13)
     phase = np.cos(1.93 * index)
-    base = settings["part"] + 0.004 * np.sin(index)
-    x = base + sign * (0.002 + 0.074 * t**1.36)
-    y = 1.649 + 0.050 * np.sin(1.12 * np.pi * t) + 0.006 * phase
-    z = (
-        0.131
-        + 0.021 * np.sin(1.3 * np.pi * t)
-        - 0.013 * t
-        + 0.009 * np.sin(2.62 * index)
-    )
+    base = settings["part"] + 0.007 * np.sin(index)
+    x = base + sign * (0.001 + 0.067 * t**1.21)
+    y = 1.649 + 0.049 * np.sin(1.10 * np.pi * t) + 0.006 * phase
+    z = 0.151 - 0.036 * t + 0.004 * np.sin(2.62 * index)
+    # 額に向かう層とつむじへ向かう層を分け、分け目に奥行きを出す。
+    if index % 4 == 1:
+        x = base + sign * (-0.013 + 0.069 * t)
+        y = 1.673 + 0.032 * np.sin(1.45 * np.pi * t) + 0.005 * phase
+        z = 0.104 + 0.027 * t + 0.011 * np.sin(3 * t) + 0.008 * phase
     center = np.stack([x, y, z], axis=1)
     return center[None] + (paths - paths.mean(0)) * 0.45
+
+
+def smooth_locks(vertices, locks, skin, eye):
+    # 1 枚を横 3 頂点、長さ 13 点で持つ。耳と襟をよけた後に各辺の折れをならす。
+    edges = np.array(vertices).reshape(-1, 13, 3, 3)
+    for _ in range(2):
+        delta = (edges[:, 2:] + edges[:, :-2]) * 0.5 - edges[:, 1:-1]
+        edges[:, 1:-1] += np.clip(delta, -0.009, 0.009) * 0.51
+    # 顔の横に沿う細い毛を分け目から緩やかに流す。斜めから目に重なる束は耳の側に回す。
+    x, y, z = edges.transpose(3, 0, 1, 2)
+    if eye:
+        eye_x, eye_y, eye_z = eye
+        reach = ramp((0.074 - abs(y - eye_y)) / 0.048) * ramp((abs(x) - eye_x) / 0.018)
+        z -= (
+            np.maximum(
+                z - (eye_z - 0.011) - 0.61 * np.maximum(abs(x) - eye_x - 0.018, 0),
+                0,
+            )
+            * reach
+        )
+        # 額から頬にかけての外側の束は、頭の丸みに沿って耳の側へ流す。
+        z -= (
+            0.024
+            * ramp((abs(x) - 0.057) / 0.054)
+            * ramp((y - 1.49) / 0.045)
+            * ramp((1.655 - y) / 0.050)
+        )
+        z -= 0.013 * ramp((y - 1.60) / 0.060) * ramp((z - 0.109) / 0.045)
+        x += (
+            np.sign(x)
+            * 0.0075
+            * ramp((abs(x) - 0.026) / 0.025)
+            * ramp((0.108 - abs(x)) / 0.032)
+            * ramp((0.054 - abs(y - eye_y)) / 0.045)
+        )
+
+    x += np.sign(x) * 0.004 * ramp((abs(x) - 0.075) / 0.035) * ramp((y - 1.53) / 0.043)
+    x += np.sign(x) * 0.010 * ramp((abs(x) - 0.075) / 0.027) * ramp((1.465 - y) / 0.058)
+    # 額と頬に重なる表面の毛束は幅を絞り、そろって見える縁を分ける。
+    factor = 1 - 0.32 * ramp((y - 1.54) / 0.065) * ramp((z - 0.080) / 0.042)
+    factor[locks] *= 0.85
+    factor *= 1 + 0.57 * ramp((0.036 - abs(x)) / 0.024) * ramp((y - 1.635) / 0.025)
+    edges += (edges[:, :, 1:2, :] - edges) * (1 - factor[:, :, :, None])
+    # 分け目の裏の直線を消し、頭頂から左右へ滑らかにつなぐ。
+    top = ramp((y - 1.58) / 0.036)
+    x += (
+        np.sign(x)
+        * 0.008
+        * ramp((0.06 - abs(x)) / 0.028)
+        * ramp((abs(x) - 0.011) / 0.018)
+        * ramp((z - 0.080) / 0.038)
+        * top
+        * ramp((1.659 - y) / 0.029)
+    )
+    edges[:, 1:-1] += (
+        (edges[:, 2:] + edges[:, :-2] - 2 * edges[:, 1:-1])
+        * 0.19
+        * top[:, 1:-1, :, None]
+    )
+    # 頭頂を丸く保ち、つむじの一部だけが浮くのを抑える。
+    y += 0.005 * ramp((y - 1.654) / 0.045) - np.maximum(y - 1.714, 0) * 0.52
+    z += (
+        np.maximum(-0.080 - z, 0)
+        * ramp((y - 1.505) / 0.050)
+        * ramp((1.66 - y) / 0.060)
+        * 0.42
+    )
+    # 束の根元の切り口を髪の内側に入れ、額の細い下毛を頭皮の丸みに沿わせる。
+    # 少し横にずれた分け目から、こめかみに向かって生え際を下げる。
+    y[locks] -= (
+        0.007
+        * ramp(abs(x) / 0.038)
+        * ramp((1.676 - y) / 0.025)
+        * ramp((y - 1.613) / 0.022)
+    )[locks]
+    cap = ramp((0.050 - abs(x)) / 0.030) * ramp((y - 1.632) / 0.014)
+    for j, k, i in np.argwhere((cap > 0) & locks[:, None, None] & (z > 0.063)):
+        point = edges[j, k, i]
+        hit = skin.ray_cast((point[0], point[1], 0.25), (0, 0, -1))[0]
+        if hit is not None:
+            point[2] += max(0, hit.z + 0.003 - point[2]) * cap[j, k, i]
+    y[:, 0] -= 0.009 * ramp((y[:, 0] - 1.67) / 0.03)
+    return edges.reshape(-1, 3)

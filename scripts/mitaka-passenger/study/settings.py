@@ -58,6 +58,23 @@ def profile(number):
             raise ValueError(
                 "髪の高さと幅を2組以上、頭頂の高さと分け目の位置を指定してください"
             )
+    if "curtain" in hair and (
+        "envelope" not in hair
+        or len(hair["curtain"]) != 13
+        or any(len(row) != 3 for row in hair["curtain"])
+    ):
+        raise ValueError("前髪には分け目の設定と、3次元の座標13点が必要です")
+    settings = data.get("inspection", {})
+    for key, size in (("eye", 3), ("ears", 5), ("bounds", 2)):
+        if key in settings and len(settings[key]) != size:
+            raise ValueError(f"検査の {key} に {size} 個の数値を指定してください")
+    fit = data["fit"]
+    if "mouth_anchors" in fit and (
+        len(fit.get("oblique_corners", [])) != 4 or fit.get("smile_lift")
+    ):
+        raise ValueError(
+            "笑みを転写するときは斜めの目の4点を指定し、口角の追加補正を外してください"
+        )
     curve(*hair["line"])
     if hair["style"] != "waves":
         curve(*hair["trim" if hair["style"] == "raised" else "ends"])

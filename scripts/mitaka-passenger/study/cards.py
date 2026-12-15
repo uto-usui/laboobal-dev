@@ -7,7 +7,7 @@ from mathutils.bvhtree import BVHTree
 from mesh import Surface, blend, ease, material, texture, xyz
 from study.settings import person
 from study.transfer import coordinates, nearest, ramp
-from study.waves import cheek_lock, envelope, part_lock
+from study.waves import cheek_lock, envelope, part_lock, smooth_locks
 
 COLS = 64
 W, H = 32, 80
@@ -192,6 +192,20 @@ def raster(center, width, u, depth, radii, layer, name):
     field[:, :, 1] = 0.5 + 0.5 * np.sqrt(np.maximum(0, 1 - mean[:, :, 0] ** 2))
     field[:, :, 2] = np.clip(0.5 + mean[:, :, 1] / 0.024, 0, 1)
     field[:, :, 3] = np.clip((np.arange(H) - PAD + 0.5) / (H - 2 * PAD), 0, 1)[:, None]
+    if person["hair"]["style"] == "waves":
+        # 細い毛はまとまって途中で抜ける。耳を覆う下毛の中央は連続したままにする。
+        along = np.clip((np.arange(H)[:, None] - PAD) / (H - 2 * PAD), 0, 1)
+        across = np.linspace(-1, 1, W)[None, :]
+        seed = center[3, 0] * 1453 + center[0, 2] * 672
+        s = across + 0.076 * np.sin(along * 7 + seed)
+        stripe = np.cos(s * 27 + seed) * np.sin(s * 13 - along * 3)
+        tip = ramp((along - 0.54) / 0.29)
+        edge = ramp((abs(across) - 0.22) / 0.40)
+        rgba[:, :, 3] *= np.clip(
+            1 + (0.83 * tip + 0.58 * edge) * stripe - 0.21 * edge, 0, 1.0
+        )
+        # 緩やかな根元から毛先までの変化を残し、流れと奥行きは近い値をまとめる。
+        field[:, :, :3] = np.round(field[:, :, :3] * 20) / 20
     return rgba, field
 
 
@@ -277,15 +291,16 @@ def bake(arm):
             lock = (
                 person["hair"]["style"] == "waves"
                 and name == "Fringe"
-                and index % 7 == 0
+                and "curtain" in person["hair"]
+                and index % 7 in (0, 2)
             )
             split = name == "Fringe" and "envelope" in person["hair"] and index % 7 == 1
             if split:
                 lock = True
                 paths = part_lock(paths, index, person["hair"]["envelope"])
             elif lock:
-                paths = cheek_lock(paths, index)
-                radii = radii * 0.42
+                paths = cheek_lock(paths, index, person["hair"])
+                radii = radii * (0.19 if index % 7 == 2 else 0.40)
             near = np.linalg.norm(np.diff(paths, axis=1), axis=2).sum(axis=1) < 0.028
             if near.any():
                 short.append((paths[near], radii[near]))
@@ -301,14 +316,14 @@ def bake(arm):
             rgba, field = raster(center, width, u, depth, radii, layer, name)
             if lock:
                 # 頬の外に出る短い毛だけを段階的に細くし、束の端を四角く残さない。
-                rgba[:, :, 3] *= 1 - 0.84 * ramp(
+                rgba[:, :, 3] *= 1 - 0.79 * ramp(
                     (np.arange(H)[:, None] / H - 0.46) / 0.47
                 )
             if rgba[:, :, 3].max() > 0.185:
                 if person["hair"]["style"] == "waves":
                     # 表面の細い束だけ少し明るくして流れを見せる。
                     rgba[:, :, :3] *= (
-                        1.14 if lock else 1 + 0.089 * np.sign(np.cos(index * 2.37))
+                        1.09 if lock else 1 + 0.036 * np.sign(np.cos(index * 2.37))
                     )
                 tiles.append(
                     (layer, center, across, normal, up, width, rgba, field, lock, name)
@@ -320,6 +335,7 @@ def bake(arm):
     atlas = np.zeros((rows * H, COLS * W, 4), "f")
     flow = np.zeros_like(atlas)
     ids = np.ones((rows, COLS, 3), "f")
+    tiles.sort(key=lambda tile: tile[0])
     for j, (
         layer,
         center,
@@ -331,7 +347,7 @@ def bake(arm):
         field,
         lock,
         name,
-    ) in enumerate(sorted(tiles, key=lambda tile: tile[0])):
+    ) in enumerate(tiles):
         y, x = divmod(j, COLS)
         tile = np.s_[y * H : (y + 1) * H, x * W : (x + 1) * W]
         atlas[tile], flow[tile] = rgba, field
@@ -489,6 +505,16 @@ def bake(arm):
                 bundle_ids.append(j)
                 if k and edge > -1:
                     cards.f.append((index - 4, index - 1, index, index - 3))
+    if person["hair"]["style"] == "waves":
+        # 転写後の額を使って、短い下毛が頭皮の内側へ潜らないようにする。
+        skin = bpy.data.objects["Skin"].data
+        tree = BVHTree.FromPolygons(
+            coordinates(skin), [tuple(poly.vertices) for poly in skin.polygons]
+        )
+        locks = np.array([tile[8] for tile in tiles])
+        cards.v = smooth_locks(
+            cards.v, locks, tree, person.get("inspection", {}).get("eye")
+        )
     assert len(tiles) <= 3000 and np.isfinite(atlas).all()
     for obj in list(bpy.context.scene.objects):
         if obj.type == "CURVES":
