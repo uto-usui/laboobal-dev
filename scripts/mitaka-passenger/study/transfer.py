@@ -309,7 +309,11 @@ def main():
         from study.expression import mouth_transfer
 
         expression = mouth_transfer(
-            result, folder, bpy.context.scene["flame_transform"], anchors
+            result,
+            folder,
+            bpy.context.scene["flame_transform"],
+            anchors,
+            person["fit"].get("mouth_scale", 1),
         )
         result = expression(result)
     assign(mesh, result)

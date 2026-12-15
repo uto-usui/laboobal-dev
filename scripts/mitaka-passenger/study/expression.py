@@ -4,7 +4,7 @@ import numpy as np
 from study.transfer import ply, ramp, read
 
 
-def mouth_transfer(points, folder, transform, anchors):
+def mouth_transfer(points, folder, transform, anchors, width=1):
     (key,) = [k for k, v in read(folder / "views.json").items() if v == "front"]
     posed, _ = ply(folder / f"posed_{key}.ply")
     scale, *offset = transform
@@ -16,6 +16,8 @@ def mouth_transfer(points, folder, transform, anchors):
         or np.max(np.linalg.norm(target - source, axis=1)) > 0.02
     ):
         raise ValueError("口角と唇の中央の対応を確認してください")
+    # 口角の幅だけを合わせ、合わせ目と口角の高さは保つ。
+    target[:, 0] = target[1, 0] + width * (target[:, 0] - target[1, 0])
     # 転写先の口腔の厚みは FLAME と異なる。前後は接触面のちょうど中間に取る。
     target[:, 2] = (target[:, 2] + source[:, 2]) * 0.5
 

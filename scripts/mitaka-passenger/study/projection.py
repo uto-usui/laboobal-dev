@@ -118,7 +118,15 @@ def image_colors(folder, path, points, target, surface, faces, tree, detail):
             # 目と唇の位置を正面の表情へ移した後は、その座標で読む。
             # 同じ頬の反射色へそろえ、別方向と混ざる境界に照明の差を残さない。
             scale, *offset = bpy.context.scene["flame_transform"]
-            positions, _ = camera(folder, key, faces, (points - offset) / scale)
+            aligned = points
+            if "mouth_scale" in person["fit"]:
+                # 口角の幅を変えた分だけ唇の採色位置も元の表情へ戻す。
+                aligned = points.copy()
+                mouth = ramp((0.040 - abs(x)) / 0.013) * ramp(
+                    (0.026 - abs(y - 1.52)) / 0.014
+                )
+                aligned[:, 0] *= 1 + mouth * (1 / person["fit"]["mouth_scale"] - 1)
+            positions, _ = camera(folder, key, faces, (aligned - offset) / scale)
             xy = project(positions, cam, crop, box, 1024)
             direct = np.clip(tone * bilinear(sheet, *xy.T) / middle, 0, 1)
         ratio = color / middle

@@ -99,7 +99,11 @@ def main():
                 "mouth": height([61, 291]),
                 "chin": height([152]),
             }
-            rows["shoulder"] = rows["chin"] + round((rows["chin"] - rows["eye"]) * 0.48)
+            # 背中へ下ろした髪は肩の陰に隠れる。両方で襟足が見える高さを指定できる。
+            ratio = profile(number).get("inspection", {}).get("shoulder", 0.48)
+            rows["shoulder"] = rows["chin"] + round(
+                (rows["chin"] - rows["eye"]) * ratio
+            )
             board = Image.new("RGB", (3072, 1536))
             summary[key] = {"rows": rows}
             for i, (label, picture, color) in enumerate(

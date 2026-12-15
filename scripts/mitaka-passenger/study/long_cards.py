@@ -81,7 +81,7 @@ def interpolate(points):
     return v
 
 
-def strips(cards, normals, tiles):
+def strips(cards, normals, tiles, straight=False):
     v = interpolate(np.array(cards.v).reshape(-1, 13, 3, 3)[:, :, [0, 2]])
     n = interpolate(np.array(normals).reshape(-1, 13, 3, 3)[:, :, [0, 2]])
     n /= np.maximum(np.linalg.norm(n, axis=-1, keepdims=True), 1e-7)
@@ -128,6 +128,11 @@ def strips(cards, normals, tiles):
             v[j] += rise[:, None, None] * n[j][:, :, [0, 2, 1]] * [1, 1, -1]
             # 一部の束だけ、中心から離れるに従って流れを外へ散らす。
             v[j, :, :, 0] += (loft * 0.0028 * np.sin(phase + 5 * t))[:, None]
+        # 背中まで伸びた下毛は透けやすい。根元が密な柄を使い、
+        # 毛先がまばらになる最後の部分を外層の束だけに残す。
+        lining = straight and name in ("Drape", "Mantle") and layer == 0
+        if lining:
+            row = 0
         col = (j * 5 + j // COLS) % COLS
         for k in range(25):
             for i in (0, 1):
@@ -141,7 +146,8 @@ def strips(cards, normals, tiles):
                     }
                 uv = (
                     (col * W + PAD + (W - 2 * PAD) * i) / (W * COLS),
-                    (row * H + PAD + (H - 2 * PAD) * k / 24) / (H * ROWS),
+                    (row * H + PAD + (H - 2 * PAD) * k / 24 * (0.89 if lining else 1.0))
+                    / (H * ROWS),
                 )
                 idx = out.add(v[j, k, i], weight, uv)
                 if k and i:

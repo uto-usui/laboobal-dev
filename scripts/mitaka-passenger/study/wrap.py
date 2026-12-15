@@ -13,8 +13,8 @@ def bell(v):
     return exp(-v * v)
 
 
-SKIN = np.array([0.866, 0.534, 0.412])
-CREPE = np.array([0.914, 0.678, 0.503])
+SKIN = np.array([0.972, 0.632, 0.522])
+CREPE = np.array([1.098, 0.816, 0.697])
 
 
 def cloth(arm):
@@ -38,17 +38,17 @@ def cloth(arm):
     # 胸の開きの内側から首まで、袖口から手首までは肌が見える。
     def chest(u, v):
         a = tau * (u - 0.5)
-        h = 1.201 + v * 0.232
+        h = 1.201 + v * 0.235
         rx, rz, cz = body(h)
-        cap = ease((h - 1.368) / 0.064)
+        cap = ease((h - 1.36) / 0.066)
         pos = np.array([(rx - 0.009) * sin(a), h, cz + (rz - 0.006) * cos(a)])
-        meet = np.array(neck_section(a, h, -0.002))
+        meet = np.array(neck_section(a, h, -0.004 - 0.016 * ease((h - 1.404) / 0.031)))
         pos += (meet - pos) * cap
         top.add(
             pos,
             blend("spine_03", "neck_01", cap * 0.67),
             (u, v),
-            SKIN * (0.89 - 0.12 * cap),
+            SKIN * np.array([1.0, 0.948, 0.945]) * (1.01 - 0.015 * cap),
         )
 
     top.grid(76, 45, chest)
@@ -58,8 +58,12 @@ def cloth(arm):
         a = tau * (u - 0.5)
         s, c = sin(a), cos(a)
         # 斜めの合わせは腰の一点に集め、そこから反対の肩へ伸ばす。
-        opening = 0.150 * max(0, 1 - abs(s) / 0.68) ** 1.2 if c > 0 else 0
-        h = 0.967 + v * (1.419 - 0.967 - opening - 0.047 * abs(s) ** 4)
+        opening = 0.150 * max(0, 1 - abs(s) / 0.68) ** 1.25 if c > 0 else 0
+        # 肩の先は腕の球面に沿って落とし、合わせ目の先端を立たせない。
+        opening += 0.012 * bell((abs(s) - 0.71) / 0.19)
+        h = 0.967 + v * (
+            1.419 - 0.967 - opening - 0.022 * abs(s) ** 2 - 0.017 * abs(s) ** 4
+        )
         rx, rz, cz = body(h)
         x = rx * s
         d = h - 1.032 - 1.02 * (0.124 - x)
@@ -88,7 +92,26 @@ def cloth(arm):
         )
         bodice.add(((rx + fold) * s, h, z), trunk(h), (u * 5, v * 3), CREPE * shade)
 
-    bodice.grid(140, 98, panel)
+    columns = 140
+    bodice.grid(columns, 98, panel)
+    edge_start = len(bodice.v) - (columns + 1)
+
+    # 開いた衿の端から肩へ折り返す見返し。正面の V の深さは保つ。
+    def facing(u, v):
+        k = edge_start + round(u * columns)
+        x, h, z = bodice.v[k]
+        a = tau * (u - 0.5)
+        shoulder = ease((0.8 - cos(a)) / 0.46)
+        # 首の断面まで布をつなぎ、腕を振っても肩の裏側が開かないようにする。
+        height = 1.407 + 0.007 * max(-cos(a), 0)
+        end = np.array(neck_section(a, height, -0.005))
+        edge = np.array([x * 0.992, h - 0.012, z - 0.011])
+        target = edge + shoulder * (end - edge)
+        pos = (1 - v) * np.array([x, h, z]) + v * target
+        pos[1] += 0.003 * sin(pi * v)
+        bodice.add(pos, trunk(pos[1]), (5 * u, 3 + v * 0.21), CREPE * (1 - 0.145 * v))
+
+    bodice.grid(columns, 11, facing)
 
     # 同じウェイトを持つ小さな輪を重ね、歩いても腰から離れないようにする。
     def knot(u, v):
@@ -135,19 +158,19 @@ def cloth(arm):
         def sleeve(u, v, side=side, sign=sign):
             a = u * tau
             outer = sin(a) * sign
-            h = 1.23 + v * 0.18 - 0.022 * outer * (1 - v)
+            h = 1.259 + v * 0.149 - 0.021 * outer * (1 - v)
             cx, cz, r = armshape(h)
-            cap = ease((h - 1.31) / 0.092)
+            cap = ease((h - 1.31) / 0.099)
             r = (
                 0.053
-                + 0.005 * v
+                + 0.007 * v
                 + 0.0015 * sin(9 * a + 4 * v)
                 + 0.002 * bell((v - 0.024) / 0.015)
             ) * (1 - cap**3)
             w = {k: q * (1 - cap) for k, q in arm_weight(h, side).items()}
             w["spine_03"] = cap
             bodice.add(
-                (sign * (cx - 0.042 * cap) + r * sin(a), h, cz + r * 1.18 * cos(a)),
+                (sign * (cx - 0.052 * cap) + r * sin(a), h, cz + r * 1.18 * cos(a)),
                 w,
                 (u * 2, v * 2),
                 CREPE * (0.97 - 0.18 * max(0, -outer)),

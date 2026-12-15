@@ -79,6 +79,10 @@ def profile(number):
         if key in settings and len(settings[key]) != size:
             raise ValueError(f"検査の {key} に {size} 個の数値を指定してください")
     fit = data["fit"]
+    if not fit.get("mouth_scale", 1) > 0:
+        raise ValueError("口幅の倍率には正の数を指定してください")
+    if not 0 < data.get("inspection", {}).get("shoulder", 0.48) <= 1:
+        raise ValueError("肩の手前を測る位置を確認してください")
     if "mouth_anchors" in fit and (
         len(fit.get("oblique_corners", [])) != 4 or fit.get("smile_lift")
     ):

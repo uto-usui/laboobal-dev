@@ -63,7 +63,7 @@ class PersonTest(unittest.TestCase):
 
     def test_inspect(self):
         # 別の人物の画像と混ぜず、採寸に必要な順で外部コマンドへ同じ番号を渡す。
-        for number in [18, 35]:
+        for number in [18, 33, 35]:
             with TemporaryDirectory() as folder:
                 out = Path(folder).resolve() / str(number)
                 out.mkdir()
@@ -99,7 +99,7 @@ class PersonTest(unittest.TestCase):
                         if isinstance(arg, Path) and arg.suffix in [".py", ".mjs"]
                     ]
                     expected = ["outline.py", "compare-light.mjs", "measurements.py"]
-                    if number == 35:
+                    if number in (33, 35):
                         expected.extend(["hair-outline.py", "check-coverage.mjs"])
                     self.assertEqual(scripts, expected)
 

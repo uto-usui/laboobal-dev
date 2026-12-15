@@ -486,22 +486,29 @@ def bake(arm):
                 bundle_ids.append(j)
                 if k and edge > -1:
                     cards.f.append((index - 4, index - 1, index, index - 3))
-    if person["hair"]["style"] == "waves":
+    if long:
         # 転写後の額を使って、短い下毛が頭皮の内側へ潜らないようにする。
         skin = bpy.data.objects["Skin"].data
         tree = BVHTree.FromPolygons(
             coordinates(skin), [tuple(poly.vertices) for poly in skin.polygons]
         )
-        locks = np.array([tile[8] for tile in tiles])
-        cards.v = smooth_locks(
-            cards.v, locks, tree, person.get("inspection", {}).get("eye")
-        )
+        if person["hair"]["style"] == "straight":
+            from study.straight import fringe
+
+            fringe(cards.v, tiles, tree)
+        else:
+            locks = np.array([tile[8] for tile in tiles])
+            cards.v = smooth_locks(
+                cards.v, locks, tree, person.get("inspection", {}).get("eye")
+            )
     assert len(tiles) <= 3000 and np.isfinite(atlas).all()
     for obj in list(bpy.context.scene.objects):
         if obj.type == "CURVES":
             bpy.data.objects.remove(obj, do_unlink=True)
     if long:
-        cards, normals, bundle_ids = long_cards.strips(cards, normals, tiles)
+        cards, normals, bundle_ids = long_cards.strips(
+            cards, normals, tiles, person["hair"]["style"] == "straight"
+        )
     hair = texture("Strands-Cards", atlas)
     hair.alpha_mode = "CHANNEL_PACKED"
     mesh = cards.build(
