@@ -67,47 +67,7 @@ export function createSigns(scene: T.Scene) {
     const l = line(z)
     rect(0, 0, w, h, ink)
     if (wayfinding(ctx, id, z)) return
-    if (id === 'season') {
-      const night = z < 0
-      const gradient = ctx.createLinearGradient(0, 0, 0, h)
-      gradient.addColorStop(0, night ? '#113056' : '#cd5933')
-      gradient.addColorStop(1, night ? '#74abb5' : '#efb06f')
-      ctx.fillStyle = gradient
-      ctx.fillRect(0, 0, w, h)
-      ctx.fillStyle = '#ffedba'
-      ctx.beginPath()
-      ctx.ellipse(445, 60, 138, 25, 0, 0, Math.PI * 2)
-      ctx.fill()
-      for (let i = 0; i < 3; i++) {
-        ctx.fillStyle = ['#b89483', '#4f7381', '#122f41'][i]
-        ctx.beginPath()
-        ctx.moveTo(0, h)
-        for (let x = 0; x <= w; x += 8) {
-          const q = x * 0.014 + i * 7 + z * 4.7
-          ctx.lineTo(
-            x,
-            92 +
-              i * 22 +
-              Math.sin(q) * 10 +
-              Math.cos(q * 2.35) * 3 +
-              Math.sin(q * 9) * 1.22,
-          )
-        }
-        ctx.lineTo(w, h)
-        ctx.fill()
-      }
-      for (let i = 0; i < 12; i++) {
-        const x = 100 + ((i * 149 + Math.abs(z) * 89) % 510)
-        const y = 14 + ((i * 31) % 58)
-        ctx.strokeStyle = night ? '#eedbbc' : '#452f3d'
-        ctx.lineWidth = 1.2
-        ctx.beginPath()
-        ctx.moveTo(x - 25, y - 2)
-        ctx.quadraticCurveTo(x - 12, y - 2, x, y + 3)
-        ctx.quadraticCurveTo(x + 10, y - 3, x + 23, y - 4)
-        ctx.stroke()
-      }
-    } else if (id === 'odd' || id === 'even') {
+    if (id === 'odd' || id === 'even') {
       const left = id === 'even'
       rect(0, 0, w, h, '#424649')
       rect(left ? 234 : 515, 6, 27, 145, l.color)

@@ -126,6 +126,20 @@ function chandelier(scene: T.Scene, room: T.IUniform) {
       )
     }
   }
+  rims.push(
+    new T.CylinderGeometry(1.51, 1.51, 0.14, 72, 1, true).translate(
+      0,
+      -0.55,
+      0,
+    ),
+  )
+  for (let i = 0; i < 8; i++) {
+    rims.push(
+      new T.BoxGeometry(0.019, 0.69, 0.019)
+        .translate(1.51, -0.196, 0)
+        .rotateY((i * Math.PI) / 4),
+    )
+  }
   const black = new T.MeshBasicMaterial({ color: 0x241b24, side: T.DoubleSide })
   function assemble(list: T.BufferGeometry[], material: T.Material) {
     const mesh = new T.Mesh(mergeGeometries(list), material)
