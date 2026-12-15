@@ -23,14 +23,66 @@ def skin(scene):
 
 def delivered(path):
     raw = subprocess.check_output(["node", HERE / "read-skin.mjs", path])
-    start = 8 + int.from_bytes(raw[4:8], "little")
+    stop = 8 + int.from_bytes(raw[4:8], "little")
+    eyes = np.frombuffer(raw[8:stop], "<f4").reshape(-1, 3)
+    start = stop + len(eyes) * 8
+    uv = np.frombuffer(raw[stop:start], "<f4").reshape(-1, 2)
+    # 虹彩の視差がない正面で、hero-eyes.ts の局所 UV の中心に一番近い頂点。
+    radius = np.linalg.norm(uv - [0.5, 0.477], axis=1)
+    iris = np.array(
+        [
+            eyes[np.argmin(np.where(eyes[:, 0] * sign > 0, radius, np.inf))]
+            for sign in (-1, 1)
+        ]
+    )
     end = start + int.from_bytes(raw[:4], "little")
-    eyes = np.frombuffer(raw[8:start], "<f4").reshape(-1, 3)
     mesh = (
         np.frombuffer(raw[start:end], "<f4").reshape(-1, 3),
         np.frombuffer(raw[end:], "<u4").reshape(-1, 3),
     )
-    return mesh, eyes
+    return mesh, eyes, iris
+
+
+def camera_difference(mesh, iris, lens, gate_height):
+    # 瞳間距離を1に正規化して、距離と見下ろす角度を独立に動かす。
+    center = iris.mean(0)
+    source = np.array(lens["position"])
+    gate = np.array([0, gate_height, 2.594])
+
+    def width(origin, rotation, distance):
+        ray = origin - center
+        position = center + ray * distance / np.linalg.norm(ray)
+
+        def project(v):
+            q = (v - position) @ rotation.T
+            return q[:, :2] / -q[:, 2:] * [1, -1]
+
+        e = project(iris)
+        x, y = e[1] - e[0]
+        axes = np.array([[x, -y], [y, x]]) / (x * x + y * y)
+
+        def screen(v):
+            return (project(v) - e.mean(0)) @ axes * 1000
+
+        return [
+            round((b - a) / 1000, 4)
+            for _, a, b in silhouette(*mesh, screen, [500, 1250])
+        ]
+
+    near, far = [np.linalg.norm(p - center) for p in (source, gate)]
+    for name, origin, rot in [
+        ("FLAME", source, np.array(lens["rotation"])),
+        ("主改札", gate, np.eye(3)),
+    ]:
+        direction = origin - center
+        angle = np.degrees(np.arcsin(direction[1] / np.linalg.norm(direction)))
+        print(
+            name,
+            "角度",
+            round(angle, 2),
+            "頬幅と顎幅",
+            [(round(float(d), 3), width(origin, rot, d)) for d in (near, far)],
+        )
 
 
 def at_gate(mesh, eyes, target, eye_y, distance):
@@ -102,6 +154,25 @@ def preview(sheet, box, lines, folder):
     (folder / "outline.html").write_text("".join(html))
 
 
+def portrait_camera(folder, key, faces, crop, scale, offset):
+    # 転写時の原点と倍率を戻した上で GLB の座標軸をカメラ空間に写す。
+    basis = np.vstack((np.zeros(3), np.eye(3)))
+    q, cam = camera(folder, key, faces, (basis - offset) / scale)
+    q *= scale
+    rotation = (q[1:] - q[0]).T
+    position = -rotation.T @ q[0]
+    # 1024 角全体に戻す。正方形の切り出しでも光軸は中心を通るとは限らない。
+    px, py = cam["pp"][0]
+    w = crop["xmax"] - crop["xmin"]
+    h = crop["ymax"] - crop["ymin"]
+    return {
+        "position": position.tolist(),
+        "rotation": rotation.tolist(),
+        "focal": [cam["fl"][0][0] * w, cam["fl"][0][0] * h],
+        "center": [crop["xmin"] + w * (1 + px) / 2, crop["ymin"] + h * (1 - py) / 2],
+    }
+
+
 def measure(number, folder, gate):
     data = profile(number)
     root = HERE.parents[2]
@@ -120,9 +191,18 @@ def measure(number, folder, gate):
         q, cam = camera(flame.parent, front, faces, (v - offset) / scale)
         return project(q, cam, crop, np.array([0, 0, 1024, 1024]), 1024)
 
-    mesh, eyes = delivered(
+    lens = portrait_camera(flame.parent, front, faces, crop, scale, offset)
+    # 別の実装を使うブラウザ側と、肌の焼き付けに使った射影が一致するか。
+    view = (neutral * scale + offset - lens["position"]) @ np.asarray(
+        lens["rotation"]
+    ).T
+    uv = view[:, :2] / (-view[:, 2:]) * [1, -1] * lens["focal"] + lens["center"]
+    assert np.max(np.abs(uv - screen(neutral * scale + offset))) < 0.001
+    (folder / "camera.json").write_text(json.dumps({"number": number, **lens}))
+    mesh, eyes, pupils = delivered(
         root / "src/demos/mitaka-station/people" / (data["asset"] + ".glb")
     )
+    camera_difference(mesh, pupils, lens, gate[0] if gate else 1.58)
     if gate:
         at_gate(mesh, eyes, *gate)
     stages = {

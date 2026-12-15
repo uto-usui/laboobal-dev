@@ -33,9 +33,10 @@ function decode(index, type) {
 const vertices = decode(part.attributes.POSITION, 5126)
 const eye = doc.meshes.find((m) => m.name === 'Eye').primitives[0]
 const eyes = decode(eye.attributes.POSITION, 5126)
+const uv = decode(eye.attributes.TEXCOORD_0, 5126)
 const header = Buffer.alloc(8)
 header.writeUInt32LE(vertices.length, 0)
 header.writeUInt32LE(eyes.length, 4)
 process.stdout.write(
-  Buffer.concat([header, eyes, vertices, decode(part.indices, 5125)]),
+  Buffer.concat([header, eyes, uv, vertices, decode(part.indices, 5125)]),
 )
