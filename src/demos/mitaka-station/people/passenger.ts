@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { Spring } from '../control'
 import { prepareCycle } from './cycle'
+import { portrait } from './hero-material'
 import { faceMaterial } from './face-material'
 import { passengerDecoder } from './decoder'
 import { clone } from 'three/addons/utils/SkeletonUtils.js'
@@ -265,6 +266,14 @@ export async function loadPassengerRig(url = baseUrl) {
     })
   }
   register(gltf.scene)
+  const surface =
+    url === heroUrl
+      ? await portrait(gltf.parser, textures).catch((error) => {
+          dispose()
+          for (const t of textures) t.dispose()
+          throw error
+        })
+      : faceMaterial
   function create(seed = 0, dress?: Dress) {
     const scale = dress?.scale ?? 1
     const build = {
@@ -301,7 +310,7 @@ export async function loadPassengerRig(url = baseUrl) {
     root.traverse((obj) => {
       if (!(obj instanceof T.SkinnedMesh)) return
       obj.material = obj.material.clone()
-      faceMaterial(obj.material)
+      surface(obj.material)
       if (obj.morphTargetInfluences && obj.morphTargetDictionary) {
         const values = obj.morphTargetInfluences
         for (const [name, index] of Object.entries(obj.morphTargetDictionary)) {

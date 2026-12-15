@@ -1,0 +1,119 @@
+import * as T from 'three'
+import type { Shader } from './hero-material'
+
+// Karis の近似に沿って、毛の長さ方向の分布と周方向の分布を分ける。
+// 光が表面で返る R、透過する TT、内部で一度反射する TRT を別々にずらす。
+const fiber = `
+uniform sampler2D bundleFlow;
+vec3 strand;
+vec2 section;
+float closeHair;
+
+vec3 scatterHair(vec3 L, vec3 V, vec3 N, vec3 pigment) {
+  float l = clamp(dot(strand,L),-.999,.999);
+  float v = clamp(dot(strand,V),-.999,.999);
+  float c = max(.001, sqrt((1.-l*l)*(1.-v*v)));
+  float azimuth = clamp((dot(L,V)-l*v)/c,-1.,1.);
+  float halfPhi = sqrt(.5+.5*azimuth);
+  float cosD = sqrt(max(.04,.5+.5*(c+l*v)));
+  // 前髪の先は根元より光を狭く返す。光源の広さを分散に含める。
+  float width = mix(.32,.245,section.y);
+  vec3 sigma = vec3(width * (.72+.47*halfPhi),width*.68,width*1.72);
+  vec3 shift = vec3(-.14*halfPhi,.055,.21);
+  vec3 angle = (l+v-shift)/sigma;
+  vec3 M = .39894 * exp(-.5*angle*angle)/sigma;
+  float F = .0465+.9535*pow(1.-min(1.,cosD*halfPhi),5.);
+  float FT = .0465+.9535*pow(1.-cosD*.83,5.);
+  float T2 = (1.-FT)*(1.-FT);
+  vec3 dye = clamp(pigment,vec3(.001),vec3(.9));
+  float R = M.x*F*.25*halfPhi;
+  vec3 TT = M.y*T2*exp(-3.65*azimuth-3.98)*pow(dye,vec3(.65/cosD));
+  vec3 TRT = M.z*T2*FT*exp(17.*azimuth-16.78)*pow(dye,vec3(.8/cosD));
+
+  // 同じ束の光源側を探す。板より手前に出た毛が奥の毛を隠す。
+  vec2 offset = vec2(dot(L,vTangent),dot(L,vBitangent))*2.6;
+  vec4 edge = texture2D(bundleFlow,vMapUv+offset/vec2(textureSize(bundleFlow,0)));
+  float cover = max(0.,edge.b-section.x)*24.;
+  float visibility = exp(-.39*cover-.60*(1.-section.y));
+  // 逆光が頭を通り抜けないように、頭皮の裏を向いた束ほど透過光を弱める。
+  float front = smoothstep(-.58,.73,dot(L,N));
+  return visibility*((.21+.79*front)*(1.48*R+TRT)+TT*(.019+.30*front));
+}
+`
+const lighting = T.ShaderChunk.lights_physical_pars_fragment.replace(
+  'reflectedLight.directSpecular += irradiance * specularBRDF * material.multiScatteringCompensation;',
+  `if(closeHair>0.){
+    vec3 fiberLight=scatterHair(directLight.direction,geometryViewDir,geometryNormal,material.diffuseColor);
+    reflectedLight.directSpecular += directLight.color * fiberLight * closeHair;
+  }`,
+)
+
+export function hair(program: Shader, flow: T.Texture) {
+  program.uniforms.bundleFlow = { value: flow }
+  const trim = 'varying float trimLine;\n'
+  program.vertexShader =
+    trim +
+    program.vertexShader.replace(
+      '#include <begin_vertex>',
+      `
+    #include <begin_vertex>
+    // 刈り上げの境界は、首を振っても襟足と耳の後ろに追従させる。
+    float side=smoothstep(.005,.043,position.z);
+    trimLine=1.-smoothstep(1.522+side*.071,1.570+side*.055,position.y);
+  `,
+    )
+  program.fragmentShader =
+    trim +
+    program.fragmentShader
+      .replace('#include <lights_physical_pars_fragment>', fiber + lighting)
+      .replace(
+        '#include <alphatest_fragment>',
+        `
+      #ifdef ALPHA_TO_COVERAGE
+        float filterWidth=clamp(fwidth(diffuseColor.a),.25,.57);
+        diffuseColor.a*=1.-.86*trimLine;
+        diffuseColor.a=smoothstep(max(.02,alphaTest-filterWidth*.51),
+                                  .35+filterWidth*.39,diffuseColor.a);
+        if(diffuseColor.a<=0.) discard;
+      #elif defined(HAIR_COVERAGE)
+        diffuseColor.a=opacity;
+      #else
+        if(diffuseColor.a*(1.-.86*trimLine)<alphaTest) discard;
+        diffuseColor.a=opacity;
+      #endif
+    `,
+      )
+      .replace(
+        '#include <aomap_fragment>',
+        `
+      #include <aomap_fragment>
+      #if NUM_HEMI_LIGHTS > 0
+        // 天井側の広い光。面の向きだけで明るさを決めると後頭部の流れが消える。
+        if(closeHair>0.){
+          vec3 top=hemisphereLights[0].direction;
+          vec3 V=isOrthographic?vec3(0.,0.,1.):normalize(vViewPosition);
+          vec3 lamp=normalize(top+.24*V);
+          vec3 reflection=scatterHair(lamp,V,normal,diffuseColor.rgb);
+          reflectedLight.indirectSpecular+=min(reflection,vec3(.045))*hemisphereLights[0].skyColor*
+            (.38+1.1*smoothstep(-.29,.9,dot(normal,top)))*closeHair;
+        }
+      #endif
+    `,
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        `
+      // glTF の V は Blender と逆向き。表裏のどちらから見ても根から先にそろえる。
+      normal=normalize(vNormal);
+      closeHair=isOrthographic?1.:1.-smoothstep(3.5,4.4,length(vViewPosition));
+      if(closeHair>0.){
+        vec4 strandInfo=texture2D(bundleFlow,vMapUv);
+        vec2 flow=strandInfo.xy*2.-1.;
+        strand=normalize(vTangent*flow.x-vBitangent*max(.08,flow.y));
+        section=strandInfo.ba;
+        diffuseColor.rgb*=mix(1.,1.10+.30*section.y,closeHair);
+        diffuseColor.rgb+=trimLine*vec3(.073,.047,.035);
+      }
+    `,
+      )
+}

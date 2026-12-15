@@ -1,0 +1,63 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { test } from 'node:test'
+import * as T from 'three'
+import { eyes } from '../../src/demos/mitaka-station/people/hero-eyes.ts'
+import { hair } from '../../src/demos/mitaka-station/people/hero-hair.ts'
+import {
+  diffusion,
+  skin,
+} from '../../src/demos/mitaka-station/people/hero-skin.ts'
+
+test('主人公の GLB で肌と虹彩だけが sRGB、法線と毛流れはリニア', () => {
+  const bytes = readFileSync(
+    new URL('../../src/demos/mitaka-station/people/hero.glb', import.meta.url),
+  )
+  const end = 20 + bytes.readUInt32LE(12)
+  const doc = JSON.parse(bytes.toString('utf8', 20, end))
+  const transfer = (name) => {
+    const image = doc.images.find((i) => i.name === name)
+    assert.equal(image.mimeType, 'image/ktx2')
+    const offset = end + 8 + (doc.bufferViews[image.bufferView].byteOffset ?? 0)
+    // KTX2 のデータ形式記述子の transferFunction。色以外で sRGB 復号すると法線が傾く。
+    return bytes[offset + bytes.readUInt32LE(offset + 48) + 14]
+  }
+  for (const name of ['Complexion', 'Iris']) assert.equal(transfer(name), 2)
+  for (const name of ['Cavity', 'SkinRoughness', 'FlameNormal', 'BundleFlow'])
+    assert.equal(transfer(name), 1)
+})
+
+test('散乱の表は平面で拡散反射に戻り、曲面の明暗の境では赤が最も遠くまで届く', () => {
+  const lut = diffusion()
+  const { width, height, data } = lut.image
+  const flat = data.subarray(0, width * 4)
+  for (let i = 0; i < width; i++) {
+    const cos = (2 * i) / (width - 1) - 1
+    for (let c = 0; c < 3; c++)
+      assert.ok(Math.abs(flat[4 * i + c] / 255 - Math.max(0, cos)) < 1 / 255)
+  }
+  const center = ((height - 1) * width + width / 2) * 4
+  const [red, green, blue] = data.slice(center, center + 3)
+  assert.ok(red > green && green > blue && blue > 0)
+  lut.dispose()
+})
+
+test('three.js の照明の更新で主人公用の計算が抜け落ちない', () => {
+  // 置換先がなくても元のシェーダーは動く。実際のチャンクに各処理が入るかを見る。
+  const program = () => ({ ...T.ShaderLib.physical, uniforms: {} })
+  const face = program(),
+    card = program(),
+    eye = program(),
+    lens = program()
+  skin(face, new T.Texture(), new T.Texture())
+  hair(card, new T.Texture())
+  eyes(eye, 'Eye')
+  eyes(lens, 'Cornea')
+  assert.match(face.fragmentShader, /texture2D\(diffusionMap,/)
+  assert.match(face.fragmentShader, /specularBRDF = mix\(/)
+  assert.match(card.fragmentShader, /scatterHair\(directLight.direction,/)
+  assert.match(card.fragmentShader, /texture2D\(bundleFlow,/)
+  assert.match(eye.fragmentShader, /texture2D\(map,uv\)/)
+  assert.match(lens.fragmentShader, /getIBLRadiance\(look,/)
+  assert.match(lens.vertexShader, /objectNormal=normalize\(mix\(/)
+})
