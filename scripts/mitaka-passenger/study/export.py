@@ -11,10 +11,15 @@ from body import fit
 from mesh import texture
 from motion import pack
 from study import cards, surfaces
+from study.settings import person
 
 args = sys.argv[sys.argv.index("--") + 1 :]
 folder, flame, out = (Path(path).resolve() for path in args[:3])
 out.mkdir(parents=True, exist_ok=True)
+if bpy.context.scene.get("sheet") != person["number"]:
+    raise ValueError(
+        "設定とシーンの人物が一致しません。build.py から作り直してください"
+    )
 arm = bpy.data.objects["Passenger"]
 flow, ids = cards.bake(arm)
 cavity, micro = surfaces.skin(flame)
@@ -57,4 +62,4 @@ bpy.ops.export_scene.gltf(
     export_image_format="AUTO",
     export_attributes=True,
 )
-pack(folder, out / "hero.glb", fit(folder)[3], mesh=out / "mesh.glb")
+pack(folder, out / (person["asset"] + ".glb"), fit(folder)[3], mesh=out / "mesh.glb")

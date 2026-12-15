@@ -1,8 +1,5 @@
 """瞳を基準にした採寸値から、左右それぞれのまぶたと眉を引く。"""
 
-import json
-from pathlib import Path
-
 import numpy as np
 
 
@@ -27,6 +24,7 @@ class Curve:
 
 class EyeShape:
     def __init__(self, measurements):
+        self.lid_scale = measurements["lid_scale"]
         self.upper, self.lower, self.arch, self.base = (
             Curve(measurements[k]) for k in ("upper", "lower", "arch", "base")
         )
@@ -36,7 +34,7 @@ class EyeShape:
         x = self.upper.x[0] + (self.upper.x[-1] - self.upper.x[0]) * u
         height = (1 - v) * self.lower(x) + v * self.upper(x)
         # 頭の変形後の開口を測り、共通の眼窩で縦に伸びる分を入力側で戻す。
-        return 1.05 + height * 0.975
+        return 1.05 + height * self.lid_scale
 
     def brow(self, t):
         start = (self.arch.x[0] + self.base.x[0]) / 2
@@ -48,6 +46,5 @@ class EyeShape:
         return x * 0.001, y * 0.001, (upper - lower) * 0.001
 
 
-def load_eyes(path: Path):
-    data = json.loads(path.read_text())
+def load_eyes(data):
     return {-1: EyeShape(data["right"]), 1: EyeShape(data["left"])}

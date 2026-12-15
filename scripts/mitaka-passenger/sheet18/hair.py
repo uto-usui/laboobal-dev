@@ -7,51 +7,14 @@ import numpy as np
 from hero.hair import fine_edges
 from mesh import ease, material
 from parts.hair import FINE, LOCK, WISP, Groom, direction, strands
+from study.settings import profile
 
 
-def outline(a):
+def outline(a, line=None):
     a = (a + pi) % tau - pi
     # 18 の横顔の耳の高さは 453–627 px。もみあげは耳の前で 600 px まで届く。
     # 背面は耳の後ろを包み、首側は 750 px 付近で切れる。
-    edge = np.interp(
-        abs(a),
-        [
-            0,
-            0.28,
-            0.46,
-            0.66,
-            0.84,
-            0.975,
-            1.055,
-            1.21,
-            1.36,
-            1.6,
-            1.79,
-            1.90,
-            2.07,
-            2.32,
-            2.66,
-            pi,
-        ],
-        [
-            0.234,
-            0.202,
-            0.15,
-            -0.033,
-            -0.388,
-            -0.69,
-            -0.759,
-            -0.42,
-            -0.31,
-            -0.25,
-            -0.52,
-            -0.895,
-            -1.081,
-            -1.083,
-            -1.072,
-            -1.058,
-        ],
-    )
+    edge = np.interp(abs(a), *(line or profile(18)["hair"]["line"]))
     return (
         edge
         + (

@@ -23,7 +23,10 @@ def face_normals(mesh, folder):
     if v.shape != (5023, 3) or f.shape != (9976, 3):
         raise ValueError("Unexpected FLAME topology")
     # R10 で保存した変換を使う。転写後の顎から縮尺を再計算すると、元の面とずれる。
-    v = v * 1.0627424027822634 + [0, 1.56563642, 0.09502951]
+    transform = bpy.context.scene.get("flame_transform")
+    if transform is None:
+        raise ValueError("transfer.py で中立形状の変換を記録してください")
+    v = v * transform[0] + np.array(transform[1:])
     surface = f[f.max(1) < 3931]
     tri = v[surface]
     weighted = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])

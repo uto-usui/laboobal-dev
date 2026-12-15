@@ -11,6 +11,9 @@ from mathutils.bvhtree import BVHTree
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 
+from study.settings import person
+
+
 def ply(path):
     header, blob = path.read_bytes().split(b"end_header\n", 1)
     if b"format binary_little_endian 1.0" not in header:
@@ -60,6 +63,8 @@ def normalize(v, skin):
     print(
         "scale", scale, "height", height, "chin", chin, "eyes", eyes, "offset", offset
     )
+    # 変形後の顎や髪から再計算せず、法線の転写でも同じ変換を使う。
+    bpy.context.scene["flame_transform"] = [float(scale), *offset.tolist()]
     return v * scale + offset
 
 
@@ -211,7 +216,7 @@ def open_lids(points):
     vertical = (y - 1.585) / 0.011
     area = np.exp(-(across**4 + vertical**4)) * ramp((z - 0.10) / 0.023)
     # 目尻側を少し下げ、眉弓の下でも左右の瞳が同じだけ見えるようにする。
-    y += area * (0.00065 + 0.32 * (y - 1.585) - 0.00069 * across)
+    y += area * (0.00065 + person["fit"]["opening"] * (y - 1.585) - 0.00069 * across)
     return points
 
 
@@ -219,7 +224,7 @@ def brows(points, fitted):
     # 元の帯の頂点数・順番を維持しながら、眉頭は斜め上、眉尻は外へ流す。
     from eye_shape import load_eyes
 
-    shapes = load_eyes(Path(__file__).with_name("eyes11.json"))
+    shapes = load_eyes(person["eyes"])
     rng = np.random.default_rng(11)
     hair = points.reshape(-1, 5, 2, 3)
     for sign, shape in shapes.items():
@@ -295,7 +300,9 @@ def main():
         blend = max(ramp((y + 0.021) / 0.026), side * ramp((y + 0.165) / 0.047))
         if blend == 0:
             continue
-        d = np.arctan2(y, np.hypot(x, z)) - boundary(np.arctan2(x, z), True)
+        d = np.arctan2(y, np.hypot(x, z)) - boundary(
+            np.arctan2(x, z), person["hair"]["style"] == "raised"
+        )
         front_of_ear = ramp((1.40 - a) / 0.15)
         fade = ramp(
             (d + 0.01)

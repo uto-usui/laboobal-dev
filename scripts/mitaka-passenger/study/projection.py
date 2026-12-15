@@ -5,6 +5,7 @@ import numpy as np
 from mathutils.bvhtree import BVHTree
 
 from complexion import bilinear, texture
+from study.settings import person
 from study.transfer import nearest, ply, ramp, read
 
 
@@ -59,13 +60,15 @@ def image_colors(folder, path, points, target, surface, faces, tree):
     # 頬骨の下で、3方向から共通に見える肌を測る。小鼻、唇、髭、こめかみを含めない。
     patch = (x < -0.032) & (x > -0.052) & (y > 1.531) & (y < 1.563) & (z > 0.102)
     # 首と同じ肌の下地色を、正面の柔らかい照明に合わせて少し落とす。
-    tone = np.array([0.795, 0.584, 0.451])
+    tone = np.array(person["skin"]["projection"])
     neutral = ramp((1.576 - y) / 0.032) * ramp((y - 1.462) / 0.026)
     cheeks = ramp((abs(x) - 0.014) / 0.026)
     rgb = np.zeros_like(points)
     total = np.zeros(len(points))
     ids, bary = correspondence(tree, target, surface, points)
+    front_ids, front_bary = ids, bary
     for key, name in read(folder / "views.json").items():
+        ids, bary = front_ids, front_bary
         vertices, cam = camera(folder, key, faces)
         profile = name == "profile"
         if profile:
@@ -85,10 +88,14 @@ def image_colors(folder, path, points, target, surface, faces, tree):
             1 - abs(depth - np.linalg.norm(q, axis=1)) / 0.0018
         )
         if profile:
-            weight *= neutral * (1 + 6 * cheeks) * ramp((abs(x) - 0.003) / 0.013)
+            weight *= (
+                neutral
+                * (1 + (6 if person["smile"] else 1) * cheeks)
+                * ramp((abs(x) - 0.003) / 0.013)
+            )
         else:
             weight *= (0.63 if name == "three_quarter" else 1) * (
-                1 - 0.74 * neutral * cheeks
+                1 - (0.74 if name in person["smile"] else 0) * neutral * cheeks
             )
         box = np.array(boxes[f"face_{name}.jpg"])
         uv = project(q, cam, crop, box, 1024)

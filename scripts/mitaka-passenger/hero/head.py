@@ -8,52 +8,17 @@ from hero.fit import solve
 from hero.hair import grow, outline
 from portrait import skin
 from sheet import crops, sample_views
+from study.settings import profile as config
 
 
-# 11 の頭部・UV・髪の形は保ち、設定画の笑顔の目印を無表情の口元へ戻す。
-def sample_sheet(path):
+def sample_sheet(path, number=11):
+    data = config(number)["reference"]
     return sample_views(
-        crops(path, (542, 2114, 3410), 482),
-        {
-            "forehead": (348, 275),
-            "temple_r": (180, 348),
-            "temple_l": (519, 350),
-            "brow_inner_r": (310, 405),
-            "brow_inner_l": (394, 403),
-            "brow_arch_r": (242, 394),
-            "brow_arch_l": (455, 387),
-            "brow_outer_r": (180, 417),
-            "brow_outer_l": (516, 405),
-            "canthus_outer_r": (208, 460),
-            "canthus_inner_r": (304, 462),
-            "canthus_inner_l": (395, 454),
-            "canthus_outer_l": (488, 449),
-            "iris_r": (259, 451),
-            "iris_l": (439, 443),
-            "cheek_r": (202, 536),
-            "cheek_l": (499, 526),
-            "nose": (347, 554),
-            "ala_r": (292, 568),
-            "ala_l": (408, 566),
-            "septum": (345, 585),
-            "cupid_r": (339, 627),
-            "cupid_l": (375, 624),
-            "lip_center": (354, 644),
-            "corner_r": (271, 643),
-            "corner_l": (442, 632),
-            "lower_lip": (352, 665),
-            "jaw_r": (225, 725),
-            "jaw_l": (480, 720),
-            "chin": (350, 779),
-        },
-        [
-            (247, 399, 82, 25),
-            (452, 391, 77, 30),
-            (257, 452, 61, 22),
-            (443, 447, 62, 22),
-        ],
-        (297, 449),
-        (599, 470),
+        crops(path, data["left"], data["top"]),
+        data["front"],
+        data["masks"],
+        data["cheek"],
+        data["profile"],
     )
 
 

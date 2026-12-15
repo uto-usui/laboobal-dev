@@ -8,6 +8,7 @@ import mediapipe as mp
 import numpy as np
 from mediapipe.tasks.python import vision
 from PIL import Image
+from settings import profile
 
 # 両目とも目頭から目尻、眉頭から眉尻。上下は両端を共有する。
 LOOPS = {
@@ -42,7 +43,10 @@ def measure(points):
             if not np.all(np.diff(xy[:, 0]) > 0):
                 raise ValueError("目と眉の輪郭を見直してください")
             curves.append(np.round(xy, 3).tolist())
-        result[key] = dict(zip(("upper", "lower", "arch", "base"), curves, strict=True))
+        result[key] = dict(
+            lid_scale=0.975,
+            **dict(zip(("upper", "lower", "arch", "base"), curves, strict=True)),
+        )
     return result
 
 
@@ -51,10 +55,10 @@ def main():
     p.add_argument("sheet", type=Path)
     p.add_argument("model", type=Path)
     p.add_argument("output", type=Path)
-    p.add_argument("--center", type=int, default=890)
-    p.add_argument("--top", type=int, default=460)
+    p.add_argument("--number", type=int, default=11)
     args = p.parse_args()
-    x, y = args.center, args.top
+    data = profile(args.number)
+    x, y = data["landmarker"]
     crop = Image.open(args.sheet).convert("RGB").crop((x - 500, y, x + 500, y + 1000))
     options = vision.FaceLandmarkerOptions(
         base_options=mp.tasks.BaseOptions(model_asset_path=str(args.model))
@@ -66,7 +70,10 @@ def main():
     if not result.face_landmarks or len(result.face_landmarks[0]) != 478:
         raise ValueError("正面の顔を含む切り出し範囲を指定してください")
     pts = np.array([(p.x * 1000, p.y * 1000) for p in result.face_landmarks[0]])
-    args.output.write_text(json.dumps(measure(pts), indent=2) + "\n")
+    result = measure(pts)
+    for key in result:
+        result[key]["lid_scale"] = data["eyes"][key]["lid_scale"]
+    args.output.write_text(json.dumps(result, indent=2) + "\n")
 
 
 if __name__ == "__main__":

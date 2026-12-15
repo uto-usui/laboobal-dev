@@ -1,0 +1,49 @@
+"""設定画と数値を一人分のファイルから読む。単体の旧コマンドは 11 番を使う。"""
+
+import json
+import os
+import re
+from functools import cache
+from itertools import pairwise
+from pathlib import Path
+
+VIEWS = ("front", "three_quarter", "profile")
+
+
+@cache
+def profile(number):
+    if not isinstance(number, int) or number < 1:
+        raise ValueError("設定画は正の番号で指定してください")
+    path = Path(__file__).with_name("profiles") / f"{number:02d}.json"
+    data = json.loads(path.read_text())
+    if number != data["number"] or not re.fullmatch(r"[a-z][a-z0-9-]*", data["asset"]):
+        raise ValueError(f"{path.name} の番号と出力名を確認してください")
+    if set(data["crops"]) != set(VIEWS) or set(data["smile"]) - set(VIEWS):
+        raise ValueError("顔の向きが不正です")
+    for x, y, r, b in data["crops"].values():
+        if not (0 <= x < r <= 6144 and 0 <= y < b <= 6144 and r - x == b - y):
+            raise ValueError("顔の範囲は設定画内の正方形で指定してください")
+    if data["hair"]["style"] not in ("raised", "fringe") or data["clothes"] not in (
+        "jacket",
+        "shirt",
+    ):
+        raise ValueError("未対応の髪または衣服です")
+    hair = data["hair"]
+
+    def curve(xs, *rows):
+        if not all(b > a for a, b in pairwise(xs)) or any(
+            len(xs) != len(row) for row in rows
+        ):
+            raise ValueError(f"{path.name} の曲線の順序と点数を確認してください")
+
+    curve(*hair["line"])
+    curve(*hair["trim" if hair["style"] == "raised" else "ends"])
+    brows = data["brows"]
+    curve(brows["shadeX"], brows["shade"])
+    for side in ("right", "left"):
+        curve(brows["knots"], *brows[side])
+    return data
+
+
+# Blender を工程ごとに起動する。親のシェルや別の人物の処理に選択を残さない。
+person = profile(int(os.environ.get("MITAKA_SHEET", "11")))

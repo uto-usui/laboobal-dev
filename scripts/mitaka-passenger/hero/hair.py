@@ -7,58 +7,13 @@ from mathutils import Vector
 
 from mesh import ease, material
 from parts.hair import FINE, LOCK, WISP, Groom, direction, strands
+from study.settings import profile
 
 
-def outline(a):
+def outline(a, line=None):
     a = (a + pi) % tau - pi
     # 額から襟足へ、方位ごとに頭皮の中心から見た生え際の仰角を指定する。
-    edge = np.interp(
-        abs(a),
-        [
-            0,
-            0.19,
-            0.32,
-            0.46,
-            0.56,
-            0.7,
-            0.84,
-            0.95,
-            1.07,
-            1.17,
-            1.28,
-            1.46,
-            1.68,
-            1.8,
-            1.93,
-            2.06,
-            2.21,
-            2.49,
-            2.84,
-            pi,
-        ],
-        [
-            0.164,
-            0.14,
-            0.133,
-            0.14,
-            0.09,
-            -0.025,
-            -0.161,
-            -0.325,
-            -0.527,
-            -0.69,
-            -0.4,
-            -0.225,
-            -0.234,
-            -0.345,
-            -0.725,
-            -1.005,
-            -1.068,
-            -1.060,
-            -1.058,
-            -1.048,
-        ],
-    )
+    edge = np.interp(abs(a), *(line or profile(11)["hair"]["line"]))
     # 分け目は片側を広く開け、細い毛束の間にも額がのぞく段差を残す。
     part = 0.102 * np.exp(-(((a + 0.46) / 0.135) ** 2)) + 0.035 * np.exp(
         -(((a - 0.18) / 0.077) ** 2)

@@ -9,6 +9,10 @@ from mathutils.bvhtree import BVHTree
 
 from hero.hair import outline as hairline
 from parts.hair import ORIGIN
+from sheet18.hair import outline as low_hairline
+from study.settings import person
+
+style = person["hair"]
 
 CLUMP = "Clump Hair Curves"
 NOISE = "Hair Curves Noise"
@@ -104,7 +108,7 @@ def strands(name, points, material, groups, density, loose=False, *, textured=Fa
             "Scale along Curve": 1.55,
             "Offset per Curve": 0.8,
             "Cumulative Offset": False,
-            "Seed": 11,
+            "Seed": style["noise"],
         },
     )
     obj.update_tag()
@@ -129,49 +133,15 @@ def hair_material():
 
 
 def boundary(a, raised):
-    base = hairline(a)
+    if style["style"] == "fringe":
+        return low_hairline(a, style["line"])
+    base = hairline(a, style["line"])
     if not raised:
         return base
     # 額は出したまま、耳の前を細く残す。後ろは耳輪の後端から首へ向けて刈り上げる。
     a = (a + pi) % tau - pi
     t = np.clip((0.97 - abs(a)) / 0.37, 0, 1)
-    base += np.interp(
-        abs(a),
-        [
-            0,
-            0.82,
-            0.96,
-            1.07,
-            1.16,
-            1.25,
-            1.4,
-            1.68,
-            1.84,
-            1.96,
-            2.08,
-            2.21,
-            2.49,
-            2.84,
-            pi,
-        ],
-        [
-            0,
-            0,
-            0.098,
-            0.105,
-            0.066,
-            0.113,
-            0.044,
-            0.026,
-            0.09,
-            0.205,
-            0.226,
-            0.146,
-            0.072,
-            0.041,
-            0.037,
-        ],
-    )
+    base += np.interp(abs(a), *style["trim"])
     return base + t * t * (3 - 2 * t) * (
         0.223 + 0.044 * np.cos(6 * a) - 0.046 * np.sin(4 * a)
     )
@@ -183,7 +153,7 @@ def grow(raised=False):
         [(v.co.x, v.co.z, -v.co.y) for v in skin.vertices],
         [tuple(f.vertices) for f in skin.polygons],
     )
-    rng = np.random.default_rng(1109)
+    rng = np.random.default_rng(style["seed"])
     mat = hair_material()
     groups = assets()
     t = np.linspace(0, 1, 13)[None, :, None]
@@ -276,7 +246,7 @@ def grow(raised=False):
         )
         root = project(n)
         # 本人の右寄りで分ける。額は一度上へ起こし、頭頂から流れる束は前へ。
-        part = np.tanh((root[:, :, :1] + 0.029) / 0.006)
+        part = np.tanh((root[:, :, :1] - style["part"]) / 0.006)
         forehead = smooth((np.cos(a) - 0.48) / 0.33) * smooth((1.22 - b) / 0.4)
         top = smooth((b - 0.38) / 0.79)
         temple = 1 - forehead
@@ -334,7 +304,13 @@ def grow(raised=False):
         surface = np.concatenate([root, root + np.cumsum(step, axis=1)], axis=1)
         height = lift * np.sin(t * (2.68 - 0.65 * forehead - 0.27 * top))
         guide = surface + normals * height
-        guide[:, :, 1:2] += forehead * (1 - top) * 0.016 * t
+        if style["style"] == "fringe":
+            guide[:, :, 1:2] -= forehead * (1 - top) * 0.031 * t
+            guide[:, :, 2:3] += forehead * 0.009 * t
+            guide[:, :, 0:1] += forehead * part * 0.012 * t
+            crest *= 0
+        else:
+            guide[:, :, 1:2] += forehead * (1 - top) * 0.016 * t
         guide[:, :, 0:1] += part * top * 0.0017 * t * t
         guide[:, :, 2:3] += forehead * top * 0.008 * t * t
         tip = np.clip(noise(), -0.8, 1.8)
@@ -433,6 +409,49 @@ def grow(raised=False):
             "Fringe", paths, mat, groups, np.full(locks, 0.67), textured=raised
         )
 
+    def bangs():
+        # 額を通る束は頭皮に沿う部分と垂れる部分に分け、毛先が目の上に来る長さを指定する。
+        locks, count = 1450, 7
+        az = rng.uniform(-0.88, 0.88, (locks, 1, 1))
+        lat = rng.uniform(0.48, 1.16, az.shape)
+        lat = np.maximum(lat, outline(az) + 0.06)
+        n = np.concatenate(
+            [np.sin(az) * np.cos(lat), np.sin(lat), np.cos(az) * np.cos(lat)], axis=2
+        )
+        start = project(n)
+        part = np.tanh((start[:, :, :1] - style["part"]) / 0.009)
+        tip_x = np.clip(
+            start[:, :, :1] + 0.018 * part + rng.normal(0, 0.009, az.shape),
+            -0.071,
+            0.071,
+        )
+        tip_y = np.interp(tip_x * 1000, *style["ends"]) * 0.001 + rng.normal(
+            0, 0.006, az.shape
+        )
+        tip_z = 0.154 - 0.044 * (tip_x / 0.073) ** 2 + rng.normal(0, 0.004, az.shape)
+        end = np.concatenate([tip_x, tip_y, tip_z], axis=-1)
+        crest = start + n * 0.022
+        crest[:, :, 1:2] += 0.016
+        lip = end.copy()
+        lip[:, :, 1:2] += 0.025
+        lip[:, :, 2:] += 0.021
+        lip[:, :, :1] -= 0.012 * part
+        path = (
+            (1 - t) ** 3 * start
+            + 3 * t * (1 - t) ** 2 * crest
+            + 3 * t * t * (1 - t) * lip
+            + t**3 * end
+        )
+        paths = (
+            path[:, None]
+            + rng.normal(0, 0.0017, (locks, count, 1, 3)) * (1 - t)
+            + rng.normal(0, 0.003, (locks, count, 1, 3)) * t * t
+        )
+        paths[:, :, 0] = project(normalized(paths[:, :, 0] - np.array(ORIGIN)))
+        return strands(
+            "Fringe", paths, mat, groups, np.full(locks, 0.84), textured=True
+        )
+
     def peaks():
         # 表面をなぞる下毛と別に、頭頂と前髪を大きく分けた束を作る。
         # 分け目寄りは上へ、額寄りでは前に倒れる。先端付近で束を絞る。
@@ -476,6 +495,9 @@ def grow(raised=False):
     layer("Crop", 10400, 8)
     neckline()
     layer("Flyaway", 720, 3, True)
-    sweep()
+    if style["style"] == "fringe":
+        bangs()
+    else:
+        sweep()
     if raised:
         peaks()

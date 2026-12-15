@@ -10,13 +10,42 @@ import { MeshoptEncoder as encoder } from 'meshoptimizer'
 const input = process.argv[2]
 const option = process.argv[3]
 assert(
-  [undefined, '--hero', '--sheet18', '--hero-face', '--hero-cards'].includes(
-    option,
-  ),
+  [
+    undefined,
+    '--hero',
+    '--sheet18',
+    '--hero-face',
+    '--hero-cards',
+    '--portrait',
+  ].includes(option),
   'Unknown model option',
 )
-const single =
-  option === '--sheet18' ? 'sheet18.glb' : option ? 'hero.glb' : undefined
+const portrait = option === '--portrait' || option === '--hero-cards'
+const number = option === '--hero-cards' ? '11' : process.argv[4]
+if (portrait) assert(/^\d+$/.test(number), 'Missing sheet number')
+const profile = portrait
+  ? JSON.parse(
+      readFileSync(
+        new URL(
+          `./study/profiles/${number.padStart(2, '0')}.json`,
+          import.meta.url,
+        ),
+        'utf8',
+      ),
+    )
+  : undefined
+if (profile)
+  assert(
+    profile.number === Number(number) &&
+      /^[a-z][a-z0-9-]*$/.test(profile.asset),
+  )
+const single = profile
+  ? `${profile.asset}.glb`
+  : option === '--sheet18'
+    ? 'sheet18.glb'
+    : option
+      ? 'hero.glb'
+      : undefined
 assert(input, 'Missing folder containing passenger.glb and passengers/')
 const station = 'src/demos/mitaka-station'
 const cache = join(input, 'basis')
@@ -79,8 +108,16 @@ for (const file of files.filter((f) => f.endsWith('.glb'))) {
       end + 8 + (v.byteOffset ?? 0) + v.byteLength,
     ),
   )
-  if (option === '--hero-cards') {
-    // 今は未使用の流れ・深さ・束IDは追加画像として保持し、描画時にGPUへは送らない。
+  if (profile) {
+    // 読み手はファイル名ではなく、追加画像を含むことを示す印で描画方法を選ぶ。
+    doc.asset.extras = {
+      ...doc.asset.extras,
+      portrait: {
+        version: 1,
+        skin: profile.skin.response,
+        trim: [profile.hair.temple, profile.hair.nape],
+      },
+    }
     const hair = doc.materials.find((m) => m.name === 'HairCards')
     const skin = doc.materials.find((m) => m.name === 'Skin')
     const append = (name) => {
@@ -307,7 +344,13 @@ for (const { file, doc, views } of models) {
   ]
   if (external) doc.buffers.push({ uri, byteLength: common.length })
   save(
-    join(station, file.startsWith('passengers/') ? 'assets' : 'people', file),
+    option === '--portrait'
+      ? join(input, 'packed', file)
+      : join(
+          station,
+          file.startsWith('passengers/') ? 'assets' : 'people',
+          file,
+        ),
     glb(doc, binary),
   )
 }

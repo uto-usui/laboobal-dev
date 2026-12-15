@@ -6,6 +6,7 @@ from mathutils.bvhtree import BVHTree
 
 from complexion import bilinear
 from mesh import Surface, material, texture, xyz
+from study.settings import person
 from study.transfer import coordinates, nearest, ramp
 
 COLS = 64
@@ -137,7 +138,9 @@ def raster(center, width, u, depth, radii, layer, name):
     shift = np.where(coverage > 0, mean[:, :, 2], 0.9)
     pigment = (0.76 + 0.32 * np.sin(np.pi * (np.arange(H) + 0.5) / H))[:, None] * shift
     rgba = np.empty_like(image)
-    color = np.array([0.166, 0.142, 0.131]) + short * np.array([0.132, 0.100, 0.082])
+    color = np.array(person["hair"]["cardColor"]) + short * np.array(
+        [0.132, 0.100, 0.082]
+    )
     rgba[:, :, :3] = pigment[:, :, None] * color
     # 明るい額やもみあげの根元ではベースの色との段差を避ける。
     x, y, z = center[0]
@@ -243,15 +246,11 @@ def bake(arm):
     normals = []
     bundle_ids = []
     # ID 順に下毛、中間、輪郭。頭頂と前髪には長い束を多く割り当てる。
-    layout = {
-        "Crop": (722, 978, 0),
-        "Nape": (178, 0, 0),
-        "Fringe": (0, 160, 0),
-        "Tips": (0, 0, 276),
-        "Flyaway": (0, 0, 120),
-    }
+    layout = person["hair"]["cards"]
     short = []
     for name, counts in layout.items():
+        if not any(counts):
+            continue
         for layer, paths, radii in bundles(name, counts):
             near = np.linalg.norm(np.diff(paths, axis=1), axis=2).sum(axis=1) < 0.028
             if near.any():
