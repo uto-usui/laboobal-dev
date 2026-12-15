@@ -94,6 +94,14 @@ def strips(cards, normals, tiles, straight=False):
     mid = v[:, 2:] + v[:, :-2] - 2 * v[:, 1:-1]
     strength = ramp((v[:, 1:-1, :, 1] - 1.53) / 0.08)
     v[:, 1:-1] += np.clip(mid, -0.004, 0.004) * 0.30 * strength[:, :, :, None]
+    # 持ち上がった束の先だけを頭頂の丸みに沿わせる。分け目や手前の束は残す。
+    x, y, z = v.transpose(3, 0, 1, 2)
+    dome = 1.722 - 3.35 * x**2 - 2.15 * (z - 0.018) ** 2
+    y -= np.logaddexp(0, (y - dome) / 0.0022) * 0.0022 * ramp((y - 1.652) / 0.042)
+    if straight:
+        # 斜めの分け目の両側が立ち、中央だけ低く割れて見えるのを防ぐ。
+        round_top = 1.720 - 4.6 * x**2 - 3.1 * (z - 0.017) ** 2
+        y += (round_top - y) * ramp((y - 1.683) / 0.029) * 0.77
     out = Surface()
     for j, tile in enumerate(tiles):
         layer, *_, lock, name = tile
@@ -136,8 +144,22 @@ def strips(cards, normals, tiles, straight=False):
             row = 3 if j % 2 else 1
             center = v[j].mean(axis=1, keepdims=True)
             v[j] = center + (v[j] - center) * np.linspace(1.0, 0.66, 25)[:, None, None]
+        if straight and name == "Mantle" and v[j, -1, 0, 2] > 0.1:
+            # 胸に残る表層は根元から毛先まで同じ方向に流す。
+            row = 0 if j % 3 == 0 else 1
         if lining:
             row = 0
+            if name == "Drape":
+                # 背中まで届く下毛は幅を持たせ、端の透ける位置をずらす。
+                center = v[j].mean(axis=1, keepdims=True)
+                tip = ramp((1.41 - center[:, :, 1]) / 0.12)
+                v[j] += (v[j] - center) * (0.28 * tip[:, :, None])
+                # 遠距離で板を 2、4、8 枚おきに選んでも、背面全体に下毛を残す。
+                slot = np.sign(center[-1, 0, 0]) * ((j * 17) % 31) / 60
+                across = 0.192 * slot
+                mask = ramp((1.49 - center[:, :, 1]) / 0.18)
+                v[j, :, :, 0] += (across - center[:, :, 0]) * mask
+                v[j, :, :, 1] += (-0.012 + 0.26 * abs(across)) * tip**3
         col = (j * 5 + j // COLS) % COLS
         for k in range(25):
             for i in (0, 1):
@@ -150,8 +172,9 @@ def strips(cards, normals, tiles, straight=False):
                         for bone in sorted(weight.keys() | nxt.keys())
                     }
                 uv = (
-                    (col * W + PAD + (W - 2 * PAD) * i) / (W * COLS),
-                    (row * H + PAD + (H - 2 * PAD) * k / 24 * (0.78 if lining else 1.0))
+                    (col * W + PAD + (W - 2 * PAD) * (0.22 + 0.56 * i if lining else i))
+                    / (W * COLS),
+                    (row * H + PAD + (H - 2 * PAD) * k / 24 * (0.89 if lining else 1.0))
                     / (H * ROWS),
                 )
                 idx = out.add(v[j, k, i], weight, uv)

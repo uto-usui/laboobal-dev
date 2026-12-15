@@ -138,7 +138,7 @@ def grow(style, rng, project, strands):
         )
 
 
-def follow(p, name, index, center, edge, step, layer):
+def follow(p, name, index, center, edge, step, layer, length):
     x, y, z = p
     if name == "Fringe":
         # 前髪の内側の数束は上の生え際に寄せ、斜めから額の地肌が抜けるのを防ぐ。
@@ -153,17 +153,17 @@ def follow(p, name, index, center, edge, step, layer):
         return {"head": 1}
     # 耳の前側は横へ、後ろ側は背面へ。肩に掛かる前に襟足から離す。
     # 分け目の両脇で短い下毛と長い束が接するよう、頭頂を丸める。
-    p[1] += 0.006 * ease((y - 1.671) / 0.038) * (1.0 - ease(abs(x) / 0.043))
+    p[1] += 0.010 * ease((y - 1.671) / 0.038) * (1.0 - ease(abs(x) / 0.056))
     if name == "Mantle":
         # 耳の前から後ろへ連続する弧を作る。外側だけに寄せると正面に隙間が残る。
-        cap = ease((1.66 - y) / 0.045) * ease((y - 1.414) / 0.102)
+        cap = ease((1.69 - y) / 0.088) * ease((y - 1.414) / 0.102)
         a = (index * 0.618033989 % 1) * 3.39 - 0.22
         sign = np.sign(center[0])
         p[0] += (
             sign
             * (
-                0.068
-                + 0.034 * np.sin(a)
+                0.070
+                + (0.036 + 0.004 * ease((1.565 - y) / 0.06)) * np.sin(a)
                 + 0.003 * np.sin(index)
                 + 0.010 * edge * np.cos(a)
             )
@@ -171,7 +171,7 @@ def follow(p, name, index, center, edge, step, layer):
         ) * cap
         p[2] += (
             0.023
-            + 0.080 * np.cos(a)
+            + (0.073 - 0.017 * ease((1.590 - y) / 0.056)) * np.cos(a)
             + 0.004 * np.cos(3 * index)
             - 0.012 * edge * np.sin(a)
             - z
@@ -180,51 +180,75 @@ def follow(p, name, index, center, edge, step, layer):
     # 前寄りの細い束は鎖骨へ残し、残りは耳の下から肩に沿わせる。
     side = np.sign(center[0])
     seed = index * 0.618033989 % 1
-    if name == "Mantle" and layer == 0 and step in (5, 6, 7, 8):
+    if name == "Mantle" and seed < 0.108 and layer == 1:
+        # 耳前の表層だけを鎖骨に沿わせる。板ごとに中心線を振ると胸で紐に分かれる。
+        if step >= 7:
+            t = (step - 7) / 5
+            p[1] = 1.515 - (0.226 + 0.012 * np.cos(index)) * t
+            width = 0.009 * (1 - 0.25 * t**2)
+            p[0] = side * (0.080 + 0.004 * np.sin(index) - 0.006 * t) + width * edge
+            p[2] = (
+                0.044
+                + 0.121 * t
+                + 0.005 * np.cos(index)
+                + 0.018 * np.sin(np.pi * t)
+                + 0.002 * edge * np.sin(index)
+            )
+    elif name == "Mantle" and layer == 0 and step in (5, 6, 7, 8):
         # 下毛の弧は耳たぶより下まで回す。次の点から背中の束に合流する。
         a = seed * 3.34 - 0.12
-        p[0] = side * (0.069 + 0.034 * np.sin(a) + 0.008 * edge * np.cos(a))
-        p[2] = 0.024 + 0.082 * np.cos(a) - 0.013 * edge * np.sin(a)
+        p[0] = side * (0.072 + 0.036 * np.sin(a) + 0.008 * edge * np.cos(a))
+        p[2] = (
+            0.024
+            + (0.076 - 0.014 * ease((1.590 - y) / 0.056)) * np.cos(a)
+            - 0.013 * edge * np.sin(a)
+        )
         if step == 7:
-            p[1] = 1.503 + 0.010 * np.sin(index)
-            p[2] = min(p[2], 0.043 + 0.012 * np.sin(index))
+            p[1] = 1.503 + 0.016 * np.sin(index)
+            p[2] = 0.038 * np.cos(a) - 0.019 + 0.011 * np.sin(index)
         if step == 8:
             p[1] = 1.449 + 0.011 * np.sin(index)
-            p[0] = side * (0.088 + 0.006 * np.sin(a)) + 0.009 * edge
+            p[0] = side * (0.095 + 0.017 * np.sin(a)) + 0.009 * edge
             p[2] = -0.051 + 0.013 * np.cos(a) + 0.005 * np.sin(index)
-    elif name == "Mantle" and seed < 0.065 and layer == 1:
-        t = ease((1.545 - y) / 0.099)
-        p[0] += (
-            side * (0.067 + 0.006 * np.sin(index + 6 * y)) + 0.0016 * edge - p[0]
-        ) * t
-        front = 0.088 + 0.072 * ease((1.495 - y) / 0.154) + 0.003 * np.sin(index)
-        p[2] += (front - p[2]) * t
-        p[1] += (0.157 + 0.024 * np.cos(index)) * ease((1.463 - y) / 0.384)
     else:
         drape = name != "Mantle"
-        layer = 0.018 * (0.5 + 0.5 * np.cos(3 * index))
-        back = -0.076 - 0.048 * ease((1.456 - y) / 0.14) - layer
+        depth = 0.012 * (0.5 + 0.5 * np.cos(3 * index))
+        back = -0.076 - 0.048 * ease((1.456 - y) / 0.14) - depth
         fall = ease((1.58 - y) / 0.166) if drape else ease((1.535 - y) / 0.144)
         p[2] += (back - p[2]) * fall
         # 襟足から毛先まで外層と下毛を交互にずらす。薄い板の向きも後ろへ戻す。
         if y < 1.545:
             t = ease((1.545 - y) / 0.115)
             radius = (
-                0.102
-                + 0.010 * ease((1.427 - y) / 0.088)
+                0.110
+                + 0.006 * ease((1.427 - y) / 0.088)
                 - 0.012 * ease((1.23 - y) / 0.10)
             )
             goal = center[0]
             if drape:
-                goal = side * radius * seed
+                goal = side * radius * (0.95 * seed + 0.017 * np.cos(index))
             else:
-                goal = side * (0.078 + 0.017 * seed)
-            p[0] += (goal + edge * (0.012 if drape else 0.005) - p[0]) * t
+                goal = side * (0.084 + 0.020 * seed)
+            p[0] += (goal + edge * (0.016 if drape else 0.006) - p[0]) * t
             p[2] -= (0.004 * edge * np.sin(index)) * t
             if y < 1.467:
                 p[2] = min(p[2], -0.047 - 0.054 * ease((1.456 - y) / 0.069))
+        if y < 1.36:
+            # 裾は中央を長く残し、側面を少しずつすく。毛先だけで高さを変える。
+            end = (
+                length - 0.002 + 0.066 * (abs(goal) / 0.11) ** 2 + 0.012 * np.sin(index)
+            )
+            p[1] += (end - p[1]) * ease((1.36 - y) / 0.225)
         if name == "Mantle" and y < 1.538:
             p[0] *= 1 - 0.08 * ease((1.538 - y) / 0.075)
+    if name in ("Drape", "Flyaway") and p[2] < 0:
+        # 肩の上までは後頭部に沿わせる。後ろに離れるほど斜めから裾が広く見える。
+        p[2] += (
+            0.012
+            * ease((1.61 - y) / 0.09)
+            * ease((y - 1.451) / 0.061)
+            * (1 - ease(abs(x) / 0.07))
+        )
     return blend("spine_03", "head", ease((y - 1.422) / 0.109))
 
 
