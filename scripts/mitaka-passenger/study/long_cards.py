@@ -131,6 +131,11 @@ def strips(cards, normals, tiles, straight=False):
         # 背中まで伸びた下毛は透けやすい。根元が密な柄を使い、
         # 毛先がまばらになる最後の部分を外層の束だけに残す。
         lining = straight and name in ("Drape", "Mantle") and layer == 0
+        if straight and name == "Fringe":
+            # 先端をばらして眉に重なる層から地肌を部分的にのぞかせる。
+            row = 3 if j % 2 else 1
+            center = v[j].mean(axis=1, keepdims=True)
+            v[j] = center + (v[j] - center) * np.linspace(1.0, 0.66, 25)[:, None, None]
         if lining:
             row = 0
         col = (j * 5 + j // COLS) % COLS
@@ -146,7 +151,7 @@ def strips(cards, normals, tiles, straight=False):
                     }
                 uv = (
                     (col * W + PAD + (W - 2 * PAD) * i) / (W * COLS),
-                    (row * H + PAD + (H - 2 * PAD) * k / 24 * (0.89 if lining else 1.0))
+                    (row * H + PAD + (H - 2 * PAD) * k / 24 * (0.78 if lining else 1.0))
                     / (H * ROWS),
                 )
                 idx = out.add(v[j, k, i], weight, uv)

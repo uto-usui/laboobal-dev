@@ -480,7 +480,7 @@ def bake(arm):
                 if person["hair"]["style"] == "straight":
                     from study.straight import follow
 
-                    weight = follow(p, name, j, center[k], edge)
+                    weight = follow(p, name, j, center[k], edge, k, layer)
                 index = cards.add(p, weight, uv)
                 normals.append(xyz(unit(up[k] + across[k] * edge * 0.12)))
                 bundle_ids.append(j)

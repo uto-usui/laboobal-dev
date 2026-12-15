@@ -238,7 +238,7 @@
     "tint": [0.465, 0.449, 0.506],
     "seed": 3309,
     "noise": 35,
-    "part": 0.014,
+    "part": 0.015,
     "temple": 0,
     "nape": 0,
     "cardColor": [0.2, 0.168, 0.18],
@@ -254,15 +254,15 @@
     ],
     "cards": {
       "Crop": [400, 410, 0],
-      "Drape": [360, 520, 0],
-      "Mantle": [85, 300, 0],
-      "Fringe": [80, 340, 0],
+      "Drape": [520, 461, 0],
+      "Mantle": [219, 296, 0],
+      "Fringe": [55, 238, 10],
       "Flyaway": [0, 0, 47]
     },
-    "length": 1.12,
+    "length": 1.092,
     "crown": 0.031,
     "ear_clearance": 0.092,
-    "taper": 0.19
+    "taper": 0.264
   },
   "female": 0.99,
   "heel": {

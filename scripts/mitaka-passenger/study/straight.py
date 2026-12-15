@@ -61,7 +61,7 @@ def grow(style, rng, project, strands):
             )
             y = (
                 y
-                + (0.041 * (s - 0.51) + 0.002 * fan) * np.linspace(0, 1, 13)
+                + (0.056 * (s - 0.53) + 0.002 * fan) * np.linspace(0, 1, 13)
                 - short * 0.040 * np.linspace(0, 1, 13) ** 3
             )
             z = (
@@ -138,14 +138,14 @@ def grow(style, rng, project, strands):
         )
 
 
-def follow(p, name, index, center, edge):
+def follow(p, name, index, center, edge, step, layer):
     x, y, z = p
     if name == "Fringe":
         # 前髪の内側の数束は上の生え際に寄せ、斜めから額の地肌が抜けるのを防ぐ。
         if index % 5 == 1 and x < -0.014:
             y += 0.012 * ease((abs(x) - 0.014) / 0.024) * ease((1.681 - y) / 0.05)
         p[1] = max(
-            y, 1.609 + 0.004 * np.sin(2.5 * index) - 0.55 * max(abs(x) - 0.048, 0)
+            y, 1.61 + 0.005 * np.sin(2.5 * index) - 0.55 * max(abs(x) - 0.048, 0)
         )
         # 斜めから見てもこめかみの薄い層が束から離れすぎないようにする。
         p[2] -= 0.010 * ease((abs(x) - 0.039) / 0.023)
@@ -176,32 +176,55 @@ def follow(p, name, index, center, edge):
             - 0.012 * edge * np.sin(a)
             - z
         ) * cap
-    # 耳の下まで下毛を保ち、肩へ向けて弧を描く。背中では板を同一平面に潰さない。
-    flow = ease((1.545 - y) / 0.15)
-    layer = 0.010 * (np.cos(3 * index) + 1)
-    back = -0.090 - 0.037 * ease((1.46 - y) / 0.131) - layer
-    p[2] += (back - p[2]) * flow
-    # 散らした表層の下で、内側の束だけ幅方向を均等にする。
-    if name == "Drape" and index % 2 == 0:
-        a = np.sign(x) * (index * 0.618033989 % 1)
-        center = np.array([center[0] * 0.59 + 0.041 * a, *center[1:]])
-    # 顎の高さで両脇の髪をすこし内側に振り、耳の後ろに流す。
-    neck = ease((1.55 - y) / 0.052) * ease((y - 1.391) / 0.099)
-    p[0] *= 1 - 0.057 * neck
-    p[2] += neck * (-0.022 - p[2]) * 0.33
-    if y < 1.54:
-        # 毛先の向きが後ろから見て線になるのを避ける。
-        spread = ease((1.54 - y) / 0.077)
-        p[0] += (center[0] + edge * 0.012 - p[0]) * spread
-        p[2] -= 0.009 * edge * np.sin(index) * spread
-    if y < 1.45:
-        ceiling = -0.031 - 0.068 * ease((1.45 - y) / 0.064)
-        p[2] = min(p[2], ceiling)
-    if name == "Mantle" and index % 4 == 0:
-        # 首筋に沿う内層を加え、背面へ回る束の角をほぐす。
-        tip = ease((1.529 - y) / 0.08)
-        p[0] *= 1 - 0.16 * tip
-        p[2] -= 0.009 * tip
+    # 側頭部の毛を全て背中へ折ると、耳の下で襟足とは別の角ができる。
+    # 前寄りの細い束は鎖骨へ残し、残りは耳の下から肩に沿わせる。
+    side = np.sign(center[0])
+    seed = index * 0.618033989 % 1
+    if name == "Mantle" and layer == 0 and step in (5, 6, 7, 8):
+        # 下毛の弧は耳たぶより下まで回す。次の点から背中の束に合流する。
+        a = seed * 3.34 - 0.12
+        p[0] = side * (0.069 + 0.034 * np.sin(a) + 0.008 * edge * np.cos(a))
+        p[2] = 0.024 + 0.082 * np.cos(a) - 0.013 * edge * np.sin(a)
+        if step == 7:
+            p[1] = 1.503 + 0.010 * np.sin(index)
+            p[2] = min(p[2], 0.043 + 0.012 * np.sin(index))
+        if step == 8:
+            p[1] = 1.449 + 0.011 * np.sin(index)
+            p[0] = side * (0.088 + 0.006 * np.sin(a)) + 0.009 * edge
+            p[2] = -0.051 + 0.013 * np.cos(a) + 0.005 * np.sin(index)
+    elif name == "Mantle" and seed < 0.065 and layer == 1:
+        t = ease((1.545 - y) / 0.099)
+        p[0] += (
+            side * (0.067 + 0.006 * np.sin(index + 6 * y)) + 0.0016 * edge - p[0]
+        ) * t
+        front = 0.088 + 0.072 * ease((1.495 - y) / 0.154) + 0.003 * np.sin(index)
+        p[2] += (front - p[2]) * t
+        p[1] += (0.157 + 0.024 * np.cos(index)) * ease((1.463 - y) / 0.384)
+    else:
+        drape = name != "Mantle"
+        layer = 0.018 * (0.5 + 0.5 * np.cos(3 * index))
+        back = -0.076 - 0.048 * ease((1.456 - y) / 0.14) - layer
+        fall = ease((1.58 - y) / 0.166) if drape else ease((1.535 - y) / 0.144)
+        p[2] += (back - p[2]) * fall
+        # 襟足から毛先まで外層と下毛を交互にずらす。薄い板の向きも後ろへ戻す。
+        if y < 1.545:
+            t = ease((1.545 - y) / 0.115)
+            radius = (
+                0.102
+                + 0.010 * ease((1.427 - y) / 0.088)
+                - 0.012 * ease((1.23 - y) / 0.10)
+            )
+            goal = center[0]
+            if drape:
+                goal = side * radius * seed
+            else:
+                goal = side * (0.078 + 0.017 * seed)
+            p[0] += (goal + edge * (0.012 if drape else 0.005) - p[0]) * t
+            p[2] -= (0.004 * edge * np.sin(index)) * t
+            if y < 1.467:
+                p[2] = min(p[2], -0.047 - 0.054 * ease((1.456 - y) / 0.069))
+        if name == "Mantle" and y < 1.538:
+            p[0] *= 1 - 0.08 * ease((1.538 - y) / 0.075)
     return blend("spine_03", "head", ease((y - 1.422) / 0.109))
 
 
@@ -210,7 +233,7 @@ def fringe(vertices, tiles, tree):
     for i, tile in enumerate(tiles):
         if tile[-1] != "Fringe":
             continue
-        depth = 0.006 + 0.005 * (0.5 + 0.5 * np.cos(i))
+        depth = 0.004 + 0.004 * (0.5 + 0.5 * np.cos(i))
         for p in vertices[i * 39 : (i + 1) * 39]:
             x, y, _ = p
             if y >= 1.69:
