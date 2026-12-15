@@ -1,5 +1,5 @@
 import { clamp, lerp } from '../../shared/math'
-import { eastStair, height, run, westStair } from './layout'
+import { routeHeight, eastStair, height, run, westStair } from './layout'
 import { period, type service } from './traffic'
 
 type Point = [x: number, y: number, z: number]
@@ -110,8 +110,8 @@ export function ride(
       1,
     )
     p.x = lerp(from[0], to[0], f)
-    p.y = lerp(from[1], to[1], f)
     p.z = lerp(from[2], to[2], f)
+    p.y = routeHeight(p.x, p.z, lerp(from[1], to[1], f))
     p.speed = distance === queue ? 0 : t < enters ? speed : 1.24
     p.direction = p.speed
       ? Math.atan2(to[0] - from[0], to[2] - from[2])

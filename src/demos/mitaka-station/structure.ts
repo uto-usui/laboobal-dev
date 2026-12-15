@@ -1,6 +1,6 @@
 import type { Box } from './boxes'
 import { handrailSteel, surface } from './finishes'
-import { halfLength, islands, ramps, height, run } from './layout'
+import { enclosed, halfLength, islands, ramps, height, run } from './layout'
 
 const steel = 0xa59f93
 const black = 0x333437
@@ -112,7 +112,7 @@ export function structure(box: Box) {
     }
   }
   for (const r of ramps) {
-    if (r.belt) continue
+    if (r.belt || enclosed(r)) continue
     const angle = -r.sign * Math.atan(height / run)
     const length = Math.hypot(height, run)
     const mid = r.top + (r.sign * run) / 2

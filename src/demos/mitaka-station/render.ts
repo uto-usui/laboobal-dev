@@ -511,6 +511,23 @@ export function architecture() {
           float scraped=smoothstep(.54,.695,dust.b+micro.b*.12);
           color=mix(color,vec3(.114,.102,.083),fade*scraped*.52);
         }
+        // 階段室の壁に反射する白い光。吹き付けの細粒と雨筋は既存の面画像を使う。
+        if(coating.z==15.){
+          float drip=texture2D(surfaceMap,plane*vec2(.59,.022)).b-.5;
+          float rough=texture2D(surfaceMap,plane*.80).b-.5;
+          float pepper=(grain(floor(plane*410.))-.5)*(1.-smoothstep(3.,7.,dist));
+          color=color*.28+tint*vec3(.75,.765,.76)*(.87+.63*rough+.33*pepper-.54*abs(drip));
+        }else if(coating.z==16.){
+          float salt=texture2D(surfaceMap,plane*.61).b-.5;
+          float pepper=(grain(floor(plane*294.))-.5)*(1.-smoothstep(3.8,10.,dist));
+          color=(color*.21+tint*(.54+.51*max(0.,n.y)))*max(.32,1.+.98*salt+.52*pepper);
+        }else if(coating.z==17.){
+          color=.18*color+tint*vec3(.98,.97,.84)*(.88+.22*micro.b);
+        }else if(coating.z==18.){
+          color=tint*1.58;
+        }else if(coating.z==19.){
+          color=tint*(1.01+.53*micro.b+.19*wear.b)*tiles(p.xz,.63);
+        }
         if(n.y>.85){
           float across=lane(p.z,19.);
           if(p.y>0.012 && p.y<.025 && abs(across-4.73)<.16 && tint.r>.45){

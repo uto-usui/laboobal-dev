@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { clamp, damp } from '../../shared/math'
-import { along, elevation, halfWidth, height, ramps, run } from './layout'
+import { along, rampHeight, halfWidth, height, ramps, run } from './layout'
 import { passBy, type Walker, type Obstacle } from './movement'
 import { passengers, walk } from './passengers'
 import { spacing } from './spacing'
@@ -137,7 +137,7 @@ export function crowd(
             )
           : undefined
       // 階段に入った直後に横よけの分が残っていても、靴の高さは実際の位置で求める。
-      const y = ramp ? elevation(clamp(along(ramp, x), 0, run)) : p.y
+      const y = ramp ? rampHeight(ramp, clamp(along(ramp, x), 0, run)) : p.y
       const footing = p.ramp ?? (y > 0 && y < height ? ramp : undefined)
       const alpha = visibility(camera.position, player, x, y, z)
       if (!alpha) continue

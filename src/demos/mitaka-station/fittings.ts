@@ -1,7 +1,7 @@
 import type { Box } from './boxes'
 import { surface } from './finishes'
 import type { Label } from './lettering'
-import { blocks, halfWidth, height, islands, ramps } from './layout'
+import { blocks, enclosed, halfWidth, height, islands, ramps } from './layout'
 
 const steel = surface(0xaeb2ae, 'metal')
 const dark = 0x26292b
@@ -167,17 +167,18 @@ export function fittings(box: Box, label: Label) {
   for (const r of ramps) {
     const side = r.sign === 1 ? -1 : 1
     if (!r.belt) {
-      label(
-        'warn',
-        0,
-        r.top - r.sign * 0.97,
-        height + 0.022,
-        r.z,
-        1.53,
-        0.281,
-        side,
-        true,
-      )
+      if (!enclosed(r))
+        label(
+          'warn',
+          0,
+          r.top - r.sign * 0.97,
+          height + 0.022,
+          r.z,
+          1.53,
+          0.281,
+          side,
+          true,
+        )
       label(
         'way',
         0,

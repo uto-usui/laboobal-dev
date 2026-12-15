@@ -1,7 +1,7 @@
 import { clamp, damp, lerp } from '../../shared/math'
 import walking from './people/passenger.json' with { type: 'json' }
 import running from './people/run.json' with { type: 'json' }
-import { along, height, run, type Ramp } from './layout'
+import { along, stairPitch, stairLevel, run, type Ramp } from './layout'
 
 // 収録の一周期は同じ側の着地から次の着地まで。速度差を回転数と歩幅に分ける。
 // 走りではピッチの増加を抑え、歩きより大きく歩幅を伸ばす。
@@ -92,21 +92,23 @@ const angle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
 // 踏面の中央に支持脚を置き、もう片方の足を2段先に運ぶ。上りも同じ曲線を逆向きにたどる。
 function stair(
   foot: Foot,
+  ramp: Ramp,
   step: number,
   facing: number,
   y: number,
   body: Build,
   amount: number,
 ) {
+  const pitch = stairPitch(ramp)
   const cycle = (step + (foot.side < 0 ? 0 : 1)) % 2
   const swing = Math.max(0, cycle - 1)
   const start = step - cycle + 0.5
   // 停止時は振り出す脚も支持脚と同じ段へ下ろす。
   const u = ease(swing)
   const support = Math.floor(step) + 0.5
-  const level = (at: number) => clamp(height * (1 - at / 36), 0, height)
+  const level = (at: number) => stairLevel(ramp, clamp(at * pitch, 0, run))
   const center = lerp(support, start + 2 * u, amount)
-  foot.z = ((((center - step) * run) / 36) * facing) / body.depth - 0.052
+  foot.z = ((center - step) * pitch * facing) / body.depth - 0.052
   foot.y =
     0.078 +
     (lerp(level(support), lerp(level(start), level(start + 2), u), amount) +
@@ -266,9 +268,9 @@ export function stride(
     pose.run,
   )
   const stairs = ramp?.belt ? undefined : ramp
-  const at = stairs ? (along(stairs, x) * 36) / run : 0
+  const at = stairs ? along(stairs, x) / stairPitch(stairs) : 0
   const facing = stairs ? stairs.sign * Math.sign(Math.sin(yaw)) : 1
-  if (stairs) pose.phase = ((facing * at + 36) % 2) / 2
+  if (stairs) pose.phase = (facing * at) / 2 - Math.floor((facing * at) / 2)
   else pose.phase = (pose.phase + distance / (2 * step)) % 1
   const wave = pose.phase * 2 * Math.PI
   const swing = stairs
@@ -287,7 +289,7 @@ export function stride(
         pose.run * (0.042 * bounce - 0.044) -
         (stairs ? 0.025 : 0))
   for (const foot of pose.legs) {
-    if (stairs) stair(foot, at, facing, y, body, pose.amount)
+    if (stairs) stair(foot, stairs, at, facing, y, body, pose.amount)
     else {
       floorFoot(
         foot,

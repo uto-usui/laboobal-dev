@@ -214,7 +214,15 @@ export function concourse(box: Box, sign: Sign) {
     if (back) sign(back, line, x - turn * 0.071, y, z, width, h, -turn)
   }
   for (const z of islands) {
-    board(westStair + 0.08, z, 3.18, 0.482, 'stairs-west', 1, z)
+    board(
+      westStair + 0.08,
+      z,
+      z === 19 ? 2.91 : 3.18,
+      0.482,
+      'stairs-west',
+      1,
+      z,
+    )
     board(eastStair - 0.09, z, 3.18, 0.482, 'stairs-east', -1, z)
     const east = eastLimit(z)
     if (east > hall.east) {
@@ -245,6 +253,7 @@ export function concourse(box: Box, sign: Sign) {
       box(east - 1.13, floor + 0.012, z, 0.31, 0.018, 2.21, amber)
     } else board(east - 0.17, z, 2.83, 0.44, 'stairs-east', -1, z, floor + 2.59)
     for (const side of [-1, 1]) {
+      if (side < 0 && z === 19) continue
       const x = (side < 0 ? westStair : eastStair) + side * 8.44
       box(x, 5.14, z, 0.28, 1.02, 3.98, 0xc2beb4)
       sign('up-down', 0, x - side * 0.149, 4.91, z, 3.79, 0.474, -side)

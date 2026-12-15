@@ -2,6 +2,7 @@ import { damp } from '../../shared/math'
 import { board, carry, type Ride } from './rider'
 import {
   eastStair,
+  routeHeight,
   height,
   islands,
   run,
@@ -228,8 +229,8 @@ function advance(p: Passenger, travel: number, dt: number) {
     }
     const t = p.distance / length
     p.x = x + t * (tx - x)
-    p.y = y + t * (ty - y)
     p.z = z + t * (tz - z)
+    p.y = routeHeight(p.x, p.z, y + t * (ty - y))
     const turn = Math.atan2(tx - x, tz - z) - p.direction
     p.direction += damp(0, Math.atan2(Math.sin(turn), Math.cos(turn)), 9, dt)
     return

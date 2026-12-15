@@ -16,6 +16,9 @@ import { follow } from '../src/demos/mitaka-station/camera'
 import {
   escalator,
   rampSpan,
+  rampHeight,
+  routeHeight,
+  enclosed,
   blocks,
   eastStair,
   westStair,
@@ -612,30 +615,48 @@ test('mitaka-station の東西の階段で靴底を踏面の中央に置く', ()
     shoulder: 0.19,
     neck: 0.01,
   }
-  for (const ramp of ramps.filter((r) => !r.belt))
-    for (const dir of [-1, 1]) {
-      const pose = gait()
-      let error = 0
-      for (let frame = 1; frame < 360; frame++) {
-        const t = dir > 0 ? frame / 360 : 1 - frame / 360
-        const x = ramp.top + ramp.sign * t * run
-        const y = height * (1 - t)
-        const facing = dir * ramp.sign
-        stride(pose, body, x, y, ramp.z, (facing * Math.PI) / 2, 1 / 60, ramp)
-        const foot = pose.legs.find((f) => f.planted)!
-        const center = x + facing * (foot.z + 0.052) * body.depth
-        const step =
-          Math.floor(((center - ramp.top) * ramp.sign * 36) / run) + 0.5
-        error = Math.max(
-          error,
-          Math.abs(center - ramp.top - (ramp.sign * step * run) / 36),
-          Math.abs(
-            y + body.scale * (foot.y - 0.078) - height * (1 - step / 36),
-          ),
-        )
+  const hero = { scale: 1, width: 1, depth: 1, shoulder: 0.169, neck: 0 }
+  for (const build of [hero, body])
+    for (const ramp of ramps.filter((r) => !r.belt))
+      for (const dir of [-1, 1]) {
+        const pose = gait()
+        let error = 0
+        for (let frame = 1; frame < 360; frame++) {
+          const t = dir > 0 ? frame / 360 : 1 - frame / 360
+          const x = ramp.top + ramp.sign * t * run
+          const y =
+            build === hero
+              ? rampHeight(ramp, t * run)
+              : routeHeight(x, ramp.z, height * (1 - t))
+          const facing = dir * ramp.sign
+          stride(
+            pose,
+            build,
+            x,
+            y,
+            ramp.z,
+            (facing * Math.PI) / 2,
+            1 / 60,
+            ramp,
+          )
+          const foot = pose.legs.find((f) => f.planted)!
+          const center = x + facing * (foot.z + 0.052) * build.depth
+          // 西階段の17枚、踊り場の7歩、下側の17枚を実装の高さ関数と独立に検査する。
+          const count = enclosed(ramp) ? 41 : 36
+          const i = Math.floor(((center - ramp.top) * ramp.sign * count) / run)
+          const rise = enclosed(ramp)
+            ? Math.min(18, i + 1) + Math.max(0, i - 23)
+            : i + 0.5
+          error = Math.max(
+            error,
+            Math.abs(center - ramp.top - (ramp.sign * (i + 0.5) * run) / count),
+            Math.abs(
+              y + build.scale * (foot.y - 0.078) - height * (1 - rise / 36),
+            ),
+          )
+        }
+        expect(error).toBeLessThan(0.001)
       }
-      expect(error).toBeLessThan(0.001)
-    }
 })
 
 test('mitaka-station の上りエスカレーターで立ち止まると両足が同じ段に乗る', () => {

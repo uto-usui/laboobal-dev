@@ -7,7 +7,7 @@ import { elevators } from './elevators'
 import { stores } from './interiors'
 import { posters } from './posters'
 import * as T from 'three'
-import { boxes, stationParts, type Box } from './boxes'
+import { boxes, stationParts } from './boxes'
 import { surface } from './finishes'
 import {
   hall,
@@ -18,8 +18,6 @@ import {
   run,
   openingLength,
   enclosed,
-  westEnclosure,
-  type Ramp,
 } from './layout'
 import { concourse } from './concourse'
 import { fittings } from './fittings'
@@ -30,74 +28,7 @@ import { fixtures } from './fixtures'
 import { platforms } from './platforms'
 import { createSigns } from './signs'
 
-function encloseWestStair(
-  r: Ramp,
-  box: Box,
-  poster: ReturnType<typeof posters>,
-) {
-  const { length, thickness, lintel, beamAt, beamDepth } = westEnclosure
-  const center = r.top - length / 2
-  const span = r.width
-  const panel = surface(0xe4dfd2, 'panel')
-  const frame = surface(0xa29c8d, 'metal')
-  for (const side of [-1, 1]) {
-    const z = r.z + (side * span) / 2
-    box(center, height / 2, z, length, height, thickness, panel)
-    // 段鼻に沿う幅木と、ホーム側の端を巻く見切り。
-    box(
-      center,
-      height - length / 4 + 0.102,
-      z - side * (thickness / 2 + 0.007),
-      Math.hypot(length, length / 2),
-      0.245,
-      0.026,
-      0x544f46,
-      Math.atan(0.5),
-    )
-    box(r.top - length, height / 2, z, 0.077, height, 0.137, 0x8f887d)
-    box(
-      center,
-      0.09,
-      z + side * (thickness / 2 + 0.005),
-      length,
-      0.18,
-      0.028,
-      0x514d46,
-    )
-    // 上から下りるときに両壁の額の高さが手すりと平行に下がる。
-    for (const [i, offset] of [5.9, 8.2, 10.05].entries()) {
-      const x = r.top - offset
-      const y = height - offset / 2 + 1.82
-      const inner = z - side * (thickness / 2 + 0.02)
-      box(x, y, inner, 1.32, 0.91, 0.035, frame)
-      poster(
-        (i + (side > 0 ? 0 : 3)) % 6,
-        x,
-        y,
-        inner - side * 0.021,
-        1.268,
-        0.86,
-        side > 0 ? 2 : 0,
-      )
-    }
-  }
-  // 下段の案内の裏まで梁を回し込み、両端から屋根と線路が透ける隙間を閉じる。
-  const top = height - 0.4
-  box(
-    r.top - beamAt,
-    (top + lintel) / 2,
-    r.z,
-    beamDepth,
-    top - lintel,
-    span,
-    panel,
-  )
-  box(r.top - 9.96, top - 0.035, r.z, 2.08, 0.07, span, 0xb2afa5)
-  for (const dz of [-1.18, 1.18]) {
-    box(r.top - 9.95, top - 0.134, r.z + dz, 1.64, 0.13, 0.18, 0x56524a)
-    box(r.top - 9.95, top - 0.205, r.z + dz, 1.55, 0.032, 0.129, 0xfff7db)
-  }
-}
+import { westSteps } from './west-steps'
 
 export function station(scene: T.Scene) {
   const parts = stationParts()
@@ -174,7 +105,7 @@ export function station(scene: T.Scene) {
           inset,
           1.06,
           0.1,
-          trim,
+          enclosed(r) ? surface(0xe5e4da, 'stucco') : trim,
         )
         box(
           r.top + (r.sign * inset) / 2,
@@ -222,7 +153,10 @@ export function station(scene: T.Scene) {
         'cap',
       )
     }
-    if (enclosed(r)) encloseWestStair(r, box, poster)
+    if (enclosed(r)) {
+      westSteps(r, box, poster, signs.sign)
+      continue
+    }
     if (r.belt) continue
     const steps = 36
     for (let i = 0; i < steps; i++) {

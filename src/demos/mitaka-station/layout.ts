@@ -34,7 +34,7 @@ export const radius = 0.32
 export const escalator = beltPath(height)
 export const rampSpan = (r: Ramp) => (r.belt ? escalator.span : run)
 export const rampHeight = (r: Ramp, x: number) =>
-  r.belt ? escalator.floor(escalator.distance(x)).y : elevation(x)
+  r.belt ? escalator.floor(escalator.distance(x)).y : stairLevel(r, x)
 
 export interface Ramp {
   top: number
@@ -54,21 +54,55 @@ for (const z of islands) {
 }
 ramps.push({ top: -23, sign: -1, z: 19, width: caseWidth, belt: -1 })
 
-// 1・2番線西階段の囲いは最後の約3段を残す想定。描画とカメラで共有する。
+// 西階段の上の床を受ける梁。幅木と笠木の長さは、ホームへ開く所まで。
 export const westEnclosure = {
   length: run - 1,
   thickness: 0.1,
-  lintel: 4.63,
-  beamAt: 8.66,
+  lintel: 4.91,
+  beamAt: 8.52,
   beamDepth: 0.58,
 }
 export const enclosed = (r: Ramp) => r.top === westStair && r.z === 19
 
 // 3・4番線の東階段は途中から売り場の下にもぐる。歩く距離は他の階段と同じ。
 export const openingLength = (r: Ramp) =>
-  r.top === eastStair && r.z === 0 ? 6 : rampSpan(r)
+  enclosed(r)
+    ? westEnclosure.beamAt
+    : r.top === eastStair && r.z === 0
+      ? 6
+      : rampSpan(r)
 export const along = (r: Ramp, x: number) => (x - r.top) * r.sign
 export const elevation = (s: number) => height * (1 - s / run)
+// 上下各18段の間に7歩分の踊り場を取る。踏面は17枚ずつで、18段目が踊り場とホーム。
+export const flight = 18
+export const landing = 7
+export const stairCount = (r: Ramp) =>
+  enclosed(r) ? 2 * (flight - 1) + landing : 36
+export const stairPitch = (r: Ramp) => run / stairCount(r)
+export function stairLevel(r: Ramp, distance: number) {
+  if (!enclosed(r)) return elevation(distance)
+  // 身体とカメラは段の中心を結ぶ線を通る。両端の半歩で最上段と最下段をつなぐ。
+  const t = distance / stairPitch(r)
+  const upper = Math.min(flight, t + Math.min(t, 0.5))
+  const lower =
+    Math.max(0, t - (flight - 1 + landing) + 0.5) +
+    Math.max(0, t - stairCount(r) + 0.5)
+  return height * (1 - (upper + lower) / (flight * 2))
+}
+const westLocal = ramps.find(enclosed)!
+// 経路の端点を直線補間すると、踊り場でも乗客の高さが変わってしまう。
+export function routeHeight(x: number, z: number, y: number) {
+  if (
+    y <= 0 ||
+    y >= height ||
+    x > westStair ||
+    x < westStair - run ||
+    Math.abs(z - westLocal.z) > westLocal.width / 2
+  )
+    return y
+  return stairLevel(westLocal, westStair - x)
+}
+
 export const nearestIsland = (z: number) => islands[Math.round(z / 19) + 1]
 
 export interface Block {
@@ -106,6 +140,9 @@ function block(
   blocks.push({ kind, x, z, w, d, bottom, h })
 }
 
+export const footPost = { x: -20.74, z: 16.87 }
+block('support', footPost.x, footPost.z, 0.39, 0.39, 0, 5.55)
+block('shop', -27.31, 18.57, 1.23, 7.46, height, 3.71)
 block('gate', -28, 0, 1.8, 14, height, 1)
 block('gate', 0, 25, 3.6, 1.8, height, 1)
 for (const side of [-1, 1]) {
