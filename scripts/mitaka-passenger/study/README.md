@@ -69,6 +69,32 @@ node --test scripts/mitaka-passenger/outfit.test.mjs scripts/mitaka-passenger/po
 pnpm verify
 ```
 
+### 耳を覆う髪と頬の色を確かめる
+
+[35 番の 4 方向](../../../src/demos/mitaka-station/progress/m83/head35.webp)、[耳と目元](../../../src/demos/mitaka-station/progress/m83/detail35.webp)、[白い服に重なる毛先](../../../src/demos/mitaka-station/progress/m83/tips35.webp)で調整の前後を比べられます。
+
+#### 耳の検査
+
+髪で耳を隠す人は、配布用の GLB を入れた後に Vite を起動したまま [耳の検査](check-coverage.mjs) を実行します。35 番は耳輪が頭の中心から最大約 85 mm まで出ます。耳の中央で `hair.ear_clearance` を 0.092 m にし、頬と襟足に向けて緩やかに戻しました。耳の横で終わる短い束には、肩で外へはねる動きを付けません。
+
+```sh
+node scripts/mitaka-passenger/study/check-coverage.mjs 35 http://localhost:5317
+```
+
+[検査用の描画](coverage.js) は変形前の耳とそのまわりの肌を赤、髪を黒にします。まず髪を隠し、耳が画面に入ることを確かめます。髪の透明度を戻し、立ち止まり、歩行、90 度の旋回、停止を含む 176 フレームを、頭に追従する左右 45 度と 90 度のカメラで描きます。`bare` は髪を隠したときの赤い画素数、`exposed` は赤が残ったフレーム数、`max` は 1 フレームの最大露出画素数です。露出があれば検査を不合格にします。頭の形が違うときは耳の範囲を見直します。耳を見せる髪型には使いません。最後に通常の材質と駅の照明でも確認します。
+
+#### 頬の色を合わせる
+
+高解像度の設定画と、主改札で正面から撮った画像を同じ sRGB の 8 ビット値で比べます。[cheeks.py](cheeks.py) は設定画の瞳の中心を設定ファイルから読みます。駅の画像は左上を原点として、画面左の瞳の X、Y、右の瞳の X、Y を順に指定します。下の値は 35 番を 1180 角、頭の高さで縦 535 mm が写る画角で撮ったときの例です。
+
+```sh
+uv run --with pillow scripts/mitaka-passenger/study/cheeks.py 35 .work/head0.jpg --eyes 518 325 665 325
+```
+
+瞳の間隔を 1 とし、それぞれの瞳から外へ 0.19、下へ 0.46 の位置を測ります。一辺約 0.19 の正方形で各色の中央値を取り、左右を平均します。出力した範囲に髪や鼻の反射が入っていないか確認します。照明を除いた後の `skin.albedo` と頬の差分、駅の照明に対する `skin.response` を調整し、目元や唇まで一様に明るくなっていないか正面と斜めで見直します。
+
+この条件での 35 番の左右平均は、設定画で RGB (237, 205.25, 197.5)、主改札で調整前 (217.5, 181, 166)、調整後 (236.5, 206, 197.5) でした。肌の色や照明は人や場所で変わるので、ほかの人はその設定画から測り直します。
+
 ### 駅用の画像を分ける
 
 `install` が [配布用の処理](../distribute.mjs) を呼びます。新しい人物も `Complexion`、`FlameNormal` を 3072 角で作り、主役以外には固有のファイル名を付けます。以前の顔の `Pores` と `SkinGloss` も対象です。
