@@ -270,6 +270,14 @@ def albedo():
                 * np.clip(ratio - 1, -0.32, 0.24)
             )
         balance = target * ratio
+        if "throat_shadow" in person["skin"]:
+            # 赤の飽和で頬の起伏が消える。白色点に近い画素の明度を
+            # 色相を変えずになだらかに圧縮し、照明の強さは描画時に決める。
+            peak = balance.max(axis=2, keepdims=True)
+            over = np.maximum(0, peak - 0.78)
+            balance *= (peak - over + 0.22 * over / (0.22 + over)) / np.maximum(
+                peak, 1e-6
+            )
         patch += (balance - patch) * amount[:, :, None]
         # 刈り上げの下毛まで肌と同じ比率で明るくしない。耳輪の上で
         # 下毛を徐々に濃くして、カードの端と地肌が接する場所を減らす。
@@ -324,7 +332,9 @@ def finish():
                 throat = (
                     ramp((1512 - y) / 32) * ramp((y - 1410) / 32) * ramp((116 - z) / 29)
                 )
-                tint[:, :3] *= 1 - 0.56 * throat[:, None]
+                tint[:, :3] *= (
+                    1 - person["skin"].get("throat_shadow", 0.56) * throat[:, None]
+                )
                 # 頬に合わせた光の補正が顎の下や口角の影まで赤くしないようにする。
                 lower = ramp((1542 - y) / 28) * ramp((y - 1450) / 30)
                 # 唇と周囲の明暗差は残す。

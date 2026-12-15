@@ -71,16 +71,18 @@ export function skin(
   scatter: T.Texture,
   cavity: T.Texture,
   response: T.Vector3,
+  bare = false,
 ) {
   program.uniforms.headResponse = { value: response }
   program.uniforms.diffusionMap = { value: scatter }
   program.uniforms.cavityMap = { value: cavity }
   program.vertexShader =
-    'varying float ear, head;\n' +
+    'varying float ear, head, skinY;\n' +
     program.vertexShader.replace(
       '#include <begin_vertex>',
       `
     #include <begin_vertex>
+    skinY=position.y;
     head=smoothstep(1.37,1.42,position.y);
     ear=smoothstep(.068,.079,abs(position.x))*(1.-smoothstep(.018,.044,abs(position.z-.026)))
         *(1.-smoothstep(.024,.049,abs(position.y-1.56)));
@@ -92,7 +94,7 @@ export function skin(
       `
       uniform vec3 headResponse;
       uniform sampler2D diffusionMap,cavityMap;
-      varying float ear, head;
+      varying float ear, head, skinY;
       float curvature, detailSkin, specularVisibility;
     ${light}`,
     )
@@ -109,7 +111,20 @@ export function skin(
         specularVisibility=(.32+.68*cavity)*exp(-8.*slope-1.6*length(fwidth(normal)));
         normal=normalize(mix(nonPerturbedNormal,normal,.73*(1.-ear*.92)));
         // 色は既に線形。駅の白色灯で測った拡散反射の不足分を補う。
-        diffuseColor.rgb*=mix(vec3(1.),mix(vec3(1.14,1.19,1.32),headResponse,head),detailSkin);
+        vec3 bodyResponse=${bare ? 'vec3(5.48,2.58,2.83)' : 'vec3(1.14,1.19,1.32)'};
+        vec3 responseAtPoint=mix(bodyResponse,headResponse,head);
+        ${
+          bare
+            ? `
+          // 首から顎、額へと変わる遮蔽。こめかみと首筋に偏る赤を抑える。
+          float neck=1.-smoothstep(1.45,1.493,skinY);
+          float brow=smoothstep(1.595,1.616,skinY);
+          responseAtPoint*=mix(vec3(1.),vec3(.96,1.31,1.27),neck);
+          responseAtPoint*=mix(vec3(1.),vec3(1.63,1.99,1.99),brow);
+        `
+            : ''
+        }
+        diffuseColor.rgb*=mix(vec3(1.),responseAtPoint,detailSkin);
       }
     `,
     )
@@ -120,6 +135,15 @@ export function skin(
       #if NUM_HEMI_LIGHTS > 0
         float sky = dot(normal,hemisphereLights[0].direction);
         reflectedLight.indirectDiffuse *= 1.+detailSkin*(.37+.59*sky);
+        ${
+          bare
+            ? `
+          // 顎の下から鎖骨へ近づくにつれ、服からの反射を裸の肩と同じ色に寄せる。
+          float collar=(1.-smoothstep(1.405,1.47,skinY))*smoothstep(1.34,1.394,skinY);
+          reflectedLight.indirectDiffuse=mix(reflectedLight.indirectDiffuse,vec3(2.01,1.014,.821),collar*.68*detailSkin);
+        `
+            : ''
+        }
       #endif
     `,
     )

@@ -214,7 +214,9 @@ export function actors(
       if (!person.root.visible) return
       // 同じ距離でも小柄な人は小さく映る。境界付近の往復で頻繁に切り替えない。
       const d = distance / person.root.scale.x
-      if (!software && d < 2.7) for (const apply of refine) apply(d)
+      // 肌の読み込みはカメラからの実距離で決める。身長補正は形状の間引きだけに使う。
+      if (!software && distance < 2.7)
+        for (const apply of refine) apply(distance)
       const level =
         d > 25 * (previous >= 3 ? 0.85 : 1)
           ? 3

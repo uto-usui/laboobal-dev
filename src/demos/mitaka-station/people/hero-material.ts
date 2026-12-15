@@ -40,14 +40,22 @@ export async function portrait(parser: GLTFParser, textures: Set<T.Texture>) {
       // 首から胸元、腕、足元は肌の画像を持たない。上からの白色灯の回り込みを
       // 顔に近づける。タイツにも使う Legs は素肌のある衣装に限る。
       mat.onBeforeCompile = (program) => {
-        program.fragmentShader = program.fragmentShader.replace(
-          '#include <aomap_fragment>',
-          `
+        program.vertexShader =
+          'varying float shoulder;\n' +
+          program.vertexShader.replace(
+            '#include <begin_vertex>',
+            '#include <begin_vertex>\nshoulder=smoothstep(1.29,1.41,position.y);',
+          )
+        program.fragmentShader =
+          'varying float shoulder;\n' +
+          program.fragmentShader.replace(
+            '#include <aomap_fragment>',
+            `
           #include <aomap_fragment>
-          vec3 fill = diffuseColor.rgb*vec3(.792,.422,.396);
+          vec3 fill = diffuseColor.rgb*mix(vec3(2.52,1.16,.982),vec3(1.69,.792,.62),shoulder);
           reflectedLight.indirectDiffuse=1.16*reflectedLight.indirectDiffuse+fill;
         `,
-        )
+          )
       }
     } else if (name === 'Crepe') {
       mat.onBeforeCompile = (program) => {
@@ -78,7 +86,7 @@ export async function portrait(parser: GLTFParser, textures: Set<T.Texture>) {
     } else if (name === 'Skin') {
       mat.defines = { ...mat.defines, PASSENGER_SKIN: 1 }
       mat.onBeforeCompile = (program) =>
-        skin(program, scatter, cavity, skinResponse)
+        skin(program, scatter, cavity, skinResponse, bare)
     } else if (name === 'Eye' || name === 'Cornea' || name === 'Tear') {
       if (name === 'Cornea') {
         mat.transparent = true
@@ -87,6 +95,6 @@ export async function portrait(parser: GLTFParser, textures: Set<T.Texture>) {
       if (iris) mat.defines = { ...mat.defines, PORTRAIT_IRIS: 1 }
       mat.onBeforeCompile = (program) => eyes(program, name, sclera, iris)
     } else return
-    mat.customProgramCacheKey = () => `portrait-${name}`
+    mat.customProgramCacheKey = () => `portrait-${name}-${bare}`
   }
 }
