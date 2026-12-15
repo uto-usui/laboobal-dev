@@ -21,6 +21,14 @@ try {
     )
     return verify(number)
   }, number)
+  if (report.ground) {
+    console.table(report.ground)
+    assert.equal(report.ground.frames, 176)
+    assert(
+      report.ground.min >= -0.002 && report.ground.max <= 0.002,
+      'ヒールの支持点が床から2 mmを超えてずれています',
+    )
+  }
   console.table(report.ears)
   console.table(report.eyes)
   for (const row of report.eyes) {

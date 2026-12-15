@@ -178,6 +178,8 @@ def main():
             for sign, side in [(1, "l"), (-1, "r")]:
                 bones["foot_" + side].rotation_mode = "XYZ"
                 bones["foot_" + side].rotation_euler.y = sign * 0.18
+                if "heel_pitch" in scene:
+                    bones["foot_" + side].rotation_euler.x = scene["heel_pitch"]
                 bones["thigh_" + side].rotation_mode = "XYZ"
                 bones["thigh_" + side].rotation_euler.z = sign * 0.033
         cam.location = center + Vector((-sin(yaw), -cos(yaw), 0)) * 2

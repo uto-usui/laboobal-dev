@@ -32,6 +32,15 @@ def profile(number):
         "wrap",
     ):
         raise ValueError("未対応の髪または衣服です")
+    shoe = data.get("heel")
+    if data["clothes"] == "wrap" and (
+        not shoe
+        or not 0 < shoe["stride"] <= 1
+        or not shoe["heel"] < 0 < shoe["ball"]
+        or shoe["rise"] <= 0
+        or not 0 < shoe["pitch"] < 1.57
+    ):
+        raise ValueError("サンダルの支点と足首の高さ、傾き、歩幅を確認してください")
     if len(data["pose"]) != 3:
         raise ValueError("斜めからの確認用に体と首、頭の角度を指定してください")
     hair = data["hair"]

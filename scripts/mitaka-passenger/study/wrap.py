@@ -1,0 +1,330 @@
+"""片脇で寄せた巻きワンピースと、かかとと前足部を分けたサンダル。"""
+
+from math import cos, exp, pi, sin, tau
+
+import numpy as np
+from anatomy import neck_section
+from mesh import Surface, blend, ease, material
+from parts.lower import SIDES, leg_weight, sections, weave
+from tailor import arm_weight, trunk
+
+
+def bell(v):
+    return exp(-v * v)
+
+
+SKIN = np.array([0.866, 0.534, 0.412])
+CREPE = np.array([0.914, 0.678, 0.503])
+
+
+def cloth(arm):
+    fabric = material("Crepe", (1, 1, 1), 0.81, weave("CrepeWeave", True), vertex=True)
+    top = Surface()
+    body = sections(
+        [
+            (0.95, 0.173, 0.133, 0.014),
+            (1.006, 0.149, 0.119, 0.022),
+            (1.080, 0.127, 0.099, 0.024),
+            (1.153, 0.136, 0.108, 0.024),
+            (1.223, 0.153, 0.125, 0.029),
+            (1.27, 0.156, 0.124, 0.028),
+            (1.323, 0.156, 0.106, 0.022),
+            (1.387, 0.177, 0.092, 0.020),
+            (1.425, 0.125, 0.073, 0.022),
+            (1.454, 0.054, 0.057, 0.022),
+        ]
+    )
+
+    # 胸の開きの内側から首まで、袖口から手首までは肌が見える。
+    def chest(u, v):
+        a = tau * (u - 0.5)
+        h = 1.201 + v * 0.232
+        rx, rz, cz = body(h)
+        cap = ease((h - 1.368) / 0.064)
+        pos = np.array([(rx - 0.009) * sin(a), h, cz + (rz - 0.006) * cos(a)])
+        meet = np.array(neck_section(a, h, -0.002))
+        pos += (meet - pos) * cap
+        top.add(
+            pos,
+            blend("spine_03", "neck_01", cap * 0.67),
+            (u, v),
+            SKIN * (0.89 - 0.12 * cap),
+        )
+
+    top.grid(76, 45, chest)
+    bodice = Surface()
+
+    def panel(u, v):
+        a = tau * (u - 0.5)
+        s, c = sin(a), cos(a)
+        # 斜めの合わせは腰の一点に集め、そこから反対の肩へ伸ばす。
+        opening = 0.150 * max(0, 1 - abs(s) / 0.68) ** 1.2 if c > 0 else 0
+        h = 0.967 + v * (1.419 - 0.967 - opening - 0.047 * abs(s) ** 4)
+        rx, rz, cz = body(h)
+        x = rx * s
+        d = h - 1.032 - 1.02 * (0.124 - x)
+        folds = bell((h - 1.073) / 0.14)
+        bunch = sin((h - 1.038) * 125 / (1.17 - s * 0.44) + 3 * s)
+        seam = 0.008 * bell(d / 0.014) - 0.004 * bell((d - 0.010) / 0.005)
+        fold = (
+            0.0055 * bunch * folds
+            + 0.0016 * sin(23 * a + 39 * h) * folds
+            + 0.002 * bell((1 - v) / 0.01)
+        )
+        fold += max(c, 0) * (seam + 0.0045 * bell(d / 0.105) * sin(d * 127))
+        shade = (
+            1
+            - 0.33 * bell((d - 0.012) / 0.006) * max(c, 0)
+            - 0.17 * folds * (1 - bunch) / 2
+            - 0.17 * abs(s) ** 6
+        )
+        z = (
+            cz
+            + (rz + fold) * c
+            + 0.012
+            * bell((h - 1.254) / 0.054)
+            * bell((abs(s) - 0.36) / 0.35)
+            * max(c, 0)
+        )
+        bodice.add(((rx + fold) * s, h, z), trunk(h), (u * 5, v * 3), CREPE * shade)
+
+    bodice.grid(140, 98, panel)
+
+    # 同じウェイトを持つ小さな輪を重ね、歩いても腰から離れないようにする。
+    def knot(u, v):
+        a, b = u * tau, v * tau
+        r = 0.016 + 0.009 * cos(b) + 0.002 * sin(3 * a + b)
+        x = 0.124 + r * cos(a) * 0.73
+        h = 1.038 + 1.25 * r * sin(a)
+        bodice.add(
+            (x, h, 0.083 + 0.012 * sin(b) - 0.73 * (x - 0.124)),
+            trunk(h),
+            (u, v),
+            CREPE * (0.87 + 0.1 * cos(3 * a)),
+        )
+
+    bodice.grid(44, 22, knot)
+    armshape = sections(
+        [
+            (0.812, 0.199, 0.026, 0.017),
+            (0.85, 0.206, 0.025, 0.026),
+            (0.885, 0.211, 0.020, 0.031),
+            (0.952, 0.209, 0.001, 0.039),
+            (1.055, 0.202, -0.023, 0.036),
+            (1.089, 0.201, -0.027, 0.036),
+            (1.165, 0.193, -0.013, 0.041),
+            (1.25, 0.185, 0.004, 0.045),
+            (1.324, 0.17, 0.011, 0.046),
+        ]
+    )
+    for side, sign in SIDES:
+
+        def arm_skin(u, v, side=side, sign=sign):
+            a = u * tau
+            h = 0.813 + 0.508 * v
+            cx, z, r = armshape(h)
+            top.add(
+                (sign * cx + r * sin(a), h, z + 1.21 * r * cos(a)),
+                arm_weight(h, side),
+                (u, v),
+                SKIN * (0.94 - 0.25 * v**8),
+            )
+
+        top.grid(40, 44, arm_skin)
+
+        def sleeve(u, v, side=side, sign=sign):
+            a = u * tau
+            outer = sin(a) * sign
+            h = 1.23 + v * 0.18 - 0.022 * outer * (1 - v)
+            cx, cz, r = armshape(h)
+            cap = ease((h - 1.31) / 0.092)
+            r = (
+                0.053
+                + 0.005 * v
+                + 0.0015 * sin(9 * a + 4 * v)
+                + 0.002 * bell((v - 0.024) / 0.015)
+            ) * (1 - cap**3)
+            w = {k: q * (1 - cap) for k, q in arm_weight(h, side).items()}
+            w["spine_03"] = cap
+            bodice.add(
+                (sign * (cx - 0.042 * cap) + r * sin(a), h, cz + r * 1.18 * cos(a)),
+                w,
+                (u * 2, v * 2),
+                CREPE * (0.97 - 0.18 * max(0, -outer)),
+            )
+
+        bodice.grid(48, 34, sleeve)
+    top.build("Arms", material("BareSkin", (1, 1, 1), 0.68, vertex=True), arm)
+    bodice.build("Outer", fabric, arm)
+    skirt = Surface()
+    cut = sections(
+        [
+            (0.373, 0.171, 0.129, 0.014),
+            (0.48, 0.170, 0.130, 0.02),
+            (0.65, 0.177, 0.133, 0.017),
+            (0.836, 0.188, 0.145, 0.01),
+            (0.902, 0.185, 0.141, 0.009),
+            (0.955, 0.172, 0.133, 0.017),
+            (1.012, 0.153, 0.119, 0.025),
+            (1.047, 0.142, 0.109, 0.023),
+        ]
+    )
+
+    def hem(u, v):
+        a = (u - 0.5) * tau
+        s, c = sin(a), cos(a)
+        h = 0.373 + v * 0.674
+        rx, rz, cz = cut(h)
+        shift = h - 1.035 + 0.51 * (0.133 - rx * s)
+        fold = (0.003 * sin(10 * a + 4 * v) + 0.002 * sin(17 * a - 5 * v)) * (1 - v)
+        fold += 0.002 * bell((h - 0.379) / 0.003)
+        fold += (
+            0.0048
+            * bell(shift / 0.125)
+            * sin(shift * (104 + 17 * s) + 0.7 * sin(8 * a))
+            * max(0, c)
+        )
+        x = (rx + fold) * s
+        # 膝を曲げたときに中央の布は渡し、左右の裾はそれぞれの脛へ追従させる。
+        l = ease(0.5 + x / 0.116)
+        shin = ease((0.57 - h) / 0.12)
+        hips = ease((h - 0.73) / 0.19)
+        w = {"pelvis": hips}
+        for side, q in (("l", l), ("r", 1 - l)):
+            w["calf_" + side] = q * shin
+            w["thigh_" + side] = q * (1 - hips - shin)
+        if h > 0.955:
+            w = trunk(h)
+        shade = (
+            1
+            - 0.22 * bell((h - 0.970) / 0.008)
+            - 0.17 * bell((abs(a) - pi / 2) / 0.016)
+            + fold * 11
+        )
+        skirt.add(
+            (x, h + 0.002 * sin(5 * a) * (1 - v), cz + (rz + fold) * c),
+            w,
+            (u * 5, v * 4),
+            CREPE * shade,
+        )
+
+    skirt.grid(100, 76, hem)
+    skirt.build("PleatedSkirt", fabric, arm)
+
+
+def sandals(arm, shoe):
+    legs, shoes, metal = Surface(), Surface(), Surface()
+    ankle = 0.078 + shoe["rise"]
+    angle = shoe["pitch"]
+    leather = np.array([0.746, 0.494, 0.304])
+    shin = sections(
+        [
+            (0.075, 0.027, 0.035, 0),
+            (0.135, 0.025, 0.032, -0.003),
+            (0.225, 0.034, 0.046, -0.005),
+            (0.306, 0.045, 0.053, -0.008),
+            (0.39, 0.044, 0.052, 0.002),
+            (0.456, 0.041, 0.047, 0.016),
+        ]
+    )
+    for side, sign in SIDES:
+        foot = {"foot_" + side: 1}
+        cx = sign * 0.087
+
+        # 足首の初期角度は実行時に骨で付ける。靴型を逆に回して同じ支点へ戻す。
+        def rest(x, y, z, cx=cx):
+            y -= ankle
+            return (
+                cx + x,
+                0.078 + cos(angle) * y + sin(angle) * z,
+                cos(angle) * z - sin(angle) * y,
+            )
+
+        def calf(u, v, side=side, cx=cx):
+            h = 0.068 + v * 0.39
+            r, rz, z = shin(h)
+            x = cx + r * sin(u * tau)
+            w = leg_weight(side, h, x)
+            if h < 0.2:
+                w = blend("foot_" + side, "calf_" + side, ease((h - 0.072) / 0.063))
+            legs.add(
+                (x, h, z + rz * cos(u * tau)), w, (u, v), SKIN * (0.95 - 0.46 * v**12)
+            )
+
+        legs.grid(44, 44, calf)
+
+        def sole(z):
+            return (
+                0.005
+                + shoe["rise"] * (1 - ease((z - 0.002) / 0.112))
+                + 0.49 * max(0, z - shoe["ball"])
+            )
+
+        for surface, base, high in [(shoes, leather, 0.005), (legs, SKIN, 0.021)]:
+
+            def bed(
+                u,
+                v,
+                surface=surface,
+                high=high,
+                base=base,
+                foot=foot,
+                rest=rest,
+                sole=sole,
+            ):
+                a = u * tau
+                z = -0.058 + 0.226 * v
+                r = (
+                    0.034
+                    + 0.012 * bell((z - 0.118) / 0.044)
+                    - 0.008 * bell((z - 0.047) / 0.029)
+                ) * (1 - 0.99 * (abs(2 * v - 1) ** 10))
+                arch = 0.038 * bell((z - 0.005) / 0.053) if surface is legs else 0
+                y = (
+                    sole(z)
+                    + (0.019 + arch if surface is legs else 0)
+                    + (high + arch) * cos(a)
+                )
+                surface.add(
+                    rest(r * sin(a), y, z), foot, (u, v), base * (0.86 + 0.14 * cos(a))
+                )
+
+            surface.grid(44, 60, bed)
+
+        def heel(u, v, rest=rest, foot=foot):
+            a = u * tau
+            r = 0.0055 + 0.017 * v**4
+            shoes.add(
+                rest(r * sin(a), 0.076 * v, shoe["heel"] + 0.011 * v + r * cos(a)),
+                foot,
+                (u, v),
+                leather * (0.55 + 0.45 * v),
+            )
+
+        shoes.grid(24, 20, heel)
+        for band in range(3):
+
+            def strap(u, v, band=band, foot=foot, rest=rest, sole=sole):
+                a = u * tau
+                if band == 0:
+                    z = 0.118 + 0.023 * v
+                    pt = rest(0.0465 * sin(a), sole(z) + 0.022 + 0.024 * cos(a), z)
+                elif band == 1:
+                    pt = rest(0.031 * sin(a), ankle + 0.007 + 0.014 * v, 0.039 * cos(a))
+                else:
+                    a = pi * (u + 0.5)
+                    pt = rest(0.036 * sin(a), 0.075 + 0.08 * v, -0.017 + 0.037 * cos(a))
+                shoes.add(pt, foot, (u, v), leather * (0.86 + 0.14 * sin(v * pi)))
+
+            shoes.grid(52, 6, strap, band == 0)
+        metal.oval(
+            rest(0.032 * sign, ankle + 0.015, 0.004), [0.003, 0.008, 0.011], foot
+        )
+    legs.build("Stockings", material("Legs", (1, 1, 1), 0.74, vertex=True), arm)
+    shoes.build("Uppers", material("Sandal", (1, 1, 1), 0.37, vertex=True), arm)
+    metal.build("Buckle", material("Gold", (0.84, 0.59, 0.19), 0.24), arm)
+
+
+def dress(arm, shoe):
+    cloth(arm)
+    sandals(arm, shoe)

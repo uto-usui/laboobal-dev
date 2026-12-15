@@ -50,6 +50,11 @@ if person["clothes"] == "jacket":
     from hero.jacket import dress
 
     dress(arm, original)
+elif person["clothes"] == "wrap":
+    from study.wrap import dress
+
+    dress(arm, person["heel"])
+    bpy.context.scene["heel_pitch"] = person["heel"]["pitch"]
 elif person["clothes"] == "winter":
     from study.winter import dress
 

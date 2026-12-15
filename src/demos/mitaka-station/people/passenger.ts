@@ -6,7 +6,7 @@ import { faceMaterial } from './face-material'
 import { passengerDecoder } from './decoder'
 import { clone } from 'three/addons/utils/SkeletonUtils.js'
 import { clamp } from '../../../shared/math'
-import { gait, stride } from '../gait'
+import { gait, stride, type Heel } from '../gait'
 import { commuter } from './commute'
 import type { Passenger } from '../passengers'
 import type { Ramp } from '../layout'
@@ -20,7 +20,9 @@ const up = new T.Vector3(0, 1, 0)
 const rad = Math.PI / 180
 type Foot = ReturnType<typeof gait>['legs'][number]
 
-function leg(find: (name: string) => T.Bone, side: string) {
+function leg(find: (name: string) => T.Bone, side: string, shoe?: Heel) {
+  const rise = shoe?.rise ?? 0,
+    ankle = 0.078 + rise
   const thigh = find(`thigh_${side}`),
     calf = find(`calf_${side}`),
     foot = find(`foot_${side}`),
@@ -39,7 +41,8 @@ function leg(find: (name: string) => T.Bone, side: string) {
   let settling = 0
   let liftAngle = 0
   let atRest = true
-  const boot = new T.Euler()
+  const boot = new T.Euler(),
+    axisAngle = new T.Euler()
   const shin = new T.Quaternion()
   const restThigh = calf.position.clone().normalize()
   const restCalf = foot.position.clone().normalize()
@@ -79,7 +82,7 @@ function leg(find: (name: string) => T.Bone, side: string) {
       settling = 1
     }
     atRest = stopped
-    target.set(f.x, f.y, f.z)
+    target.set(f.x, f.y + rise, f.z)
     if (settling > 0) {
       settling = Math.max(0, settling - dt / 0.235)
       target.lerp(lastStep, T.MathUtils.smoothstep(settling, 0, 1))
@@ -104,8 +107,8 @@ function leg(find: (name: string) => T.Bone, side: string) {
       locked = false
     // 発進と停止で gait が両足を静止位置に寄せる間も、支持脚の支点は床に残す。
     if (f.planted && !stairs) {
-      const pivot = pitch < 0 ? -0.064 : 0.12
-      const forward = 0.078 * Math.sin(pitch) + pivot * (1 - Math.cos(pitch))
+      const pivot = pitch < 0 ? (shoe?.heel ?? -0.064) : (shoe?.ball ?? 0.12)
+      const forward = ankle * Math.sin(pitch) + pivot * (1 - Math.cos(pitch))
       if (!locked) {
         facing = Math.cos(f.yaw) < 0.26 ? yaw : yaw + f.yaw
         anchor.copy(target).applyAxisAngle(up, yaw)
@@ -116,7 +119,7 @@ function leg(find: (name: string) => T.Bone, side: string) {
       target
         .set(
           anchor.x - x + forward * Math.sin(facing),
-          0.078 * Math.cos(pitch) + pivot * Math.sin(pitch),
+          ankle * Math.cos(pitch) + pivot * Math.sin(pitch),
           anchor.z - z + forward * Math.cos(facing),
         )
         .applyAxisAngle(up, -yaw)
@@ -132,7 +135,7 @@ function leg(find: (name: string) => T.Bone, side: string) {
         const lift = Math.min(1, (length - reach) * 8)
         locked = false
         target.lerp(hip, 1 - (reach * (1 - 0.17 * lift)) / length)
-        target.y = f.y + 0.063 * lift
+        target.y = f.y + rise + 0.063 * lift
       }
     }
     // 遊脚が伸び切っても、着地の直前に腰まで引き下げない。
@@ -140,6 +143,9 @@ function leg(find: (name: string) => T.Bone, side: string) {
     orient.setFromEuler(
       boot.set(pitch, locked ? facing - yaw : f.yaw, 0, 'YXZ'),
     )
+    // 接地の支点は靴底の角度で求め、初期の傾きは骨にだけ加える。
+    if (shoe)
+      orient.setFromEuler(axisAngle.set(pitch + shoe.pitch, boot.y, 0, 'YXZ'))
     toe.rotation.x = -Math.max(0, pitch)
   }
   function hipLimit() {
@@ -274,19 +280,23 @@ export async function loadPassengerRig(url = baseUrl) {
           throw error
         })
       : faceMaterial
+  const shoe: Heel | undefined = gltf.parser.json.asset.extras?.heel
   function create(seed = 0, dress?: Dress) {
     const scale = dress?.scale ?? 1
     const build = {
+      shoe,
       width: scale,
       depth: scale,
       scale,
       // 同じ速さでも一歩の長さと、立ち止まったときの足の前後を変える。
-      paceScale: dress
-        ? 1 +
-          0.044 * Math.sin(seed * 41) +
-          0.016 * Math.cos(seed * 91) -
-          (dress.grip ? 0.025 : 0)
-        : 1,
+      paceScale:
+        shoe?.stride ??
+        (dress
+          ? 1 +
+            0.044 * Math.sin(seed * 41) +
+            0.016 * Math.cos(seed * 91) -
+            (dress.grip ? 0.025 : 0)
+          : 1),
       // 進路に沿う速さを変えず、一歩が伸びる時期とその幅を乗客ごとにずらす。
       rhythmRate: dress ? 1 + 0.26 * Math.cos(seed * 57) : 1,
       variation: dress ? 0.024 + 0.011 * Math.sin(seed * 53) : 0.018,
@@ -303,7 +313,7 @@ export async function loadPassengerRig(url = baseUrl) {
       chest = find('spine_03'),
       neck = find('neck_01')
     const state = gait(seed)
-    const legs = [leg(find, 'r'), leg(find, 'l')]
+    const legs = [leg(find, 'r', shoe), leg(find, 'l', shoe)]
     const mixer = new T.AnimationMixer(root)
     const instances = new Set<T.Material>(),
       skeletons = new Set<T.Skeleton>()
@@ -524,6 +534,7 @@ export async function loadPassengerRig(url = baseUrl) {
       // 踏み直しを終えて靴底を置くときも膝を伸ばしきらない。
       pelvis.position.y -=
         0.006 * (1 - weight) + 0.0026 * Math.abs(tilt) + 0.023 * Math.abs(roll)
+      if (shoe) pelvis.position.y += shoe.rise
       pelvis.position.x += state.sway - 0.22 * roll
       const follow = turn * weight
       const lean =

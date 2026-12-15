@@ -23,6 +23,7 @@ const distant = new Set([
   'Collar',
   'Soles',
   'Outer',
+  'Arms',
   'Inset',
   'Forearms',
   'Jeans',

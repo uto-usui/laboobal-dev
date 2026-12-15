@@ -78,6 +78,8 @@ def validate_model(path, data):
         ):
             raise ValueError("GLB の形式かサイズを確認してください")
         doc = json.loads(file.read(length))
+    if doc["asset"]["extras"].get("heel") != data.get("heel"):
+        raise ValueError("配布用の靴の設定と人物の設定が一致しません")
     marker = doc["asset"]["extras"]["portrait"]
     if marker != {
         "version": 1,

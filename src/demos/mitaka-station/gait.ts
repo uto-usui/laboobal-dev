@@ -17,7 +17,17 @@ function cycle(clip: { distance: number[]; fps: number }, cadence: number) {
 const walkCycle = cycle(walking, 0.66)
 const runCycle = cycle(running, 0.28)
 
+// 靴の基準姿勢で測った足首の傾き、底の高さ、踵と前足の支点。
+export interface Heel {
+  pitch: number
+  rise: number
+  heel: number
+  ball: number
+  stride: number
+}
+
 export interface Build {
+  shoe?: Heel
   scale: number
   width: number
   depth: number
@@ -156,11 +166,15 @@ function floorFoot(
   const toe = 0.84 + 0.34 * running
   const push = 0.42 - 0.05 * running
   // 踵で着地し、つま先を残して蹴り出す。回転の中心を靴底に移す。
-  const pitch = support
+  let pitch = support
     ? heel * (1 - ease(clamp(a / 0.102, 0, 1))) +
       toe * ease(clamp((a / foot.release - (1 - push)) / push, 0, 1))
     : lerp(toe, heel, ease(swing)) + (0.24 - 0.14 * running) * rise
-  const pivot = pitch < 0 ? -0.064 : 0.12
+  const shoe = body.shoe
+  // ハイヒールは最初から踵が上がっている。蹴り出しでさらに立てる量を抑える。
+  if (shoe) pitch *= 0.49
+  const pivot = pitch < 0 ? (shoe?.heel ?? -0.064) : (shoe?.ball ?? 0.12)
+  const ankle = 0.078 + (shoe?.rise ?? 0)
   const c = Math.cos(pitch),
     s = Math.sin(pitch)
   const lift =
@@ -169,7 +183,7 @@ function floorFoot(
     (0.051 + 0.233 * running) *
     (1 + 0.39 * Math.cos(Math.PI * swing))
   const footYaw = angle(foot.facing - yaw) * (1 - u)
-  const shift = 0.078 * s + pivot * (1 - c)
+  const shift = ankle * s + pivot * (1 - c)
   foot.x = lerp(
     (0.093 + (body.lead ?? 0) * 0.22) * foot.side,
     localX + shift * Math.sin(footYaw),
@@ -180,7 +194,7 @@ function floorFoot(
     localZ + shift * Math.cos(footYaw),
     amount,
   )
-  foot.y = 0.078 + amount * (lift + 0.078 * (c - 1) + pivot * s)
+  foot.y = 0.078 + amount * (lift + ankle * (c - 1) + pivot * s)
   foot.pitch = pitch * amount
   foot.yaw = footYaw * amount
   foot.planted = support

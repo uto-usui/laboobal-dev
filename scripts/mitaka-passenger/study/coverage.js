@@ -17,6 +17,11 @@ export async function verify(number) {
   const head = a.root.getObjectByName('head')
   const skin = a.root.getObjectByName('Skin')
   const eye = a.root.getObjectByName('Eye')
+  const sandals = profile.heel ? a.root.getObjectByName('Uppers') : null
+  if (profile.heel && !sandals)
+    throw new Error('ヒールの靴型を確認してください')
+  const sole = new T.Vector3()
+  const ground = { min: Infinity, max: -Infinity, frames: 0 }
   const { ears, eye: focus } = profile.inspection ?? {}
   if (!ears && !focus) throw new Error('検査する耳か目の位置を設定してください')
   const hair = a.root.getObjectByName('HairCards')
@@ -123,6 +128,19 @@ export async function verify(number) {
     x += (Math.sin(h) * v) / 60
     z += (Math.cos(h) * v) / 60
     a.update(x, 6, z, h, 1 / 60, undefined, v / 60, v)
+    if (sandals) {
+      // 足首だけで判定すると、前足部と踵の高さが違う靴で床へのめり込みを見落とす。
+      a.root.updateMatrixWorld(true)
+      let floor = Infinity
+      for (let j = 0; j < sandals.geometry.attributes.position.count; j++) {
+        sandals.getVertexPosition(j, sole)
+        sole.applyMatrix4(sandals.matrixWorld)
+        floor = Math.min(floor, sole.y - 6)
+      }
+      ground.min = Math.min(ground.min, floor)
+      ground.max = Math.max(ground.max, floor)
+      ground.frames++
+    }
     hair.visible = true
     for (const row of views) {
       const n = pixels(T.MathUtils.degToRad(row.angle * row.side), row.side)
@@ -150,5 +168,5 @@ export async function verify(number) {
   a.dispose()
   rig.dispose()
   renderer.dispose()
-  return { ears: views, eyes: gaze }
+  return { ears: views, eyes: gaze, ground: sandals ? ground : null }
 }
