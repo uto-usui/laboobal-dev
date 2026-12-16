@@ -28,6 +28,7 @@ import { fixtures } from './fixtures'
 import { platforms } from './platforms'
 import { createSigns } from './signs'
 
+import { westPrint } from './west-print'
 import { westSteps } from './west-steps'
 
 export function station(scene: T.Scene) {
@@ -39,7 +40,8 @@ export function station(scene: T.Scene) {
   for (const [i, x] of stairFrames.entries())
     poster(i, x, 7.534, stairWall.z - stairWall.d / 2 - 0.078, 0.785, 1.247, 2)
   elevators(scene, parts.material.uniforms.insideMap, box, signs.sign)
-  stores(scene, box, signs.sign, parts.material.uniforms.insideMap)
+  const prints = westPrint(scene)
+  stores(scene, box, prints, parts.material.uniforms.insideMap)
   concourse(box, signs.sign)
   upperLanding(box, signs.sign)
   atrium(scene, box)
@@ -154,7 +156,7 @@ export function station(scene: T.Scene) {
       )
     }
     if (enclosed(r)) {
-      westSteps(r, box, poster, signs.sign)
+      westSteps(r, box, prints, signs.sign)
       continue
     }
     if (r.belt) continue
@@ -194,6 +196,7 @@ export function station(scene: T.Scene) {
       }
     }
   }
+  prints.finish()
   batch.finish()
   signs.finish()
   parts.material.uniforms.probes.value = parts.grid.solve()

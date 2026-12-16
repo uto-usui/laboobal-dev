@@ -4,8 +4,9 @@ import cells from './assets/west-print.json'
 import { passengerDecoder } from './people/decoder'
 import { height } from './layout'
 
-// 店名、献立、北の掲示を同じ KTX2 と一つの描画命令で扱う。文字は普通の書体。
+// 店名、献立、階段と北の掲示を同じ KTX2 と一つの描画命令で扱う。文字は普通の書体。
 export function westPrint(scene: T.Scene) {
+  const size = 1536
   const vertices: number[] = [],
     uv: number[] = [],
     tones: number[] = [],
@@ -29,35 +30,34 @@ export function westPrint(scene: T.Scene) {
       for (let i = 0; i < layers; i++) {
         const at = vertices.length / 3
         const tone = i ? brightness * 0.18 : brightness
-        for (const [a, b] of [
-          [0, 0],
-          [1, 0],
-          [1, 1],
-          [0, 1],
-        ]) {
-          const dx = w * (a - 0.5),
-            dy = h * (b - 0.5)
-          const dz = v - (i * depth) / layers
-          vertices.push(
-            x +
-              dir *
-                (u +
-                  dx * Math.cos(spin) +
-                  dy * Math.sin(pitch) * Math.sin(spin)),
-            height + y + dy * Math.cos(pitch),
-            z +
-              dir *
-                (dz +
-                  dy * Math.sin(pitch) * Math.cos(spin) -
-                  dx * Math.sin(spin)),
-          )
-          uv.push(
-            (left + 2 + a * (width - 4)) / 1536,
-            (top + 2 + rows[1 - b] * (tall - 4)) / 1024,
-          )
-          tones.push(tone, tone, tone)
+        // 紙はラックに差した下端と上端の間を手前へ反らせる。
+        const sheet = key.startsWith('flyer')
+        const segments = sheet ? 6 : 1
+        for (let row = 0; row <= segments; row++) {
+          const b = row / segments
+          const bow = sheet ? 0.008 * Math.sin(Math.PI * b) : 0
+          for (const a of [0, 1]) {
+            const dx = w * (a - 0.5),
+              dy = h * (b - 0.5)
+            const dz = v - (i * depth) / layers
+            const normal = dy * Math.sin(pitch) + bow
+            vertices.push(
+              x + dir * (u + dx * Math.cos(spin) + normal * Math.sin(spin)),
+              height + y + dy * Math.cos(pitch),
+              z + dir * (dz + normal * Math.cos(spin) - dx * Math.sin(spin)),
+            )
+            uv.push(
+              (left + 2 + a * (width - 4)) / size,
+              (top + 2 + (rows[1] + b * (rows[0] - rows[1])) * (tall - 4)) /
+                size,
+            )
+            tones.push(tone, tone, tone)
+          }
+          if (row) {
+            const k = at + 2 * row
+            indices.push(k - 2, k - 1, k + 1, k - 2, k + 1, k)
+          }
         }
-        indices.push(at, at + 1, at + 2, at, at + 2, at + 3)
       }
     }
   }

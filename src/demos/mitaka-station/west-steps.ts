@@ -12,7 +12,7 @@ import {
   westEnclosure,
   type Ramp,
 } from './layout'
-import type { posters } from './posters'
+import type { Prints } from './west-print'
 import type { Sign } from './signs'
 
 const plaster = surface(0xe8e7df, 'stucco')
@@ -21,12 +21,7 @@ const black = surface(0x45433f, 'paving')
 const yellow = surface(0xe5c34e, 'safety')
 const white = surface(0xfffaef, 'opal')
 
-export function westSteps(
-  r: Ramp,
-  box: Box,
-  poster: ReturnType<typeof posters>,
-  sign: Sign,
-) {
+export function westSteps(r: Ramp, box: Box, prints: Prints, sign: Sign) {
   const { length, thickness, lintel, beamAt, beamDepth } = westEnclosure
   const { top, z, width } = r
   const pitch = stairPitch(r),
@@ -92,14 +87,17 @@ export function westSteps(
       const y = stairLevel(r, s) + 1.72
       const edge = inside - side * 0.026
       box(top - s, y, edge, 0.83, 1.19, 0.045, steel)
-      poster(
-        (i + (side > 0 ? 1 : 3)) % 6,
-        top - s,
-        y,
-        edge - side * 0.024,
+      const frame = prints.face(top - s, edge - side * 0.024, side > 0 ? -1 : 1)
+      frame(
+        (['stair0', 'stair3', 'stair2', 'stair1'] as const)[
+          (i + (side > 0 ? 2 : 0)) % 4
+        ],
+        0,
+        y - height,
+        0,
         0.777,
         1.13,
-        side > 0 ? 2 : 0,
+        1.18,
       )
     }
     const rail = inside - side * 0.129
@@ -258,7 +256,18 @@ export function westSteps(
     box(front + 0.034, 5.03 + i * 0.216, z, 0.01, 0.005, width - 0.12, 0x99988c)
   sign('up-down', 0, front + 0.042, 5.43, z, 3.78, 0.5, 1)
   box(front + 0.056, 6.39, z, 0.108, 1.19, 3.66, surface(0x865635, 'wood'))
-  poster(1, front + 0.113, 6.39, z, 3.48, 1.027, 1)
+  prints.face(front + 0.113, z, 1)(
+    'ride',
+    0,
+    6.39 - height,
+    0,
+    3.48,
+    1.027,
+    1.26,
+    0,
+    0,
+    Math.PI / 2,
+  )
   for (let i = 0; i < 9; i++)
     box(top + 0.37, 6.033, z + (i - 4) * 0.428, 0.52, 0.014, 0.422, 0xedbc47)
   // 囲い越しに見える物販の棚と案内台。遠景なので商品は色面で表す。
@@ -293,7 +302,18 @@ export function westSteps(
     )
   // 上りエスカレーターの背面に見える掲示枠。
   box(-22.91, 1.408, z, 0.054, 1.93, 1.1, steel)
-  poster(4, -22.879, 1.408, z, 0.996, 1.825, 1)
+  prints.face(-22.879, z, 1)(
+    'stair3',
+    0,
+    1.408 - height,
+    0,
+    0.996,
+    1.825,
+    1,
+    0,
+    0,
+    Math.PI / 2,
+  )
   // ホームのゴム床と誘導線。奥の既設エスカレーターまでの空きは3m。
   box(top - run - 1.51, 0.005, z, 2.99, 0.01, 6.8, surface(0x444344, 'rubber'))
   box(top - run - 0.242, 0.017, z, 0.391, 0.015, 3.68, yellow)

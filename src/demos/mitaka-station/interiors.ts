@@ -2,7 +2,7 @@ import { cafe } from './cafe'
 import { creamShop, northLanding } from './cream-shop'
 import { northLockers } from './north-lockers'
 import { foldingTables, packs, riceFront, skewers } from './south-deli'
-import { westPrint, type Prints } from './west-print'
+import type { Prints } from './west-print'
 import { surface } from './finishes'
 import { trimBatch } from './atrium'
 import { plazaFronts } from './plaza-fronts'
@@ -11,7 +11,6 @@ import { boxedMeals, islandTop } from './merchandise'
 import type * as T from 'three'
 import type { Box } from './boxes'
 import { height } from './layout'
-import type { Sign } from './signs'
 import { passageCeilings } from './passages'
 import { counter, shelves } from './store-cases'
 import {
@@ -615,7 +614,7 @@ function southRow(face: Front, prints: Prints, box: Box) {
 export function stores(
   scene: T.Scene,
   box: Box,
-  _sign: Sign,
+  prints: Prints,
   cube: T.IUniform,
 ) {
   const { face, finish } = shopParts(scene, cube)
@@ -633,11 +632,9 @@ export function stores(
   kitchen(front, 4.24, 2.593)
   till(front, 1.49, -0.51, 1.229)
   creamShop(face, front)
-  const prints = westPrint(scene)
   northLanding(face, prints)
   southRow(face, prints, box)
   northLockers(box, face(0, 0, south), prints)
-  prints.finish()
   passageCeilings(face)
   const trim = trimBatch(scene, cube)
   cafe(scene, face(0, 24.8, north), box, cube, trim.add)

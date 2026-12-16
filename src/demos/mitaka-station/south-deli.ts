@@ -9,7 +9,7 @@ const red = 0x602426
 const lead = 0x282627
 
 // 正面から右へ行くほど u が増える。値札と献立の絵は売場用に作った例。
-export function riceFront({ add }: Face, put: Print, w: number) {
+export function riceFront({ add, glass }: Face, put: Print, w: number) {
   add(0, 2.06, -0.36, w - 0.04, 0.126, 0.127, 0x6d3023, 'wood')
   add(0, 2.073, -0.276, 0.87, 0.276, 0.063, lead)
   put('rice', 0, 2.073, -0.24, 0.813, 0.23, 1.12)
@@ -62,6 +62,7 @@ export function riceFront({ add }: Face, put: Print, w: number) {
   for (let j = 0; j < 3; j++) {
     const x = -1.195 + j * 0.783
     add(x, 1.593, -2.31, 0.516, 0.727, 0.08, lead)
+    glass(x, 1.593, -2.252, 0.473, 0.683)
     put(
       (['panel0', 'panel1', 'panel2'] as const)[j],
       x,
@@ -69,8 +70,23 @@ export function riceFront({ add }: Face, put: Print, w: number) {
       -2.263,
       0.471,
       0.682,
-      j === 1 ? 1.76 : 1.01,
+      j === 1 ? 1.31 : 1.06,
     )
+  }
+  // 季節の献立は手前の透明板に留め、奥の額と前後を分ける。
+  for (const [i, u] of [-0.86, 0.47, 1.26].entries()) {
+    add(u, 1.299, -0.108, 0.33, 0.438, 0.012, white)
+    put(
+      (['panel2', 'riceList', 'panel1'] as const)[i],
+      u,
+      1.299,
+      -0.098,
+      0.305,
+      0.419,
+      1.19,
+    )
+    glass(u, 1.299, -0.088, 0.331, 0.445)
+    add(u, 1.52, -0.072, 0.097, 0.027, 0.014, steel)
   }
   add(0, 1.25, -2.42, w, 2.49, 0.09, 0xefece8)
   for (let j = 0; j < 5; j++)
@@ -123,7 +139,8 @@ export function skewers({ add, glass }: Face, put: Print, w: number) {
     add(0.584, 0.64 + i * 0.202, -2.104, 1.211, 0.019, 0.049, oak, 'wood')
   for (const x of [-1.23, -0.557]) {
     add(x, 1.661, -2.119, 0.584, 0.854, 0.061, white)
-    put(x < -1 ? 'panel3' : 'panel4', x, 1.661, -2.082, 0.526, 0.796)
+    put(x < -1 ? 'panel3' : 'panel4', x, 1.661, -2.082, 0.526, 0.796, 1.15)
+    glass(x, 1.661, -2.076, 0.53, 0.798)
   }
   for (let i = -1; i <= 1; i++) {
     const x = i * 0.904
@@ -163,6 +180,7 @@ export function skewers({ add, glass }: Face, put: Print, w: number) {
     const x = ((i - 4.32) * (w - 0.072)) / 9
     const id = (['price0', 'price1', 'price2', 'price3'] as const)[i % 4]
     add(x, 0.727, -0.042, 0.094, 0.151, 0.013, lead)
+    add(x, 0.652, -0.027, 0.099, 0.01, 0.024, steel)
     put(id, x, 0.727, -0.032, 0.082, 0.139)
   }
 }
@@ -231,6 +249,6 @@ export function foldingTables({ add }: Face, put: Print) {
       }
     }
     add(x, 0.845, 0.157, 0.076, 0.133, 0.012, 0x4b3024)
-    put('price6', x, 0.845, 0.165, 0.068, 0.124)
+    put(s < 0 ? 'price6' : 'price5', x, 0.845, 0.165, 0.068, 0.124)
   }
 }

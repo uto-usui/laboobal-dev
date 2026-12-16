@@ -302,10 +302,12 @@ function mealPrice(
     h,
     (c) => {
       c.scale(w / 204, h / 106)
-      c.fillStyle = '#fff5df'
+      c.fillStyle = chicken ? '#fff5df' : '#ffefd6'
       c.fillRect(0, 0, 204, 106)
       c.fillStyle = chicken ? '#4f3326' : '#8a241a'
       c.fillRect(0, 0, 204, 8)
+      c.fillRect(5, 46, 193, 2)
+      c.fillRect(0, 99, 204, 6)
       c.font = 'bold 27px "Hiragino Mincho ProN",serif'
       c.fillText(item[0], 10, 41, 184)
       c.fillStyle = '#ac2c1d'
