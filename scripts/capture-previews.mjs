@@ -171,6 +171,35 @@ const TUNE = {
       await wait(page, 1400)
     },
   },
+  // 乗客の読み込みに十数秒かかる。読み込み表示が消えてから、前へ歩きながら少し見回すところを撮る
+  'mitaka-station': {
+    ready: (page) =>
+      page.waitForFunction(
+        () => !document.querySelector('.mitaka .loading'),
+        null,
+        {
+          timeout: 120000,
+        },
+      ),
+    warmup: 1500,
+    poster: 'late',
+    act: async (page) => {
+      const { width: w, height: h } = VIEW
+      await page.keyboard.down('KeyW')
+      await page.mouse.move(w * 0.5, h * 0.5)
+      await page.mouse.down()
+      await glide(
+        page,
+        [
+          [w * 0.5, h * 0.5],
+          [w * 0.58, h * 0.5],
+        ],
+        LENGTH,
+      )
+      await page.mouse.up()
+      await page.keyboard.up('KeyW')
+    },
+  },
   // HTML-in-Canvas（Chrome 157〜）のデモ。Playwright の Chromium にはまだないので、手元の Google Chrome で撮る（chrome: true）
   'html-cloth': { chrome: true },
   // 開くときの再生が終わってから撮る
@@ -351,7 +380,8 @@ for (const demo of targets) {
     content:
       '.links, .info, .variant-toggle, .lil-gui, [data-capture-hide] { display: none !important }',
   })
-  if (tune.ready) await page.locator(tune.ready).waitFor()
+  if (typeof tune.ready === 'function') await tune.ready(page)
+  else if (tune.ready) await page.locator(tune.ready).waitFor()
   await wait(page, tune.warmup ?? WARMUP)
   const offset = (Date.now() - started) / 1000
   await (tune.act ? tune.act(page) : act(page, demo.interaction))

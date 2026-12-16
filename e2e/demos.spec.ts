@@ -165,6 +165,8 @@ test('トップに全デモが並ぶ', async ({ page }) => {
 for (const demo of demos) {
   test(`@${demo.batch} ${demo.slug}`, async ({ page }) => {
     test.skip(skipOnCi(demo.slug), 'CI では飛ばす（e2e/meta.ts の SKIP_ON_CI）')
+    // 乗客の読み込みと展開が描画を詰まらせ、ほかのテストと並ぶと 30 秒を超える
+    if (demo.slug === 'mitaka-station') test.setTimeout(60_000)
     const errors = watchErrors(page)
     const response = await page.goto(`/${demo.slug}/`)
     expect(response?.status()).toBe(200)

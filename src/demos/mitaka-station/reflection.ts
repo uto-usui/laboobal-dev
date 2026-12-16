@@ -1,0 +1,140 @@
+import * as T from 'three'
+import { height } from './layout'
+
+// シーン直下の人物と列車に、床の反射を描く間だけ使う表示を登録する。
+export const inMirror = new WeakMap<T.Object3D, (active: boolean) => void>()
+
+// コンコースの床を基準に、上下を反転したカメラでもう一度描く。
+// 建物の下から見上げるので、手前のホームと床を斜めの近クリップ面で除く。
+export function reflection(
+  renderer: T.WebGLRenderer,
+  scene: T.Scene,
+  camera: T.PerspectiveCamera,
+  type: T.TextureDataType,
+) {
+  const target = new T.WebGLRenderTarget(1, 1, {
+    type,
+    generateMipmaps: true,
+    minFilter: T.LinearMipmapLinearFilter,
+  })
+  const reflected = new T.PerspectiveCamera()
+  const plane = new T.Plane()
+  const clip = new T.Vector4(),
+    far = new T.Vector4()
+  const eye = new T.Vector3()
+  const corner = new T.Vector3()
+  const changed: ((active: boolean) => void)[] = []
+  return () => {
+    if (camera.position.y <= height + 0.05) return null
+    // 見上げて画面の四隅の遠端がすべて床より上なら、床の反射を読む画素はない。
+    camera.getWorldDirection(eye)
+    if (
+      eye.y > 0 &&
+      corner.set(-1, -1, 1).unproject(camera).y > height + 0.01 &&
+      corner.set(1, -1, 1).unproject(camera).y > height + 0.01 &&
+      corner.set(-1, 1, 1).unproject(camera).y > height + 0.01 &&
+      corner.set(1, 1, 1).unproject(camera).y > height + 0.01
+    )
+      return null
+    const { width, height: h } = renderer.domElement
+    target.setSize(Math.ceil(width * 0.42), Math.ceil(h * 0.42))
+    reflected.position.copy(camera.position)
+    reflected.position.y = height * 2 - camera.position.y
+    eye.y *= -1
+    reflected.lookAt(eye.add(reflected.position))
+    reflected.updateMatrixWorld()
+    plane.normal.set(0, 1, 0)
+    plane.constant = -height - 0.044
+    plane.applyMatrix4(reflected.matrixWorldInverse)
+    const { x, y, z } = plane.normal
+    clip.set(x, y, z, plane.constant)
+    far
+      .set(Math.sign(x), Math.sign(y), 1, 1)
+      .applyMatrix4(camera.projectionMatrixInverse)
+    clip.multiplyScalar(2 / clip.dot(far))
+    const m = reflected.projectionMatrix.copy(camera.projectionMatrix).elements
+    m[2] = clip.x
+    m[6] = clip.y
+    m[10] = clip.z + 1
+    m[14] = clip.w
+    reflected.projectionMatrixInverse.copy(reflected.projectionMatrix).invert()
+    renderer.setRenderTarget(target)
+    try {
+      for (const group of scene.children) {
+        if (!group.visible) continue
+        const toggle = inMirror.get(group)
+        if (!toggle) continue
+        changed.push(toggle)
+        toggle(true)
+      }
+      renderer.render(scene, reflected)
+    } finally {
+      for (const toggle of changed) toggle(false)
+      changed.length = 0
+    }
+    return target.texture
+  }
+}
+
+// 西日から見える最初の面までの深度。屋根、柱、車体の影を同じ座標で判定する。
+export function sunDepth(
+  renderer: T.WebGLRenderer,
+  scene: T.Scene,
+  software = false,
+) {
+  const light = new T.OrthographicCamera(-60, 60, 37, -37, 1, 470)
+  light.position.set(-230, 39, 32)
+  light.lookAt(0, 0, 0)
+  light.updateMatrixWorld()
+  const matrix = new T.Matrix4().multiplyMatrices(
+    light.projectionMatrix,
+    light.matrixWorldInverse,
+  )
+  const w = software ? 768 : 3072,
+    h = software ? 512 : 2048
+  const target = new T.WebGLRenderTarget(w, h, {
+    depthTexture: new T.DepthTexture(w, h),
+  })
+  const depth = new T.MeshBasicMaterial({ colorWrite: false })
+  function draw() {
+    scene.overrideMaterial = depth
+    renderer.setRenderTarget(target)
+    renderer.render(scene, light)
+    renderer.setRenderTarget(null)
+    scene.overrideMaterial = null
+  }
+  draw()
+  return { texture: target.depthTexture, matrix, draw }
+}
+
+// 建築の映り込みだけを環境ごとに保存する。列車や人が生成される前に撮り、反射同士の循環を避ける。
+export function captureSurroundings(
+  renderer: T.WebGLRenderer,
+  scene: T.Scene,
+  material: T.ShaderMaterial,
+  type: T.TextureDataType,
+) {
+  const locations: [string, number, number, number][] = [
+    ['insideMap', -19, 7.56, -4.8],
+    ['outsideMap', -54, 1.6, 3],
+    ['bridgeMap', -10, 1.67, -3.45],
+  ]
+  const maps = locations.map(([slot, x, y, z]) => {
+    const target = new T.WebGLCubeRenderTarget(256, {
+      type,
+      generateMipmaps: true,
+      minFilter: T.LinearMipmapLinearFilter,
+    })
+    const camera = new T.CubeCamera(0.08, 365, target)
+    camera.position.set(x, y, z)
+    return { slot, camera, target }
+  })
+  function draw() {
+    for (const { slot } of maps) material.uniforms[slot].value = null
+    for (const { camera } of maps) camera.update(renderer, scene)
+    for (const { slot, target } of maps)
+      material.uniforms[slot].value = target.texture
+  }
+  draw()
+  renderer.domElement.addEventListener('webglcontextrestored', draw)
+}

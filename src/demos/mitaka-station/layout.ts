@@ -1,0 +1,296 @@
+import { beltPath, caseWidth } from './belt'
+import { eastShops, mealTable, packTable, storeBlocks } from './store-layout'
+
+// 東が +x、南が +z。1階のホームを高さ0とする。単位は m。
+export const height = 6
+export const hall = { west: -28, east: 26, south: 25 }
+// 5・6 番線側だけ、囲いから東壁までにエスカレーターの乗降スペースがある。
+const corner = -13.35,
+  extra = 2.8
+export const bay = {
+  x: hall.east + extra / 2,
+  z: (corner - hall.south) / 2,
+  w: extra,
+  d: hall.south + corner,
+  south: corner,
+  east: hall.east + extra,
+}
+export const eastLimit = (z: number) => (z < bay.south ? bay.east : hall.east)
+export const islands = [-19, 0, 19]
+export const halfWidth = 5.5
+export const halfLength = (z: number) => (z === 19 ? 104 : 125)
+export const westStair = -8
+export const eastStair = 7
+export const run = 12
+// 西階段の下端と上りエスカレーターの間。左右に発車標、中央に角時計を吊る。
+export const localBoards = {
+  x: westStair - run - 1.86,
+  y: 2.94,
+  z: 19,
+  offset: 1.56,
+  width: 2.42,
+}
+export const radius = 0.32
+export const escalator = beltPath(height)
+export const rampSpan = (r: Ramp) => (r.belt ? escalator.span : run)
+export const rampHeight = (r: Ramp, x: number) =>
+  r.belt ? escalator.floor(escalator.distance(x)).y : stairLevel(r, x)
+
+export interface Ramp {
+  top: number
+  sign: number
+  z: number
+  width: number
+  // ホームから上がる向きが -1。階段は 0。
+  belt: number
+}
+export const ramps: Ramp[] = []
+for (const z of islands) {
+  ramps.push(
+    { top: westStair, sign: -1, z, width: 4, belt: 0 },
+    { top: eastStair, sign: 1, z, width: 4, belt: 0 },
+    { top: eastLimit(z), sign: 1, z, width: caseWidth, belt: -1 },
+  )
+}
+ramps.push({ top: -23, sign: -1, z: 19, width: caseWidth, belt: -1 })
+
+// 西階段の上の床を受ける梁。幅木と笠木の長さは、ホームへ開く所まで。
+export const westEnclosure = {
+  length: run - 1,
+  thickness: 0.1,
+  lintel: 4.91,
+  beamAt: 8.52,
+  beamDepth: 0.58,
+}
+export const enclosed = (r: Ramp) => r.top === westStair && r.z === 19
+
+// 3・4番線の東階段は途中から売り場の下にもぐる。歩く距離は他の階段と同じ。
+export const openingLength = (r: Ramp) =>
+  enclosed(r)
+    ? westEnclosure.beamAt
+    : r.top === eastStair && r.z === 0
+      ? 6
+      : rampSpan(r)
+export const along = (r: Ramp, x: number) => (x - r.top) * r.sign
+export const elevation = (s: number) => height * (1 - s / run)
+// 上下各18段の間に7歩分の踊り場を取る。踏面は17枚ずつで、18段目が踊り場とホーム。
+export const flight = 18
+export const landing = 7
+export const stairCount = (r: Ramp) =>
+  enclosed(r) ? 2 * (flight - 1) + landing : 36
+export const stairPitch = (r: Ramp) => run / stairCount(r)
+export function stairLevel(r: Ramp, distance: number) {
+  if (!enclosed(r)) return elevation(distance)
+  // 身体とカメラは段の中心を結ぶ線を通る。両端の半歩で最上段と最下段をつなぐ。
+  const t = distance / stairPitch(r)
+  const upper = Math.min(flight, t + Math.min(t, 0.5))
+  const lower =
+    Math.max(0, t - (flight - 1 + landing) + 0.5) +
+    Math.max(0, t - stairCount(r) + 0.5)
+  return height * (1 - (upper + lower) / (flight * 2))
+}
+const westLocal = ramps.find(enclosed)!
+// 経路の端点を直線補間すると、踊り場でも乗客の高さが変わってしまう。
+export function routeHeight(x: number, z: number, y: number) {
+  if (
+    y <= 0 ||
+    y >= height ||
+    x > westStair ||
+    x < westStair - run ||
+    Math.abs(z - westLocal.z) > westLocal.width / 2
+  )
+    return y
+  return stairLevel(westLocal, westStair - x)
+}
+
+export const nearestIsland = (z: number) => islands[Math.round(z / 19) + 1]
+
+export interface Block {
+  x: number
+  z: number
+  w: number
+  d: number
+  bottom: number
+  h: number
+  kind:
+    | 'shop'
+    | 'amenity'
+    | 'lift'
+    | 'wall'
+    | 'column'
+    | 'gate'
+    | 'upper'
+    | 'bench'
+    | 'drinks'
+    | 'rack'
+    | 'bins'
+    | 'fire'
+    | 'support'
+}
+export const blocks: Block[] = []
+function block(
+  kind: Block['kind'],
+  x: number,
+  z: number,
+  w: number,
+  d: number,
+  bottom = height,
+  h = 4.5,
+) {
+  blocks.push({ kind, x, z, w, d, bottom, h })
+}
+
+export const footPost = { x: -20.74, z: 16.87 }
+block('support', footPost.x, footPost.z, 0.39, 0.39, 0, 5.55)
+block('shop', -27.31, 18.57, 1.23, 7.46, height, 3.71)
+block('gate', -28, 0, 1.8, 14, height, 1)
+block('gate', 0, 25, 3.6, 1.8, height, 1)
+for (const side of [-1, 1]) {
+  block('wall', -28, 16 * side, 0.4, 18)
+  block('wall', 13.9, 25 * side, 24.2, 0.4)
+  if (side < 0) block('wall', -14.9, -25, 26.2, 0.4)
+
+  block('column', -11, 9.5 * side, 0.8, 0.8)
+}
+block('wall', hall.east, 9.5, 0.4, 17)
+block('wall', hall.east, 22.5, 0.4, 5)
+block('wall', hall.east, (bay.south - 1) / 2, 0.4, -1 - bay.south)
+block('wall', bay.x, bay.south, bay.w, 0.4)
+block('wall', bay.x, -hall.south, bay.w, 0.4)
+for (const [start, end] of [
+  [-hall.south, -20.1],
+  [-17.9, bay.south],
+]) {
+  block('wall', bay.east, (start + end) / 2, 0.4, end - start)
+}
+for (const side of [-1, 1])
+  block('amenity', bay.east - 0.45, -19 + side * 1.33, 0.7, 0.46, height, 3.04)
+// 柵とベルトの手前で足を止める。東の横通路の誘導線は空けておく。
+export const queue = { offset: 0.49, d: 2.85, side: 2.423 }
+block(
+  'amenity',
+  23.15 - queue.offset,
+  eastShops[0],
+  0.072,
+  queue.d + 0.068,
+  height,
+  0.92,
+)
+block('amenity', 23.299, eastShops[0] + queue.side, 0.081, 0.081, height, 0.947)
+export const landingRail = { x: bay.east - 1.36, z: -19.82, w: 1.27 }
+block(
+  'amenity',
+  landingRail.x,
+  landingRail.z,
+  landingRail.w,
+  0.055,
+  height,
+  0.91,
+)
+block('amenity', 25.56, -5.96, 0.277, 0.29, height, 0.53)
+// 北壁に正対する列と、東の昇降路の向かいの小型ロッカーは別の場所。
+export const northBank = { x: -4.48, z: -24.418, w: 4.149, d: 0.682 }
+block(
+  'amenity',
+  northBank.x,
+  northBank.z,
+  northBank.w,
+  northBank.d,
+  height,
+  2.01,
+)
+block(
+  'amenity',
+  northBank.x + northBank.w / 2 + 1.068,
+  -24.538,
+  1.804,
+  0.277,
+  height,
+  2.074,
+)
+block(
+  'amenity',
+  northBank.x - northBank.w / 2 - 0.327,
+  -24.285,
+  0.263,
+  0.29,
+  height,
+  1.48,
+)
+block(
+  'amenity',
+  northBank.x - northBank.w / 2 - 1.511,
+  -24.24,
+  0.852,
+  0.44,
+  height,
+  1.16,
+)
+export const lockers = { x: 20.655, z: -22.03, w: 0.51, d: 1.56 }
+block('amenity', lockers.x, lockers.z, lockers.w, lockers.d, height, 2.08)
+// アトレ口の西隣は窓。壁と同じ位置で歩行を止め、向こうに客席を描く。
+block('wall', -19.45, 25, 17.1, 0.4)
+block('amenity', -6.35, 25, 9.1, 0.4)
+// 案内の脚だけを避け、入口を通れる範囲は改札の既存の境で決める。
+export const cafeStands = [
+  { u: 3.34, v: 0.452, w: 0.362, d: 0.362, h: 1.634 },
+  { u: 5.815, v: 0.394, w: 0.714, d: 0.51, h: 1.79 },
+]
+for (const { u, v, w, d, h } of cafeStands)
+  block('amenity', -u, 24.8 - v, w, d, height, h)
+for (const { x, z, w, d } of storeBlocks) block('shop', x, z, w, d)
+for (const t of [mealTable, packTable])
+  block('shop', t.x, t.z, t.w, t.d, height, 1.18)
+block('drinks', -20.9, -19.4, 1.22, 0.91, height, 1.84)
+// 南は機体の右側の回収箱を含む。正面から見て右が西になる。
+block('drinks', -17.21, 24.2, 1.64, 0.91, height, 1.84)
+block('rack', -16.11, 24.17, 0.49, 0.48, height, 1.16)
+block('fire', -11.62, -9.5, 0.43, 0.42, height, 1.58)
+block('fire', -11.62, 9.5, 0.43, 0.42, height, 1.58)
+block('upper', 11.24, -3.93, 9.52, 3.45)
+block('wall', 0, -25, 4, 0.4)
+block('amenity', -24.7, -22.8, 6, 4.4)
+block('amenity', -26.12, -11.04, 3.49, 1.42)
+// 東の上り口の先で、柱を背にした2台。間の隙間には背板があり通り抜けられない。
+export const eastPost: Block = {
+  kind: 'support',
+  x: hall.east + escalator.span + 2.1,
+  z: 19,
+  w: 0.48,
+  d: 0.58,
+  bottom: 0,
+  h: 3.78,
+}
+export const eastDrinks: Block = {
+  kind: 'drinks',
+  x: eastPost.x + 0.83,
+  z: eastPost.z,
+  w: 0.92,
+  d: 3.12,
+  bottom: 0,
+  h: 1.84,
+}
+for (const z of islands) {
+  for (const x of [-60, 60]) block('bench', x, z, 3.12, 1.2, 0, 1.05)
+  block('drinks', -44, z, 1.22, 0.91, 0, 1.84)
+  block('bins', -42.54, z, 1.38, 0.61, 0, 1.08)
+  block('fire', -45.14, z, 0.43, 0.42, 0, 1.58)
+  if (z === eastDrinks.z) blocks.push(eastPost, eastDrinks)
+  else {
+    block('drinks', 52.5, z, 1.22, 0.91, 0, 1.84)
+    block('bins', 53.96, z, 1.38, 0.61, 0, 1.08)
+  }
+  block('fire', 51.36, z, 0.43, 0.42, 0, 1.58)
+  block('support', 0.92, z, 1.85, 2.21, 0, 5.52)
+  // 扉を正面から見た間口は 2.88 m。写真の縦横比からの推定で、描画と通行の境を共用する。
+  block('lift', 23, z, 2.43, 2.88, 0, height + 3.04)
+  // 支柱の間にベンチと自販機が入るよう、ホームの端ではなく駅の中心から割り付ける。
+  const lastColumn = Math.floor((halfLength(z) - 4) / 8) * 8
+  for (let x = -lastColumn; x <= lastColumn; x += 8) {
+    if (x < -38 || x > 40) block('column', x, z, 0.45, 0.55, 0, 4.4)
+  }
+}
+
+export function inside(b: Block, x: number, z: number, pad: number) {
+  return Math.abs(b.x - x) < b.w / 2 + pad && Math.abs(b.z - z) < b.d / 2 + pad
+}

@@ -1,0 +1,273 @@
+import { configurePassengerTextures } from './people/decoder'
+import * as T from 'three'
+import { loop, onResize, pixelRatio, showFallback } from '../../shared/dom'
+import { createGlStage } from '../../shared/gl'
+import { controller } from './control'
+import { clamp } from '../../shared/math'
+import { autoplayLoop, onReducedMotion } from '../../shared/motion'
+import { touchGate } from '../../shared/touch'
+import { onRunningChange } from '../../shared/visibility'
+import { crowd } from './crowd'
+import { traffic } from './traffic'
+import { hud } from './hud'
+import { follow } from './camera'
+import { board, carry, type Ride } from './rider'
+import { height, ramps } from './layout'
+import { move, type Walker, type Obstacle } from './movement'
+import { preparePeople } from './people/prepare'
+import { actors, type ActorFactory } from './people/actor'
+import { loadStationPassengers as loadPassenger } from './people/station-passengers'
+import { feet, lighting } from './render'
+import { station } from './station'
+
+const stage = document.querySelector<HTMLElement>('.mitaka')!
+const canvas = stage.querySelector('canvas')!
+let dirty = true
+const gl = createGlStage(canvas, {
+  antialias: false,
+  onRestore: () => {
+    dirty = true
+  },
+})
+if (gl) {
+  configurePassengerTextures(gl, () => {
+    dirty = true
+  })
+  const loading = stage.querySelector<HTMLElement>('.loading')!
+  const timer = window.setTimeout(() => {
+    loading.hidden = false
+  }, 400)
+  const ready = loadPassenger().catch(() => {
+    showFallback(
+      '人物のデータを読み込めませんでした。ページを再読み込みしてください。',
+    )
+    return null
+  })
+  start(gl, ready).finally(() => {
+    clearTimeout(timer)
+    loading.remove()
+  })
+}
+
+async function start(
+  renderer: T.WebGLRenderer,
+  ready: Promise<Awaited<ReturnType<typeof loadPassenger>> | null>,
+) {
+  const scene = new T.Scene()
+  // ソフトウェア描画では反射用の2回目の描画が操作を数秒止めてしまう。
+  const context = renderer.getContext()
+  const info = context.getExtension('WEBGL_debug_renderer_info')
+  const software =
+    !!info &&
+    /SwiftShader|llvmpipe|software rasterizer/i.test(
+      context.getParameter(info.UNMASKED_RENDERER_WEBGL),
+    )
+  const maxPixels = software ? 125000 : 3200000
+  let presented = false
+  let nextDraw = 0
+  const { updateBelts, below, material } = station(scene)
+  const camera = new T.PerspectiveCamera(55, 1, 0.045, 365)
+  const render = lighting(renderer, scene, camera, material, software)
+  const updateCamera = follow(camera)
+  const updateTrains = traffic(scene, material.uniforms.bridgeMap)
+  const p: Walker = { x: -23, y: height, z: -5 }
+  let yaw = 0.065,
+    pitch = 0.12
+  onResize(stage, ({ width, height }) => {
+    if (!width || !height) return
+    camera.aspect = width / height
+    camera.fov = 55 + Math.max(0, 1 - camera.aspect) * 26
+    camera.updateProjectionMatrix()
+    renderer.setPixelRatio(
+      Math.min(pixelRatio(), Math.sqrt(maxPixels / (width * height))),
+    )
+    renderer.setSize(width, height, false)
+    dirty = true
+  })
+  let time = 0
+  autoplayLoop((dt) => {
+    time += dt
+    updateBelts(time)
+  })
+  const waiting: Obstacle[] = []
+  let updateCrowd: ReturnType<typeof crowd> | undefined
+  let player: ReturnType<ActorFactory> | undefined
+  // まだ姿がない間も移動方向とカメラを更新する。靴の影は人物を追加してから描く。
+  let riding: Ride | undefined
+  const drive = controller(Math.PI / 2 - yaw)
+  for (const foot of feet) foot.set(0, -100, 0)
+  const updateHud = hud(stage, () => {
+    dirty = true
+  })
+  let reduced = false
+  const keys = new Set<string>()
+  let drag: PointerEvent | undefined
+  const reset = () => {
+    keys.clear()
+    drag = undefined
+    drive.stop()
+    dirty = true
+  }
+  window.addEventListener('blur', reset)
+  document.querySelector('.info-toggle')?.addEventListener('click', reset)
+  if (window.self !== window.top)
+    stage.querySelector('.demo-hint')!.prepend('クリックして操作　')
+  onRunningChange(reset)
+  window.addEventListener('keydown', (e) => {
+    if (
+      !document.hasFocus() ||
+      e.metaKey ||
+      e.ctrlKey ||
+      e.altKey ||
+      !/^(Key[WASD]|Arrow(Up|Down|Left|Right)|Shift(Left|Right))$/.test(e.code)
+    )
+      return
+    if (document.querySelector('.info-panel:not([hidden])')) return
+    e.preventDefault()
+    keys.add(e.code)
+  })
+  window.addEventListener('keyup', (e) => keys.delete(e.code))
+  touchGate(stage)
+  if (software && window.self !== window.top) {
+    // 記事の慣性スクロール中に重い描画を始めると、親ページのスクロールまで止まる。
+    // 別ドメインの親でも、デモが画面に入っている割合の変化は検知できる。
+    const scrolling = () => {
+      nextDraw = performance.now() + 260
+    }
+    stage.addEventListener('pointercancel', scrolling)
+    let previous: number | undefined
+    new IntersectionObserver(
+      ([entry]) => {
+        if (previous !== undefined && previous !== entry.intersectionRatio)
+          scrolling()
+        previous = entry.intersectionRatio
+      },
+      { threshold: Array.from({ length: 21 }, (_, i) => i / 20) },
+    ).observe(stage)
+  }
+  stage.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || drag || e.target !== canvas) return
+    stage.setPointerCapture(e.pointerId)
+    drag = e
+  })
+  stage.addEventListener('pointermove', (e) => {
+    if (drag?.pointerId !== e.pointerId) return
+    yaw += (e.clientX - drag.clientX) * 0.006
+    pitch = clamp(pitch + (e.clientY - drag.clientY) * 0.004, -0.45, 0.8)
+    drag = e
+    dirty = true
+  })
+  stage.addEventListener('lostpointercapture', (e) => {
+    if (e.pointerId === drag?.pointerId) drag = undefined
+  })
+  onReducedMotion((value) => {
+    reduced = value
+    dirty = true
+  })
+  const pressed = (a: string, b: string) => Number(keys.has(a) || keys.has(b))
+  loop((dt) => {
+    const forward = pressed('KeyW', 'ArrowUp') - pressed('KeyS', 'ArrowDown')
+    const right = pressed('KeyD', 'ArrowRight') - pressed('KeyA', 'ArrowLeft')
+    if (reduced && !dirty && !forward && !right && !drive.x && !drive.z) return
+    const speed =
+      (pressed('ShiftLeft', 'ShiftRight') ? 4.6 : 1.7) /
+      Math.max(1, Math.hypot(forward, right))
+    const dx = (forward * Math.cos(yaw) - right * Math.sin(yaw)) * speed
+    const dz = (forward * Math.sin(yaw) + right * Math.cos(yaw)) * speed
+    const { x, z } = p
+    let travel = 0
+    if (reduced) riding = undefined
+    if (!reduced && p.ramp?.belt) {
+      const ride = (riding ??= board(p.ramp, time, p))
+      const { done, walking } = carry(p, ride, time)
+      drive.face(-ride.r.sign, 0, dt, false)
+      if (walking) travel = Math.abs(p.x - x)
+      if (done) riding = undefined
+    } else {
+      drive.steer(dx, dz, dt, reduced)
+      if (Math.hypot(drive.x, drive.z) > 0.001)
+        move(p, drive.x * dt, drive.z * dt, waiting)
+      travel = Math.hypot(p.x - x, p.z - z)
+      if (travel > 0.0001) drive.face(p.x - x, p.z - z, dt, reduced)
+      if (!reduced && p.ramp?.belt) {
+        drive.stop()
+        riding = board(p.ramp, time, p)
+      }
+    }
+    const distance = updateCamera(p, yaw, pitch, dt, reduced)
+    const footing = p.ramp
+    if (player) {
+      player.update(p.x, p.y, p.z, drive.heading, dt, footing, travel)
+      // 階段の壁際で案内を見上げると、カメラが背中に寄って文字と重なる。
+      const close =
+        0.42 + 0.68 * (1 - T.MathUtils.smoothstep(pitch, -0.2, -0.035))
+      player.show(distance, clamp((distance - close) / (1.56 - close), 0, 1))
+      player.feet.forEach((foot, i) => foot.getWorldPosition(feet[i]))
+    }
+    // 3階で開口から離れたとき、足元のホームや車両は床に隠れている。
+    const lower =
+      !software ||
+      p.y < height ||
+      ramps.some(
+        (r) =>
+          Math.abs(r.z - p.z) < 4 && Math.abs(r.top + r.sign * 6 - p.x) < 10,
+      )
+    below.visible = lower
+    const { passing, chime, door } = updateTrains(time, p, lower)
+    updateCrowd?.(
+      reduced ? 0 : dt,
+      time,
+      p,
+      lower,
+      dt ? (p.x - x) / dt : 0,
+      dt ? (p.z - z) / dt : 0,
+    )
+    updateHud(
+      p,
+      -camera.rotation.y - Math.PI / 2,
+      time,
+      reduced,
+      dt,
+      passing,
+      chime,
+      door,
+    )
+    // ソフトウェア描画では前のコマを表示した直後に、入力とスクロールを扱う時間を確保する。
+    if (software) {
+      const now = performance.now()
+      if (presented) {
+        nextDraw = Math.max(nextDraw, now + 85)
+        presented = false
+      }
+      if (now < nextDraw) {
+        dirty = true
+        return
+      }
+      presented = true
+    }
+    render(reduced)
+    dirty = false
+  })
+
+  const library = await ready
+  if (!library) return
+  const create = actors(library, material, software)
+  const { enqueue, ready: visible } = preparePeople(
+    renderer,
+    scene,
+    () => {
+      dirty = true
+    },
+    software,
+  )
+  enqueue({
+    distance: 3,
+    build: () => create(),
+    accept(person) {
+      player = person
+      scene.add(player.root)
+      updateCrowd = crowd(scene, waiting, camera, create, enqueue)
+    },
+  })
+  await visible
+}
