@@ -25,7 +25,7 @@ export default defineDemo({
   webgl: true,
   interaction: 'drag',
   created: '2026-12-13',
-  added: '2026-12-13',
+  added: '2026-12-17',
   description:
     '肩越しの視点で三鷹駅の改札内を歩き、階段を下りてホームをめぐる。',
   tags: ['3d', 'drag'],
