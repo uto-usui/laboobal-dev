@@ -5,6 +5,7 @@ import {
   type Face,
   type shopParts,
   west,
+  south,
   north,
   steel,
 } from './store-materials'
@@ -254,8 +255,9 @@ export function plazaFronts(face: Faces, box: Box, trim: Trim) {
       trim(7.285, 7.012, z + i * 0.506, 0.037, 1.53, 0.022)
     trim(7.285, 7.786, z, 0.054, 0.052, 1.073)
   }
-  for (const z of [-8.06, 3.427, 8.58]) {
-    const f = face(7.18, z, west)
+  // 惣菜店の上だけは従来の窓が広場を向く。
+  {
+    const f = face(7.18, 8.58, west)
     f.glass(0, 6.391, 0, 4.72, 2.47)
     f.add(0, 6.192, -0.19, 4.72, 2.14, 0.111, 0x493b3c)
     for (const u of [-1.92, -0.69, 0.61, 1.94]) {
@@ -263,5 +265,22 @@ export function plazaFronts(face: Faces, box: Box, trim: Trim) {
       f.add(u + 0.31, 6.076, -0.014, 0.41, 1.42, 0.057, 0x656164, 'metal')
     }
     f.add(0, 5.18, 0.018, 4.71, 0.079, 0.13, 0x271e21)
+  }
+  // 4階の窓は床端から奥へ引っ込み、エスカレーターを挟んで向かい合う。
+  for (const side of [-1, 1]) {
+    const f = face(10.31, side < 0 ? -6.75 : 4.6, side < 0 ? south : north)
+    f.glass(0, 6.45, 0, 6.49, 2.12)
+    f.add(0, 6.45, -0.64, 6.55, 2.42, 0.084, 0x8d8883)
+    for (let j = -2; j <= 2; j++) {
+      const u = 1.31 * j
+      f.add(u, 6.863, -0.339, 0.57, 0.051, 0.337, 0xfff8ee, 'light')
+      f.add(u, 5.642, -0.326, 1.217, 0.47, 0.21, 0xd6ccc0)
+    }
+    for (let j = -2; j <= 3; j++)
+      f.add(1.288 * (j - 0.5), 6.462, 0.034, 0.059, 2.21, 0.094, 0x241f24)
+    for (const h of [5.38, 6.58, 7.53])
+      f.add(0, h, 0.037, 6.51, 0.061, 0.094, 0x251f24)
+    f.add(0, 7.986, 0.03, 6.62, 0.837, 0.158, 0xf7d498)
+    f.add(0, 8.384, 0.12, 6.62, 0.041, 0.088, 0xffdda2, 'light')
   }
 }

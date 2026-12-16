@@ -42,7 +42,7 @@ export function station(scene: T.Scene) {
   stores(scene, box, signs.sign, parts.material.uniforms.insideMap)
   concourse(box, signs.sign)
   upperLanding(box, signs.sign)
-  atrium(scene, parts.material.uniforms.insideMap, box)
+  atrium(scene, box)
   ivy(scene, box)
   const below = new T.Group()
   scene.add(below)

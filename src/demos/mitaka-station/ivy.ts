@@ -1,7 +1,7 @@
 import * as T from 'three'
 import artUrl from './assets/plaza.ktx2?url'
 import { passengerDecoder } from './people/decoder'
-import { lantern } from './atrium'
+import { lantern, crossBeam, galleryEdge } from './atrium-layout'
 import type { Box } from './boxes'
 
 // つるのまとまりを単位にし、垂れ幕と合わせて一度に描く。
@@ -70,20 +70,21 @@ export function ivy(scene: T.Scene, box: Box) {
       r = 1.46 + 0.29 * rand()
     trail(
       lantern.x + r * Math.sin(a),
-      13.47,
+      lantern.y - 0.573,
       lantern.z + r * Math.cos(a),
       a,
-      1.84,
+      1.99,
     )
   }
   for (let i = 0; i < 157; i++) {
     const z = -9.84 + i * 0.132
-    trail(3.19, 10.51, z, -Math.PI / 2, 0.87)
-    if (i % 2 === 0) trail(3.53, 10.51, z, Math.PI / 2, 0.73)
+    trail(crossBeam.x - 0.12, crossBeam.y - 0.225, z, -Math.PI / 2, 0.82)
+    if (i % 2 === 0)
+      trail(crossBeam.x + 0.12, crossBeam.y - 0.225, z, Math.PI / 2, 0.73)
   }
   for (let i = 0; i < 148; i++) {
     const z = -9.71 + i * 0.139
-    trail(6.62, 10.52, z, -Math.PI / 2, 1.05)
+    trail(galleryEdge - 0.067, 10.335, z, -Math.PI / 2, 0.64)
   }
   for (let i = 0; i < 64; i++) {
     const x = (i - 31.5) * 0.055

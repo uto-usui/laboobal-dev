@@ -1,4 +1,10 @@
-import { beltSpeed, pitch } from '../src/demos/mitaka-station/belt'
+import { atrium } from '../src/demos/mitaka-station/atrium'
+import {
+  beltPath,
+  beltSpeed,
+  pitch,
+  treadWidth,
+} from '../src/demos/mitaka-station/belt'
 import { board, carry } from '../src/demos/mitaka-station/rider'
 import { expect, test } from '@playwright/test'
 import { controller } from '../src/demos/mitaka-station/control'
@@ -11,7 +17,7 @@ import {
   stationClock,
   period,
 } from '../src/demos/mitaka-station/traffic'
-import { PerspectiveCamera } from 'three'
+import { Box3, Euler, Matrix4, PerspectiveCamera, Scene, Vector3 } from 'three'
 import { follow } from '../src/demos/mitaka-station/camera'
 import {
   escalator,
@@ -240,6 +246,44 @@ test('mitaka-station の東通路で各エレベーターの扉まで進み、�
     expect(p.x).toBeGreaterThanOrEqual(b.x + b.w / 2 + radius - 0.001)
     expect(p.y).toBe(height)
   }
+})
+
+test('mitaka-station の吹き抜けでは4階行きの踏段の上が空き、入口の前を横切れる', () => {
+  // 上階の見える範囲を組み替えても、2本の踏段から頭の高さまでに床や梁が入らない。
+  const path = beltPath(4.67, 0.82)
+  const ceiling: Box3[] = []
+  atrium(new Scene(), (x, y, z, w, h, d, _coat, tilt = 0, cross = 0) => {
+    const bounds = new Box3().setFromCenterAndSize(
+      new Vector3(),
+      new Vector3(w, h, d),
+    )
+    const matrix = new Matrix4()
+      .makeRotationFromEuler(new Euler(cross, 0, tilt))
+      .setPosition(x, y, z)
+    ceiling.push(bounds.applyMatrix4(matrix))
+  })
+  const entrance = blocks.find((b) => b.kind === 'upper')!
+  for (const side of [-1, 1]) {
+    const lane = entrance.z + side * 0.849
+    for (let i = 0; i <= 100; i++) {
+      const step = path.floor((path.length * i) / 100)
+      const space = new Box3().setFromCenterAndSize(
+        new Vector3(6.65 + path.span - step.x, height + step.y + 1, lane),
+        new Vector3(0.15, 2, treadWidth),
+      )
+      expect(ceiling.some((b) => b.intersectsBox(space))).toBe(false)
+    }
+  }
+  const p: Walker = { x: 0, y: height, z: entrance.z }
+  move(p, 8, 0)
+  const gap = entrance.x - entrance.w / 2 - p.x
+  expect(gap).toBeGreaterThanOrEqual(radius)
+  expect(gap).toBeLessThan(radius + 0.061)
+  move(p, -2, 0)
+  move(p, 0, 10)
+  expect(p.z).toBeCloseTo(entrance.z + 10)
+  expect(p.y).toBe(height)
+  expect(p.ramp).toBeUndefined()
 })
 
 test('mitaka-station の5・6番線は囲いの東に乗降スペースがあり、端は壁で止まる', () => {
