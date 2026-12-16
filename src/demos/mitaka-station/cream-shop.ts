@@ -1,4 +1,11 @@
-import { cornerDisplay, displays, fascia, yellowPanel } from './cream-print'
+import {
+  wallPoster,
+  pastryFlag,
+  cornerDisplay,
+  displays,
+  fascia,
+  yellowPanel,
+} from './cream-print'
 import { stock } from './merchandise'
 import { eastShops } from './store-layout'
 import {
@@ -187,40 +194,7 @@ export function creamShop(face: Front, f: Face) {
     cornerDisplay(corner, s < 0)
     const flag = face(23.67, z + s * 2.832, west)
     flag.add(0, 2.405, 0, 0.377, 0.017, 0.019, steel)
-    flag.picture(
-      0,
-      2.167,
-      0.013,
-      0.321,
-      0.452,
-      (c) => {
-        c.scale(0.001, 0.001)
-        c.fillStyle = '#b32b43'
-        c.fillRect(0, 0, 321, 452)
-        c.fillStyle = '#fff2da'
-        c.textAlign = 'center'
-        c.font = 'bold 51px serif'
-        c.fillText('SPRING', 160, 83, 299)
-        for (let i = 0; i < 5; i++) {
-          const a = i * Math.PI * 0.4
-          c.beginPath()
-          c.ellipse(
-            160 + Math.cos(a) * 53,
-            228 + Math.sin(a) * 53,
-            64,
-            32,
-            a,
-            0,
-            7,
-          )
-          c.fill()
-        }
-        c.font = 'bold 34px sans-serif'
-        c.fillText('春の限定セット', 160, 402)
-      },
-      1.18,
-    )
-
+    flag.picture(0, 2.167, 0.013, 0.321, 0.452, pastryFlag, 1.21, 640, 0, 0.012)
     const wall = face(24.816, z + s * 2.8, s < 0 ? north : south)
     fascia(wall, 1.979)
     wall.add(0, 1.237, -0.079, 1.971, 2.474, 0.144, 0xe3ddd0)
@@ -288,43 +262,8 @@ function panels(f: Face, width: number) {
 
 function frame(f: Face, x: number, red = false) {
   f.add(x, 1.506, 0.03, 0.817, 1.115, 0.051, 0x756d61, 'metal')
-  f.picture(
-    x,
-    1.506,
-    0.059,
-    0.758,
-    1.056,
-    (c) => {
-      c.scale(0.001, 0.001)
-      c.fillStyle = red ? '#af2f35' : '#eedc32'
-      c.fillRect(0, 0, 758, 1056)
-      c.fillStyle = '#fff7dd'
-      c.fillRect(36, 428, 686, 584)
-      for (let i = 0; i < 14; i++) {
-        c.fillStyle = ['#149674', '#f08879', '#ffd775', '#fff7df'][i % 4]
-        c.beginPath()
-        c.arc(
-          125 + ((i * 171) % 515),
-          147 + ((i * 91) % 176),
-          54 + (i % 4) * 14,
-          0,
-          7,
-        )
-        c.fill()
-      }
-      c.fillStyle = red ? '#9d241d' : '#126c4f'
-      c.textAlign = 'center'
-      c.font = 'bold 88px sans-serif'
-      c.fillText(red ? '春のおやつ市' : '花と暮らす', 379, 553, 628)
-      c.font = 'bold 44px sans-serif'
-      c.fillText(red ? '季節の焼き菓子を集めて' : '週末の花の市', 379, 629, 604)
-      for (let i = 0; i < 7; i++) {
-        for (let j = 0; j < 3; j++)
-          c.fillRect(92 + j * 197, 709 + 35 * i, 154 - i * j * 2, 11)
-      }
-    },
-    1.19,
-  )
+  f.picture(x, 1.506, 0.059, 0.758, 1.056, (c) => wallPoster(c, red), 1.22)
+  f.glass(x, 1.506, 0.064, 0.768, 1.06)
 }
 
 export function northLanding(face: Front, prints: Prints) {
@@ -423,7 +362,7 @@ export function northLanding(face: Front, prints: Prints) {
         steel,
       )
       prints.face(x, at - 0.051 * s, s < 0 ? 1 : -1)(
-        i === 0 ? 'panel1' : i === 1 ? 'panel4' : 'panel2',
+        i === 0 ? 'event' : i === 1 ? 'stair1' : 'stair3',
         0,
         1.437,
         0,

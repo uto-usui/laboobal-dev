@@ -1,9 +1,24 @@
-import { stock } from './merchandise'
+import pastryUrl from './assets/choux.webp?url'
 import type { Face } from './store-materials'
 
 type Canvas = CanvasRenderingContext2D
-const navy = '#132f78'
+const navy = '#142d79'
 const white = '#fffdf7'
+const green = '#064a35'
+
+// 原画には文字を入れず、4つの味の写真を液晶と紙のメニューで使い回す。
+let sheet: Promise<HTMLImageElement | null> | undefined
+function loadPastry() {
+  if (!sheet) {
+    const image = new Image()
+    image.src = pastryUrl
+    sheet = image
+      .decode()
+      .then(() => image)
+      .catch(() => null)
+  }
+  return sheet
+}
 
 function text(
   c: Canvas,
@@ -13,90 +28,211 @@ function text(
   size: number,
   w: number,
   color = navy,
+  weight = 800,
 ) {
-  c.font = `800 ${size}px system-ui,sans-serif`
+  c.font = `${weight} ${size}px system-ui,sans-serif`
   c.textAlign = 'center'
   c.textBaseline = 'middle'
   c.fillStyle = color
   c.fillText(s, x, y, w)
 }
 
-// 断面にクリームを描き、周囲の皮の焼き色は小さい粒で崩す。価格は架空の例。
 function sample(
   c: Canvas,
+  photo: HTMLImageElement | null,
   x: number,
   y: number,
   r: number,
-  flavor: string,
-  seed: number,
+  flavor: number,
 ) {
-  const random = stock(seed)
+  if (!photo) return
   c.save()
-  c.translate(x, y)
-  c.scale(r, r * 0.83)
-  const crust = c.createRadialGradient(-0.2, -0.4, 0.16, 0, 0, 1)
-  crust.addColorStop(0, '#fff5b0')
-  crust.addColorStop(0.62, '#cc6c20')
-  crust.addColorStop(1, '#763819')
-  c.fillStyle = crust
-  c.beginPath()
-  for (let i = 0; i < 56; i++) {
-    const a = (i * Math.PI) / 28,
-      k = 0.92 + random() * 0.15
-    c.lineTo(k * Math.cos(a), k * Math.sin(a))
-  }
-  c.fill()
-  for (let i = 0; i < 190; i++) {
-    const a = random() * 6.28,
-      k = random()
-    c.fillStyle = i % 3 ? '#ffce775f' : '#4815096c'
-    c.fillRect(k * Math.cos(a), k * Math.sin(a), random() * 0.108, 0.063)
-  }
-  const cream = c.createLinearGradient(0, -0.4, 0, 0.85)
-  cream.addColorStop(0, '#a45523')
-  cream.addColorStop(0.32, flavor)
-  cream.addColorStop(0.84, white)
-  cream.addColorStop(1, flavor)
-  c.fillStyle = cream
-  c.strokeStyle = '#ffdb98'
-  c.lineWidth = 0.085
-  c.beginPath()
-  c.ellipse(0.01, 0.23, 0.76, 0.56, 0.08, 0, Math.PI * 2)
-  c.fill()
-  c.stroke()
+  c.globalCompositeOperation = 'multiply'
+  const side = photo.naturalWidth / 2
+  c.drawImage(
+    photo,
+    (flavor % 2) * side,
+    Math.floor(flavor / 2) * side,
+    side,
+    side,
+    x - r,
+    y - r,
+    r * 2,
+    r * 2,
+  )
   c.restore()
 }
 
-function menu(c: Canvas, i: number) {
-  // 一枚を 480 × 270 の座標で描く。液晶とガラスに貼った小さい札で共用する。
-  const dark = ['#08715a', '#b01629', '#213f78'][i]
-  const colors = ['#f0c961', '#ff969a', '#996044']
-  c.fillStyle = dark
-  c.fillRect(0, 0, 480, 270)
-  for (let j = 0; j < 27; j++) {
-    c.fillStyle = j % 2 ? '#fff3c06e' : '#e9a96e'
+function rosette(c: Canvas, x: number, y: number, r: number, color: string) {
+  c.fillStyle = color
+  for (let j = 0; j < 5; j++) {
+    const a = j * Math.PI * 0.4
     c.beginPath()
-    c.arc((j * 103) % 480, (j * 71) % 270, 2 + (j % 4), 0, 7)
+    c.ellipse(
+      x + r * 0.49 * Math.cos(a),
+      y + r * 0.49 * Math.sin(a),
+      r * 0.53,
+      r * 0.29,
+      a,
+      0,
+      Math.PI * 2,
+    )
     c.fill()
   }
-  text(c, 'SPRING    •    CHOUX COLLECTION', 240, 19, 15, 390, '#ffeec2')
+  c.fillStyle = '#ffcd3e'
+  c.beginPath()
+  c.arc(x, y, r * 0.225, 0, Math.PI * 2)
+  c.fill()
+}
+
+function menu(
+  c: Canvas,
+  photo: HTMLImageElement | null,
+  i: number,
+  screen = false,
+) {
+  c.save()
+  const shade = ['#07503b', '#ca121e', '#32659a'][i]
+  c.fillStyle = shade
+  c.fillRect(0, 0, 480, 270)
+  for (let j = 0; j < 12; j++) {
+    rosette(
+      c,
+      17 + j * 40,
+      12 + 6 * Math.sin(j),
+      5 + (j % 4),
+      j % 2 ? '#ffe8c6' : '#ffc7da',
+    )
+  }
+  text(c, 'SPRING   •   CHOUX SELECTION', 240, 20, 14, 286, white)
   text(
     c,
     ['焼きたてカスタード', '春の食べくらべセット', 'ショコラと苺'][i],
     240,
-    59,
-    39,
-    411,
+    55,
+    35,
+    402,
     white,
   )
-  c.fillStyle = '#fff4dc'
+  const paper = screen ? '#299dfb' : '#fffcf3'
+  c.fillStyle = paper
   c.beginPath()
-  c.roundRect(30, 86, 420, 162, 18)
+  c.roundRect(34, 81, 412, 175, 11)
   c.fill()
+  for (let j = 0; j < 5; j++) {
+    const flavor = [
+      [0, 3, 0, 3, 0],
+      [0, 3, 1, 2, 0],
+      [2, 1, 2, 1, 2],
+    ][i][j]
+    // 商品写真が青に沈まないように、生地の下に白を敷く。
+    if (screen) {
+      c.fillStyle = '#cee8ff'
+      c.beginPath()
+      c.arc(88 + 76 * j, 126, 39, 0, Math.PI * 2)
+      c.fill()
+    }
+    sample(c, photo, 88 + 76 * j, 126, 40, flavor)
+    text(
+      c,
+      ['ミルク', 'ショコラ', 'いちご', 'カスタード'][flavor],
+      88 + 76 * j,
+      175,
+      12,
+      70,
+      navy,
+      600,
+    )
+  }
+  const color = screen ? green : shade
+  text(c, '５ 個 入', 98, 214, 21, 96, color)
+  text(c, '税込', 172, 218, 15, 41, color)
+  text(c, ['1,340', '1,490', '1,620'][i], 293, 210, 55, 177, color)
+  text(c, '円', 402, 220, 24, 38, color)
+  text(
+    c,
+    '本日分がなくなり次第終了　　写真はイメージです',
+    240,
+    245,
+    10,
+    365,
+    navy,
+    500,
+  )
+  for (const x of [14, 465]) {
+    for (let j = 0; j < 6; j++) {
+      rosette(c, x, 50 + j * 38, 10, j % 2 ? '#f4be87' : '#fdd5ec')
+      c.fillStyle = '#fff5d6'
+      c.fillRect(x - 1, 64 + j * 38, 3, 8)
+    }
+  }
+  c.restore()
+}
+
+// 実在の人物のマークを使わず、クリームを挟んだシューと麦の穂を描く。
+function pastryMark(
+  c: Canvas,
+  x: number,
+  y: number,
+  size: number,
+  crustColor = white,
+) {
+  c.save()
+  c.translate(x, y)
+  c.scale(size / 440, size / 440)
+  c.lineWidth = 10
+  c.strokeStyle = navy
+  c.fillStyle = crustColor
+  c.lineJoin = 'round'
+  const crust = new Path2D(
+    'M-163 7 Q-204 -33 -155 -61 Q-154 -119 -99 -116 Q-68 -159 -27 -136 Q21 -172 58 -134 Q116 -140 129 -94 Q178 -90 173 -42 Q203 -19 165 7 L148 69 Q127 125 0 129 Q-128 125 -148 69 Z',
+  )
+  c.fill(crust)
+  c.stroke(crust)
+  for (const s of [-1, 1]) {
+    c.save()
+    c.scale(s, 1)
+    c.beginPath()
+    c.moveTo(0, 177)
+    c.quadraticCurveTo(157, 171, 199, 52)
+    c.stroke()
+    for (let j = 0; j < 6; j++) {
+      const a = 0.31 + j * 0.188
+      c.beginPath()
+      c.ellipse(203 * Math.cos(a), 185 * Math.sin(a), 8, 20, a - 0.29, 0, 7)
+      c.fill()
+      c.stroke()
+    }
+    c.restore()
+  }
+  c.beginPath()
+  c.moveTo(-167, 1)
   for (let j = 0; j < 5; j++)
-    sample(c, 89 + 76 * j, 137 + (j % 2) * 8, 43, colors[(i * j) % 3], j + 3)
-  text(c, '5 個入', 112, 214, 23, 96, dark)
-  text(c, ['1,340 円', '1,490 円', '1,620 円'][i], 289, 214, 44, 226, dark)
+    c.quadraticCurveTo(-134 + j * 67, -38, -100 + j * 67, 1)
+  c.lineTo(154, 54)
+  for (let j = 0; j < 5; j++)
+    c.quadraticCurveTo(123 - j * 62, 84, 92 - j * 62, 54)
+  c.closePath()
+  c.fill()
+  c.stroke()
+  c.lineWidth = 7
+  for (const [u, v] of [
+    [-126, -55],
+    [-77, -104],
+    [-32, -64],
+    [26, -112],
+    [62, -64],
+    [106, -96],
+    [-99, 87],
+    [-44, 96],
+    [58, 89],
+  ]) {
+    c.beginPath()
+    c.moveTo(u, v)
+    c.quadraticCurveTo(u + 14, v - 12, u + 33, v - 3)
+    c.stroke()
+  }
+  c.restore()
 }
 
 export function displays(f: Face) {
@@ -106,18 +242,19 @@ export function displays(f: Face) {
     -0.038,
     2.988,
     0.55,
-    (c) => {
+    async (c) => {
+      const photo = await loadPastry()
       c.scale(0.996 / 480, 0.55 / 270)
       for (let i = 0; i < 3; i++) {
-        menu(c, 1)
+        menu(c, photo, 1, true)
         c.fillStyle = '#211e23'
         c.fillRect(0, 0, 7, 270)
         c.fillRect(474, 0, 6, 270)
         c.translate(480, 0)
       }
     },
-    1.56,
-    556,
+    1.34,
+    588,
   )
   f.picture(
     -0.066,
@@ -125,10 +262,11 @@ export function displays(f: Face) {
     0.016,
     2.416,
     0.303,
-    (c) => {
+    async (c) => {
+      const photo = await loadPastry()
       c.scale(0.403 / 480, 0.303 / 270)
       for (const i of [0, 0, 2, 1, 2, 1]) {
-        menu(c, i)
+        menu(c, photo, i)
         c.translate(483, 0)
       }
     },
@@ -142,20 +280,14 @@ export function displays(f: Face) {
     0.019,
     0.482,
     0.87,
-    (c) => {
+    async (c) => {
+      const photo = await loadPastry()
       c.scale(0.482 / 480, 0.87 / 870)
       c.fillStyle = '#fff6e6'
       c.fillRect(0, 0, 480, 870)
-      menu(c, 1)
+      menu(c, photo, 1)
       for (let i = 0; i < 4; i++) {
-        sample(
-          c,
-          91,
-          348 + i * 144,
-          72,
-          ['#f8dc71', '#985330', '#e77b83', '#fee8cc'][i],
-          i + 8,
-        )
+        sample(c, photo, 91, 348 + i * 144, 67, [3, 1, 2, 0][i])
         text(
           c,
           ['カスタード', 'ショコラ', 'いちご', 'ミルク'][i],
@@ -183,7 +315,8 @@ export function displays(f: Face) {
     0.017,
     2.94,
     0.358,
-    (c) => {
+    async (c) => {
+      const photo = await loadPastry()
       c.scale(0.001, 0.001)
       for (const [x, label] of [
         [1050, 'ご注文口'],
@@ -210,7 +343,7 @@ export function displays(f: Face) {
         const x = 395 + 239 * j
         c.fillStyle = j % 2 ? '#fff4dc' : '#f2d9bd'
         c.fillRect(x, 249, 224, 89)
-        sample(c, x + 51, 291, 38, '#ffdf81', j + 2)
+        sample(c, photo, x + 51, 291, 38, [3, 1, 2][j % 3])
         text(
           c,
           ['カスタード', 'ショコラ', 'いちご'][j % 3],
@@ -303,35 +436,53 @@ export function yellowPanel(f: Face, w: number, front = false) {
       const glow = c.createLinearGradient(0, 0, 0, 0.673)
       glow.addColorStop(0, '#ffffb1')
       glow.addColorStop(0.09, '#fff300')
-      glow.addColorStop(0.42, '#ffce00')
-      glow.addColorStop(0.92, '#f6b800')
+      glow.addColorStop(0.42, '#ffca00')
+      glow.addColorStop(0.92, '#edb000')
       glow.addColorStop(1, '#f8c30e')
       c.fillStyle = glow
       c.fillRect(0, 0, w, 0.673)
       if (!front) return
       c.scale(0.001, 0.001)
-      c.strokeStyle = white
-      c.lineWidth = 14
-      // ひげの顔の代わりに、ふくらむ泡と泡立て器を白い線で描く。
-      c.save()
-      c.translate(1240, 298)
-      c.rotate(0.65)
-      for (const r of [67, 145, 223]) {
+      pastryMark(c, 1289, 302, 794, '#d3e6ff')
+      // 文字の下で麦の穂を左右に開く。中央の茎から穂先へ少しずつ細くする。
+      for (const side of [-1, 1]) {
+        c.save()
+        c.translate(2090, 487)
+        c.scale(side, 1)
+        c.fillStyle = white
+        c.strokeStyle = white
+        c.lineWidth = 8
         c.beginPath()
-        c.ellipse(0, 0, r, 311, 0, 0, Math.PI * 2)
+        c.moveTo(30, 0)
+        c.quadraticCurveTo(284, 106, 549, -12)
         c.stroke()
+        for (let k = 0; k < 9; k++) {
+          const t = (k + 1) / 10
+          const x = 31 + 519 * t,
+            y = 212 * t * (1 - t) - 12 * t * t
+          for (const s of [-1, 1]) {
+            c.beginPath()
+            c.ellipse(
+              x,
+              y + s * 24,
+              31 - 7 * t,
+              13 - 4 * t,
+              s * 0.71 + 0.43 - 0.86 * t,
+              0,
+              Math.PI * 2,
+            )
+            c.fill()
+          }
+        }
+        c.restore()
       }
-      c.strokeRect(-34, 311, 68, 475)
-      c.restore()
-      for (const [x, y, r] of [
-        [830, 313, 65],
-        [922, 88, 33],
-        [1567, 109, 48],
-        [1590, 383, 24],
+      for (const [x, y] of [
+        [870, 121],
+        [900, 449],
+        [1660, 399],
+        [1720, 94],
       ]) {
-        c.beginPath()
-        c.arc(x, y, r, 0, Math.PI * 2)
-        c.stroke()
+        rosette(c, x, y, 41, white)
       }
       c.font = '800 143px system-ui,sans-serif'
       c.textAlign = 'center'
@@ -340,9 +491,19 @@ export function yellowPanel(f: Face, w: number, front = false) {
       c.lineWidth = 18
       c.strokeText('beard papa', 2090, 241, 802)
       text(c, 'beard papa', 2090, 241, 143, 802)
+      text(
+        c,
+        '焼きたての皮に、できたてのクリーム',
+        2090,
+        395,
+        37,
+        729,
+        navy,
+        650,
+      )
     },
-    1.6,
-    365,
+    1.17,
+    507,
   )
 }
 
@@ -353,13 +514,40 @@ export function cornerDisplay(f: Face, round: boolean) {
     -0.018,
     0.876,
     1.038,
-    (c) => {
-      c.scale(0.876 / 480, 1.038 / 570)
-      c.fillStyle = '#fff7d7'
-      c.fillRect(0, 0, 480, 570)
-      menu(c, round ? 1 : 2)
-      c.translate(0, 283)
-      menu(c, round ? 0 : 1)
+    async (c) => {
+      const photo = await loadPastry()
+      c.scale(0.876 / 600, 1.038 / 713)
+      c.fillStyle = '#eee7d5'
+      c.fillRect(0, 0, 600, 713)
+      for (let j = 0; j < 2; j++) {
+        c.save()
+        c.translate(j * 300, 0)
+        c.fillStyle = j ? '#a81422' : '#fae6e0'
+        c.fillRect(1, 0, 298, 711)
+        const col = j ? white : '#842539'
+        for (let k = 0; k < 4; k++) rosette(c, 34 + k * 73, 66, 20, '#ffb3b5')
+        text(c, j ? '春の贈りもの' : '苺の季節', 150, 168, 42, 266, col)
+        text(
+          c,
+          j ? 'よくばり３種セット' : '甘酸っぱい苺クリーム',
+          150,
+          219,
+          23,
+          244,
+          col,
+        )
+        c.fillStyle = white
+        c.beginPath()
+        c.arc(150, 386, 138, 0, 7)
+        c.fill()
+        sample(c, photo, 151, 343, 74, j ? 0 : 2)
+        sample(c, photo, 89, 430, 66, j ? 1 : 3)
+        sample(c, photo, 205, 430, 66, 2)
+        text(c, j ? '３個入  930円' : '１個  320円', 150, 566, 33, 261, col)
+        text(c, '数量限定　｜　税込価格', 150, 614, 20, 233, col)
+        text(c, 'SPRING COLLECTION', 150, 677, 17, 239, col)
+        c.restore()
+      }
     },
     1.15,
   )
@@ -384,13 +572,177 @@ export function cornerDisplay(f: Face, round: boolean) {
     0.641,
     (c) => {
       c.scale(0.001, 0.001)
-      c.fillStyle = '#fff8b0'
-      c.beginPath()
-      c.arc(320, 320, 320, 0, Math.PI * 2)
-      c.fill()
-      text(c, 'beard papa', 320, 289, 101, 560)
-      text(c, 'ビアードパパ', 320, 394, 48, 438)
+      for (const [r, color] of [
+        [319, navy],
+        [312, '#57c3ff'],
+        [238, navy],
+        [226, '#ffe800'],
+      ] as const) {
+        c.fillStyle = color
+        c.beginPath()
+        c.arc(320, 320, r, 0, 7)
+        c.fill()
+      }
+      for (const [name, s] of [
+        ['CHOUX   ATELIER', 1],
+        ['ビアードパパ', -1],
+      ] as const) {
+        Array.from(name).forEach((letter, i) => {
+          c.save()
+          c.translate(320, 320)
+          c.rotate(s * (i - (name.length - 1) / 2) * (s === 1 ? 0.169 : 0.342))
+          text(c, letter, 0, -271 * s, s === 1 ? 51 : 53, 54, navy)
+          c.restore()
+        })
+      }
+      for (const side of [-1, 1]) rosette(c, 320 + side * 273, 320, 23, navy)
+      pastryMark(c, 320, 307, 423)
     },
-    2.1,
+    1.34,
+  )
+}
+
+export function pastryFlag(c: Canvas) {
+  c.scale(0.001, 0.001)
+  c.fillStyle = '#bd4e63'
+  c.fillRect(0, 0, 321, 452)
+  for (let i = 0; i < 16; i++)
+    rosette(
+      c,
+      14 + ((i * 91) % 296),
+      29 + ((i * 123) % 399),
+      18 + (i % 3) * 7,
+      i % 3 ? '#fdbbce' : white,
+    )
+  c.fillStyle = '#ac1338'
+  c.fillRect(7, 34, 307, 66)
+  c.lineWidth = 5
+  c.strokeStyle = white
+  c.strokeRect(8, 14, 305, 427)
+  text(c, 'SPRING FAIR', 160, 66, 45, 289, white)
+  pastryMark(c, 160, 219, 218)
+  c.fillStyle = white
+  c.fillRect(9, 333, 303, 84)
+  text(c, '春の限定セット', 160, 356, 31, 278, navy)
+  text(c, '３個入  930円', 160, 393, 28, 233, '#a81338')
+}
+
+export async function wallPoster(c: Canvas, red: boolean) {
+  const photo = await loadPastry()
+  c.scale(0.001, 0.001)
+  const color = red ? '#bc1730' : '#087943'
+  c.fillStyle = red ? '#bb1836' : '#f7e829'
+  c.fillRect(0, 0, 758, 1056)
+  for (let i = 0; i < 19; i++)
+    rosette(
+      c,
+      44 + ((i * 137) % 679),
+      39 + ((i * 89) % 348),
+      23 + (i % 5) * 5,
+      i % 3 ? '#fff4cf' : '#ee8493',
+    )
+  c.fillStyle = red ? white : color
+  c.beginPath()
+  c.roundRect(73, 48, 612, 137, 44)
+  c.fill()
+  text(
+    c,
+    red ? '春のおやつ市' : '花と暮らす',
+    379,
+    118,
+    89,
+    575,
+    red ? color : white,
+  )
+  if (red) {
+    c.fillStyle = '#fff7ef'
+    c.fillRect(31, 208, 696, 797)
+    c.strokeStyle = color
+    c.lineWidth = 16
+    c.strokeRect(41, 220, 676, 777)
+    c.fillStyle = color
+    c.fillRect(46, 835, 666, 65)
+    text(c, '春の限定セットもご用意しています', 379, 867, 38, 651, white)
+    for (let j = 0; j < 6; j++) {
+      const x = 157 + (j % 3) * 220,
+        y = 348 + Math.floor(j / 3) * 287
+      sample(c, photo, x, y, 99, j % 4)
+      c.strokeStyle = color
+      c.lineWidth = 9
+      c.strokeRect(x - 104, y - 108, 208, 277)
+      text(
+        c,
+        [
+          'ミルク',
+          'ショコラ',
+          'いちご',
+          'カスタード',
+          'ペアセット',
+          '３種セット',
+        ][j],
+        x,
+        y + 116,
+        32,
+        194,
+      )
+      text(
+        c,
+        ['300円', '350円', '320円', '280円', '580円', '930円'][j],
+        x,
+        y + 155,
+        31,
+        194,
+        color,
+      )
+    }
+  } else {
+    // 春の花市。見出しの周囲から花束を立ち上げ、下段に開催日をまとめる。
+    for (let i = 0; i < 17; i++) {
+      const x = 104 + ((i * 97) % 556),
+        y = 233 + ((i * 49) % 191)
+      c.strokeStyle = '#167455'
+      c.lineWidth = 8
+      c.beginPath()
+      c.moveTo(x, y)
+      c.lineTo(379, 521)
+      c.stroke()
+      rosette(
+        c,
+        x,
+        y,
+        37 + (i % 4) * 8,
+        ['#ed5b87', white, '#7f56a5', '#48af9d'][i % 4],
+      )
+    }
+    c.fillStyle = white
+    c.fillRect(59, 470, 640, 122)
+    text(c, '週末の花の市', 379, 516, 63, 603, '#dc3966')
+    text(c, '４月 土曜・日曜  ｜  駅前広場', 379, 580, 38, 592, color)
+    c.fillStyle = color
+    c.fillRect(49, 639, 660, 116)
+    text(c, '午前10時から   全８回', 379, 697, 56, 621, white)
+    for (let i = 0; i < 8; i++) {
+      const x = 115 + (i % 4) * 177,
+        y = i < 4 ? 802 : 879
+      text(
+        c,
+        ['４日', '５日', '11日', '12日', '18日', '19日', '25日', '26日'][i],
+        x,
+        y,
+        40,
+        132,
+        navy,
+      )
+      text(c, i % 2 ? '花束の実演' : '鉢植え相談', x, y + 36, 22, 148, color)
+    }
+  }
+  text(
+    c,
+    red ? '数量限定  ｜  表示価格は税込です' : '雨天時は屋内の会場に変更します',
+    379,
+    964,
+    31,
+    619,
+    color,
   )
 }
