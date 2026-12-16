@@ -1,6 +1,7 @@
 import type * as T from 'three'
 import { headlights, trainModel, slideDoors } from './train-model'
 import { clamp } from '../../shared/math'
+import { inMirror } from './reflection'
 import { liftDisplays } from './lift-displays'
 import { departures } from './departures'
 import { halfWidth, islands, height } from './layout'
@@ -69,6 +70,10 @@ export function traffic(scene: T.Scene, env: T.IUniform) {
         .material
       material.uniforms.bridgeMap = env
     }
+    // 集電装置まで含めても列車は反射のクリップ面より下にある。
+    inMirror.set(train, (active) => {
+      train.visible = !active
+    })
     scene.add(train)
     return {
       train,

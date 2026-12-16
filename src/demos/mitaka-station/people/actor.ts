@@ -3,6 +3,7 @@ import * as T from 'three'
 import type { loadPassenger } from './passenger'
 import { detail } from './detail'
 import { westLight } from './light'
+import { inMirror } from '../reflection'
 import { height } from '../layout'
 
 type Library = {
@@ -88,6 +89,7 @@ export function actors(
     const rig = meshes[0].skeleton
     const bob = meshes.some((mesh) => mesh.name.includes('__bob__'))
     const refine: ((d: number) => void)[] = []
+    const reflectedParts: ((active: boolean) => void)[] = []
     const parts = meshes.map((mesh) => {
       if (
         mesh.skeleton.bones.length === rig.bones.length &&
@@ -163,6 +165,22 @@ export function actors(
       const eye = name === 'Eye' || name === 'Tear'
       let source: T.BufferGeometry | undefined
       const last = distant.has(name) ? 3 : middle.has(name) ? 2 : 1
+      // 床への映り込みは幅・高さともに42%で、さらに石の粗さに応じてぼかす。
+      // 通常の索引はそのまま残し、反射にだけ遠景用の索引を使う。
+      let reflected: T.BufferGeometry | undefined
+      let direct: T.BufferGeometry | undefined
+      reflectedParts.push((active) => {
+        if (active) {
+          if (!mesh.visible) return
+          direct = mesh.geometry
+          if (reflected) mesh.geometry = reflected
+          else mesh.visible = false
+        } else if (direct) {
+          mesh.geometry = direct
+          mesh.visible = true
+          direct = undefined
+        }
+      })
       let depth: ReturnType<typeof depthOf> | undefined
       return (level: number, alpha: number, outside: boolean) => {
         // 角膜を全身の深度に含めると、虹彩と白目が奥に隠れる。
@@ -178,6 +196,8 @@ export function actors(
         if (!mesh.visible) return
         source ??= mesh.geometry
         mesh.geometry = detail(mesh, source, level)
+        if (!software && level < 2 && last >= 2)
+          reflected ??= detail(mesh, source, 2)
         if (eye) mat.envMap = (outside ? outsideMap : insideMap).value
         if (eye) mat.envMapIntensity = 0.62
         // 耳と鼻にかぶせた薄い面は頂点の透明度を保つ。全身を透かす間は描かない。
@@ -208,6 +228,9 @@ export function actors(
         mat.opacity = alpha
       }
     })
+    const reflect = (active: boolean) => {
+      for (const part of reflectedParts) part(active)
+    }
     let previous = 0
     function show(distance: number, alpha: number) {
       person.root.visible = alpha > 0
@@ -225,6 +248,10 @@ export function actors(
             : d > 4.4 * (previous >= 1 ? 0.85 : 1)
               ? 1
               : 0
+      // 手前で薄れる間は色と深度が同じ頂点を使う必要がある。
+      if (!software && level < 2 && alpha === 1)
+        inMirror.set(person.root, reflect)
+      else inMirror.delete(person.root)
       previous = level
       person.activity?.show(alpha, level)
       for (const part of parts)

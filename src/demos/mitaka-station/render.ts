@@ -861,7 +861,14 @@ export function lighting(
     common.mirror.value = null
     if (!software) common.mirror.value = reflected()
     renderer.setRenderTarget(frame)
-    drawStation(scene, renderer, camera, frame, software)
+    // 反射を描いた直後は、駅と乗客のワールド行列をそのまま使える。
+    const auto = scene.matrixWorldAutoUpdate
+    if (common.mirror.value) scene.matrixWorldAutoUpdate = false
+    try {
+      drawStation(scene, renderer, camera, frame, software)
+    } finally {
+      scene.matrixWorldAutoUpdate = auto
+    }
     current.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
     if (first || reduced || software) reprojection.identity()
     else reprojection.copy(current).invert().premultiply(previous)

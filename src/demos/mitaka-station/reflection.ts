@@ -1,6 +1,9 @@
 import * as T from 'three'
 import { height } from './layout'
 
+// シーン直下の人物と列車に、床の反射を描く間だけ使う表示を登録する。
+export const inMirror = new WeakMap<T.Object3D, (active: boolean) => void>()
+
 // コンコースの床を基準に、上下を反転したカメラでもう一度描く。
 // 建物の下から見上げるので、手前のホームと床を斜めの近クリップ面で除く。
 export function reflection(
@@ -19,13 +22,24 @@ export function reflection(
   const clip = new T.Vector4(),
     far = new T.Vector4()
   const eye = new T.Vector3()
+  const corner = new T.Vector3()
+  const changed: ((active: boolean) => void)[] = []
   return () => {
     if (camera.position.y <= height + 0.05) return null
+    // 見上げて画面の四隅の遠端がすべて床より上なら、床の反射を読む画素はない。
+    camera.getWorldDirection(eye)
+    if (
+      eye.y > 0 &&
+      corner.set(-1, -1, 1).unproject(camera).y > height + 0.01 &&
+      corner.set(1, -1, 1).unproject(camera).y > height + 0.01 &&
+      corner.set(-1, 1, 1).unproject(camera).y > height + 0.01 &&
+      corner.set(1, 1, 1).unproject(camera).y > height + 0.01
+    )
+      return null
     const { width, height: h } = renderer.domElement
     target.setSize(Math.ceil(width * 0.42), Math.ceil(h * 0.42))
     reflected.position.copy(camera.position)
     reflected.position.y = height * 2 - camera.position.y
-    camera.getWorldDirection(eye)
     eye.y *= -1
     reflected.lookAt(eye.add(reflected.position))
     reflected.updateMatrixWorld()
@@ -45,7 +59,19 @@ export function reflection(
     m[14] = clip.w
     reflected.projectionMatrixInverse.copy(reflected.projectionMatrix).invert()
     renderer.setRenderTarget(target)
-    renderer.render(scene, reflected)
+    try {
+      for (const group of scene.children) {
+        if (!group.visible) continue
+        const toggle = inMirror.get(group)
+        if (!toggle) continue
+        changed.push(toggle)
+        toggle(true)
+      }
+      renderer.render(scene, reflected)
+    } finally {
+      for (const toggle of changed) toggle(false)
+      changed.length = 0
+    }
     return target.texture
   }
 }
