@@ -235,6 +235,48 @@ function pastryMark(
   c.restore()
 }
 
+// 左右の液晶は春の単品、中央は詰め合わせ。小さい画面でも生地の断面を大きく残す。
+function seasonal(c: Canvas, photo: HTMLImageElement | null, berry: boolean) {
+  c.save()
+  c.beginPath()
+  c.rect(0, 0, 480, 270)
+  c.clip()
+  c.fillStyle = berry ? '#db3e68' : '#e64a70'
+  c.fillRect(0, 0, 480, 270)
+  for (let i = 0; i < 9; i++) {
+    rosette(c, 22 + i * 54, 14 + (i % 3) * 9, 8 + (i % 4), '#ffe9e8')
+    rosette(c, 41 + i * 55, 250 - (i % 2) * 13, 8 + (i % 5), '#fff5cd')
+  }
+  c.translate(240, 135)
+  c.rotate(berry ? -0.081 : 0.078)
+  c.fillStyle = '#ffdf6f'
+  c.fillRect(-279, -79, 558, 158)
+  const x = berry ? -119 : 119
+  c.beginPath()
+  c.arc(x, 0, 108, 0, 2 * Math.PI)
+  c.fillStyle = '#eaf9ff'
+  c.fill()
+  sample(c, photo, x, 0, 112, berry ? 2 : 3)
+  text(c, '春 季 限 定', -x, -100, 22, 154, white)
+  text(
+    c,
+    berry ? 'いちごミルク' : '春のカスタード',
+    -x,
+    -36,
+    42,
+    220,
+    berry ? '#861037' : navy,
+  )
+  c.fillStyle = green
+  c.beginPath()
+  c.roundRect(-x - 100, 2, 200, 62, 30)
+  c.fill()
+  text(c, '１個  税込', -x - 50, 34, 15, 78, white)
+  text(c, berry ? '350円' : '290円', -x + 40, 32, 38, 100, white)
+  text(c, 'SAKURA   •   SPRING', -x, 98, 19, 194, white)
+  c.restore()
+}
+
 export function displays(f: Face) {
   f.picture(
     0,
@@ -246,7 +288,8 @@ export function displays(f: Face) {
       const photo = await loadPastry()
       c.scale(0.996 / 480, 0.55 / 270)
       for (let i = 0; i < 3; i++) {
-        menu(c, photo, 1, true)
+        if (i === 1) menu(c, photo, 1, true)
+        else seasonal(c, photo, i === 0)
         c.fillStyle = '#211e23'
         c.fillRect(0, 0, 7, 270)
         c.fillRect(474, 0, 6, 270)
