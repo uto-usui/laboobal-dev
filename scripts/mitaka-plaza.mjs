@@ -38,10 +38,18 @@ try {
     c.beginPath()
     c.rect(0, 0, 512, 768)
     c.clip()
-    c.filter = 'saturate(76%) brightness(1.1) blur(.7px)'
-    c.drawImage(spring, 0, 0, 512, 768)
+    // 枝を一面に散らさず、1羽を大きくとり、上は催事名のために空ける。
+    c.fillStyle = '#e55e6b'
+    c.fillRect(0, 0, 512, 768)
+    c.filter = 'saturate(75%) brightness(1.08)'
+    c.drawImage(spring, 49, 376, 308, 271, 0, 318, 512, 450)
     c.filter = 'none'
-    c.fillStyle = '#fff1d816'
+    const red = c.createLinearGradient(0, 318, 0, 390)
+    red.addColorStop(0, '#e55e6b')
+    red.addColorStop(1, '#e55e6b00')
+    c.fillStyle = red
+    c.fillRect(0, 318, 512, 72)
+    c.fillStyle = '#fff4df20'
     c.fillRect(0, 0, 512, 768)
     c.textAlign = 'center'
     c.textBaseline = 'middle'
@@ -49,14 +57,19 @@ try {
     c.shadowColor = '#8e1927'
     c.shadowBlur = 7
     c.shadowOffsetY = 4
+    c.font = '38px serif'
+    c.fillStyle = '#ffe795'
+    c.fillText('♪', 55, 83)
+    c.fillText('♫', 438, 266)
+    c.fillStyle = '#fffcdf'
     c.font = '700 25px Georgia,serif'
-    c.fillText('M I T A K A', 256, 48)
+    c.fillText('M I T A K A', 256, 63)
     c.font = '900 71px serif'
-    c.fillText('春の音楽市', 256, 112, 384)
+    c.fillText('春の音楽市', 256, 138, 384)
     c.font = '800 28px Georgia,serif'
-    c.fillText('SPRING  MELODIES', 256, 164, 368)
+    c.fillText('SPRING  MELODIES', 256, 202, 368)
     c.font = '700 19px sans-serif'
-    c.fillText('4.12 – 4.19   花と小鳥の演奏会', 256, 201, 330)
+    c.fillText('4.12 – 4.19   花と小鳥の演奏会', 256, 255, 330)
     c.restore()
     for (let i = 0; i < 6; i++) {
       c.save()

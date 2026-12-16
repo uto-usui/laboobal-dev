@@ -108,8 +108,8 @@ function chandelier(scene: T.Scene) {
   for (let i = 0; i < 12; i++) {
     const a = (i * Math.PI) / 6
     rims.push(
-      new T.BoxGeometry(2.02, 0.074, 0.065)
-        .translate(2.46, 0.143, 0)
+      new T.BoxGeometry(radius - 1.45, 0.074, 0.065)
+        .translate((radius + 1.45) / 2, 0.143, 0)
         .rotateY(a),
     )
     // 天井からの吊り棒と、植え込みの外周を照らす小さな筒形の灯具。
@@ -189,8 +189,29 @@ function canopy(box: Box, edge: number, lip: number) {
     -Math.atan2(rise, run),
   )
   box(edge + 0.05, lip + rise / 2, 0.5, 0.085, rise, 20.96, paint)
-  box(edge, lip - 0.086, 0.5, 0.104, 0.18, 20.97, 0x492f25)
-  box(edge - 0.053, lip - 0.032, 0.5, 0.026, 0.037, 20.97, beam)
+  // 照明の手前は羽板を傾けて、広場の遠くからは隙間越しに光が見えるようにする。
+  const span = 0.81
+  const bottom = lip - 1.27
+  const walnut = surface(0x674735, 'wood')
+  for (let j = 0; j <= 8; j++) {
+    const t = j / 8
+    const angle = ((25 - 7 * t) * Math.PI) / 180
+    const pitch = Math.tan(angle)
+    const length = span / Math.cos(angle)
+    box(
+      edge - span / 2,
+      lip - (lip - bottom) * t - (span * pitch) / 2,
+      0.5,
+      length,
+      0.009,
+      20.96,
+      j < 7 ? white : walnut,
+      angle,
+    )
+  }
+  for (const z of [-9.93, -8.26, -5.02, -1.03, 1.65, 4.31, 6.84, 9.3, 10.93])
+    box(edge, (lip + bottom) / 2, z, 0.027, lip - bottom, 0.024, beam)
+  box(edge, bottom, 0.5, 0.089, 0.046, 20.96, beam)
   for (const s of [-1, 1]) {
     const z = -4.67 + s * 1.43
     box(0.91, 14.01, z, 0.026, 0.97, 0.026, beam)
@@ -199,11 +220,12 @@ function canopy(box: Box, edge: number, lip: number) {
     box(1.25, 13.316, z + 0.1 * s, 0.027, 0.027, 0.784, beam)
     box(1.25, 13.91, z + 0.14 * s, 0.028, 1.17, 0.027, beam)
   }
-  for (let i = 0; i < 14; i++)
+  for (let i = 0; i < 14; i++) {
+    const z = 0.5 + (i - 6.5) * 1.5
     box(
       edge - 0.046,
-      lip - 0.176,
-      0.5 + (i - 6.5) * 1.5,
+      bottom - 0.026,
+      z,
       0.11,
       0.024,
       0.116,
@@ -212,6 +234,7 @@ function canopy(box: Box, edge: number, lip: number) {
       0,
       'post',
     )
+  }
 }
 
 // 広場の横梁は縦のトラスを受ける。柱の真上に継ぎ板を置き、斜材は左右に開く。
@@ -222,15 +245,20 @@ function plazaTrusses(box: Box) {
   const ends = [-8.26, -1.03, 4.31, 9.3]
   const start = -3.8
   const edge = lantern.x - lantern.radius - 0.11
-  const lip = 11.41
+  const lip = 12.08
   for (const side of [-1, 1])
     box(x, y + side * 0.082, 0.5, 0.175, 0.021, 21, paint)
   box(x, y, 0.5, 0.066, 0.147, 21, paint)
   canopy(box, edge, lip)
-  const mid = (start + x) / 2
-  const length = x - start
   for (const [i, z] of ends.entries()) {
-    box(mid, y, z, length, 0.048, 0.036, paint)
+    // 照明の手前では縦材を天井の折れで止め、下の横梁には斜材を渡す。
+    const stop = i === 1 ? edge : x
+    if (i === 1) {
+      box(edge - 0.04, y, z, 0.18, 0.13, 0.158, paint)
+      for (const h of [-0.032, 0.032])
+        box(edge - 0.136, y + h, z, 0.016, 0.021, 0.021, beam)
+    }
+    box((start + stop) / 2, y, z, stop - start, 0.048, 0.036, paint)
     for (const sign of [-1, 1])
       box(
         (start + edge) / 2,
@@ -261,9 +289,9 @@ function plazaTrusses(box: Box) {
       const end = sign < 0 ? (ends[i - 1] ?? north) : (ends[i + 1] ?? south)
       const dz = (end - z) * 0.5
       // 中央の斜材は照明の外へ逃がす。天井側の取付点を共有する。
-      const outer = (i === 1 && sign > 0) || (i === 2 && sign < 0)
-      const offset = outer ? 2.83 : 0
-      const top = outer ? 13.55 : 12.38
+      const bay = sign < 0 ? i - 1 : i
+      const offset = bay === 0 ? 4 : bay === 1 ? 2.83 : 0
+      const top = offset ? 13.55 : 12.38
       const rise = top - y
       if (offset) {
         box(
