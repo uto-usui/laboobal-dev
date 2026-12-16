@@ -194,12 +194,12 @@ export function northLockers(box: Box, floor: Face, prints: Prints) {
       )
   for (const i of [-1, 0, 1]) {
     const center = cx + i * 2.769
-    box(center, 9.414, -24.345, 2.733, 0.952, 0.186, surface(0x845338, 'wood'))
-    box(center, 10.17, -24.345, 0.059, 0.61, 0.057, trim)
+    box(center, 9.783, -24.345, 2.733, 0.952, 0.186, surface(0x845338, 'wood'))
+    box(center, 10.365, -24.345, 0.059, 0.236, 0.057, trim)
     prints.face(center, -24.246, 1)(
       (['ad0', 'ad1', 'ad2'] as const)[i + 1],
       0,
-      3.414,
+      3.783,
       0,
       2.621,
       0.835,

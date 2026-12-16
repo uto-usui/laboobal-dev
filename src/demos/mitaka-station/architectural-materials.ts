@@ -200,7 +200,10 @@ export function frostedGlass(room: T.IUniform, floor: number) {
         vec3 shine=textureLod(room,r,1.45+1.3*film).rgb;
         float angle=1.-clamp(dot(n,v),0.,1.);
         vec3 env=(shine*.58+ceiling(r,.034)*1.34)*(.24+.44*angle*angle);
-        float a=mix(.24,.77,film);
+        // 透明部の正面は反射を弱め、斜めからは照明の映り込みを残す。
+        float clear=smoothstep(1.93,2.34,p.y-floorY);
+        env*=mix(1.,.18+.62*angle*angle,clear);
+        float a=mix(.24,.77,film)*(1.-.79*clear);
         vec3 diffused=vec3(.73);
         if(nearGlass>0. && film>.001){
           vec2 uv=gl_FragCoord.xy/viewport;
