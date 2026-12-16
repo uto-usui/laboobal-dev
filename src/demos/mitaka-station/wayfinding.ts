@@ -342,6 +342,56 @@ export function wayfinding(c: CanvasRenderingContext2D, id: string, z: number) {
       )
       text('各ホーム階行', x + 473, 45 + i * 71, 24, 156)
     }
+  } else if (id === 'end-passage' && z < 0) {
+    box(0, 0, 768, 156, '#f3fbff')
+    box(269, 0, 6, 156, ink)
+    for (const side of [-1, 1]) {
+      arrow(side < 0 ? 46 : 722, 78, side, 0.692)
+      const x = side < 0 ? 104 : 665
+      for (const i of [0, 1]) {
+        box(x - 19, 19 + i * 64, 38, 52, ink)
+        transport(x, 45 + i * 64, i === 1, 0.61)
+      }
+    }
+    // 左へ曲がる快速だけを縦線で分ける。右の二路線は色帯を右端に置く。
+    for (const [i, x] of [139, 415, 611].entries()) {
+      const local = i === 2
+      const color = local ? '#f5cc19' : orange
+      box(x, 17, 21, 33, color)
+      box(x + 1.5, 19, 18, 29, white)
+      text(local ? 'JB' : 'JC', x + 10.5, 34, 15, 17, ink, 450)
+      box(x, 55, 21, local ? 39 : 78, color)
+      if (local) box(x, 94, 21, 39, blue)
+      const center = [213, 354, 529][i],
+        w = [99, 111, 148][i]
+      text(['6・5', '4・3', '2・1'][i], center, 37, 37, 64, ink, 450)
+      text(
+        local ? '中央・総武線（各駅停車）' : '中央線（快速）',
+        center,
+        75,
+        17,
+        w,
+      )
+      text(
+        local ? 'Chūō-Sōbu Line (Local)' : 'Chūō Line (Rapid)',
+        center,
+        93,
+        12,
+        w,
+        ink,
+        400,
+      )
+      text(local ? '地下鉄東西線' : destinations[i][0], center, 117, 14, w)
+      text(
+        local ? 'Subway Tōzai Line' : destinations[i][1],
+        center,
+        133,
+        11,
+        w,
+        ink,
+        400,
+      )
+    }
   } else if (id === 'end-passage') {
     const divider = z > 0 ? 462 : 292
     box(0, 0, 768, 156, white)

@@ -42,7 +42,6 @@ type Label =
   | 'donut'
   | 'koto'
   | 'gimbap'
-  | 'papa'
   | 'rice'
   | 'sushi'
 function title(ctx: CanvasRenderingContext2D, label: Label, x: number) {
@@ -98,9 +97,6 @@ function title(ctx: CanvasRenderingContext2D, label: Label, x: number) {
         text(ctx, word, left + 0.48, 0.27, 0.76, 0.205, ink)
       }
       text(ctx, 'カンナムキンパ', x + 0.48, 0.43, 0.7, 0.079, ink)
-      break
-    case 'papa':
-      text(ctx, 'ビアードパパの作りたて工房', x, 0.3, 3.02, 0.225, '#162951')
       break
     case 'rice':
       text(ctx, 'ほんのり屋', x, 0.287, 1.34, 0.29, ink, brush)

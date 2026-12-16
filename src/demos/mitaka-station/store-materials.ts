@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { bakedShell, choux } from './choux'
 import { deliShapes, lidLight, roastLight } from './deli-shapes'
 import { height, bay } from './layout'
 
@@ -12,6 +13,7 @@ export const gold = { color: 0xc59848, finish: 'metal' } as const
 
 const shapes = {
   ...deliShapes,
+  choux,
   slab: () => new T.BoxGeometry(),
   // 底にマチがあり、口をつぶして封をした菓子袋。
   pouch: () => {
@@ -90,6 +92,7 @@ const surfaceIndex = {
   frost: 1,
   crust: 6,
   glaze: 7,
+  stone: 8,
 }
 type Part = { matrix: T.Matrix4; color: number; finish: number; recess: number }
 
@@ -248,12 +251,14 @@ export function shopParts(scene: T.Scene, cube: T.IUniform) {
             vec3 r=reflect(-view,N);
             float edge=pow(1.-clamp(dot(view,N),0.,1.),3.);
             ${
-              shape === 'lid'
-                ? lidLight
-                : shape === 'slice' || shape === 'crisp' || shape === 'mince'
-                  ? roastLight
-                  : glass
-                    ? `
+              shape === 'choux'
+                ? bakedShell
+                : shape === 'lid'
+                  ? lidLight
+                  : shape === 'slice' || shape === 'crisp' || shape === 'mince'
+                    ? roastLight
+                    : glass
+                      ? `
               float rim=1.-smoothstep(.0,.009,min(st.x,1.-st.x));
               vec3 env=textureLod(room,r,1.45+kind*4.).rgb;
               vec3 c=env*vec3(.81,.93,1.)+vec3(.055,.085,.087)+rim*.3;
@@ -263,7 +268,7 @@ export function shopParts(scene: T.Scene, cube: T.IUniform) {
               if(p.z>24.5)c+=vec3(.31,.32,.33)*smoothstep(.2,.83,r.y);
               gl_FragColor=vec4(c,.115+.43*edge+rim*.24+kind*.67);
             `
-                    : `
+                      : `
               float h=p.y-6.;
               float a=p.x+p.z;
               float fleck=hash(floor(vec2(a,p.y)*530.))-.5;
@@ -317,6 +322,19 @@ export function shopParts(scene: T.Scene, cube: T.IUniform) {
               if(p.z>5.14&&p.z<5.68&&p.x>15.58&&p.x<17.1&&h<.805){
                 float wool=sin(440.*p.x+3.*sin(27.*p.y))*sin(420.*p.y)*(1.-smoothstep(.002,.007,length(fwidth(p))));
                 c*=vec3(.86,.94,1.075)*(.93+.19*fleck+.13*wool);
+              }
+              if(kind==8.){
+                float stone=hash(floor(vec2(a,p.y)*92.));
+                c=tint*(.89+.22*smoothstep(.14,2.9,h)+.11*fleck+.045*stone);
+                if(p.x>28.65)c*=vec3(.55,.7,.89);
+              }
+              // 作業台の上の白い照明。奥の棚もガラス越しに見える。
+              if(p.x>23.1 && p.x<25.8 && abs(p.z+10.25)<2.81){
+                inside*=.25;
+                if(kind==2.){
+                  float stripe=sin(19.*p.z+2.5*r.z);
+                  c+=tint*(.32+.21*stripe+.17*r.y);
+                }else if(kind!=3.) c+=tint*vec3(.31,.39,.54);
               }
               if(p.z>24.5 && p.x>-11. && p.x<3.) {
                 c+=tint*vec3(.39,.34,.293);
@@ -393,7 +411,7 @@ export function paving(scene: T.Scene) {
         c=vec3(.71,.434,.301)*(.66+.54*v+.27*(grain-.5)+.32*(cloud(p*6.)-.5)-.4*seam);
         if(p.y>22.9)c*=vec3(1.22,1.39,1.46);
       }
-      if(p.x>20.6){
+      if(p.x>20.6 || (p.x>18.2 && abs(p.y+10.3)<1.9)){
         // 東の通路は半枚ずつずれる薄茶の石。タイルの個体差、細かな斑点、通行の擦れ。
         vec2 spot=vec2(p.x-23.,mod(p.y+9.5,19.)-9.5);
         vec2 ll=abs(spot)-vec2(1.215,1.44);
@@ -411,6 +429,11 @@ export function paving(scene: T.Scene) {
         // 掲示面の直下には上の照明が当たる。
         vec2 light=(spot-vec2(-.42,1.82))*vec2(1.1,2.3);
         c+=vec3(.93,.57,.28)*exp(-dot(light,light));
+        float shop=smoothstep(17.9,20.4,p.x)*(1.-smoothstep(2.7,5.4,abs(p.y+10.25)));
+        c*=mix(vec3(1.),vec3(.58,.64,.54),shop);
+        float base=length(vec2(p.x-22.66,abs(p.y+10.25)-1.425));
+        c*=1.-.71*shop*exp(-6.*base);
+        c+=vec3(.49,.29,.025)*shop*exp(-1.7*abs(p.x-22.97));
       }
       gl_FragColor=vec4(c,.644);
     }`,

@@ -8,7 +8,6 @@ const baseColors = {
   sweets: 0xe2e4dc,
   tart: 0x4d9f91,
   roll: 0xf5f2e6,
-  puff: 0xe1bc82,
   rice: 0xccac78,
   sushi: 0x201b1b,
   chicken: 0x9f7248,
@@ -75,14 +74,7 @@ function tray(
     baseColors[kind] + index * 257 + Math.floor(197 * x + 59 * y),
   )
   if (kind === 'chicken') return grill(face, x, y, z, w, index, rand)
-  const sweet = [
-    'donut',
-    'tart',
-    'puff',
-    'sweets',
-    'potato',
-    'pastry',
-  ].includes(kind)
+  const sweet = ['donut', 'tart', 'sweets', 'potato', 'pastry'].includes(kind)
   const trayColor = sweet || kind === 'salad' ? 0xf3e6cc : 0x302627
   add(x, y, z, w, 0.021, 0.257, trayColor)
   for (const s of [-1, 1])
@@ -254,30 +246,9 @@ function tray(
             -0.28 * j,
           )
         break
-      case 'puff':
       case 'potato':
-        add(
-          u,
-          y + 0.057,
-          v,
-          0.11,
-          0.093,
-          0.099,
-          kind === 'puff' ? 0xd38834 : 0xe9aa43,
-          'food',
-          'globe',
-        )
-        add(
-          u,
-          y + 0.092,
-          v,
-          0.076,
-          0.023,
-          0.064,
-          kind === 'puff' ? 0xf7dbab : 0xb85819,
-          'food',
-          'globe',
-        )
+        add(u, y + 0.057, v, 0.11, 0.093, 0.099, 0xe9aa43, 'food', 'globe')
+        add(u, y + 0.092, v, 0.076, 0.023, 0.064, 0xb85819, 'food', 'globe')
         break
     }
   }

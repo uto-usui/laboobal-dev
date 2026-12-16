@@ -18,6 +18,8 @@ import {
   rampSpan,
   rampHeight,
   northBank,
+  queue,
+  landingRail,
   routeHeight,
   enclosed,
   blocks,
@@ -772,6 +774,27 @@ test('mitaka-station の広場から北と南の売場を通り、東の横通�
       expect(clearance).toBeLessThanOrEqual(radius + 0.061)
     }
   }
+})
+
+test('mitaka-station の店先のベルトと5・6番線の柵を避けて横通路へ戻れる', () => {
+  const customer: Walker = { x: 21.34, y: height, z: -10.25 }
+  move(customer, 2, 0)
+  const gap = 23.15 - queue.offset - 0.036 - customer.x
+  expect(gap).toBeGreaterThanOrEqual(radius - 0.001)
+  expect(gap).toBeLessThan(radius + 0.061)
+  move(customer, 21.34 - customer.x, 0)
+  move(customer, 0, -6.75)
+  expect(customer.z).toBeCloseTo(-17)
+  const p: Walker = { x: landingRail.x, y: height, z: -19 }
+  move(p, 0, -1)
+  expect(p.z - landingRail.z).toBeGreaterThanOrEqual(radius)
+  move(p, 0, -19 - p.z)
+  move(p, 24.9 - p.x, 0)
+  move(p, 0, 2)
+  move(p, 21.34 - p.x, 0)
+  expect(p.x).toBeCloseTo(customer.x)
+  expect(p.z).toBeCloseTo(customer.z)
+  expect(p.ramp).toBeUndefined()
 })
 
 test('mitaka-station の北壁ではロッカーの前で止まり、手前から西階段へ曲がれる', () => {

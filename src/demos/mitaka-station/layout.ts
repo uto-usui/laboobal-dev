@@ -1,5 +1,5 @@
 import { beltPath, caseWidth } from './belt'
-import { mealTable, packTable, storeBlocks } from './store-layout'
+import { eastShops, mealTable, packTable, storeBlocks } from './store-layout'
 
 // 東が +x、南が +z。1階のホームを高さ0とする。単位は m。
 export const height = 6
@@ -165,6 +165,29 @@ for (const [start, end] of [
 }
 for (const side of [-1, 1])
   block('amenity', bay.east - 0.45, -19 + side * 1.33, 0.7, 0.46, height, 3.04)
+// 柵とベルトの手前で足を止める。東の横通路の誘導線は空けておく。
+export const queue = { offset: 0.49, d: 2.85, side: 2.423 }
+block(
+  'amenity',
+  23.15 - queue.offset,
+  eastShops[0],
+  0.072,
+  queue.d + 0.068,
+  height,
+  0.92,
+)
+block('amenity', 23.299, eastShops[0] + queue.side, 0.081, 0.081, height, 0.947)
+export const landingRail = { x: bay.east - 1.36, z: -19.82, w: 1.27 }
+block(
+  'amenity',
+  landingRail.x,
+  landingRail.z,
+  landingRail.w,
+  0.055,
+  height,
+  0.91,
+)
+block('amenity', 25.56, -5.96, 0.277, 0.29, height, 0.53)
 // 北壁に正対する列と、東の昇降路の向かいの小型ロッカーは別の場所。
 export const northBank = { x: -4.48, z: -24.418, w: 4.149, d: 0.682 }
 block(

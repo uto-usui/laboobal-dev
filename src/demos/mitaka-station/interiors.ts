@@ -1,3 +1,4 @@
+import { creamShop, northLanding } from './cream-shop'
 import { northLockers } from './north-lockers'
 import { foldingTables, packs, riceFront, skewers } from './south-deli'
 import { westPrint, type Prints } from './west-print'
@@ -355,94 +356,68 @@ function central(face: Front) {
   side.add(0, 1.25, -0.48, 0.083, 2.5, 0.951, steel)
 }
 
-function eastWall(face: Front, z: number, papa: boolean) {
+function riceShop(face: Front, z: number) {
   const f = face(23.15, z, west)
   const w = 4.24
-  eave(f, w, papa ? 'papa' : 'rice')
+  eave(f, w, 'rice')
   lights(f, w, -0.426)
-  kitchen(f, w, 2.593, !papa)
+  kitchen(f, w, 2.593, true)
   for (const s of [-1, 1])
     f.add(s * 2.185, 1.25, -1.723, 0.13, 2.5, 1.78, ivory)
   for (const s of [-1, 1]) {
     const angle = west + (s * Math.PI) / 4
     const chamfer = face(23.49, z + s * 2.46, angle)
     eave(chamfer, 0.962)
-    chamfer.add(
-      0,
-      1.25,
-      -0.088,
-      0.962,
-      2.5,
-      0.17,
-      papa ? steel : 0xd1ae81,
-      papa ? 'metal' : 'wood',
-    )
+    chamfer.add(0, 1.25, -0.088, 0.962, 2.5, 0.17, 0xd1ae81, 'wood')
     chamfer.add(0, 3.74, -0.12, 0.965, 1.298, 0.23, ivory)
     const side = face(24.816, z + s * 2.8, s < 0 ? north : south)
     eave(side, 1.972)
-    side.add(
-      0,
-      1.25,
-      -0.097,
-      1.97,
-      2.5,
-      0.188,
-      papa ? steel : 0xd5b993,
-      papa ? 'metal' : 'wood',
-    )
+    side.add(0, 1.25, -0.097, 1.97, 2.5, 0.188, 0xd5b993, 'wood')
     side.add(0, 3.74, -0.131, 1.98, 1.298, 0.24, ivory)
     f.add(s * 2.024, 1.25, -0.13, 0.195, 2.5, 0.263, steel)
-    if (!papa) {
-      board(chamfer, 0, 1.505, 0.018, 0.75, 0.466, 'ほんのり屋', '#e4dbce')
-      board(side, 0, 1.51, 0.016, 1.79, 0.514, 'ほんのり屋', '#e4dbce')
-    }
+
+    board(chamfer, 0, 1.505, 0.018, 0.75, 0.466, 'ほんのり屋', '#e4dbce')
+    board(side, 0, 1.51, 0.016, 1.79, 0.514, 'ほんのり屋', '#e4dbce')
   }
-  if (papa) {
-    for (let i = -1; i <= 1; i++)
-      foodPanel(f, i * 1.25, 2.032, -0.12, 1.207, 0.689)
-    counter(f, 'puff', 0, 3.79)
-    till(f, 1.44, -0.601, 1.399)
-  } else {
-    counter(f, 'rice', -0.901, 1.85)
-    for (const x of [-1.85, 0.062, 1.876])
-      f.add(x, 1.25, -0.09, 0.064, 2.5, 0.178, dark)
-    for (const [y, h] of [
-      [0.526, 1.052],
-      [2.034, 0.931],
-    ])
-      f.add(0.977, y, -0.111, 1.777, h, 0.133, 0xd2b68f, 'wood')
-    f.glass(0.977, 1.31, -0.052, 1.777, 0.513)
-    for (const y of [1.056, 1.567])
-      f.add(0.977, y, -0.044, 1.79, 0.052, 0.071, dark)
-    f.add(-0.904, 2.122, -0.147, 1.888, 0.297, 0.166, 0x553528, 'wood')
-    f.add(-0.904, 1.965, -0.152, 1.888, 0.023, 0.101, 0xffbf69, 'light')
-    for (let i = 0; i < 9; i++) {
-      const x = -1.724 + 0.205 * i
-      f.add(
-        x,
-        2.116,
-        -0.045,
-        0.179,
-        0.035,
-        0.179,
-        gold,
-        'metal',
-        'drum',
-        Math.PI / 2,
-      )
-      f.add(
-        x,
-        2.116,
-        -0.024,
-        0.134,
-        0.018,
-        0.134,
-        0xdfb676,
-        'wood',
-        'drum',
-        Math.PI / 2,
-      )
-    }
+  counter(f, 'rice', -0.901, 1.85)
+  for (const x of [-1.85, 0.062, 1.876])
+    f.add(x, 1.25, -0.09, 0.064, 2.5, 0.178, dark)
+  for (const [y, h] of [
+    [0.526, 1.052],
+    [2.034, 0.931],
+  ])
+    f.add(0.977, y, -0.111, 1.777, h, 0.133, 0xd2b68f, 'wood')
+  f.glass(0.977, 1.31, -0.052, 1.777, 0.513)
+  for (const y of [1.056, 1.567])
+    f.add(0.977, y, -0.044, 1.79, 0.052, 0.071, dark)
+  f.add(-0.904, 2.122, -0.147, 1.888, 0.297, 0.166, 0x553528, 'wood')
+  f.add(-0.904, 1.965, -0.152, 1.888, 0.023, 0.101, 0xffbf69, 'light')
+  for (let i = 0; i < 9; i++) {
+    const x = -1.724 + 0.205 * i
+    f.add(
+      x,
+      2.116,
+      -0.045,
+      0.179,
+      0.035,
+      0.179,
+      gold,
+      'metal',
+      'drum',
+      Math.PI / 2,
+    )
+    f.add(
+      x,
+      2.116,
+      -0.024,
+      0.134,
+      0.018,
+      0.134,
+      0xdfb676,
+      'wood',
+      'drum',
+      Math.PI / 2,
+    )
   }
   f.add(0, 3.742, -0.164, w, 1.299, 0.31, ivory)
   f.add(0, 3.47, -1.602, w + 1.29, 1.947, 1.87, ivory)
@@ -652,8 +627,13 @@ export function stores(
   miniOne(face(7.15, bakery.z, west), face(bakery.x, -12.2, south))
   supermarket(face)
   central(face)
-  eastShops.forEach((z, i) => eastWall(face, z, i === 0))
+  riceShop(face, eastShops[1])
+  const front = face(23.15, eastShops[0], west)
+  kitchen(front, 4.24, 2.593)
+  till(front, 1.49, -0.51, 1.229)
+  creamShop(face, front)
   const prints = westPrint(scene)
+  northLanding(face, prints)
   southRow(face, prints, box)
   northLockers(box, face(0, 0, south), prints)
   prints.finish()

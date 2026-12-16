@@ -608,9 +608,14 @@ export function architecture() {
           float seam=1.-smoothstep(.001,.005+fwidth(p.x)*.5,lane(p.x,2.7));
           float spot=length(vec2(lane(p.x-20.7,2.4),lane(p.z+22.5,2.4)));
           vec2 hatch=abs(vec2(lane(p.x-21.86,4.8),lane(p.z+16.02,7.2)));
+          if(abs(p.z+10.1)<1.9 && p.x<23.1){
+            hatch=abs(p.xz-vec2(21.86,-10.01));
+          }
           float edge=max(hatch.x,hatch.y);
           float rim=1.-smoothstep(.003,.007+fwidth(edge)*.5,abs(edge-.264));
           color=vec3(.64,.531,.413)*(1.-.51*slot-.13*seam+.23*soft(spot,.5)-.58*rim);
+          float shopLight=soft(p.z+10.25,3.1)*soft(p.x-21.37,2.15);
+          color+=vec3(.02,.112,.21)*shopLight;
           float signX=p.z<${bay.south}? ${bay.east}-1.27:25.36;
           color+=vec3(.28,.075,.022)*soft(p.x-signX,1.1)*soft(lane(p.z,19.),1.35);
         }

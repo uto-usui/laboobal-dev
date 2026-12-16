@@ -498,7 +498,8 @@ export function elevators(
     }
     if (i % 3 !== 0) continue
     for (const x of [21.74, 24.16]) {
-      const center = z + 1.1
+      // 店頭だけは点検口の左右に吹出口が並ぶ。
+      const center = i === 6 && x === 21.74 ? -10.66 : z + 1.1
       if (Math.abs(center - 19 * Math.round(center / 19)) < 1.85) continue
       box(x, 9.032, center, 0.58, 0.016, 0.58, 0x222021)
       for (let j = 0; j < 5; j++) {

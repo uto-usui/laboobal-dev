@@ -227,7 +227,7 @@ export function concourse(box: Box, sign: Sign) {
     const east = eastLimit(z)
     if (east > hall.east) {
       // 5・6 番線の案内の下には奥行きのある白い見込みがある。
-      board(east - 0.83, z, 2.68, 0.47, 'stairs-east', -1, z, floor + 2.585)
+      board(east - 0.92, z, 2.29, 0.414, 'stairs-east', -1, z, floor + 2.693)
       box(east - 0.42, floor + 2.69, z, 0.68, 0.68, 2.85, cream)
       for (const side of [-1, 1]) {
         box(east - 0.45, floor + 1.52, z + side * 1.33, 0.7, 3.04, 0.46, cream)
@@ -275,14 +275,14 @@ export function concourse(box: Box, sign: Sign) {
       z < 0 ? 'exit-restroom' : undefined,
     )
     board(
-      20.46,
-      z,
-      2.86,
-      0.467,
+      z < 0 ? 20.51 : 20.46,
+      z < 0 ? -9.62 : z,
+      z < 0 ? 3.35 : 2.86,
+      z < 0 ? 0.438 : 0.467,
       'end-passage',
       -1,
       z,
-      8.72,
+      z < 0 ? 8.781 : 8.72,
       z < 0 ? 'north-corner' : undefined,
     )
   }
