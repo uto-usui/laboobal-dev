@@ -363,18 +363,18 @@ async function banner(c: Paper) {
   image.src = drink
   try {
     await image.decode()
-    c.filter = 'saturate(36%) brightness(1.14)'
+    c.filter = 'saturate(31%) brightness(1.19) contrast(1.17)'
     c.drawImage(image, 0, 0, 584, 1015)
     c.filter = 'none'
-    c.fillStyle = '#fff2e72a'
+    c.fillStyle = '#f3f4f72c'
     c.fillRect(0, 0, 584, 1015)
   } catch {
     // 画像を読み込めない間も、地色と商品名は残す。
   }
   const wash = c.createLinearGradient(0, 870, 0, 1320)
   wash.addColorStop(0, '#86242b00')
-  wash.addColorStop(0.32, '#b35650')
-  wash.addColorStop(1, '#9e4841')
+  wash.addColorStop(0.32, '#b25c52')
+  wash.addColorStop(1, '#a64e45')
   c.fillStyle = wash
   c.fillRect(0, 870, 584, 450)
   c.save()
@@ -407,6 +407,7 @@ function signs(f: Face) {
     add(x, y, post + 0.002, 0.56, 0.024, 0.093, charcoal)
   add(x, 1.016, post - 0.02, 0.525, 1.204, 0.012, 0x291a1b)
   picture(x, 1.016, post + 0.049, 0.52, 1.2, banner, 1.13, 658, 0, 0.019)
+  add(x, 1.016, post + 0.07, 0.52, 1.2, 1, 0xe7f1f7, 'film', 'pane')
   for (const s of [-1, 1]) {
     const a = u + 0.344 * s
     add(a, 0.049, rack, 0.029, 0.051, 0.51, steel)

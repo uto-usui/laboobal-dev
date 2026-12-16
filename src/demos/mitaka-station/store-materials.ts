@@ -93,6 +93,7 @@ const surfaceIndex = {
   food: 4,
   wrap: 5,
   frost: 1,
+  film: 2,
   crust: 6,
   glaze: 7,
   stone: 8,
@@ -281,6 +282,13 @@ export function shopParts(scene: T.Scene, cube: T.IUniform) {
                       ? roastLight
                       : transparent
                         ? `
+              // 印刷面を覆うフィルムは、斜めから見たときにだけ通路の光が広く映り込む。
+              if(kind==2.) {
+                float grazing=1.-clamp(dot(view,N),0.,1.);
+                vec3 diffuse=textureLod(room,r,5.).rgb;
+                gl_FragColor=vec4(tint*(.55+.24*diffuse),min(.29,10.*grazing*grazing));
+                return;
+              }
               float rim=1.-smoothstep(.0,.009,min(st.x,1.-st.x));
               vec3 env=textureLod(room,r,1.45+kind*4.).rgb;
               vec3 c=env*vec3(.81,.93,1.)+vec3(.055,.085,.087)+rim*.3;

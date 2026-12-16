@@ -8,6 +8,8 @@ import { cafePrints, coffeeMenu } from './cafe-print'
 import { windowGlass } from './cafe-glass'
 
 const stain = 0x33231e
+// 通路の奥行きや改札の位置は保ち、左右の袖壁の間だけを開口とする。
+const jambs = [-1.17, 1.48] as const
 
 function entrance({ add }: Face) {
   // 壁面の消火栓。呼び出し灯を箱から少し出す。
@@ -122,11 +124,33 @@ function passage(f: Face) {
     add(0, 0.01, -0.55 * i, 3.64, 0.004, 0.009, 0x988070)
   for (let i = 0; i < 3; i++)
     add(0, 0.022, -0.041 * i, 3.52, 0.019, 0.018, steel)
+  for (const edge of jambs) {
+    const end = Math.sign(edge) * 1.826
+    const width = Math.abs(end - edge)
+    const center = (end + edge) / 2
+    add(center, 1.505, -0.242, width, 3.01, 0.654, 0xc4ac8c, 'wood')
+    const count = Math.round(width / 0.12)
+    for (let j = 0; j <= count; j++)
+      add(
+        edge + ((end - edge) * j) / count,
+        1.505,
+        0.096,
+        0.022,
+        3.01,
+        0.032,
+        stain,
+        'wood',
+      )
+    for (const y of [0.104, 1.122, 2.086, 2.996])
+      add(center, y, 0.096, width, 0.021, 0.032, stain, 'wood')
+    for (let j = 1; j < 5; j++)
+      add(edge, 1.505, 0.08 - j * 0.137, 0.021, 3.01, 0.022, stain, 'wood')
+  }
   add(0, 3.232, 0.174, 3.51, 0.414, 0.184, 0x1d391c)
   add(0, 3.211, 0.272, 3.407, 0.365, 0.018, 0x0d4620, 'wood')
   f.picture(
-    0.052,
-    3.222,
+    0.224,
+    3.253,
     0.511,
     1.472,
     0.39,
@@ -135,14 +159,14 @@ function passage(f: Face) {
       c.fillStyle = '#f5fffd'
       c.textAlign = 'center'
       c.textBaseline = 'middle'
-      c.font = 'italic 500 285px Georgia,serif'
-      c.fillText('atré', 490, 177, 574)
-      c.font = 'italic 500 266px Georgia,serif'
-      c.fillText('vie', 1035, 179, 412)
-      c.fillRect(181, 312, 1100, 17)
+      c.font = '500 320px Georgia,serif'
+      c.fillText('atré', 497, 163, 587)
+      c.font = 'italic 500 261px Georgia,serif'
+      c.fillText('vie', 1014, 185, 418)
+      c.fillRect(192, 306, 1062, 20)
     },
-    2.39,
-    575,
+    4.04,
+    930,
     0.016,
   )
 }
@@ -262,10 +286,6 @@ function windows(f: Face) {
       add(mid + s * 1.124, 1.667, 0.044, 0.021, 3.093, 0.045, 0xddd4c2)
     }
   }
-  for (let j = 0; j < 4; j++) {
-    add(-1.788, 1.679, -0.16 - j * 0.119, 0.076, 3.358, 0.018, stain)
-    add(1.788, 1.679, -0.16 - j * 0.119, 0.076, 3.358, 0.018, stain)
-  }
 }
 
 export function cafe(
@@ -282,9 +302,15 @@ export function cafe(
   windows(f)
   cafePrints(f)
   windowGlass(scene, cube)
-  for (const side of [-1, 1])
-    trim(1.724 * side, 7.49, 24.701, 0.077, 2.98, 0.231)
-  trim(0, 8.98, 24.72, 3.48, 0.07, 0.25)
+  for (const edge of jambs) trim(-edge, 7.49, 24.701, 0.077, 2.98, 0.231)
+  trim(
+    -(jambs[0] + jambs[1]) / 2,
+    8.98,
+    24.72,
+    jambs[1] - jambs[0] + 0.077,
+    0.07,
+    0.25,
+  )
   trim(-6.32, 6.084, 24.756, 8.65, 0.115, 0.226)
   const canopy = surface(0xd2a972, 'soffit')
   box(-4.08, 9.561, 24.357, 13.62, 0.143, 1.209, canopy)
