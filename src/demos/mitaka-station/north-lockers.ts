@@ -242,30 +242,46 @@ export function northLockers(box: Box, floor: Face, prints: Prints) {
     )
   // 自立札とチラシの段。紙の内容も同じ架空の掲示から取る。
   const rack = x - w / 2 - 0.327
-  box(rack, 6.74, -24.322, 0.263, 1.464, 0.215, trim)
-  for (let i = 0; i < 5; i++) {
-    prints.face(rack, -24.18, 1)(
-      (['flyer3', 'flyer1', 'flyer0', 'flyer2'] as const)[i % 4],
-      0,
-      0.561 + i * 0.189,
-      0,
-      0.217,
-      0.202,
-      1.28,
-    )
-    // 透明なポケットの手前に濃い縁を残し、上下の紙を区切る。
-    for (const side of [-1, 1])
+  // 窓の前は背板のない線材の棚。左右に細い紙を差し、下の脚の間から幅木が見える。
+  const wire = surface(0xf5f1eb, 'metal')
+  for (const side of [-1, 1]) {
+    const u = rack + side * 0.126
+    box(u, 6.74, -24.209, 0.011, 1.48, 0.012, wire)
+    box(u, 6.74, -24.305, 0.012, 1.485, 0.012, wire, 0, 0.133)
+    box(u, 6.015, -24.284, 0.013, 0.014, 0.272, wire)
+  }
+  for (const y of [0.023, 0.129, 0.318, 1.479])
+    box(rack, height + y, -24.209, 0.262, 0.011, 0.011, wire)
+  const pocket = prints.face(rack, -24.186, 1)
+  const papers = [
+    'flyer0',
+    'flyer2',
+    'flyer2',
+    'flyer3',
+    'flyer3',
+    'flyer1',
+    'flyer0',
+  ] as const
+  for (const [i, key] of papers.entries()) {
+    const y = height + 0.342 + i * 0.158
+    for (const side of [-1, 1]) {
+      const u = side * 0.059
+      const h = 0.148 + 0.005 * side * Math.sin(i * 5)
+      box(rack + u, y + h / 2, -24.197, 0.11, h, 0.018, white)
+      pocket(key, u, y - height + h / 2, 0, 0.11, h, 1.06, 0, 0, 0, [0, 0.805])
+    }
+    box(rack, y, -24.183, 0.254, 0.011, 0.058, ink)
+    box(rack, y + 0.043, -24.153, 0.252, 0.008, 0.009, wire)
+    for (const j of [-1, 0, 1])
       box(
-        rack + side * 0.112,
-        6.556 + i * 0.189,
-        -24.149,
-        0.012,
-        0.187,
-        0.032,
-        ink,
+        rack + 0.122 * j,
+        y + 0.049,
+        -24.155,
+        0.009,
+        0.122,
+        0.009,
+        j === 0 ? ink : wire,
       )
-    box(rack, 6.494 + i * 0.189, -24.125, 0.241, 0.014, 0.026, ink)
-    box(rack, 6.474 + i * 0.189, -24.145, 0.251, 0.038, 0.076, trim)
   }
   const way = rack - 1.184
   box(way, 6.61, -24.244, 0.852, 1.028, 0.083, 0xf5f2ec)

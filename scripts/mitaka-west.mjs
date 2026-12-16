@@ -192,7 +192,6 @@ try {
       '炭火の串焼き',
       '若鶏の唐揚げ',
     ].entries()) {
-      const dark = i === 3
       const accent = ['#924b21', '#b71852', '#276653', '#ffe6a9', '#924329'][i]
       tile(
         `panel${i}`,
@@ -202,6 +201,50 @@ try {
         360,
         ['#ffdf9b', '#06cedf', '#a6e9f4', '#241714', '#f7d8ba'][i],
         () => {
+          if (i === 3) {
+            c.filter = 'saturate(44%) brightness(1.08) contrast(1.29)'
+            dish(3, 6, -32, 237)
+            c.save()
+            c.beginPath()
+            c.moveTo(0, 170)
+            c.lineTo(240, 214)
+            c.lineTo(240, 360)
+            c.lineTo(0, 360)
+            c.clip()
+            dish(4, -8, 142, 256)
+            c.restore()
+            c.filter = 'none'
+            rect(0, 0, 240, 360, '#dfe7ff24')
+            for (const [x, y, title, price] of [
+              [39, 65, '串焼き', '２本 480円'],
+              [201, 247, '唐揚げ', '100g 380円'],
+            ]) {
+              rect(x - 34, y - 63, 68, 154, '#161217dc')
+              const left = x < 120
+              const copy = left
+                ? 'たれを絡めて炭火でじっくり'
+                : '香ばしい衣に包んだ若鶏'
+              for (const [j, letter] of Array.from(copy).entries())
+                text(letter, x + (left ? -27 : 27), y - 55 + 9 * j, 9, 9, white)
+              rect(x + (left ? -20 : 19), y - 57, 1, 110, '#fff1db')
+              for (const [j, letter] of Array.from(title).entries())
+                text(
+                  letter,
+                  x + (left ? 7 : -7),
+                  y - 40 + 40 * j,
+                  39,
+                  46,
+                  white,
+                  'serif',
+                )
+              text(price, x, y + 69, 14, 64, '#ffe7bb')
+            }
+            rect(73, 160, 154, 28, '#402930')
+            text('炭火の香りと揚げたての味', 150, 175, 12, 145, white)
+            rect(6, 327, 146, 24, '#241c20ae')
+            text('表示価格は税込です', 77, 340, 13, 133, white)
+            return
+          }
           text(
             [
               '山里の香り',
@@ -220,22 +263,10 @@ try {
           if (i === 4) rect(17, 9, 42, 59, '#99251b')
           if (i === 4) text('新', 38, 36, 32, 32, white)
           dish(i, 12, 85, 216)
-          if (dark) {
-            rect(155, 85, 72, 42, '#a92f1e')
-            text('手仕込み', 191, 106, 16, 65, white)
-            rect(14, 224, 213, 5, '#ffefaa')
-            c.strokeStyle = '#ffe0ae'
-            c.lineWidth = 3
-            c.strokeRect(7, 6, 226, 348)
-            rect(16, 91, 40, 113, '#26211ae0')
-            for (const [k, v] of Array.from('炭火焼').entries())
-              text(v, 36, 113 + 34 * k, 29, 33, white, 'serif')
-          } else {
-            rect(12, 83, 216, 5, accent)
-            rect(9, 215, 100, 24, '#a12836')
-            text('本日限定', 59, 227, 17, 94, white)
-          }
-          rect(12, 238, 216, 49, dark ? '#181519cf' : '#f9f5eae0')
+          rect(12, 83, 216, 5, accent)
+          rect(9, 215, 100, 24, '#a12836')
+          text('本日限定', 59, 227, 17, 94, white)
+          rect(12, 238, 216, 49, '#f9f5eae0')
           text(
             [
               '里山の実り',
@@ -248,15 +279,9 @@ try {
             263,
             16,
             201,
-            dark ? white : ink,
+            ink,
           )
-          rect(
-            0,
-            287,
-            240,
-            73,
-            dark ? '#291a17' : i === 1 ? '#a2f8ff' : '#fff8e8',
-          )
+          rect(0, 287, 240, 73, i === 1 ? '#a2f8ff' : '#fff8e8')
           text(
             [
               '一折　680円',
@@ -271,14 +296,7 @@ try {
             210,
             accent,
           )
-          text(
-            '税込価格　　写真はイメージです',
-            120,
-            338,
-            12,
-            209,
-            dark ? white : ink,
-          )
+          text('税込価格　　写真はイメージです', 120, 338, 12, 209, ink)
           if (i === 1) {
             circle(191, 251, 33, '#e82e60')
             text('四月', 191, 250, 20, 54, white)
@@ -377,6 +395,15 @@ try {
         text('ご自由にどうぞ', 64, 129, 13, 116, ink)
       })
     }
+    // 価格札の下の余白に横長の串焼きのポスターを収める。
+    tile('grill', 528, 1392, 220, 144, '#2b1f20', () => {
+      dish(3, 69, -26, 164)
+      rect(0, 0, 90, 144, '#241c20ec')
+      text('炭火焼', 44, 29, 23, 79, white, 'serif')
+      text('もも・ねぎ', 44, 60, 13, 81, '#ffe5b3')
+      text('２本 480円', 45, 99, 17, 81, white)
+      text('税込 ・ 数量限定', 45, 126, 10, 80, white)
+    })
     tile('event', 960, 1206, 223, 320, '#0033b8', () => {
       view(2, 10, 61, 203, 175)
       text('春の自転車旅', 111, 32, 28, 203, white)
