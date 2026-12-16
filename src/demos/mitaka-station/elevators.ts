@@ -28,7 +28,7 @@ export function elevators(
   box: Box,
   sign: Sign,
 ) {
-  liftPaper(scene)
+  liftPaper(scene, room)
   const zones: T.Box3[] = []
   const steel: Part[] = [],
     seals: Part[] = [],

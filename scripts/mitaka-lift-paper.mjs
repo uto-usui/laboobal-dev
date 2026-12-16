@@ -1,14 +1,30 @@
 // 掲示は架空の内容。配置を変えたときは lift-paper.ts の UV も合わせる。
 import { chromium } from '@playwright/test'
-import { writeFileSync, mkdtempSync } from 'node:fs'
+import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 const out = mkdtempSync(join(tmpdir(), 'lift-paper-'))
+const sources = ['outings'].map(
+  (file) =>
+    'data:image/webp;base64,' +
+    readFileSync(
+      new URL(`./mitaka-art/${file}.webp`, import.meta.url),
+      'base64',
+    ),
+)
 const browser = await chromium.launch()
 try {
   const page = await browser.newPage()
-  const url = await page.evaluate(() => {
+  const url = await page.evaluate(async (sources) => {
+    const [outings] = await Promise.all(
+      sources.map(async (source) => {
+        const image = new Image()
+        image.src = source
+        await image.decode()
+        return image
+      }),
+    )
     const atlas = document.createElement('canvas')
     atlas.width = atlas.height = 1024
     const c = atlas.getContext('2d')
@@ -29,55 +45,68 @@ try {
     }
     const paper = '#fff9eb',
       ink = '#34323a'
-    // 丘と月、八重の花の連作。
-    fill('#244878', 0, 0, 460, 600)
-    ellipse(294, 214, 122, 122, '#ffe0a1')
-    for (let i = 0; i < 90; i++)
-      ellipse(20 + ((i * 19) % 425), 120 + ((i * 37) % 230), 1.25, 1.25, paper)
-    for (let j = 0; j < 4; j++)
-      for (let i = 0; i < 460; i++) {
-        const y =
-          300 +
-          j * 52 +
-          50 * Math.sin(i * 0.008 + j * 2) +
-          9 * Math.sin(i * 0.023 + 2 * j)
-        fill(['#82bea4', '#489397', '#376980', '#112f4c'][j], i, y, 1, 600 - y)
-      }
-    text('星を待つ丘', 32, 79, 58, paper, 650)
-    text('春の観望会', 30, 540, 32, paper)
-    text('四月の土曜日　日没から', 31, 575, 20, paper)
-    fill('#e0b274', 470, 0, 460, 600)
-    for (let i = 0; i < 16; i++) {
-      const x = 525 + ((i * 121) % 357),
-        y = 158 + i * 19
-      const hue = ['#873657', '#ba4741', '#ffe9cd', '#cb695e'][i % 4]
-      const r = 31 + 16 * Math.sin(5 * i)
-      for (let j = 0; j < 8; j++) {
-        const a = (j * Math.PI) / 4
-        ellipse(
-          x + Math.cos(a) * r * 0.66,
-          y + Math.sin(a) * r * 0.66,
-          r * 0.75,
-          r * 0.39,
-          hue,
-          a,
-        )
-      }
-      ellipse(x, y, r * 0.38, r * 0.38, '#f9c742')
-      ellipse(x, y, r * 0.2, r * 0.2, '#45273b')
+    // 青空と草原の催事ポスター、苺菓子のフェア。ガラス越しの印刷なので白を残す。
+    c.filter = 'saturate(104%) brightness(1.04)'
+    c.drawImage(outings, 0, 0, 448, 672, 0, 0, 460, 600)
+    c.drawImage(outings, 448, 0, 448, 672, 470, 0, 460, 600)
+    c.filter = 'none'
+    const navy = '#163a72',
+      green = '#27812f'
+    fill('#1447a3fa', 0, 12, 460, 98)
+    text('みたか　風の散歩道', 26, 53, 40, paper, 800)
+    text('春のスタンプラリー　　4月12日から', 42, 87, 21, paper, 700)
+    for (let j = 0; j < 3; j++) {
+      const x = 80 + 145 * j
+      ellipse(x, 193, 67, 67, navy)
+      ellipse(x, 193, 62, 62, '#d7f3ffb2')
+      text(['歩く', '集める', '贈る'][j], x - 44, 204, 30, navy, 800)
     }
-    text('花の図譜', 510, 82, 68, ink, 650)
-    fill('#711f36', 470, 516, 460, 84)
-    text('植物画展　　春の庭', 502, 568, 31, paper)
+    fill(navy, 0, 266, 460, 29)
+    text('一つの駅でスタンプを一つ集めよう', 64, 287, 18, paper, 700)
+    fill('#8ae4ffdf', 0, 286, 460, 89)
+    text('花の小径と、緑の広場をめぐる週末。', 24, 320, 23, navy, 700)
+    text('３つの会場をまわると記念のしおりを進呈', 20, 352, 20, ink)
+    fill('#389907fa', 0, 387, 460, 151)
+    text('春の街歩き', 20, 457, 57, paper, 850)
+    text('土・日 開催    参加無料', 24, 509, 31, paper, 750)
+    ellipse(380, 451, 47, 47, '#fff48b')
+    text('3 駅', 346, 464, 30, green, 800)
+    fill('#fffce2', 0, 540, 460, 60)
+    text('参加用シートは下のポケットからお取りください', 14, 581, 17, ink, 700)
+    fill('#fffbf4c7', 470, 98, 460, 65)
+    text('苺とミルクの午後', 497, 145, 47, '#712f36', 800)
+    fill('#732933c5', 470, 460, 460, 140)
+    text('春の菓子めぐり', 499, 516, 52, paper, 800)
+    text('4月の土曜日　午後１時から', 504, 553, 26, paper, 650)
+    text('タルト・ケーキは数量限定です', 504, 580, 16, paper)
     for (let i = 0; i < 8; i++) {
       const x = 396 + i * 78
-      const color = ['#467858', '#ac794c', '#29527d', '#833e56'][i % 4]
-      fill(paper, x, 632, 72, 125)
-      fill(color, x, 640, 72, 34)
-      text(['沿線', '花暦', '星図', '展示'][i % 4], x + 7, 666, 23, paper)
-      for (let j = 0; j < 6; j++)
-        fill(color, x + 6, 683 + j * 6, 50 + 9 * Math.sin(j * 4), 2)
-      fill(color, x, 730, 72, 27)
+      const color = ['#327754', '#659824', '#345e59', '#886024'][i % 4]
+      fill('#fffefa', x, 632, 72, 125)
+      fill(color, x + 4, 636, 64, 18)
+      text(
+        ['沿線案内', '春の花暦', '散歩道', '菓子市'][i % 4],
+        x + 8,
+        650,
+        13,
+        paper,
+        700,
+      )
+      c.drawImage(
+        outings,
+        (i % 2) * 448,
+        210 + (i % 4 < 2 ? 0 : 672),
+        448,
+        295,
+        x + 6,
+        659,
+        60,
+        38,
+      )
+      text(['今月の催し', '街の地図'][i % 2], x + 7, 714, 11, color, 700)
+      for (let k = 0; k < 4; k++)
+        fill(color, x + 7, 722 + 6 * k, 55 - (k % 2) * 9, 1.6)
+      fill(color, x + 5, 749, 62, 3)
     }
     // 駅構内の案内は通路とホームの位置関係だけを簡略化する。
     fill('#faf6ed', 0, 620, 360, 400)
@@ -115,13 +144,36 @@ try {
         ink,
       )
     }
+    for (let i = 0; i < 3; i++) {
+      for (let j = 0; j < 6; j++)
+        fill(
+          ['#619894', '#e6bc82', '#b9c5d6'][i],
+          97 + j * 39,
+          706 + i * 58,
+          33,
+          14,
+        )
+    }
     fill('#eee9e1', 400, 790, 239, 216)
-    fill('#428770', 400, 790, 239, 39)
-    text('ご利用のお願い', 416, 817, 24, paper)
-    text('ゆずりあって', 430, 874, 25, ink, 700)
-    text('ご利用ください', 430, 906, 23, ink)
-    for (let i = 0; i < 6; i++)
-      fill('#45847e', 414, 925 + 10 * i, 172 + 23 * Math.sin(3 * i), 4)
+    fill('#007f89', 400, 790, 239, 37)
+    text('ご利用のお願い', 408, 814, 20, paper, 750)
+    text('ゆずりあってご利用ください', 408, 854, 16, ink, 700)
+    for (let j = 0; j < 5; j++) {
+      const x = 427 + j * 46
+      ellipse(x, 878, 7, 7, ink)
+      fill(ink, x - 7, 888, 14, 28)
+      for (const s of [-1, 1]) fill(ink, x + s * 5 - 2, 914, 4, 17)
+    }
+    fill('#168d9a', 400, 863, 239, 4)
+    for (let j = 0; j <= 5; j++) fill('#304452', 404 + j * 46, 870, 2, 65)
+    for (let i = 0; i < 5; i++) {
+      const x = 427 + i * 46
+      fill(ink, x - 13, 893, 26, 5)
+      if (i % 2) ellipse(x + 5, 908, 9, 9, '#da4730')
+    }
+    fill('#007c8c', 400, 944, 239, 62)
+    text('お降りの方が先です', 419, 971, 21, paper, 750)
+    text('先にお降りの方をお通しください', 414, 992, 13, paper)
     fill('#191a20', 668, 800, 108, 188)
     text('3', 686, 897, 85, '#ffc163')
     text('▼', 698, 952, 48, '#ffb151')
@@ -129,7 +181,7 @@ try {
     text('♿︎', 803, 873, 65, paper)
 
     return atlas.toDataURL()
-  })
+  }, sources)
   const image = join(out, 'paper.png')
   writeFileSync(image, Buffer.from(url.split(',')[1], 'base64'))
   execFileSync(process.env.BASISU ?? 'basisu', [
@@ -137,6 +189,11 @@ try {
     '-uastc',
     '-uastc_level',
     '2',
+    '-uastc_rdo_l',
+    '1.6',
+    '-uastc_rdo_m',
+    '-ktx2_zstandard_level',
+    '16',
     '-mipmap',
     '-mip_srgb',
     '-file',

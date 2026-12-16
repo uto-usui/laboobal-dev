@@ -1,84 +1,62 @@
 // 春の垂れ幕と、つるの先の葉のまとまり 6 種を同じ画像に収める。
 import { chromium } from '@playwright/test'
-import { writeFileSync, mkdtempSync } from 'node:fs'
+import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 
+const sources = ['spring'].map(
+  (file) =>
+    'data:image/webp;base64,' +
+    readFileSync(
+      new URL(`./mitaka-art/${file}.webp`, import.meta.url),
+      'base64',
+    ),
+)
 const browser = await chromium.launch()
 try {
   const page = await browser.newPage()
-  const url = await page.evaluate(() => {
+  const url = await page.evaluate(async (sources) => {
+    const [spring] = await Promise.all(
+      sources.map(async (source) => {
+        const image = new Image()
+        image.src = source
+        await image.decode()
+        return image
+      }),
+    )
     const atlas = document.createElement('canvas')
     atlas.width = atlas.height = 768
     const c = atlas.getContext('2d')
-    let seed = 148
+    // 初版と同じ葉の配置になるよう、つる草を描き始める時点の種を使う。
+    let seed = 2988575270
     const random = () => {
       seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
       return seed / 4294967296
-    }
-    function ellipse(x, y, w, h, color, angle = 0) {
-      c.fillStyle = color
-      c.beginPath()
-      c.ellipse(x, y, w, h, angle, 0, Math.PI * 2)
-      c.fill()
     }
     c.save()
     c.beginPath()
     c.rect(0, 0, 512, 768)
     c.clip()
-    const sky = c.createLinearGradient(0, 0, 160, 768)
-    sky.addColorStop(0, '#a8113b')
-    sky.addColorStop(1, '#ed6057')
-    c.fillStyle = sky
+    c.filter = 'saturate(76%) brightness(1.1) blur(.7px)'
+    c.drawImage(spring, 0, 0, 512, 768)
+    c.filter = 'none'
+    c.fillStyle = '#fff1d816'
     c.fillRect(0, 0, 512, 768)
-    c.fillStyle = '#fff1ce'
     c.textAlign = 'center'
-    c.font = '700 34px Georgia'
-    c.fillText('M I T A K A', 256, 88)
-    c.font = '700 77px serif'
-    c.fillText('花の便り', 256, 184)
-    c.font = '500 22px Georgia'
-    c.fillText('S P R I N G    M A R K E T', 256, 237)
-    ellipse(232, 538, 192, 192, '#fce1a7')
-    for (let j = 0; j < 3; j++) {
-      ellipse(
-        368,
-        774 + j * 53,
-        490,
-        178,
-        ['#33948b', '#236570', '#113854'][j],
-        -0.12,
-      )
-    }
-    for (let i = 0; i < 22; i++) {
-      const x = random() * 580 - 34,
-        y = 304 + random() * 461
-      const size = (Math.abs(x - 218) > 130 ? 48 : 12) * (0.4 + random())
-      for (let j = 0; j < 5; j++) {
-        const a = j * 1.257 + i
-        ellipse(
-          x + Math.cos(a) * size * 0.64,
-          y + Math.sin(a) * size * 0.64,
-          size * 0.6,
-          size * 0.37,
-          i % 2 ? '#fff7e9' : '#ffb6bb',
-          a,
-        )
-      }
-      ellipse(x, y, 0.16 * size, 0.16 * size, '#d27435')
-    }
-    ellipse(222, 512, 93, 55, '#faf8e7', -0.46)
-    ellipse(201, 497, 93, 37, '#3b7874', 0.36)
-    ellipse(276, 458, 48, 44, '#3b7874')
-    ellipse(290, 453, 13, 13, '#fffcea')
-    ellipse(291, 453, 8, 8, '#272435')
-    c.fillStyle = '#43253c'
-    c.beginPath()
-    c.moveTo(320, 454)
-    c.lineTo(357, 462)
-    c.lineTo(318, 469)
-    c.fill()
+    c.textBaseline = 'middle'
+    c.fillStyle = '#fffcdf'
+    c.shadowColor = '#8e1927'
+    c.shadowBlur = 7
+    c.shadowOffsetY = 4
+    c.font = '700 25px Georgia,serif'
+    c.fillText('M I T A K A', 256, 48)
+    c.font = '900 71px serif'
+    c.fillText('春の音楽市', 256, 112, 384)
+    c.font = '800 28px Georgia,serif'
+    c.fillText('SPRING  MELODIES', 256, 164, 368)
+    c.font = '700 19px sans-serif'
+    c.fillText('4.12 – 4.19   花と小鳥の演奏会', 256, 201, 330)
     c.restore()
     for (let i = 0; i < 6; i++) {
       c.save()
@@ -141,7 +119,7 @@ try {
       c.restore()
     }
     return atlas.toDataURL()
-  })
+  }, sources)
   const image = join(mkdtempSync(join(tmpdir(), 'plaza-')), 'art.png')
   writeFileSync(image, Buffer.from(url.split(',')[1], 'base64'))
   execFileSync(process.env.BASISU ?? 'basisu', [
@@ -149,6 +127,11 @@ try {
     '-uastc',
     '-uastc_level',
     '2',
+    '-uastc_rdo_l',
+    '1.6',
+    '-uastc_rdo_m',
+    '-ktx2_zstandard_level',
+    '16',
     '-mipmap',
     '-mip_srgb',
     '-file',
