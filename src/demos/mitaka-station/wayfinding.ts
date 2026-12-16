@@ -589,8 +589,12 @@ export function wayfinding(c: CanvasRenderingContext2D, id: string, z: number) {
     text('中野・新宿・西船橋・千葉方面', 567, 78, 20, 309, white)
     text('東西線　Tōzai Line', 566, 120, 24, 251, white)
   } else if (id === 'atre-gate') {
-    box(0, 0, 768, 156, white)
-    text('交通系 IC カード専用の改札口', 384, 78, 63, 701, '#ae2233')
+    box(0, 0, 768, 156, '#b40015')
+    text('交通系 IC カード専用の改札口', 257, 53, 41, 474, white)
+    text('IC cards only', 137, 111, 36, 213, white)
+    text('ICカードをご用意ください', 392, 110, 26, 261, white)
+    box(546, 28, 195, 98, '#fff4df')
+    text('アトレ口', 645, 77, 43, 166, '#7d1523')
   } else return false
   return true
 }

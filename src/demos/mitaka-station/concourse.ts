@@ -35,7 +35,7 @@ function gates(b: Block, box: Box, sign: Sign) {
       color: Coating,
     ) {
       if (west) box(b.x + x, floor + y, b.z + off + z, w, h, d, color)
-      else box(b.x + off + z, floor + y, b.z + 2.84 - x, d, h, w, color)
+      else box(b.x + off + z, floor + y, b.z + 8.36 - x, d, h, w, color)
     }
     part(0, 0.47, 0, 1.72, 0.9, 0.3, steel)
     part(0, 0.94, 0, 1.86, 0.12, 0.34, navy)
@@ -103,8 +103,8 @@ function gates(b: Block, box: Box, sign: Sign) {
     sign('north-exit', 0, -27.628, floor + 3.26, -2.975, 5.95, 0.65, 1)
   } else {
     // 南の改札機は入口から奥へ下がる。通行は従来どおり商業施設の境まで。
-    box(0, floor + 2.648, 27.69, 2.47, 0.3, 0.23, 0x962732)
-    sign('atre-gate', 0, 0, floor + 2.648, 27.564, 2.34, 0.247, 2)
+    box(0, floor + 2.548, 30.49, 3.12, 0.351, 0.23, 0x962732)
+    sign('atre-gate', 0, 0, floor + 2.548, 30.365, 3.04, 0.31, 2)
   }
 }
 
@@ -259,6 +259,7 @@ export function concourse(box: Box, sign: Sign) {
       sign('up-down', 0, x - side * 0.149, 4.91, z, 3.79, 0.474, -side)
     }
   }
+  board(1.354, 22.79, 1.85, 0.518, 'stairs-east', -1, 19, floor + 2.961)
   board(-8.25, 4.68, 3.76, 0.596, 'junction', -1, 0, 9.13)
   board(-24.1, -7.73, 1.82, 0.46, 'wc-arrow', 1)
   board(21.87, 6.05, 2.53, 0.442, 'cross-passage', 0, 0, 8.68)

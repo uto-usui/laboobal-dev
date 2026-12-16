@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { cafeShapes } from './cafe-furniture'
 import { bakedShell, choux } from './choux'
 import { deliShapes, lidLight, roastLight } from './deli-shapes'
 import { height, bay } from './layout'
@@ -13,6 +14,8 @@ export const gold = { color: 0xc59848, finish: 'metal' } as const
 
 const shapes = {
   ...deliShapes,
+  ...cafeShapes,
+  contact: () => new T.PlaneGeometry().rotateX(-Math.PI / 2),
   choux,
   slab: () => new T.BoxGeometry(),
   // 底にマチがあり、口をつぶして封をした菓子袋。
@@ -163,18 +166,22 @@ export function shopParts(scene: T.Scene, cube: T.IUniform) {
       v: number,
       w: number,
       h: number,
-      draw: (ctx: CanvasRenderingContext2D) => void,
+      draw: (ctx: CanvasRenderingContext2D) => void | Promise<void>,
       bright = 1,
       density = 430,
       depth = 0,
+      bow = 0,
     ) {
       const canvas = document.createElement('canvas')
       canvas.width = Math.min(3072, Math.ceil(w * density))
       canvas.height = Math.ceil(h * density)
       const ctx = canvas.getContext('2d')!
       ctx.scale(canvas.width / w, canvas.height / h)
-      draw(ctx)
+      const pending = draw(ctx)
       const map = new T.CanvasTexture(canvas)
+      pending?.then(() => {
+        map.needsUpdate = true
+      })
       map.colorSpace = T.SRGBColorSpace
       map.anisotropy = 8
       const material = new T.MeshBasicMaterial({
@@ -192,7 +199,14 @@ export function shopParts(scene: T.Scene, cube: T.IUniform) {
         }
         scene.add(relief)
       } else {
-        const mesh = new T.Mesh(new T.PlaneGeometry(), material)
+        const sheet = new T.PlaneGeometry(1, 1, 1, bow ? 12 : 1)
+        if (bow) {
+          // 紙の上下を留めると、中央だけがわずかに手前にたわむ。
+          const p = sheet.attributes.position
+          for (let i = 0; i < p.count; i++)
+            p.setZ(i, bow * (1 - 4 * p.getY(i) ** 2))
+        }
+        const mesh = new T.Mesh(sheet, material)
         place(u, y, v, w, h, 1)
         mesh.applyMatrix4(part.matrix)
         scene.add(mesh)
@@ -202,7 +216,8 @@ export function shopParts(scene: T.Scene, cube: T.IUniform) {
   }
   function finish() {
     for (const [shape, items] of groups) {
-      const glass = shape === 'pane' || shape === 'lid'
+      const transparent =
+        shape === 'pane' || shape === 'lid' || shape === 'contact'
       const geometry = shapes[shape]()
       geometry.setAttribute(
         'surface',
@@ -221,8 +236,8 @@ export function shopParts(scene: T.Scene, cube: T.IUniform) {
       )
       const material = new T.ShaderMaterial({
         uniforms: { room: cube },
-        transparent: glass,
-        depthWrite: !glass,
+        transparent,
+        depthWrite: !transparent,
         vertexShader: `
           attribute float surface,recess;
           flat varying float kind,distanceInside;
@@ -251,24 +266,31 @@ export function shopParts(scene: T.Scene, cube: T.IUniform) {
             vec3 r=reflect(-view,N);
             float edge=pow(1.-clamp(dot(view,N),0.,1.),3.);
             ${
-              shape === 'choux'
-                ? bakedShell
-                : shape === 'lid'
-                  ? lidLight
-                  : shape === 'slice' || shape === 'crisp' || shape === 'mince'
-                    ? roastLight
-                    : glass
-                      ? `
+              shape === 'contact'
+                ? `
+                float r2=dot(st-.5,st-.5);
+                gl_FragColor=vec4(tint,.33*exp(-17.*r2)+.24*exp(-53.*r2));
+              `
+                : shape === 'choux'
+                  ? bakedShell
+                  : shape === 'lid'
+                    ? lidLight
+                    : shape === 'slice' ||
+                        shape === 'crisp' ||
+                        shape === 'mince'
+                      ? roastLight
+                      : transparent
+                        ? `
               float rim=1.-smoothstep(.0,.009,min(st.x,1.-st.x));
               vec3 env=textureLod(room,r,1.45+kind*4.).rgb;
               vec3 c=env*vec3(.81,.93,1.)+vec3(.055,.085,.087)+rim*.3;
               float strip=fract((p.x+p.z+1.7*r.x+2.4*r.z)*.47);
               c+=vec3(1.,.95,.84)*.84*smoothstep(.94,1.,strip)*smoothstep(.05,.24,r.y);
               c+=kind*(.42+.055*sin(p.y*390.));
-              if(p.z>24.5)c+=vec3(.31,.32,.33)*smoothstep(.2,.83,r.y);
+
               gl_FragColor=vec4(c,.115+.43*edge+rim*.24+kind*.67);
             `
-                      : `
+                        : `
               float h=p.y-6.;
               float a=p.x+p.z;
               float fleck=hash(floor(vec2(a,p.y)*530.))-.5;
@@ -337,8 +359,30 @@ export function shopParts(scene: T.Scene, cube: T.IUniform) {
                 }else if(kind!=3.) c+=tint*vec3(.31,.39,.54);
               }
               if(p.z>24.5 && p.x>-11. && p.x<3.) {
-                c+=tint*vec3(.39,.34,.293);
-                inside*=.35;
+                if(p.x < -1.89 && p.z>24.8){
+                  // ガラスの向こうの客席。照明の直下と奥のカウンターの明るさを分ける。
+                  vec2 lamp=mod(p.xz-vec2(-3.55,25.53)+vec2(.926,.91),vec2(1.852,1.82))-vec2(.926,.91);
+                  float warm=exp(-1.67*dot(lamp,lamp));
+                  float bounce=.43+.38*warm+.44*smoothstep(28.,30.,p.z);
+                  if(kind!=3.){
+                    c*=vec3(.72,.72,.76)*(.63+.37*smoothstep(0.,.56,h));
+                    c+=tint*vec3(.86,.65,.48)*bounce*(.47+.53*N.y);
+                    if(kind==1.){
+                      float grain=sin(520.*(p.x+.004*sin(13.*p.z)+.001*sin(8.*p.x)));
+                      c*=1.+.064*grain*(1.-smoothstep(.002,.008,length(fwidth(p))));
+                    }
+                  }
+                  if(h>3.28 && N.y<-.9 && kind!=3.){
+                    c=tint*vec3(1.31,1.04,.89)*(.57+.63*warm+.05*fleck);
+                  }
+                  if(N.y>.95&&h>.4&&h<.78){
+                    c+=vec3(.26,.2,.132)*pow(max(0.,r.y),4.);
+                  }
+                  inside*=.34;
+                }else{
+                  c+=tint*vec3(.33,.28,.19);
+                  inside*=.36;
+                }
               }
               if(p.z>5.9 && p.z<16.84 && p.x>7.1 && p.x<11.2 && h<2.51) {
                 c+=tint*vec3(.45,.42,.4);
@@ -353,6 +397,7 @@ export function shopParts(scene: T.Scene, cube: T.IUniform) {
           }`,
       })
       const mesh = new T.InstancedMesh(geometry, material, items.length)
+      if (shape === 'contact') mesh.renderOrder = -1
       const tint = new T.Color()
       items.forEach(({ matrix, color }, i) => {
         mesh.setMatrixAt(i, matrix)

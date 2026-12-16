@@ -886,6 +886,25 @@ test('mitaka-station のアトレ口の窓と南のラックを通り抜けな�
   expect(cafe.z).toBeGreaterThan(24.4)
 })
 
+test('mitaka-station のカフェの2台のスタンドを避け、南の改札手前まで歩ける', () => {
+  for (const [x, edge] of [
+    [-3.34, 24.168],
+    [-5.815, 24.151],
+  ]) {
+    const p: Walker = { x, y: height, z: 22 }
+    move(p, 0, 4)
+    expect(edge - p.z).toBeGreaterThanOrEqual(radius - 0.001)
+    expect(edge - p.z).toBeLessThan(radius + 0.061)
+    move(p, 0, 23 - p.z)
+    move(p, -x, 0)
+    expect(p.x).toBeCloseTo(0)
+    move(p, 0, 5)
+    expect(24.1 - p.z).toBeGreaterThanOrEqual(radius - 0.001)
+    expect(24.1 - p.z).toBeLessThan(radius + 0.061)
+    expect(p.y).toBe(height)
+  }
+})
+
 test('mitaka-station の惣菜店前は柱で止まり、柱の間からケースに近づける', () => {
   const p = { x: 5, y: height, z: 11.21 }
   move(p, 3, 0)

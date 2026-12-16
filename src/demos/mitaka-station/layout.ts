@@ -231,6 +231,13 @@ block('amenity', lockers.x, lockers.z, lockers.w, lockers.d, height, 2.08)
 // アトレ口の西隣は窓。壁と同じ位置で歩行を止め、向こうに客席を描く。
 block('wall', -19.45, 25, 17.1, 0.4)
 block('amenity', -6.35, 25, 9.1, 0.4)
+// 案内の脚だけを避け、入口を通れる範囲は改札の既存の境で決める。
+export const cafeStands = [
+  { u: 3.34, v: 0.452, w: 0.362, d: 0.362, h: 1.634 },
+  { u: 5.815, v: 0.394, w: 0.714, d: 0.51, h: 1.79 },
+]
+for (const { u, v, w, d, h } of cafeStands)
+  block('amenity', -u, 24.8 - v, w, d, height, h)
 for (const { x, z, w, d } of storeBlocks) block('shop', x, z, w, d)
 for (const t of [mealTable, packTable])
   block('shop', t.x, t.z, t.w, t.d, height, 1.18)

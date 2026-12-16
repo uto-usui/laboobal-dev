@@ -88,7 +88,9 @@ export function ivy(scene: T.Scene, box: Box) {
   }
   for (let i = 0; i < 64; i++) {
     const x = (i - 31.5) * 0.055
-    trail(x, 9.42, 24.31, Math.PI, Math.abs(x) < 0.97 ? 0.76 : 1.25)
+    // 館名の手前を避け、葉を下地と立体文字の間へ回す。
+    const lettering = Math.abs(x) < 0.86
+    trail(x, 9.42, lettering ? 24.477 : 24.31, Math.PI, 1.25)
   }
   // 西側から見ると紙面の右が南。表裏で色の濃さを変えない。
   card(1.26, 13.31, -4.67, 2.44, 3.66, -Math.PI / 2, -1, 1.41)

@@ -598,10 +598,11 @@ export function architecture() {
           color=tint*(1.103-.28*line-.08*wear.a);
         }
         if(p.z>23.05&&p.z<24.94&&p.x>-11.&&p.x<2.81&&coating.z==11.){
-          float line=exp(-5.*abs(p.y-10.24));
-          if(abs(n.z)>.7)color=vec3(.96,.679,.373)*(.99+.09*micro.r);
+          float line=exp(-7.4*abs(p.y-10.24));
+          if(abs(n.z)>.7)color=vec3(.72,.436,.191)*(.91+.19*micro.r+.06*sin(p.x*173.));
+          else color=vec3(.69,.426,.248)*(.85+.23*micro.r+.097*wear.g);
           color+=vec3(1.9,1.19,.39)*line;
-          color+=vec3(.52,.36,.19)*soft(lane(p.x-1.89,1.53),.38);
+          color+=vec3(.29,.21,.14)*soft(lane(p.x-1.89,1.53),.38);
         }
         if(hall && p.x>19.17 && n.y<-.9 && abs(p.y-9.04)<.003){
           float joint=lane(p.z,.13);
