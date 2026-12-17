@@ -465,3 +465,13 @@ GPUが使えないときは描画した直後に少し間を取り、指での�
 - [1・2番線の東階段](m101/stairs-center-04.webp)
 - [3・4番線の囲いと笠木](m101/stairs-walk.webp)
 - [主改札から見た囲いと照明](m101/stairs-start.webp)
+
+## 南通路の惣菜2店と北壁のロッカー
+
+写真から視点と寸法を見積もり、同じ位置で撮った。左が改修前、右が改修後。[寸法と測定結果](../../../../scripts/mitaka-market/README.md)も記録した。
+
+- [米八の店先と折箱の平台](m102/market-west-03.webp)
+- [鶏三和の串と持ち帰りの容器](m102/market-west-04.webp)
+- [北壁の案内画面と広告灯](m102/market-west-05.webp)
+- [ロッカーと北窓の筋交い](m102/market-west-06.webp)
+- [南通路を歩いて見える2店](m102/market-walk.webp)

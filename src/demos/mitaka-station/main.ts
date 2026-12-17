@@ -53,6 +53,8 @@ async function start(
   renderer: T.WebGLRenderer,
   ready: Promise<Awaited<ReturnType<typeof loadPassenger>> | null>,
 ) {
+  // 売り場や乗客を読んでいる間も、記事側の縦スクロールとタップを区別する。
+  const releaseTouch = touchGate(stage)
   const scene = new T.Scene()
   // ソフトウェア描画では反射用の2回目の描画が操作を数秒止めてしまう。
   const context = renderer.getContext()
@@ -78,6 +80,7 @@ async function start(
     await stationReady
     dirty = true
   } catch {
+    releaseTouch()
     showFallback(
       '駅のデータを読み込めませんでした。ページを再読み込みしてください。',
     )
@@ -142,7 +145,6 @@ async function start(
     keys.add(e.code)
   })
   window.addEventListener('keyup', (e) => keys.delete(e.code))
-  touchGate(stage)
   if (software && window.self !== window.top) {
     // 記事の慣性スクロール中に重い描画を始めると、親ページのスクロールまで止まる。
     // 別ドメインの親でも、デモが画面に入っている割合の変化は検知できる。

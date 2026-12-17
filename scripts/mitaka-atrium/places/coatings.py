@@ -133,3 +133,64 @@ def build(site, palette, art, custom=None):
     with ThreadPoolExecutor(max_workers=4) as pool:
         for name, amount in zip(names, pool.map(textures.encode, names)):
             print(name, amount, flush=True)
+
+
+def crust():
+    """同じ凹凸から衣の気泡、焼き色と油の残る部分を作る。"""
+    size = 512
+    rng = np.random.default_rng(618)
+    cracking = textures.periodic(rng, size, 8, 9)
+    glaze = textures.periodic(rng, size, 36, 43)
+    salt = textures.periodic(rng, size, 159, 173)
+    flour = rng.standard_normal((size, size))
+    pit = np.maximum(0, -glaze - 0.86)
+    skin = glaze * 0.59 + salt * 0.43 + flour * 0.24 - pit * 0.64
+    heat = np.clip(
+        0.87 * cracking + 0.49 * glaze + 0.24 * salt + 0.082 * flour, -2.2, 1.6
+    )
+    pigments = 191 + heat[..., None] * np.array([28, 37, 44]) - 11 * pit[..., None]
+    norm = np.stack(
+        [np.roll(skin, 1, i) - np.roll(skin, -1, i) for i in (1, 0)]
+        + [np.full_like(skin, 2.18)],
+        axis=-1,
+    )
+    norm /= np.linalg.norm(norm, axis=-1, keepdims=True)
+    gloss = np.clip(
+        0.397 + 0.077 * salt + 0.056 * glaze - 0.073 * cracking, 0.103, 0.85
+    )
+    mr = np.stack(
+        [np.clip(0.946 + 0.08 * skin, 0.56, 1), gloss, np.ones_like(gloss)], axis=-1
+    )
+    return np.clip(pigments, 148, 227), 127.5 * (norm + 1), 255 * mr
+
+
+def woven():
+    size = 512
+    y, x = np.indices((size, size)) / size
+    rng = np.random.default_rng(542)
+    slubs = textures.periodic(rng, size, 11, 17)
+    twist = textures.periodic(rng, size, 58, 62)
+    grain = rng.standard_normal(x.shape)
+    across = np.cos(2 * np.pi * (x * 95 + 0.018 * twist))
+    along = np.sin(2 * np.pi * (y * 93 + 0.021 * slubs))
+    weave = (across + along) * 0.46 + 0.15 * grain + 0.031 * slubs
+    gray = 208 + 6.68 * weave + 3.2 * twist + 1.55 * grain
+    norm = np.stack(
+        [np.roll(weave, 1, i) - np.roll(weave, -1, i) for i in (1, 0)]
+        + [np.full_like(weave, 3.1)],
+        axis=-1,
+    )
+    norm /= np.linalg.norm(norm, axis=-1, keepdims=True)
+    mr = np.stack(
+        [
+            np.clip(0.96 + 0.049 * weave, 0.81, 1),
+            np.clip(0.65 + 0.062 * grain + 0.064 * twist, 0.27, 0.94),
+            np.ones_like(gray),
+        ],
+        axis=-1,
+    )
+    return (
+        np.clip(gray[..., None] * [1, 0.997, 0.99], 82, 232),
+        127.5 * (norm + 1),
+        255 * mr,
+    )

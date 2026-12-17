@@ -1,13 +1,10 @@
 import { cafe } from './cafe'
 import { creamShop, northLanding } from './cream-shop'
-import { northLockers } from './north-lockers'
-import { foldingTables, packs, riceFront, skewers } from './south-deli'
 import type { Prints } from './west-print'
-import { surface } from './finishes'
 import { trimBatch } from './atrium'
 import { plazaFronts } from './plaza-fronts'
 import { marketDisplay, deliDisplay } from './store-displays'
-import { boxedMeals, islandTop } from './merchandise'
+import { islandTop } from './merchandise'
 import type * as T from 'three'
 import type { Box } from './boxes'
 import { height } from './layout'
@@ -20,8 +17,6 @@ import {
   southShops,
   kiosk,
   rollsShop,
-  mealTable,
-  packTable,
   eastShops,
 } from './store-layout'
 import {
@@ -424,7 +419,7 @@ function riceShop(face: Front, z: number) {
   f.add(0, 2.56, -0.45, w, 0.12, 0.94, ivory)
 }
 
-function southRow(face: Front, prints: Prints, box: Box) {
+function southRow(face: Front) {
   const front = face(7.15, deli.z, west)
   const corner = face(7.15, 8.7, west)
   eave(front, deli.d, undefined, 0, true)
@@ -464,50 +459,34 @@ function southRow(face: Front, prints: Prints, box: Box) {
   const wall = face(deli.x, 16.84, south)
   wall.add(0, 1.25, -0.06, deli.w, 2.5, 0.117, 0xc7b8a5)
   wall.add(0, 3.45, -0.13, deli.w, 1.9, 0.19, 0xd5c6af)
-  foldingTables(
-    face(mealTable.x, mealTable.z, north),
-    prints.face(mealTable.x, mealTable.z, -1),
-  )
-  packs(
-    face(packTable.x, packTable.z, north),
-    prints.face(packTable.x, packTable.z, -1),
-  )
   const end = face(20.6, 8.7, east)
   for (const { west: left, east: right, front: z, kind } of southShops) {
+    // 中央の二店は軒、作業場と通路の平台まで同じモデルに含めた。
+    if (kind === 'bento' || kind === 'chicken') continue
     const mid = (left + right) / 2,
       w = right - left
     const f = face(mid, z, north)
     const edge = face(mid, 6, north)
-    if (kind === 'salad' || kind === 'sushi')
-      eave(edge, w, kind === 'sushi' ? 'sushi' : undefined, 0, true)
+    eave(edge, w, kind === 'sushi' ? 'sushi' : undefined, 0, true)
     lights(f, w, -0.522)
     lights(f, w, -2.21)
     if (kind === 'salad') kitchen(face(9.588, z, north), 2.928, 5.267)
     else if (kind === 'sushi') kitchen(face(18.737, z, north), 2.09, 11.267 - z)
 
-    const offset = kind === 'salad' ? -0.48 : kind === 'sushi' ? 0.46 : 0
+    const offset = kind === 'salad' ? -0.48 : 0.46
     counter(f, kind, offset, w - 0.072 - Math.abs(offset) * 2)
     if (kind !== 'sushi') {
-      const workZ = kind === 'salad' ? -2.998 : -1.775
-      const workWidth = kind === 'salad' ? 2.074 : w - 0.28
+      const workZ = -2.998
+      const workWidth = 2.074
       f.add(0, 0.51, workZ, workWidth, 1.02, 0.801, steel)
       f.add(0, 1.04, workZ, workWidth + 0.06, 0.068, 0.886, ivory)
-      if (kind === 'salad')
-        for (let i = 0; i < 4; i++) {
-          const x = (i - 1.5) * 0.54
-          for (let j = 0; j < (i % 3) + 2; j++) {
-            f.add(
-              x,
-              1.115 + j * 0.059,
-              -3,
-              0.35,
-              0.054,
-              0.294,
-              kind === 'salad' ? steel : dark,
-            )
-            f.add(x, 1.146 + j * 0.059, -3, 0.365, 0.012, 0.301, ivory)
-          }
+      for (let i = 0; i < 4; i++) {
+        const x = (i - 1.5) * 0.54
+        for (let j = 0; j < (i % 3) + 2; j++) {
+          f.add(x, 1.115 + j * 0.059, -3, 0.35, 0.054, 0.294, steel)
+          f.add(x, 1.146 + j * 0.059, -3, 0.365, 0.012, 0.301, ivory)
         }
+      }
     }
     if (kind !== 'salad') {
       const depth = 11.21 - z
@@ -576,24 +555,6 @@ function southRow(face: Front, prints: Prints, box: Box) {
       )
       till(f, -1.181, -0.584, 1.179)
     }
-    if (kind === 'bento' || kind === 'chicken') {
-      const put = prints.face(mid, z, -1)
-      if (kind === 'bento') {
-        box(
-          mid,
-          height + 2.892,
-          5.58,
-          w,
-          0.744,
-          0.138,
-          surface(0xfdfbf6, 'fascia'),
-        )
-        put('name', 0, 2.803, z - 5.453, 0.937, 0.435, 1.27, 0.053)
-        riceFront(f, put, w)
-      } else skewers(f, put, w)
-      boxedMeals(f, kind === 'chicken')
-      till(f, kind === 'bento' ? -1.13 : 0.19, -0.49, 1.131)
-    }
     if (kind === 'salad') {
       f.add(0, 2.154, -1.236, w - 0.15, 0.43, 1.475, steel)
       f.add(0, 1.926, -0.562, w - 0.171, 0.025, 0.091, 0xfffbec, 'light')
@@ -633,8 +594,7 @@ export function stores(
   till(front, 1.49, -0.51, 1.229)
   creamShop(face, front)
   northLanding(face, prints)
-  southRow(face, prints, box)
-  northLockers(box, face(0, 0, south), prints)
+  southRow(face)
   passageCeilings(face)
   const trim = trimBatch(scene, cube)
   cafe(scene, face(0, 24.8, north), box, cube, trim.add)

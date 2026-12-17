@@ -39,7 +39,7 @@ def report(*args):
     print(*args, flush=True)
 
 
-def finish(site, build):
+def finish(site, build, shaded=()):
     base = Path(".work") / site
     (base / "raw").mkdir(exist_ok=True, parents=True)
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -52,18 +52,27 @@ def finish(site, build):
         if key[0] not in ("Stud", "Bolt", "Screw") or key[0] in m.instances
     }
     m.arrays.clear()
-    (base / "used.json").write_text(json.dumps(sorted({mat for _, mat in items})))
+    used = sorted({mat for _, mat in items})
+    (base / "used.json").write_text(json.dumps(used))
     source = Path("scripts") / f"mitaka-{site}"
     if (
         not draft
         or not (base / "materials.json").exists()
-        or (source / "surfaces.py").stat().st_mtime
+        or sorted(json.loads((base / "materials.json").read_text())) != used
+        or max(
+            p.stat().st_mtime
+            for p in (source / "surfaces.py", Path(__file__).with_name("coatings.py"))
+        )
         > (base / "materials.json").stat().st_mtime
     ):
         subprocess.run(["python3", source / "surfaces.py"], check=True)
     spec = json.loads((base / "materials.json").read_text())
     if not draft:
         bake(items, m.instances, report)
+        if shaded:
+            from occlusion import interior
+
+            interior(items, m.instances, shaded)
     for (name, mat), (p, n, indices, uv, c) in items.items():
         assert np.isfinite(p).all() and np.isfinite(uv).all()
         assert (np.linalg.norm(n, axis=1) > 0.99).all(), (name, mat)

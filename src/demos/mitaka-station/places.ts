@@ -1,10 +1,11 @@
 import * as T from 'three'
+import market from './assets/market.glb?url'
 import stairs from './assets/stairs.glb?url'
 import { passengerDecoder } from './people/decoder'
 import { surfaceGLSL } from './surface'
 import { stationVertex } from './atrium-model'
 
-const areas = { stairs }
+const areas = { stairs, market }
 
 // 乗り口から見ると、金属の曲面に天井の列と青い内照板が細く映り込む。
 const fragmentShader = /* glsl */ `
@@ -16,7 +17,7 @@ const fragmentShader = /* glsl */ `
   uniform samplerCube room;
   uniform vec3 tint,emission;
   uniform float strength,opacity,metalness,lit;
-  uniform int finish;
+  uniform int finish,zone;
   ${surfaceGLSL}
   float bell(float x){return exp2(-x*x);}
   float lane(float x,float pitch){return abs(mod(x+.5*pitch,pitch)-.5*pitch);}
@@ -109,11 +110,182 @@ const fragmentShader = /* glsl */ `
       float hot=bell((world.y-7.99)/.67);
       incoming+=warm*(.53+.33*hot);
     }
+    // 北の窓と店の奥では、広告灯やガラスの奥の棚が主な光源になる。
+    if(zone==1){
+      float h=world.y-6.;
+      if(world.z<0.){
+        float led=bell((world.x+1.34)/1.13)*bell((h-1.49)/.71);
+        float ad=bell((h-3.18)/.81);
+        float edgeLamp=bell(lane(world.x+5.53,2.769)/.68);
+        incoming += cool*(.185+.56*led)+ad*mix(vec3(1.,.32,.22),warm,edgeLamp)*.61;
+        incoming+=.17*warm*max(0.,n.z);
+        ambient*=1.-.25*bell((h-.09)/.112);
+        environment+=.22*cool*edgeLamp+.35*warm*ad;
+        // 広告の低い赤・緑の光が白い天井に返る。
+        float top=bell((h-4.41)/.17);
+        vec3 tintLight=mix(vec3(.32,.71,.52),vec3(1.,.176,.283),smoothstep(-7.24,-5.71,world.x));
+        incoming+=tintLight*top*(.39+.61*edgeLamp);
+        if(finish==5){
+          environment*=.16;
+          if(h>3.){incoming*=.56; base=pow(base,vec3(1.12));}
+        }
+        if(finish==22){
+          float show=bell((world.z+23.54)/1.72);
+          float x=world.x+1.19*r.x;
+          vec3 neon=mix(vec3(.17,.98,.55),vec3(1.,.172,.349),smoothstep(-7.65,-6.1,x));
+          incoming+=lit*neon*show*(.46+1.16*bell(lane(x+5.52,2.76)/.942));
+          environment+=lit*neon*show*(.46+.22*sin(world.z*49.1));
+        }
+        if(finish==17){
+          base*=vec3(.56,.785,1.);
+          incoming=.21*incoming;
+          environment*=.31;
+        }
+        if(finish==18){
+          base=pow(base,vec3(1.29));
+          environment*=.13;
+          incoming=.44*incoming;
+          ambient=mix(ambient,vec3(1.),.55);
+        }
+        if(finish==19){
+          float joint=lane(world.x+4.48,.461);
+          float latch=bell((joint-.162)/.079);
+          ambient*=.96-.153*latch;
+          bounce*=vec3(.87,.93,.999);
+        }
+        if(finish==20){
+          environment*=.182;
+          ambient*=vec3(.47,.62,.74)*(.69+.26*led);
+        }
+        if(finish==15){
+          incoming*=.21; environment*=.12; bounce*=.42;
+          float p=world.x+world.y*.21;
+          ambient*=.68+.17*sin(1.7*p)+.068*sin(14.*p);
+        }
+      }else{
+        float bright=bell((h-.823)/.32)*bell((world.z-7.16)/.73);
+        float display=bell((world.z-5.35)/.61);
+        float board=bell((h-2.92)/.49);
+        float cone=bell(lane(world.x-11.24,.373)/.17)*bell((world.z-6.18)/.62);
+        vec3 lamp=normalize(vec3(.32+.61*sin(world.x*6.1),max(.47,2.47-h),5.74-world.z));
+        float incidence=.34+.74*max(0.,dot(n,lamp));
+        incoming+=vec3(1.,.846,.684)*incidence*(.86+cone*.61+bright*1.67+board*.51);
+        incoming+=cool*(.14+.28*display+.135*max(-n.z,0.));
+        ambient*=1.-.175*bell((h-.093)/.146);
+        environment+=.46*warm*bell((r.y-.24)/.039)+.74*cool*bell((r.y+.25)/.067);
+        environment+=vec3(.11,.16,.17)*bell((r.y-.54)/.13);
+        float shelf=bell((h-.858)/.44)*bell((world.z-7.41)/.74);
+        if(finish==5){incoming*=.55;environment*=.25; base=pow(base,vec3(1.14));}
+        float bed=bell((h-.812)/.064)*bell((world.z-5.32)/.44);
+        float row=bell(lane(world.x-16.216,.245)/.113);
+        float cut=world.x<14.3?1.:row;
+        ambient*=1.-bed*cut*.32;
+        if(finish==14){
+          float cloth=bell((h-.786)/.11);
+          float hem=.12*sin(world.x*63.+1.5*sin(world.y*21.))+.05*cos(world.x*139.-world.y*26.);
+          ambient*=.86+hem*(1.-cloth);
+        }
+        if(finish==23){
+          vec2 p=world.xz;
+          vec2 caster=abs(abs(p-vec2(13.50,5.205))-vec2(.41,.173));
+          caster.x=abs(caster.x-.357);
+          float foot=length(caster);
+          vec2 counter=max(abs(p-vec2(16.34,5.405))-vec2(.75,.225),0.);
+          float leg=length(vec2(abs(p.x-13.5)-.844,p.y-5.355));
+          float shade=bell((p.x-13.5)/.91)*bell((p.y-5.205)/.44);
+          float pillar=bell(length(max(abs(p-vec2(14.715,5.50))-vec2(.111,.123),0.))/.087);
+          ambient=relief*grain.r*(1.-.53*bell(foot/.065))*(1.-.28*shade);
+          ambient*=1.-.61*bell(length(counter)/.126);
+          ambient*=1.-.71*bell(leg/.143);
+          ambient*=1.-.45*pillar;
+          ambient*=1.-.32*bell((p.y-(p.x<14.53?6.77:7.16))/.168);
+          float sparkle=bell(lane(p.x+r.x*1.7,.817)/.102);
+          environment+=vec3(1.1,.897,.66)*sparkle*lit;
+          bounce*=.83;
+          incoming*=.66;
+        }
+        if(finish==21){
+          incoming*=.44;
+          base=pow(base,vec3(1.24));
+          environment*=.32;
+        }
+        // 仕切りの谷と棚の真下へ落ちる影。端の透明な小口は影を弱める。
+        float trays=bell(lane(world.x-16.111,.294)/.143);
+        float deep=bell((world.z-7.454)/.22);
+        float shadow=bell(lane(h-.511,.298)/.041);
+        ambient*=1.-.31*deep*trays*shadow;
+        if(finish==16){
+          ambient*=.76+.19*cos(world.x*1.9+world.y*.933);
+          environment*=.36;
+        }
+        if(finish==12||finish==13){
+          vec3 spice=mix(vec3(.87,.632,.438),vec3(.98,.87,.66),shelf);
+          incoming*=spice;
+          ambient*=.82;
+        }
+      }
+    }
+    if(finish==12||finish==13){
+      float luma=dot(base,vec3(.367,.412,.221));
+      vec3 glaze=normalize(vec3(.48,1.,-.37));
+      float pores=texture2D(detail,grainUV*.42).r-.5;
+      base*=.95+.43*pores;
+      vec3 oily=mix(vec3(.91,.602,.317),vec3(.987,.947,.865),luma+.25);
+      environment+=oily*(.15+.73*max(0.,r.y));
+      float wet=finish==12?1.:.42;
+      incoming+=warm*(max(0.,n.y)*.39+.23);
+      ambient*=.72+.28*max(n.y,0.);
+      environment+=oily*wet*min(8.,pow(max(dot(r,glaze),0.),42.)*7.);
+    }
+    if(finish==14){
+      base*=1.+.09*(texture2D(detail,grainUV*.37).g-.54);
+      environment*=.48;
+    }
     float trans=opacity;
     vec3 color=(1.-.883*metal)*base*(bounce+lit*incoming)+environment*fresnel+lit*.113*min(vec3(2.),sheen);
     if(opacity<1.){
       trans=mix(opacity,.93,.71*glancing);
       color=.184*base+.485*min(environment,vec3(1.32));
+      if(finish>=8 && finish<=11){
+        float lightCone=bell((r.y-.33+.15*r.x)/.083);
+        float glare=bell((r.y+.13-.039*r.x)/.022);
+        float lip=bell((r.y-.012)/.056);
+        float reflectedLight=.38*lightCone+.71*glare+lip*.31;
+        color=.15*base+.38*min(env,vec3(1.51))+.24*cool;
+        color+=lit*cool*reflectedLight;
+        if(finish==8 || finish==9){
+          trans*=mix(.72,1.,glancing);
+          float head=bell(lane(world.x+r.x*.96,.46)/.045);
+          float gleam=bell((r.y-.798+.066*r.x)/.095);
+          trans+=lit*.16*gleam*head;
+          color+=lit*(.14+.69*lightCone+1.83*gleam*head)*cool;
+          if(finish==9)color+=.18;
+        }
+        if(finish==10){
+          vec2 inside=world.xy+r.xy*3.3/max(.2,abs(r.z));
+          float tube=bell(lane(inside.x+.39,2.7)/.041)*bell((inside.y-8.14)/.239);
+          float line=bell(lane(inside.x+.25,2.74)/.031)*bell((inside.y-6.55)/1.74);
+          float lightRail=bell((inside.y-6.213)/.027)*smoothstep(.11,.37,lane(inside.x-.12,1.56));
+          tube+=.787*line+lightRail;
+          float rim=bell((inside.y-8.51)/.047);
+          trans=.061+.29*glancing+lit*(.235*tube+.27*rim);
+          color=vec3(.136,.192,.192)+.22*env+lit*(.37*lightCone+rim+tube)*warm;
+        }
+        if(finish==11){
+          float cross=bell((r.y+.043)/.052);
+          vec2 windowXY=world.xy+r.xy*10.3/max(.22,abs(r.z));
+          float bar=bell(lane(windowXY.x,.91)/.038);
+          float farLight=bell((windowXY.y-9.22)/.058)*bell(lane(windowXY.x,4.81)/1.93);
+          float warmBand=bell((windowXY.y-8.79)/.202)*bell(lane(windowXY.x-.224,4.81)/1.86);
+          float panel=bell((windowXY.y-8.1)/.362)*bell(lane(windowXY.x+.34,3.33)/.313);
+          color=.061*env+.024*base;
+          color+=vec3(.156,.238,.198)*bar+warm*lit*(1.07*farLight+.42*warmBand);
+          color+=vec3(.334,.439,.621)*panel;
+          trans=.37+.4*glancing;
+          color+=vec3(.41,.292,.159)*cross*bell(lane(world.x,.96)/.39);
+          color+=vec3(.086,.113,.127)*bell(lane(world.x+.73,.74)/.14);
+        }
+      }
     }
     color=color*ambient+base*emission*lit;
     float fog=1.-exp(-.000084*depth*depth);
@@ -131,11 +303,43 @@ const types: Record<string, number> = {
   Terrazzo: 4,
   Plaster: 6,
   Veneer: 7,
+  Pet: 8,
+  PetRib: 9,
+  CasePane: 10,
+  Window: 11,
+  Soy: 12,
+  Teriyaki: 12,
+  Bean: 12,
+  Sear: 12,
+  Mince: 12,
+  Crumb: 13,
+  Crisp: 13,
+  Leek: 13,
+  Chestnut: 13,
+  Rice: 13,
+  Flax: 14,
+  Lemon: 14,
+  Linen: 14,
+  BlueBlack: 15,
+  Wine: 16,
+  Lacquer: 16,
+  Cedar: 16,
+  Information: 17,
+  Study: 18,
+  Spring: 18,
+  Travel: 18,
+  Powder: 19,
+  Navy: 20,
+  Tickets: 21,
+  NorthPanel: 22,
+  Biscuit: 23,
+  Grout: 23,
 }
 function shade(
   source: T.MeshStandardMaterial,
   station: T.ShaderMaterial,
   light: T.IUniform,
+  site: string,
 ) {
   if (
     !source.map ||
@@ -168,6 +372,7 @@ function shade(
       opacity: { value: source.opacity },
       repeatDetail: { value: source.normalMap.repeat },
       finish: { value: finish },
+      zone: { value: site === 'market' ? 1 : 0 },
       lit: light,
       room: insideMap,
       probes,
@@ -187,7 +392,7 @@ export async function loadPlaces(scene: T.Scene, material: T.ShaderMaterial) {
         root.traverse((node) => {
           if (!(node instanceof T.Mesh)) return
           const base = node.material as T.MeshStandardMaterial
-          node.material = shade(base, material, light)
+          node.material = shade(base, material, light, site)
           base.dispose()
         })
         scene.add(root)
