@@ -7,8 +7,9 @@ import { beltPath } from '../../src/demos/mitaka-station/belt.ts'
 import layout from '../../src/demos/mitaka-station/atrium-layout.json' with {
   type: 'json',
 }
-const folder = '.work/atrium'
-const data = readFileSync(`${folder}/atrium.glb`)
+const area = process.argv[2] ?? 'atrium'
+const folder = `.work/${area}`
+const data = readFileSync(`${folder}/${area}.glb`)
 const end = 20 + data.readUInt32LE(12)
 const doc = JSON.parse(data.toString('utf-8', 20, end))
 const raw = data.subarray(end + 8)
@@ -47,6 +48,6 @@ for (const image of doc.images) {
 }
 writeFileSync(`${folder}/geometry.bin`, output)
 writeFileSync(`${folder}/geometry.json`, JSON.stringify({ doc, standing }))
-execFileSync('python3', ['scripts/mitaka-atrium/verify.py'], {
+execFileSync('python3', ['scripts/mitaka-atrium/verify.py', area], {
   stdio: 'inherit',
 })

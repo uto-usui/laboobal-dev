@@ -1,6 +1,6 @@
 import type { Box } from './boxes'
-import { handrailSteel, surface } from './finishes'
-import { enclosed, halfLength, islands, ramps, height, run } from './layout'
+import { surface } from './finishes'
+import { enclosed, halfLength, islands, ramps } from './layout'
 
 const steel = 0xa59f93
 const black = 0x333437
@@ -113,94 +113,7 @@ export function structure(box: Box) {
   }
   for (const r of ramps) {
     if (r.belt || enclosed(r)) continue
-    const angle = -r.sign * Math.atan(height / run)
-    const length = Math.hypot(height, run)
-    const mid = r.top + (r.sign * run) / 2
     for (const side of [-1, 1]) {
-      const z = r.z + side * (r.width / 2 - 0.154)
-      box(
-        mid,
-        height / 2 + 0.165,
-        z + side * 0.073,
-        length,
-        0.22,
-        0.048,
-        black,
-        angle,
-      )
-      for (const h of [0.699, 0.948]) {
-        box(
-          mid,
-          height / 2 + h,
-          z,
-          length,
-          0.052,
-          0.052,
-          handrailSteel,
-          angle,
-          0,
-          'pipe',
-        )
-        for (let i = 0; i <= 8; i++) {
-          const s = i / 8
-          const x = r.top + r.sign * run * s
-          const y = height * (1 - s) + h
-          box(
-            x,
-            y - 0.075,
-            z + side * 0.054,
-            0.03,
-            0.03,
-            0.134,
-            handrailSteel,
-            0,
-            0,
-            'pipe',
-          )
-          box(x, y - 0.047, z, 0.028, 0.074, 0.028, handrailSteel, 0, 0, 'post')
-          box(
-            x,
-            y - 0.076,
-            z + side * 0.088,
-            0.082,
-            0.082,
-            0.035,
-            steel,
-            0,
-            0,
-            'pipe',
-          )
-          if (i === 0 || i === 8) {
-            // 傾斜の端で水平になり、丸い端部で壁側へ折り返す。
-            const end = r.sign * (i === 0 ? -1 : 1)
-            box(
-              x + 0.159 * end,
-              y,
-              z,
-              0.342,
-              0.052,
-              0.052,
-              handrailSteel,
-              0,
-              0,
-              'pipe',
-            )
-            box(
-              x + 0.314 * end,
-              y,
-              z + 0.047 * side,
-              0.052,
-              0.052,
-              0.146,
-              handrailSteel,
-              0,
-              0,
-              'pipe',
-            )
-          } else if (i % 3 === 0)
-            box(x, y, z, 0.073, 0.058, 0.058, black, angle, 0, 'pipe')
-        }
-      }
       // 扉近くの壁に点検口と戸当たりを入れる。
       const front = r.z + side * (r.width / 2 + 0.023)
       for (const d of [1.94, 4.42, 6.9]) {

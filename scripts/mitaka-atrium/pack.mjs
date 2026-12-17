@@ -9,9 +9,10 @@ import layout from '../../src/demos/mitaka-station/atrium-layout.json' with {
 }
 import { glb, pack } from '../mitaka-passenger/packing.mjs'
 
-const root = '.work/atrium'
+const place = process.argv[2] ?? 'atrium'
+const root = `.work/${place}`
 const read = (path) => readFileSync(`${root}/${path}`)
-const original = read('raw/atrium.glb')
+const original = read(`raw/${place}.glb`)
 const end = 20 + original.readUInt32LE(12)
 const doc = JSON.parse(original.toString('utf8', 20, end))
 const instances = JSON.parse(read('instances.json'))
@@ -28,28 +29,30 @@ const views = doc.bufferViews.map((v) =>
     end + 8 + (v.byteOffset ?? 0) + v.byteLength,
   ),
 )
-const { entrance } = layout
-const belt = beltPath(entrance.rise, entrance.flat)
-// glTF ビューアで開いたときも、上下の踏段が水平方向を向くようにする。
-instances.Treads = []
-for (const side of [-1, 1]) {
-  for (let i = 0; i < Math.ceil(belt.length / pitch); i++) {
-    const { x, y } = belt.floor(i * pitch)
-    instances.Treads.push([
-      entrance.x + belt.span - x,
-      layout.floor + y + 0.015,
-      entrance.z + (side * entrance.distance) / 2,
-      0,
-      0,
-      0,
-      1,
-      1,
-      1,
-      1,
-      1,
-      1,
-      1,
-    ])
+if (place === 'atrium') {
+  const { entrance } = layout
+  const belt = beltPath(entrance.rise, entrance.flat)
+  // glTF ビューアで開いたときも、上下の踏段が水平方向を向くようにする。
+  instances.Treads = []
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < Math.ceil(belt.length / pitch); i++) {
+      const { x, y } = belt.floor(i * pitch)
+      instances.Treads.push([
+        entrance.x + belt.span - x,
+        layout.floor + y + 0.015,
+        entrance.z + (side * entrance.distance) / 2,
+        0,
+        0,
+        0,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+      ])
+    }
   }
 }
 const byGroup = new Map()
@@ -210,8 +213,18 @@ function texture(name) {
   return { index: indices.get(name) }
 }
 for (const mat of doc.materials) {
-  const { skin, kind, depth, metal, factor } = surfaces[mat.name]
-  const alpha = mat.name === 'Glass' ? 0.25 : mat.name === 'Frost' ? 0.78 : 1
+  const {
+    skin,
+    kind,
+    depth,
+    metal,
+    factor,
+    emission,
+    weave,
+    alpha: coverage,
+  } = surfaces[mat.name]
+  const alpha =
+    coverage ?? (mat.name === 'Glass' ? 0.25 : mat.name === 'Frost' ? 0.78 : 1)
   if (alpha < 1) mat.alphaMode = 'BLEND'
   mat.doubleSided = false
   const orm = texture(`${skin}-orm`)
@@ -226,17 +239,19 @@ for (const mat of doc.materials) {
   mat.occlusionTexture = orm
   // 印刷面の紙目や布目は、絵の物理寸法に合わせて反復する。
   if (kind !== skin) {
-    const scale = {
-      Banner: [12, 18],
-      Schedule: [3, 5],
-      Directory: [3, 5],
-      Market: [3, 5],
-      Safety: [2, 1],
-      Direction: [1, 1],
-      Notice: [1, 1],
-      Platform: [15, 3],
-      Stairs: [16, 3],
-    }[mat.name]
+    const scale =
+      weave ??
+      {
+        Banner: [12, 18],
+        Schedule: [3, 5],
+        Directory: [3, 5],
+        Market: [3, 5],
+        Safety: [2, 1],
+        Direction: [1, 1],
+        Notice: [1, 1],
+        Platform: [15, 3],
+        Stairs: [16, 3],
+      }[mat.name]
     mat.extras = { weave: scale }
     const transform = 'KHR_texture_transform'
     if (!doc.extensionsUsed.includes(transform))
@@ -245,15 +260,17 @@ for (const mat of doc.materials) {
     orm.extensions = extensions
     mat.normalTexture.extensions = extensions
   }
-  const emit = {
-    Platform: [0.66, 0.59, 0.55],
-    Stairs: [0.48, 0.49, 0.55],
-    Diffuser: [0.96, 0.68, 0.94],
-    Downlight: [0.97, 0.94, 0.87],
-    Spot: [1, 0.97, 0.92],
-    Schedule: [0.51, 0.42, 0.39],
-    Direction: [0.32, 0.42, 0.32],
-  }[mat.name]
+  const emit =
+    emission ??
+    {
+      Platform: [0.66, 0.59, 0.55],
+      Stairs: [0.48, 0.49, 0.55],
+      Diffuser: [0.96, 0.68, 0.94],
+      Downlight: [0.97, 0.94, 0.87],
+      Spot: [1, 0.97, 0.92],
+      Schedule: [0.51, 0.42, 0.39],
+      Direction: [0.32, 0.42, 0.32],
+    }[mat.name]
   if (emit) {
     mat.emissiveFactor = emit
     mat.emissiveTexture = mat.pbrMetallicRoughness.baseColorTexture
@@ -265,7 +282,7 @@ doc.buffers = [
   { byteLength: decoded, extensions: { [ext]: { fallback: true } } },
 ]
 const result = glb(doc, buffer)
-writeFileSync(`${root}/atrium.glb`, result)
+writeFileSync(`${root}/${place}.glb`, result)
 console.log(
   result.length,
   'bytes',

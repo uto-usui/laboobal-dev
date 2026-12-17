@@ -74,7 +74,8 @@ def undergrowth(instances):
 def bake(meshes, instances, report):
     tree = occluders(meshes, instances)
     report("Built occluders")
-    undergrowth(instances)
+    if any(name.startswith("Hedera") for name in instances):
+        undergrowth(instances)
     count = 32
     vectors = []
     for i in range(count):

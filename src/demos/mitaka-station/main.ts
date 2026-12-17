@@ -69,17 +69,17 @@ async function start(
     updateBelts,
     below,
     material,
-    ready: atriumReady,
+    ready: stationReady,
   } = station(scene, software ? undefined : renderer)
   const camera = new T.PerspectiveCamera(55, 1, 0.045, 365)
   const render = lighting(renderer, scene, camera, material, software)
   // 天井や床が抜けた状態を、最初の画面として表示しない。
   try {
-    await atriumReady
+    await stationReady
     dirty = true
   } catch {
     showFallback(
-      '吹き抜けのデータを読み込めませんでした。ページを再読み込みしてください。',
+      '駅のデータを読み込めませんでした。ページを再読み込みしてください。',
     )
     return
   }
@@ -267,11 +267,13 @@ async function start(
   const library = await ready
   if (!library) return
   const create = actors(library, material, software)
+  let initial = true
   const { enqueue, ready: visible } = preparePeople(
     renderer,
     scene,
     () => {
-      dirty = true
+      // 静止画では、駅と主人公を出した後は視野内の乗客がそろった時点で更新する。
+      if (!initial || !reduced) dirty = true
     },
     software,
   )
@@ -280,9 +282,12 @@ async function start(
     build: () => create(),
     accept(person) {
       player = person
+      dirty = true
       scene.add(player.root)
       updateCrowd = crowd(scene, waiting, camera, create, enqueue)
     },
   })
   await visible
+  initial = false
+  dirty = true
 }

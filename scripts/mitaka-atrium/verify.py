@@ -1,13 +1,15 @@
 """GLB をデコードした結果で寸法とテクスチャ密度を検査する。"""
 
 import json
+import sys
 from collections import defaultdict
 from math import cos, radians, sin, tan
 from pathlib import Path
 
 import numpy as np
 
-out = Path(".work/atrium")
+site = sys.argv[1] if len(sys.argv) > 1 else "atrium"
+out = Path(".work") / site
 info = json.loads((out / "geometry.json").read_text())
 doc = info["doc"]
 data = (out / "geometry.bin").read_bytes()
@@ -147,8 +149,11 @@ def geometry():
         "degenerate": flat,
         "flipped": backwards,
         "texelsPerMetre": low,
-        "headroom": clearance(frame),
-        "samples": len(standing),
+        **(
+            {"headroom": clearance(frame), "samples": len(standing)}
+            if site == "atrium"
+            else {}
+        ),
         "assemblies": len(groups),
     }
     (out / "texel-density.json").write_text(json.dumps(samples, indent=2))
@@ -175,17 +180,18 @@ def curves(instances):
     samples = np.array(rows)
     error = samples[:, 0] + 0.000002
     lo, hi = samples[:, 1:4], samples[:, 4:7]
-    views = json.loads(Path(__file__).with_name("views.json").read_text())
+    views = json.loads((Path("scripts") / f"mitaka-{site}" / "views.json").read_text())
     # follow() で実測した出発点。カメラの画角は 55 度。
-    views["start"] = [
-        -26.0013656053,
-        7.599136622,
-        -4.744411678,
-        0.065,
-        -0.12,
-        540 / tan(radians(27.5)),
-        260,
-    ]
+    if site == "atrium":
+        views["start"] = [
+            -26.0013656053,
+            7.599136622,
+            -4.744411678,
+            0.065,
+            -0.12,
+            540 / tan(radians(27.5)),
+            260,
+        ]
     maxima = {}
     for name, (x, y, z, yaw, pitch, f, top) in views.items():
         origin = np.array([x, y, z])
@@ -220,7 +226,10 @@ def curves(instances):
             * np.linalg.norm(rays, axis=1).max()
             / np.maximum(0.045, min_depth - error)
         )
-        maxima[name] = float(bound[visible].max())
+        maxima[name] = float(bound[visible].max()) if np.any(visible) else 0
+        if maxima[name] > 0.5:
+            hit = np.argsort(bound * visible)[-3:]
+            print(name, "projection", bound[hit], np.round(samples[hit, 1:], 3))
     return maxima
 
 
@@ -232,7 +241,8 @@ print(json.dumps(summary, indent=2))
 assert not (summary["openEdges"] or summary["degenerate"] or summary["flipped"])
 assert min(summary["texelsPerMetre"].values()) >= 1024
 assert max(summary["sagittaPx"].values()) <= 0.5
-assert summary["headroom"] >= 2
+if site == "atrium":
+    assert summary["headroom"] >= 2
 for key in ("end_radius", "shoulder_radius"):
     _, small, large = summary["fabrication"][key]
     assert small >= 0.001 and large <= 0.005

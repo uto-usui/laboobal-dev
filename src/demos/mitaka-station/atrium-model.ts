@@ -10,7 +10,7 @@ import { surfaceGLSL } from './surface'
 const stepCount = Math.ceil(belt.length / pitch)
 const overlap = (stepCount * pitch - belt.length) / 2
 
-const vertex = /* glsl */ `
+export const stationVertex = /* glsl */ `
   #ifndef USE_TANGENT
   attribute vec4 tangent;
   #endif
@@ -333,7 +333,7 @@ function finish(
     vertexColors: true,
     transparent: source.transparent,
     depthWrite: !source.transparent,
-    vertexShader: vertex,
+    vertexShader: stationVertex,
     fragmentShader: fragment,
     uniforms: {
       probes,

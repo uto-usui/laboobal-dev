@@ -455,3 +455,13 @@ GPUが使えないときは描画した直後に少し間を取り、指での�
 - [06　照明と中央から垂れる蔦](m100/atrium-06.webp)
 - [07　広場の奥に見える垂れ幕と乗り口](m100/atrium-07.webp)
 - [改札を背にした出発点](m100/atrium-start.webp)
+
+## 階段とコンコース
+
+写真から視点と寸法を見積もり、同じ位置で撮った。左が改修前、右が改修後。[寸法と測定結果](../../../../scripts/mitaka-stairs/README.md)も記録した。
+
+- [1・2番線の西階段](m101/stairs-west-01.webp)
+- [踊り場と壁の手すり](m101/stairs-west-02.webp)
+- [1・2番線の東階段](m101/stairs-center-04.webp)
+- [3・4番線の囲いと笠木](m101/stairs-walk.webp)
+- [主改札から見た囲いと照明](m101/stairs-start.webp)
