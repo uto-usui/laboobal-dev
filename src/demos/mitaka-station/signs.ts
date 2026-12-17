@@ -25,11 +25,10 @@ export function line(z: number) {
 }
 
 // 案内板の面はすべて同じテクスチャから切り出し、まとめて描く。
-export function createSigns(scene: T.Scene) {
+export function createSigns(scene: T.Object3D, rows = 14) {
   const canvas = document.createElement('canvas')
   const w = 768,
-    h = 156,
-    rows = 14
+    h = 156
   canvas.width = w * 4
   canvas.height = h * rows
   const ctx = canvas.getContext('2d')!

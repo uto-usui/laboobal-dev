@@ -18,6 +18,7 @@ import { preparePeople } from './people/prepare'
 import { actors, type ActorFactory } from './people/actor'
 import { loadStationPassengers as loadPassenger } from './people/station-passengers'
 import { feet, lighting } from './render'
+import { loading } from './loading'
 import { station } from './station'
 
 const stage = document.querySelector<HTMLElement>('.mitaka')!
@@ -29,29 +30,29 @@ const gl = createGlStage(canvas, {
     dirty = true
   },
 })
+const panel = stage.querySelector<HTMLElement>('.loading')!
 if (gl) {
-  configurePassengerTextures(gl, () => {
-    dirty = true
-  })
-  const loading = stage.querySelector<HTMLElement>('.loading')!
-  const timer = window.setTimeout(() => {
-    loading.hidden = false
-  }, 400)
+  const progress = loading(panel)
+  configurePassengerTextures(
+    gl,
+    () => {
+      dirty = true
+    },
+    progress.receive,
+  )
   const ready = loadPassenger().catch(() => {
     showFallback(
       '人物のデータを読み込めませんでした。ページを再読み込みしてください。',
     )
     return null
   })
-  start(gl, ready).finally(() => {
-    clearTimeout(timer)
-    loading.remove()
-  })
-}
+  start(gl, ready, progress.walk).finally(progress.finish)
+} else panel.remove()
 
 async function start(
   renderer: T.WebGLRenderer,
   ready: Promise<Awaited<ReturnType<typeof loadPassenger>> | null>,
+  walk: () => void,
 ) {
   // 売り場や乗客を読んでいる間も、記事側の縦スクロールとタップを区別する。
   const releaseTouch = touchGate(stage)
@@ -72,25 +73,22 @@ async function start(
   })
   let presented = false
   let nextDraw = 0
+  const playable = Promise.withResolvers<{ visible: Promise<void> } | null>()
+  let changed = false
   const {
     updateBelts,
     below,
     material,
     ready: stationReady,
-  } = station(scene, software ? undefined : renderer)
+  } = station(scene, software ? undefined : renderer, {
+    start: playable.promise,
+    changed() {
+      changed = true
+      dirty = true
+    },
+  })
   const camera = new T.PerspectiveCamera(55, 1, 0.045, 365)
   const render = lighting(renderer, scene, camera, material, software)
-  // 天井や床が抜けた状態を、最初の画面として表示しない。
-  try {
-    await stationReady
-    dirty = true
-  } catch {
-    releaseTouch()
-    showFallback(
-      '駅のデータを読み込めませんでした。ページを再読み込みしてください。',
-    )
-    return
-  }
   const updateCamera = follow(camera)
   const updateTrains = traffic(scene, material.uniforms.bridgeMap)
   const p: Walker = { x: -23, y: height, z: -5 }
@@ -105,15 +103,15 @@ async function start(
     resized = { width, height }
     dirty = true
   })
+  let player: ReturnType<ActorFactory> | undefined
   let time = 0
   autoplayLoop((dt) => {
+    if (!player) return
     time += dt
     updateBelts(time)
   })
   const waiting: Obstacle[] = []
   let updateCrowd: ReturnType<typeof crowd> | undefined
-  let player: ReturnType<ActorFactory> | undefined
-  // まだ姿がない間も移動方向とカメラを更新する。靴の影は人物を追加してから描く。
   let riding: Ride | undefined
   const drive = controller(Math.PI / 2 - yaw)
   for (const foot of feet) foot.set(0, -100, 0)
@@ -136,6 +134,7 @@ async function start(
   onRunningChange(reset)
   window.addEventListener('keydown', (e) => {
     if (
+      !player ||
       !document.hasFocus() ||
       e.metaKey ||
       e.ctrlKey ||
@@ -186,6 +185,7 @@ async function start(
   })
   const pressed = (a: string, b: string) => Number(keys.has(a) || keys.has(b))
   loop((dt) => {
+    if (!player && !dirty) return
     const forward = pressed('KeyW', 'ArrowUp') - pressed('KeyS', 'ArrowDown')
     const right = pressed('KeyD', 'ArrowRight') - pressed('KeyA', 'ArrowLeft')
     if (reduced && !dirty && !forward && !right && !drive.x && !drive.z) return
@@ -284,7 +284,8 @@ async function start(
       )
       resized = undefined
     }
-    render(reduced)
+    render(reduced, changed)
+    changed = false
     if (queue && !queue.isContextLost()) {
       pending = queue.fenceSync(queue.SYNC_GPU_COMMANDS_COMPLETE, 0)
       queue.flush()
@@ -293,7 +294,11 @@ async function start(
   })
 
   const library = await ready
-  if (!library) return
+  if (!library) {
+    releaseTouch()
+    playable.resolve(null)
+    return
+  }
   const create = actors(library, material, software)
   let initial = true
   const { enqueue, ready: visible } = preparePeople(
@@ -310,6 +315,9 @@ async function start(
     build: () => create(),
     accept(person) {
       player = person
+      stage.toggleAttribute('data-playable', true)
+      walk()
+      playable.resolve({ visible })
       dirty = true
       scene.add(player.root)
       updateCrowd = crowd(scene, waiting, camera, create, enqueue)
@@ -318,4 +326,6 @@ async function start(
   await visible
   initial = false
   dirty = true
+  if (!player) playable.resolve(null)
+  await stationReady
 }

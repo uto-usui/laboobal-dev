@@ -3,7 +3,7 @@ import * as T from 'three'
 import type { loadPassenger } from './passenger'
 import { detail } from './detail'
 import { westLight } from './light'
-import { inMirror } from '../reflection'
+import { inMirror, transient } from '../reflection'
 import { height } from '../layout'
 
 type Library = {
@@ -81,6 +81,7 @@ export function actors(
   const shadows = { sunShadow, sunMatrix, nearShadow, nearMatrix }
   return (seed = 0, id?: number, fitting?: (() => void)[]) => {
     const person = library.create(seed, id, fitting)
+    transient.add(person.root)
     const meshes: T.SkinnedMesh[] = []
     person.root.traverse((o) => {
       if (o instanceof T.SkinnedMesh) meshes.push(o)

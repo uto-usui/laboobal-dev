@@ -99,7 +99,7 @@ test.describe('動きを減らす設定', () => {
     test(`${slug} は止まった絵になる`, async ({ page }) => {
       test.skip(skipOnCi(slug), 'CI では飛ばす（e2e/meta.ts の SKIP_ON_CI）')
       if (slug === 'river-boulder') test.setTimeout(45_000)
-      if (slug === 'mitaka-station') test.setTimeout(75_000)
+      if (slug === 'mitaka-station') test.setTimeout(150_000)
       const errors = watchErrors(page)
       await page.goto(`/${slug}/`)
       if (slug === 'river-boulder') {
@@ -110,10 +110,10 @@ test.describe('動きを減らす設定', () => {
         })
       }
       if (slug === 'mitaka-station') {
-        // 人物の通信中も駅だけの静止画が出るので、乗客がそろってから比較する。
-        // GPU なしの headless では乗客の展開に 25〜30 秒かかる
+        // 歩けるようになってからも6区画が順に切り替わる。ソフトウェア描画では
+        // 最後の区画まで1分以上かかるので、進捗表示が消えてから静止を確かめる。
         await expect(page.locator('.mitaka .loading')).toHaveCount(0, {
-          timeout: 50_000,
+          timeout: 120_000,
         })
         await expect(page.locator('.demo-fallback')).toHaveCount(0)
       }
@@ -174,6 +174,8 @@ test.describe('指でのスクロールを奪わない', () => {
       baseURL,
     }) => {
       test.skip(skipOnCi(slug), 'CI では飛ばす（e2e/meta.ts の SKIP_ON_CI）')
+      // 読み込み中も指でスクロールできることを、区画の差し替えを待たずに見る。
+      if (slug === 'mitaka-station') test.setTimeout(90_000)
       // GPU がない CI では街の自動描画が続くと、タップから4秒以内に
       // touch-action を読み取れない。住人を止め、指での移動とスクロールは同じ手順で調べる。
       if (process.env.CI && slug === 'toy-town') {

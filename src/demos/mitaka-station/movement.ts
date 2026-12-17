@@ -3,6 +3,8 @@ import { clamp, damp } from '../../shared/math'
 import {
   along,
   blocks,
+  centerRail,
+  railOpening,
   rampHeight,
   hall,
   eastLimit,
@@ -27,11 +29,24 @@ export interface Walker {
 
 const clearance = (r: Ramp) => (r.belt ? treadWidth : r.width) / 2 - radius
 
+function hitsRail(r: Ramp, s: number, z: number) {
+  const rail = centerRail(r)
+  // 先端は階段の両端で床に折り返す。踊り場では上下の手すりの間を横切れる。
+  return (
+    rail !== undefined &&
+    Math.abs(z - rail) < radius + 0.025 &&
+    s > -0.26 - radius &&
+    s < rampSpan(r) + 0.26 + radius &&
+    Math.abs(s - rampSpan(r) / 2) > railOpening / 2 - radius - 0.025
+  )
+}
+
 function step(p: Walker, x: number, z: number) {
   if (p.ramp) {
     const r = p.ramp
     if (Math.abs(z - r.z) > clearance(r)) return
     const s = along(r, x)
+    if (hitsRail(r, s, z)) return
     if (s <= 0 || s >= rampSpan(r)) {
       p.y = s <= 0 ? height : 0
       p.ramp = undefined
@@ -43,7 +58,9 @@ function step(p: Walker, x: number, z: number) {
     for (const r of ramps) {
       const dz = Math.abs(z - r.z)
       if (dz >= r.width / 2 + radius) continue
-      const to = up ? along(r, x) : rampSpan(r) - along(r, x)
+      const at = along(r, x)
+      if ((!up || at < openingLength(r)) && hitsRail(r, at, z)) return
+      const to = up ? at : rampSpan(r) - at
       if (to <= -radius || to >= (up ? openingLength(r) : rampSpan(r)) + radius)
         continue
       const from = up ? along(r, p.x) : rampSpan(r) - along(r, p.x)

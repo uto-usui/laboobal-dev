@@ -1,6 +1,8 @@
+import { baseStation } from './base-station'
+import { transient } from './reflection'
 import { stairWall, stairFrames } from './store-layout'
 import { atrium } from './atrium'
-import { loadPlaces } from './places'
+import { loadPlace } from './places'
 import { loadAtrium } from './atrium-model'
 import { escalators } from './escalator'
 import { upperLanding } from './amenities'
@@ -8,11 +10,11 @@ import { elevators } from './elevators'
 import { stores } from './interiors'
 import { posters } from './posters'
 import * as T from 'three'
-import { boxes, stationParts } from './boxes'
+import { boxes, stationParts, type Box } from './boxes'
 import { surface } from './finishes'
 import {
   hall,
-  bay,
+  bays,
   eastLimit,
   height,
   ramps,
@@ -31,7 +33,14 @@ import { createSigns } from './signs'
 import { westPrint } from './west-print'
 import { westLanding } from './west-steps'
 
-export function station(scene: T.Scene, renderer?: T.WebGLRenderer) {
+export function station(
+  scene: T.Scene,
+  renderer?: T.WebGLRenderer,
+  progressive?: {
+    start: Promise<{ visible: Promise<void> } | null>
+    changed(): void
+  },
+) {
   const parts = stationParts()
   const batch = boxes(scene, parts)
   const { box } = batch
@@ -39,10 +48,19 @@ export function station(scene: T.Scene, renderer?: T.WebGLRenderer) {
   const poster = posters(scene)
   for (const [i, x] of stairFrames.entries())
     poster(i, x, 7.534, stairWall.z - stairWall.d / 2 - 0.078, 0.785, 1.247, 2)
-  elevators(scene, parts.material.uniforms.insideMap, box, signs.sign)
   const prints = westPrint(scene)
-  stores(scene, box, prints, parts.material.uniforms.insideMap)
-  concourse(box, signs.sign, (x, y, z, w, h, d, coat) =>
+  const base = baseStation(parts, prints.material)
+  scene.add(base.root)
+  transient.add(base.root)
+  stores(scene, box, prints, parts.material.uniforms.insideMap, base.east.root)
+  elevators(
+    scene,
+    base.east.root,
+    parts.material.uniforms.insideMap,
+    base.east.box,
+    base.east.sign,
+  )
+  const volume: Box = (x, y, z, w, h, d, coat) =>
     parts.grid.sample(
       x,
       y,
@@ -51,36 +69,43 @@ export function station(scene: T.Scene, renderer?: T.WebGLRenderer) {
       h,
       d,
       typeof coat === 'number' ? coat : coat.color,
-    ),
+    )
+  concourse(
+    box,
+    signs.sign,
+    volume,
+    base.stairs.box,
+    base.gates.box,
+    base.gates.sign,
+    base.platform.box,
+    base.east,
   )
+  base.east.finish()
+  base.stairs.finish()
   upperLanding(box, signs.sign)
-  const upper = atrium(scene, (x, y, z, w, h, d, coat) =>
-    parts.grid.sample(
-      x,
-      y,
-      z,
-      w,
-      h,
-      d,
-      typeof coat === 'number' ? coat : coat.color,
-    ),
-  )
+  const upper = atrium(scene, volume)
   const below = new T.Group()
   scene.add(below)
   const ground = boxes(below, parts, true)
-  platforms(ground.box, signs.sign)
-  structure(box)
+  below.add(base.platform.root)
+  transient.add(base.platform.root)
+  platforms(ground.box, signs.sign, base.platform)
+  structure(box, base.platform.box)
   bridge(ground.box)
   ground.finish()
-  fixtures(box, signs.sign)
+  fixtures(box, signs.sign, base.gates.box, base.platform)
   const labels = lettering(scene)
-  fittings(box, labels.put)
+  fittings(box, labels.put, base.gates.box, base.gates.label, base.platform)
+  base.platform.finish()
+  base.gates.finish()
   labels.finish()
   const platformBelts = escalators(scene)
-  const model = loadAtrium(upper, scene, parts.material, renderer)
+  let upperBelts = base.belts
+  let elapsed = 0
   const updateBelts = (time: number) => {
     platformBelts(time)
-    model.update(time)
+    elapsed = time
+    upperBelts(time)
   }
   updateBelts(0)
   const stone = surface(0xaaa6a0, 'stone')
@@ -110,7 +135,8 @@ export function station(scene: T.Scene, renderer?: T.WebGLRenderer) {
     }
     floor(hall.south)
   }
-  box(bay.x, height - 0.2, bay.z, bay.w, 0.4, bay.d, stone)
+  for (const bay of bays)
+    box(bay.x, height - 0.2, bay.z, bay.w, 0.4, bay.d, stone)
   box(-33, height - 0.2, 0, 10, 0.4, 33, stone)
   box(0, height - 0.2, 28, 6, 0.4, 6, stone)
   for (const r of ramps) {
@@ -172,16 +198,51 @@ export function station(scene: T.Scene, renderer?: T.WebGLRenderer) {
       )
     }
   }
-  const details = loadPlaces(scene, parts.material)
   prints.finish()
   batch.finish()
   signs.finish()
   parts.material.uniforms.probes.value = parts.grid.solve()
+  parts.material.uniforms.platformBoard = { value: null }
+
+  async function details() {
+    const people = await progressive?.start
+    if (people === null) return
+    async function replace(site: Parameters<typeof base.remove>[0]) {
+      try {
+        if (site === 'atrium') {
+          upperBelts = await loadAtrium(upper, scene, parts.material, renderer)
+          upperBelts(elapsed)
+        } else {
+          const model = await loadPlace(site, parts.material)
+          if (site === 'platform') below.add(model)
+          else scene.add(model)
+        }
+      } catch (error) {
+        console.warn(`三鷹駅の ${site} は簡易表示を続けます`, error)
+        return
+      }
+      base.remove(site)
+      progressive?.changed()
+    }
+    // 吹き抜けの方が小さく、同時に読み始めると手前の囲いが後回しになる。
+    await replace('stairs')
+    // 手前の囲いを読む間に乗客の初回転送を進める。重い売り場を同時に
+    // 描き始めると、全ファイルを受け取っても乗客の準備が終わらない。
+    await people?.visible
+    await Promise.all([replace('atrium'), replace('gates')])
+    const remaining = (
+      ['market', 'cafe', 'deli', 'choux', 'east', 'platform'] as const
+    ).values()
+    async function loadNext() {
+      for (const site of remaining) await replace(site)
+    }
+    await Promise.all([loadNext(), loadNext()])
+  }
   return {
     updateBelts,
     below,
     material: parts.material,
-    ready: Promise.all([model.ready, details]),
+    ready: details(),
     upper,
   }
 }

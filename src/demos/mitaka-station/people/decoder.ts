@@ -1,5 +1,5 @@
 import { deferSkin } from './skin-detail'
-import { LoadingManager, type Texture, WebGLRenderer } from 'three'
+import { FileLoader, LoadingManager, type Texture, WebGLRenderer } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
@@ -8,12 +8,31 @@ import wasm from 'three/addons/libs/basis/basis_transcoder.wasm?url'
 
 let renderer: WebGLRenderer | undefined
 let invalidate = () => {}
+let receive: ((bytes: number) => void) | undefined
 export function configurePassengerTextures(
   gl: WebGLRenderer,
   redraw = () => {},
+  onBytes?: (bytes: number) => void,
 ) {
+  receive = onBytes
   invalidate = redraw
   renderer = gl
+}
+
+// three の FileLoader は fetch のストリームを読むたびに、そのファイルで
+// 受け取った累計を返す。圧縮で変わる total は使わず、増えた分だけを足す。
+function progress() {
+  let previous = 0
+  return ({ loaded }: ProgressEvent) => {
+    receive?.(loaded - previous)
+    previous = loaded
+  }
+}
+
+export function loadBuffer(url: string) {
+  return new FileLoader<ArrayBuffer>()
+    .setResponseType('arraybuffer')
+    .loadAsync(url, progress())
 }
 
 function createTextures() {
@@ -61,7 +80,8 @@ export function passengerDecoder() {
     parser.loadBuffer = (index) => {
       const uri = doc.buffers[index].uri
       if (!uri) return read(index)
-      if (!buffers.has(uri)) buffers.set(uri, read(index))
+      if (!buffers.has(uri))
+        buffers.set(uri, loadBuffer(new URL(uri, parser.options.path).href))
       return buffers.get(uri)!
     }
     const decode = parser.loadTextureImage.bind(parser)
@@ -99,10 +119,11 @@ export function passengerDecoder() {
     return { name: 'PassengerBuffers' }
   })
   return {
-    loader,
+    model: (url: string) =>
+      loader.loadAsync(new URL(url, document.baseURI).href, progress()),
     // 駅の掲示にも同じ KTX2 ワーカーを使う。静止中も展開後に一度だけ描き直す。
     async texture(url: string) {
-      const map = await pool.textures.loadAsync(url)
+      const map = await pool.textures.loadAsync(url, progress())
       invalidate()
       return map
     },

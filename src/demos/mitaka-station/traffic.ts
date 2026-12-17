@@ -1,7 +1,7 @@
 import type * as T from 'three'
 import { headlights, trainModel, slideDoors } from './train-model'
 import { clamp } from '../../shared/math'
-import { inMirror } from './reflection'
+import { inMirror, transient } from './reflection'
 import { liftDisplays } from './lift-displays'
 import { departures } from './departures'
 import { halfWidth, islands, height } from './layout'
@@ -74,6 +74,7 @@ export function traffic(scene: T.Scene, env: T.IUniform) {
     inMirror.set(train, (active) => {
       train.visible = !active
     })
+    transient.add(train)
     scene.add(train)
     return {
       train,

@@ -6,11 +6,12 @@ import {
   treadWidth,
   type BeltPath,
 } from './belt'
-import { escalator, ramps } from './layout'
+import { escalator, height, ramps } from './layout'
+import { entrance, upperBelt } from './atrium-layout'
 
 // 本体は上端を原点に +X へ下る。乗り場の平板の下に、折り返した段が戻る空間を残す。
 function machine(
-  scene: T.Scene,
+  scene: T.Object3D,
   path: BeltPath,
   top: number,
   z: number,
@@ -353,6 +354,23 @@ export function escalators(scene: T.Scene) {
   const units = ramps
     .filter((r) => r.belt)
     .map((r) => machine(scene, escalator, r.top, r.z, r.sign, 0, true))
+  return (time: number) => {
+    for (const update of units) update(time)
+  }
+}
+
+export function upperEscalators(scene: T.Object3D) {
+  const units = [-1, 1].map((side) =>
+    machine(
+      scene,
+      upperBelt,
+      entrance.x + upperBelt.span,
+      entrance.z + entrance.distance * 0.5 * side,
+      -1,
+      height,
+      side === -1,
+    ),
+  )
   return (time: number) => {
     for (const update of units) update(time)
   }

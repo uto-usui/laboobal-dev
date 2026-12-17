@@ -59,3 +59,17 @@ python3 scripts/mitaka-atrium/places/sheets.py "$site"
 [売り場の座標](display.py)は客から見た右、上、通路側を正にした。袋や料理は断面から表皮をつなぎ、三角形の辺の中点と 2 倍に刻んだ形の差から分割数を決める。折り返した布は端をふさいで、裾側の波を深くした。小さな食材や錠は、周囲の壁から受ける影とは別に、[部品ごとの遮蔽](occlusion.py)を 37 mm の範囲で調べる。
 
 [箱文字](lettering.py)はヒラギノ角ゴシックを通常の書体として使い、Blender で 1.1〜1.4 mm の縁を付ける。細い画の先が丸めで消えないよう原点の近くで作り、壁への取り付け位置を GLB に持たせる。輪郭を 44〜112 分割した面に対し、128 分割かつ縁の分割数を倍にした頂点からの最短距離を調べ、最大値に 25% と 2 µm を加えてずれを見積もる。
+
+## 12 月 17 日の写真と照らし合わせる
+
+この日の比較には `--survey` を付ける。以前の撮影と区別して、`.work/<区画>/review/survey/` に前後の画面と計測結果を置く。カメラは各区画の `views.json`、比較する視点の一覧と撮影時刻は `survey.json` にある。時刻は開始からの秒数で、指定がなければ 0 秒。列車の有無を写真に合わせた場合も、駅全体の枚数と描画回数は 0 秒でそろえる。
+
+```sh
+site=gates
+node scripts/mitaka-atrium/places/capture.mjs "$site" before --survey
+# 変更後の駅に切り替えてから撮る
+node scripts/mitaka-atrium/places/capture.mjs "$site" after --survey
+python3 scripts/mitaka-atrium/places/sheets.py "$site" --survey
+```
+
+横長の写真は幅を 1920 px にそろえて上下から 180 px ずつ除き、縦長の写真は比較する中央 1200 px を上と同じ方法で切り出す。公開用には画角を切り詰める前の描画だけを 2 枚並べる。写真を含む手元のシートが必要な場合だけ、最後のコマンドに `--photos .work/photos` を追加する。写真は GLB と掲示の生成には使わない。

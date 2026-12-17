@@ -216,13 +216,11 @@ export async function loadPassenger(model: 'hero' | 'base' = 'hero') {
 }
 
 export async function loadPassengerRig(url = baseUrl) {
-  const { loader, dispose } = passengerDecoder()
-  const gltf = await loader
-    .loadAsync(new URL(url, document.baseURI).href)
-    .catch((error) => {
-      dispose()
-      throw error
-    })
+  const { model, dispose } = passengerDecoder()
+  const gltf = await model(url).catch((error) => {
+    dispose()
+    throw error
+  })
   // FR は骨盤と脚も含めて走行収録の時刻で再生する。接地点の補正は合成後に行う。
   const times = running.height.map((_, i) => i / running.fps)
   const tracks: T.KeyframeTrack[] = [
@@ -664,7 +662,7 @@ export async function loadPassengerRig(url = baseUrl) {
   return {
     create,
     register,
-    loader,
+    model,
     dispose() {
       dispose()
       for (const g of meshes) g.dispose()

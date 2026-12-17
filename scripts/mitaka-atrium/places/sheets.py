@@ -6,7 +6,7 @@ import sys
 from argparse import ArgumentParser
 from pathlib import Path
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageOps
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from sheets import font, stats
@@ -14,9 +14,11 @@ from sheets import font, stats
 args = ArgumentParser()
 args.add_argument("site")
 args.add_argument("--photos", type=Path)
+args.add_argument("--survey", action="store_true")
 options = args.parse_args()
 site = options.site
-work = Path(".work") / site
+base = Path(".work") / site
+work = base / "review" / "survey" if options.survey else base
 recipe = Path("scripts") / ("mitaka-" + site)
 
 
@@ -25,12 +27,12 @@ def read(path):
 
 
 views = read(recipe / "views.json")
-meta = read(recipe / "report.json")
+meta = read(recipe / ("survey.json" if options.survey else "report.json"))
 out = Path("src/demos/mitaka-station/progress") / meta["stage"]
 out.mkdir(parents=True, exist_ok=True)
-private = work / "review"
+private = base / "review"
 private.mkdir(exist_ok=True)
-quality = read(work / "quality.json")
+quality = read(base / "quality.json")
 gpu = read(work / "after/gpu.json")
 before, after = [read(work / p / "geometry.json") for p in ("before", "after")]
 metrics = {}
@@ -81,7 +83,27 @@ line = "#314b55"
 
 
 def make(key, source, frames):
-    extra = 1184 if source is not None else 0
+    extra = 0
+    if source is not None:
+        ref = meta.get("reference", {}).get(key, key)
+        if options.survey:
+            # 日付ごとの写真には縦横の両方があり、端末の回転は EXIF に入っている。
+            (path,) = source.glob(f"2026-12-17-*/IMG_{ref}.*")
+            photo = ImageOps.exif_transpose(Image.open(path)).convert("RGB")
+            if ref == "0898":
+                photo = photo.transpose(Image.Transpose.ROTATE_270)
+            number = ref
+        else:
+            date, number = ref.rsplit("-", 1)
+            photo = Image.open(
+                source
+                / (
+                    ("2026-12-16-" if date in ["beardpapa", "cafe"] else "2026-12-15-")
+                    + date
+                )
+                / (number + ".jpg")
+            ).convert("RGB")
+        extra = (1080 if photo.width < photo.height else 675) + 104
     board = Image.new("RGB", (3960, 1624 + extra), "#10222b")
     draw = ImageDraw.Draw(board)
 
@@ -95,32 +117,28 @@ def make(key, source, frames):
     put(3920, 66, "同じ視点で比較　　1920 × 1080 px", 32, muted, True)
     draw.line((40, 129, 3920, 129), line, 2)
     if source is not None:
-        ref = meta.get("reference", {}).get(key, key)
-        date, number = ref.rsplit("-", 1)
-        photo = Image.open(
-            source
-            / (
-                ("2026-12-16-" if date in ["beardpapa", "cafe"] else "2026-12-15-")
-                + date
+        if photo.width < photo.height:
+            y = views[ref][-1]
+            photo = photo.resize((1200, 1600), Image.Resampling.LANCZOS).crop(
+                (0, y, 1200, y + 1080)
             )
-            / (number + ".jpg")
-        ).convert("RGB")
-        assert photo.width * 4 == photo.height * 3
-        y = views[ref][-1]
-        photo = photo.resize((1200, 1600), Image.Resampling.LANCZOS).crop(
-            (0, y, 1200, y + 1080)
-        )
-        heading = (
-            "同じ場所の参考写真。歩行中のカメラと撮影位置は異なる。"
-            if ref != key
-            else "写真から画角を推定し、画面中央の 1200 px を比較。"
-        )
+            pictures = [photo, *[frame.crop((360, 0, 1560, 1080)) for frame in frames]]
+            heading = "写真から画角を推定し、画面中央の 1200 px を比較。"
+        else:
+            photo = photo.resize((1920, 1440), Image.Resampling.LANCZOS).crop(
+                (0, 180, 1920, 1260)
+            )
+            pictures = [
+                pic.resize((1200, 675), Image.Resampling.LANCZOS)
+                for pic in [photo, *frames]
+            ]
+            heading = "写真の上下を切り、画面全体を同じ比率で縮小。"
+        assert pictures[0].height + 104 == extra
+        if ref != key:
+            heading = "同じ場所の参考写真。歩行中のカメラと撮影位置は異なる。"
         put(3920, 173, heading, 25, muted, True)
         for j, (tag, pic) in enumerate(
-            zip(
-                ["写真 " + number, "改修前", "改修後"],
-                [photo, *[frame.crop((360, 0, 1560, 1080)) for frame in frames]],
-            )
+            zip(["写真 " + number, "改修前", "改修後"], pictures)
         ):
             put(120 + j * 1260, 173, tag, 34, mint if j == 2 else pale)
             board.paste(pic, (120 + j * 1260, 213))
@@ -185,7 +203,7 @@ def make(key, source, frames):
     print(target, flush=True)
 
 
-for key in views:
+for key in meta["labels"]:
     file = "page" if key == "start" else key
     frames = [
         Image.open(work / phase / (file + ".png")).convert("RGB")

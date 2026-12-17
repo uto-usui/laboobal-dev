@@ -61,7 +61,8 @@ def finish(site, build, shaded=()):
         or sorted(json.loads((base / "materials.json").read_text())) != used
         or max(
             p.stat().st_mtime
-            for p in (source / "surfaces.py", Path(__file__).with_name("coatings.py"))
+            # 区画ごとに分けた掲示の版と、共用の飲料などの変更も試作に反映する。
+            for p in (*source.glob("*.py"), *Path(__file__).parent.glob("*.py"))
         )
         > (base / "materials.json").stat().st_mtime
     ):

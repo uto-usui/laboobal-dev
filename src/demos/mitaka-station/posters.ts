@@ -1,7 +1,7 @@
 import * as T from 'three'
 
 // 同じ広告でも壁と自立看板では縦横比が違う。文字と絵を面の大きさに合わせて配置し直す。
-export function posters(scene: T.Scene) {
+export function posterBatch(scene: T.Object3D) {
   const draw = (style: number, portrait: boolean) => {
     const canvas = document.createElement('canvas')
     const w = (canvas.width = portrait ? 360 : 640)
@@ -310,6 +310,10 @@ export function posters(scene: T.Scene) {
     mesh.rotation.y = (angle * Math.PI) / 2
     scene.add(mesh)
   }
+  return add
+}
+export function posters(scene: T.Scene) {
+  const add = posterBatch(scene)
   for (const z of [-19, 0, 19]) {
     add(0, 0.018, 1.11, z - 0.545, 0.882, 1.896, -1)
     add(1, 0.018, 1.11, z + 0.545, 0.882, 1.896, -1)
