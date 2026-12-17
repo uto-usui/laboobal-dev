@@ -1,8 +1,9 @@
 import * as T from 'three'
-import { clamp, damp } from '../../shared/math'
+import { clamp } from '../../shared/math'
 import { along, rampHeight, halfWidth, height, ramps, run } from './layout'
 import { passBy, type Walker, type Obstacle } from './movement'
 import { passengers, walk } from './passengers'
+import { gateDoors } from './equipment'
 import { spacing } from './spacing'
 import { service } from './traffic'
 import type { Enqueue } from './people/prepare'
@@ -70,19 +71,7 @@ export function crowd(
   shadow.frustumCulled = false
   scene.add(shadow)
 
-  const flapMaterial = new T.MeshStandardMaterial({ color: 0x147640 })
-  const flaps = [-1, 1].map((s) => {
-    const z = (s * 14 * 3.5) / 12
-    const pair = [-1, 1].map((side) => {
-      const mesh = new T.Mesh(
-        new T.BoxGeometry(0.075, 0.52, 0.42),
-        flapMaterial,
-      )
-      scene.add(mesh)
-      return { mesh, side }
-    })
-    return { z, pair }
-  })
+  const updateDoors = gateDoors(scene)
   return (
     dt: number,
     time: number,
@@ -188,21 +177,6 @@ export function crowd(
       }
     }
     shadow.instanceMatrix.needsUpdate = true
-    for (const { z, pair } of flaps) {
-      const open = people.some(
-        (p) =>
-          p.y === height &&
-          Math.abs(p.z - z) < 0.48 &&
-          Math.abs(p.x + 27.65) < 1.35,
-      )
-      for (const { mesh, side } of pair) {
-        mesh.scale.z = damp(mesh.scale.z, open ? 0.035 : 1, 16, dt)
-        mesh.position.set(
-          -27.65,
-          height + 0.59,
-          z + side * (0.42 - 0.21 * mesh.scale.z),
-        )
-      }
-    }
+    updateDoors(people, dt)
   }
 }

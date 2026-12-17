@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test'
 import { skipOnCi } from './meta'
 
 const slug = 'mitaka-station'
-const sites = ['stairs', 'atrium', 'market', 'cafe', 'deli', 'choux']
+const sites = ['stairs', 'atrium', 'gates', 'market', 'cafe', 'deli', 'choux']
 const details = new RegExp(
   `/(${sites.join('|')})(?:\\.[^/]+)?\\.glb(?:\\?.*)?$`,
 )
@@ -21,6 +21,7 @@ test.describe('mitaka-station の読み込み', () => {
     page.on('pageerror', (error) => errors.push(error.message))
     const hero = Promise.withResolvers<void>()
     const stairs = Promise.withResolvers<void>()
+    const plaza = Promise.withResolvers<void>()
     const shops = Promise.withResolvers<void>()
     const requests: string[] = []
     await page.route(heroFile, async (route) => {
@@ -31,6 +32,7 @@ test.describe('mitaka-station の読み込み', () => {
       const name = route.request().url().match(details)![1]
       requests.push(name)
       if (name === 'stairs') await stairs.promise
+      if (name === 'atrium' || name === 'gates') await plaza.promise
       if (name === 'market' || name === 'cafe') await shops.promise
       await route.abort()
     })
@@ -41,7 +43,7 @@ test.describe('mitaka-station の読み込み', () => {
     hero.resolve()
     await expect(panel).toContainText('歩きながら待てます', { timeout: 60_000 })
     await expect.poll(() => requests).toEqual(['stairs'])
-    // 6区画の通信を止めた状態では、残りのバイト数が各 GLB の大きさの和になる。
+    // 全区画の通信を止めた状態では、残りのバイト数が各 GLB の大きさの和になる。
     const total = Number(await panel.getAttribute('data-bytes'))
     const remaining = sites.reduce(
       (sum, site) =>
@@ -84,12 +86,15 @@ test.describe('mitaka-station の読み込み', () => {
     await walk()
     stairs.resolve()
     await expect
-      .poll(() => requests.slice(2).sort(), { timeout: 45_000 })
+      .poll(() => requests.slice(1).sort(), { timeout: 45_000 })
+      .toEqual(['atrium', 'gates'])
+    plaza.resolve()
+    await expect
+      .poll(() => requests.slice(3).sort(), { timeout: 45_000 })
       .toEqual(['cafe', 'market'])
-    expect(requests.slice(0, 2)).toEqual(['stairs', 'atrium'])
     shops.resolve()
     await expect(panel).toHaveCount(0, { timeout: 45_000 })
-    expect(requests.slice(4).sort()).toEqual(['choux', 'deli'])
+    expect(requests.slice(5).sort()).toEqual(['choux', 'deli'])
     await expect(page.locator('.demo-fallback')).toHaveCount(0)
     await walk()
     expect(errors).toEqual([])

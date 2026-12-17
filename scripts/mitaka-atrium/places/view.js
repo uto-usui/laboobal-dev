@@ -20,16 +20,14 @@ const building = station(scene, gl)
 const render = lighting(gl, scene, camera, building.material, false)
 for (const foot of feet) foot.set(0, -100, 0)
 await building.ready
-traffic(scene, building.material.uniforms.bridgeMap)(
-  0,
-  { x: -23, y: 6, z: -5 },
-  true,
-)
-building.updateBelts(0)
+const trains = traffic(scene, building.material.uniforms.bridgeMap)
 gl.info.autoReset = false
 const group = scene.getObjectByName(name)
-function shoot(key) {
+function shoot(key, time = 0) {
   const [x, y, z, az, el, f, top] = Array.isArray(key) ? key : views[key]
+  // 比較する両側で、列車が停まっている番線とドアの状態をそろえる。
+  trains(time, { x, y, z }, true)
+  building.updateBelts(time)
   camera.position.set(x, y, z)
   camera.rotation.set(el, -az - Math.PI / 2, 0, 'YXZ')
   camera.fov = 2 * T.MathUtils.radToDeg(Math.atan(800 / f))

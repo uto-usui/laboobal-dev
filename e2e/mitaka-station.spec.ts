@@ -14,6 +14,7 @@ import {
 import { board, carry } from '../src/demos/mitaka-station/rider'
 import { expect, test } from '@playwright/test'
 import { controller } from '../src/demos/mitaka-station/control'
+import { gateDoors } from '../src/demos/mitaka-station/equipment'
 import { gait, stride } from '../src/demos/mitaka-station/gait'
 import { spacing } from '../src/demos/mitaka-station/spacing'
 import { passengers, walk } from '../src/demos/mitaka-station/passengers'
@@ -25,6 +26,9 @@ import {
 } from '../src/demos/mitaka-station/traffic'
 import {
   Box3,
+  BoxGeometry,
+  InstancedMesh,
+  MeshBasicMaterial,
   Euler,
   Matrix4,
   PerspectiveCamera,
@@ -50,6 +54,7 @@ import {
   westStair,
   eastDrinks,
   halfWidth,
+  gateLane,
   height,
   islands,
   openingLength,
@@ -70,6 +75,38 @@ test('mitaka-station の改札の手前で止まり、改札沿いには歩け�
   move(south, 0, 10)
   expect(south.z).toBeGreaterThan(23.5)
   expect(south.z).toBeLessThan(24)
+})
+
+test('mitaka-station の主改札で乗客が通る間は差し替えた羽根も開いたままになる', () => {
+  const scene = new Scene()
+  const doors = gateDoors(scene)
+  doors([{ x: -28, y: height, z: -gateLane }], 1)
+  const gates = new Group()
+  gates.name = 'gates'
+  const wings = new InstancedMesh(new BoxGeometry(), new MeshBasicMaterial(), 4)
+  wings.userData.assembly = 'WingIn'
+  const pose = new Matrix4()
+  for (const [i, direction] of [-1, 1].entries())
+    for (const [j, side] of [-1, 1].entries()) {
+      pose.makeRotationY((side * Math.PI) / 2)
+      pose.setPosition(-28, height + 0.57, direction * gateLane + side * 0.3)
+      wings.setMatrixAt(i * 2 + j, pose)
+    }
+  gates.add(wings)
+  scene.add(gates)
+  expect(scene.children).toEqual([gates])
+  const tips = () =>
+    [0, 1, 2, 3].map((i) => {
+      wings.getMatrixAt(i, pose)
+      return new Vector3(0.294, 0, 0).applyMatrix4(pose)
+    })
+  const entering = tips()
+  for (const tip of entering.slice(0, 2)) expect(tip.x).toBeGreaterThan(-27.72)
+  for (const tip of entering.slice(2)) expect(tip.x).toBeCloseTo(-28)
+  doors([{ x: -28, y: height, z: gateLane }], 1)
+  const leaving = tips()
+  for (const tip of leaving.slice(0, 2)) expect(tip.x).toBeCloseTo(-28)
+  for (const tip of leaving.slice(2)) expect(tip.x).toBeLessThan(-28.28)
 })
 
 test('mitaka-station の各ホームへ東の階段から下り、西から戻れる', () => {

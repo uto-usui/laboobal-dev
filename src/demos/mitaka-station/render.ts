@@ -196,7 +196,7 @@ export function architecture() {
         if(stone&&hall&&p.x<0.&&p.z< -16.){
           plaza=max(plaza,smoothstep(-12.,-7.,p.x)*smoothstep(16.,19.,-p.z));
         }
-        float tileSize=plaza>0. ? .60 : .48;
+        float tileSize=plaza>0. || (hall && p.x< -18.) ? .60 : .48;
         vec3 floorGlow=vec3(0.);
         float metal=coating.x;
         vec4 dust=texture2D(surfaceMap,plane*.317);
@@ -264,6 +264,18 @@ export function architecture() {
             color+=min(reflection,vec3(1.45))*reflectance*(1.5-wear.a);
             // 映り込んだ天井灯はにじみだけを残し、光源の強さには上限を設ける。
             floorGlow=clamp(reflection-.27,0.,1.85)*(.098+.125*edge)*shade;
+            // 改札の両側は自由通路の連続灯と、窓口の明るい内壁が床に返る。
+            float entranceLight=(1.-smoothstep(-28.,-17.5,p.x))*(1.-smoothstep(7.,17.,abs(p.z)));
+            float gateStrip=soft(lane(p.x+33.073,3.454),1.16);
+            vec3 gateStone=tint*vec3(1.15,1.083,.994)*(.91+.168*gateStrip);
+            gateStone*=.944+.197*(micro.r-.5)+.282*scratch;
+            gateStone+=vec3(.086,.071,.057)*soft(p.x+26.,2.7);
+            float grout=min(lane(p.x+.04,.6),lane(p.z,.6));
+            float seam=1.-smoothstep(.0009,.0031+fwidth(grout)*.677,grout);
+            gateStone*=1.-.51*seam*min(1.,.005/max(.0005,fwidth(grout)));
+            gateStone+=.12*min(reflection,vec3(1.72))*(.51+.39*edge);
+            gateStone*=vec3(1.,.977,.958)*(.833+.166*gateStrip+.048*scratch);
+            color=mix(color,gateStone+.35*color,entranceLight*.87);
             color*=shade*shade;
           }else if(abs(n.y)<.1){
             color*=.3+.7*smoothstep(0.,1.,y);

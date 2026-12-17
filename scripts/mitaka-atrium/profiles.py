@@ -14,6 +14,8 @@ arrays = defaultdict(list)
 instances = defaultdict(list)
 measurements = defaultdict(list)
 part = "Structure"
+# 改札の読取部など、手元まで寄って見る物には細かい四分円を使う。
+corner_steps = 3
 curves = []
 
 
@@ -121,7 +123,7 @@ def sweep(
     # 曲がり材の小口も閉じる。環状のときだけ始終端を同じ断面でつなぐ。
     if bevel:
         measurements["end_radius"].append(bevel)
-        a = np.linspace(0, pi / 2, 4)[:-1]
+        a = np.linspace(0, pi / 2, corner_steps + 1)[:-1]
         edge = len(a)
         run = bevel * (1 - np.cos(a))
         path = np.vstack(
@@ -149,7 +151,9 @@ def sweep(
     offset = shape @ section_frame - side * (bevel * (1 - s))[:, None, None]
     vertices = path[:, None, :] + offset
     curve_extent(
-        vertices, profile_error + bevel * (1 - np.cos(pi / 12)) + path_error, group
+        vertices,
+        profile_error + bevel * (1 - np.cos(pi / (4 * corner_steps))) + path_error,
+        group,
     )
     normals = side * s[:, None, None] + directions[:, None, :] * d[:, None, None]
     uv = np.stack(np.meshgrid(lengths(path), across_len, indexing="ij"), axis=-1)
@@ -213,7 +217,7 @@ def member(
         [start, end],
         basis[:, 0],
         basis[:, 1],
-        rect(width, depth, radius, segments),
+        rect(width, depth, radius, max(segments, corner_steps)),
         bevel,
         tint,
         group,

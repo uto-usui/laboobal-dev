@@ -2,6 +2,7 @@ import { damp } from '../../shared/math'
 import { board, carry, type Ride } from './rider'
 import {
   eastStair,
+  gateLane,
   routeHeight,
   height,
   islands,
@@ -62,7 +63,7 @@ export function passengers() {
     people.push(p)
   }
   // 人の通る2列だけ、改札の外の通路まで経路を延ばす。
-  const gate = (14 * 3.5) / 12
+  const gate = gateLane
   for (const s of [-1, 1]) {
     const loop: Point[] = [
       [-33, -gate],

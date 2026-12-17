@@ -9,6 +9,7 @@ import {
   height as floor,
   islands,
   eastStair,
+  gatePitch,
   type Block,
 } from './layout'
 import type { Sign } from './signs'
@@ -21,8 +22,8 @@ const amber = 0xddb84b
 
 function gates(b: Block, box: Box, sign: Sign) {
   const west = b.x === hall.west
-  const length = west ? b.d : b.w
-  const count = Math.round(length / 1.2)
+  const length = west ? gatePitch * 14 : b.w
+  const count = west ? 14 : Math.round(length / 1.2)
   for (let i = 0; i <= count; i++) {
     const off = length * (i / count - 0.5)
     function part(
@@ -79,15 +80,15 @@ function gates(b: Block, box: Box, sign: Sign) {
     part(0.57, 1.034, 0, 0.204, 0.008, 0.181, 0x67b7ff)
     part(0.57, 1.039, 0, 0.155, 0.004, 0.135, 0x377cb8)
     part(-0.48, 1.075, 0, 0.19, 0.16, 0.31, navy)
-    if (i < count && !(west && (i === 2 || i === 9))) {
+    if (i < count && !(west && (i === 2 || i === 11))) {
       const wing = (length / count - 0.3) / 2
       for (const s of [-1, 1])
         part(
-          0.35,
-          0.59,
+          west ? 0 : 0.35,
+          west ? 0.57 : 0.59,
           length / count / 2 + (s * wing) / 2,
           0.075,
-          0.52,
+          west ? 0.315 : 0.52,
           wing - 0.014,
           0x147640,
         )
@@ -168,7 +169,14 @@ export function boards(box: Box, sign: Sign) {
   return board
 }
 
-export function concourse(box: Box, sign: Sign, light: Box, stairs: Box) {
+export function concourse(
+  box: Box,
+  sign: Sign,
+  light: Box,
+  stairs: Box,
+  ticket: Box,
+  gateSign: Sign,
+) {
   for (const b of blocks) {
     const { x, z, w, d, bottom, h } = b
     if (
@@ -181,8 +189,24 @@ export function concourse(box: Box, sign: Sign, light: Box, stairs: Box) {
       continue
     if (b.kind === 'support' || b.kind === 'amenity' || b.kind === 'shop')
       continue
-    if (b.kind === 'gate') gates(b, box, sign)
-    else if (b.kind === 'upper' || b.kind === 'lift') continue
+    if (b.kind === 'gate') {
+      if (x === hall.west) gates(b, ticket, gateSign)
+      else gates(b, box, sign)
+    } else if (b.kind === 'wall' && x === hall.west) {
+      // 北の係員室と南の案内板の正面に、仮の壁を残さない。
+      const side = Math.sign(z)
+      const end = side < 0 ? 10.75 : 9
+      box(
+        x,
+        bottom + h / 2,
+        (side * (hall.south + end)) / 2,
+        w,
+        h,
+        hall.south - end,
+        cream,
+      )
+      ticket(x, bottom + h / 2, (side * (7 + end)) / 2, w, h, end - 7, cream)
+    } else if (b.kind === 'upper' || b.kind === 'lift') continue
     else {
       const column = b.kind === 'column'
       const temporary = column && bottom === floor
@@ -211,10 +235,10 @@ export function concourse(box: Box, sign: Sign, light: Box, stairs: Box) {
       }
     }
   }
-  box(-37.95, floor + 2.25, 0, 0.25, 4.5, 35, 0xa9987a)
+  ticket(-37.95, floor + 2.25, 0, 0.25, 4.5, 35, 0xa9987a)
   for (let z = -14; z <= 14; z += 2) {
-    box(-37.7, floor + 1.55, z, 0.32, 3.1, 1.85, 0x576d75)
-    box(-37.5, floor + 3.2, z, 0.34, 0.14, 2, 0xffde9a)
+    ticket(-37.7, floor + 1.55, z, 0.32, 3.1, 1.85, 0x576d75)
+    ticket(-37.5, floor + 3.2, z, 0.34, 0.14, 2, 0xffde9a)
   }
   ceiling(box, light, stairs)
   northEnd(box, sign)

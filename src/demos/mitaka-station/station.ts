@@ -64,7 +64,14 @@ export function station(
       d,
       typeof coat === 'number' ? coat : coat.color,
     )
-  concourse(box, signs.sign, volume, base.stairs.box)
+  concourse(
+    box,
+    signs.sign,
+    volume,
+    base.stairs.box,
+    base.gates.box,
+    base.gates.sign,
+  )
   base.stairs.finish()
   upperLanding(box, signs.sign)
   const upper = atrium(scene, volume)
@@ -75,9 +82,10 @@ export function station(
   structure(box)
   bridge(ground.box)
   ground.finish()
-  fixtures(box, signs.sign)
+  fixtures(box, signs.sign, base.gates.box)
   const labels = lettering(scene)
-  fittings(box, labels.put)
+  fittings(box, labels.put, base.gates.box, base.gates.label)
+  base.gates.finish()
   labels.finish()
   const platformBelts = escalators(scene)
   let upperBelts = base.belts
@@ -206,7 +214,7 @@ export function station(
     // 手前の囲いを読む間に乗客の初回転送を進める。重い売り場を同時に
     // 描き始めると、全ファイルを受け取っても乗客の準備が終わらない。
     await people?.visible
-    await replace('atrium')
+    await Promise.all([replace('atrium'), replace('gates')])
     const shops = (['market', 'cafe', 'deli', 'choux'] as const).values()
     async function loadShops() {
       for (const site of shops) await replace(site)

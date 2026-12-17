@@ -2,12 +2,11 @@ import * as T from 'three'
 import { drinkDisplays } from './drink-display'
 
 // 小さな表示を一枚のシートにまとめる。縦長の柱札は、横長の表示を回して描く。
-export function lettering(scene: T.Scene) {
+export function lettering(scene: T.Object3D, rows = 16) {
   const atlas = document.createElement('canvas')
   const w = 512,
     h = 160,
-    cols = 8,
-    rows = 16
+    cols = 8
   atlas.width = w * cols
   atlas.height = h * rows
   const c = atlas.getContext('2d')!
@@ -208,6 +207,11 @@ export function lettering(scene: T.Scene) {
     map.colorSpace = T.SRGBColorSpace
     scene.add(new T.Mesh(g, new T.MeshBasicMaterial({ map, color: 0xc6c5bd })))
   }
-  return { put: Object.assign(put, { drinks: drinkDisplays(scene) }), finish }
+  let add: ReturnType<typeof drinkDisplays> | undefined
+  const drinks = (block: Parameters<ReturnType<typeof drinkDisplays>>[0]) => {
+    add ??= drinkDisplays(scene)
+    add(block)
+  }
+  return { put: Object.assign(put, { drinks }), finish }
 }
 export type Label = ReturnType<typeof lettering>['put']

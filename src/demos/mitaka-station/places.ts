@@ -1,3 +1,5 @@
+import { gateGlass, gateLight } from './gate-light'
+import gates from './assets/gates.glb?url'
 import { counterLight, curvedGlass } from './deli-light'
 import * as T from 'three'
 import deli from './assets/deli.glb?url'
@@ -11,6 +13,7 @@ import { stationVertex } from './atrium-model'
 
 const areas = {
   stairs: { url: stairs, zone: 0 },
+  gates: { url: gates, zone: 5 },
   market: { url: market, zone: 1 },
   choux: { url: choux, zone: 2 },
   cafe: { url: cafe, zone: 3 },
@@ -25,7 +28,7 @@ const fragmentShader = /* glsl */ `
   uniform vec2 repeatDetail;
   uniform sampler2D albedo,detail,orm;
   uniform samplerCube room;
-  uniform sampler2D cafeMirror,platformBoard;
+  uniform sampler2D cafeMirror,platformBoard,live;
   uniform mat4 cafeProjection;
   uniform bool cafeVisible;
   uniform vec3 tint,emission;
@@ -412,6 +415,7 @@ const fragmentShader = /* glsl */ `
         environment+=lit*(.624*honey*bell((r.y-.117)/.046)+cool*.43*bell((r.y+.26)/.085));
       }
     }
+    ${gateLight}
     ${counterLight}
     if((finish==12||finish==13)&&zone!=4){
       float luma=dot(base,vec3(.367,.412,.221));
@@ -434,7 +438,7 @@ const fragmentShader = /* glsl */ `
     if(opacity<1.){
       trans=mix(opacity,.93,.71*glancing);
       color=.184*base+.485*min(environment,vec3(1.32));
-      ${curvedGlass} else if(zone==3 && finish==11){
+      ${gateGlass} else ${curvedGlass} else if(zone==3 && finish==11){
         // 反射面をガラス表面から数 mm 奥に置く。二重像は手前の薄い反射だけをずらす。
         vec4 hit=cafeProjection*vec4(world,1.);
         vec2 projected=hit.xy/max(.0001,hit.w)*.5+.5;
@@ -526,6 +530,22 @@ const fragmentShader = /* glsl */ `
 `
 
 const types: Record<string, number> = {
+  GateSteel: 55,
+  NameMetal: 56,
+  Lattice: 57,
+  GateStone: 58,
+  Threshold: 58,
+  Ceil: 59,
+  Times0: 60,
+  Times1: 61,
+  Times2: 62,
+  LiveClock: 63,
+  CardScreen: 64,
+  ArrowScreen: 64,
+  Apple: 65,
+  GateGlass: 66,
+  GateBlue: 67,
+  Glazing: 68,
   Brush: 1,
   Satin: 1,
   Steel: 1,
@@ -697,6 +717,7 @@ function shade(
       cafeVisible: station.uniforms.cafeVisible,
       cafeProjection: station.uniforms.cafeProjection,
       platformBoard: station.uniforms.platformBoard,
+      live: { value: null },
       lit: light,
       room: insideMap,
       probes,

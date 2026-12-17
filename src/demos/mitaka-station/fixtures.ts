@@ -111,7 +111,7 @@ function boardCases(box: Box) {
   }
 }
 
-export function fixtures(box: Box, sign: Sign) {
+export function fixtures(box: Box, sign: Sign, ticket: Box) {
   boardCases(box)
   for (const b of blocks) {
     const { x, z, kind, bottom } = b
@@ -184,14 +184,14 @@ export function fixtures(box: Box, sign: Sign) {
   // 改札を出た側のきっぷ売り場と案内。操作できる領域は改札まで。
   for (let i = -5; i < 6; i++) {
     const z = i * 1.24
-    box(-36.81, height + 1.21, z, 1.21, 2.42, 1.19, 0xcac9c4)
-    box(-36.15, height + 1.34, z, 0.13, 0.56, 0.88, rubber)
-    box(-36.07, height + 1.34, z, 0.05, 0.41, 0.69, 0xa4c4ce)
-    box(-36.11, height + 0.94, z, 0.43, 0.06, 0.99, alloy)
-    box(-36.18, height + 0.72, z, 0.22, 0.1, 0.6, rubber)
-    box(-36.11, height + 2.15, z, 0.24, 0.12, 1.19, 0x71aa7b)
+    ticket(-36.81, height + 1.21, z, 1.21, 2.42, 1.19, 0xcac9c4)
+    ticket(-36.15, height + 1.34, z, 0.13, 0.56, 0.88, rubber)
+    ticket(-36.07, height + 1.34, z, 0.05, 0.41, 0.69, 0xa4c4ce)
+    ticket(-36.11, height + 0.94, z, 0.43, 0.06, 0.99, alloy)
+    ticket(-36.18, height + 0.72, z, 0.22, 0.1, 0.6, rubber)
+    ticket(-36.11, height + 2.15, z, 0.24, 0.12, 1.19, 0x71aa7b)
   }
-  box(-36.45, 8.87, 0, 0.95, 0.91, 14, 0x313636)
+  ticket(-36.45, 8.87, 0, 0.95, 0.91, 14, 0x313636)
   for (const side of [-1, 1]) {
     const z = side * 24.73
     for (const x of [-15, -10, -5, 6, 11, 16]) {

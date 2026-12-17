@@ -82,7 +82,12 @@ function boarding(box: Box, label: Label, z: number, s: number) {
   }
 }
 
-export function fittings(box: Box, label: Label) {
+export function fittings(
+  box: Box,
+  label: Label,
+  ticket: Box,
+  gateLabel: Label,
+) {
   for (const b of blocks) {
     const { x, z, bottom: y } = b
     switch (b.kind) {
@@ -208,12 +213,12 @@ export function fittings(box: Box, label: Label) {
     }
   }
   for (let j = -5; j <= 5; j++)
-    label('ticket', 0, -36.037, height + 1.34, j * 1.24, 0.67, 0.386, 1)
-  label('network', 0, -36.11, height + 2.87, -4.88, 3.72, 0.81, 1)
-  label('network', 0, -36.11, height + 2.87, 4.88, 3.72, 0.81, 1)
+    gateLabel('ticket', 0, -36.037, height + 1.34, j * 1.24, 0.67, 0.386, 1)
+  gateLabel('network', 0, -36.11, height + 2.87, -4.88, 3.72, 0.81, 1)
+  gateLabel('network', 0, -36.11, height + 2.87, 4.88, 3.72, 0.81, 1)
   for (const s of [-1, 1]) {
-    box(-25.34, height + 0.006, 2.55 * s, 1.58, 0.012, 0.92, 0xd6b83f)
-    label('way', 0, -25.34, height + 0.015, 2.55 * s, 1.4, 0.77, 1, true)
+    ticket(-25.34, height + 0.006, 2.55 * s, 1.58, 0.012, 0.92, 0xd6b83f)
+    gateLabel('way', 0, -25.34, height + 0.015, 2.55 * s, 1.4, 0.77, 1, true)
     for (const x of [-21, -8, 4, 18]) {
       box(x, height + 0.003, s * 11.12, 0.924, 0.006, 0.62, 0x57544f)
       box(x, height + 0.007, s * 11.12, 0.887, 0.006, 0.585, 0xa19d97)

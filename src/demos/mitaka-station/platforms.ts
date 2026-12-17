@@ -85,20 +85,16 @@ export function platforms(box: Box, sign: Sign) {
       for (const k of [-1, 1]) {
         box(x, 5.52, z + 3.45 * k, s > 0 ? 12.5 : 8, 0.18, 4.1, steel)
       }
-      if (s > 0 || z === 19) {
-        box(x, 7.77, z, s > 0 ? 13.4 : 8.7, 0.28, 4.5, casing, -s * 0.415)
+      if (s > 0) {
+        box(x, 7.77, z, 13.4, 0.28, 4.5, casing, -s * 0.415)
         for (const k of [-1, 1]) {
-          box(
-            x,
-            6.35,
-            z + 2.18 * k,
-            s > 0 ? 13.4 : 8.7,
-            2.72,
-            0.12,
-            casing,
-            -s * 0.415,
-          )
+          box(x, 6.35, z + 2.18 * k, 13.4, 2.72, 0.12, casing, -s * 0.415)
         }
+      } else if (z === 19) {
+        // 上りの頭上に約2 mを残し、覆いの上端を自由通路の床下に収める。
+        box(x, 5.945, z, 8, 0.1, 4.5, casing)
+        for (const k of [-1, 1])
+          box(x, 5.467, z + 2.18 * k, 8, 0.87, 0.12, casing)
       } else box(x, 5.52, z, 8, 0.18, 3, steel)
     }
     for (const x of [-26, 0, 25]) {

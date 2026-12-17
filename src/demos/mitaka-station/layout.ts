@@ -19,6 +19,9 @@ export const eastLimit = (z: number) => (z < bay.south ? bay.east : hall.east)
 export const islands = [-19, 0, 19]
 export const halfWidth = 5.5
 export const halfLength = (z: number) => (z === 19 ? 104 : 125)
+// 改札は北から14通路。乗客が通る3番・12番の中心は従来の経路に合わせる。
+export const gatePitch = 49 / 54
+export const gateLane = gatePitch * 4.5
 export const westStair = -8
 export const eastStair = 7
 export const run = 12
@@ -144,6 +147,8 @@ export const footPost = { x: -20.74, z: 16.87 }
 block('support', footPost.x, footPost.z, 0.39, 0.39, 0, 5.55)
 block('shop', -27.31, 18.57, 1.23, 7.46, height, 3.71)
 block('gate', -28, 0, 1.8, 14, height, 1)
+block('amenity', -26.75, 8.09, 2.46, 1.98, height, 3.42)
+block('amenity', -26.95, -8.68, 1.88, 4.19, height, 3.42)
 block('gate', 0, 25, 3.6, 1.8, height, 1)
 for (const side of [-1, 1]) {
   block('wall', -28, 16 * side, 0.4, 18)
