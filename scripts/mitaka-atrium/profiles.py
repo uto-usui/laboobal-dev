@@ -190,6 +190,7 @@ def member(
     bevel=None,
     tint=1,
     group=None,
+    segments=3,
 ):
     axis = np.subtract(end, start)
     radius = min(radius, 0.475 * min(width, depth))
@@ -212,7 +213,7 @@ def member(
         [start, end],
         basis[:, 0],
         basis[:, 1],
-        rect(width, depth, radius),
+        rect(width, depth, radius, segments),
         bevel,
         tint,
         group,

@@ -1,7 +1,7 @@
 import * as T from 'three'
 
 // KTX2 の元画像ではなく、この GPU が実際に読むレベル 0 を等倍で取り出す。
-export function measureTextures(renderer, root) {
+export function measureTextures(renderer, root, onSurface = null) {
   const scene = new T.Scene(),
     camera = new T.Camera()
   const geometry = new T.PlaneGeometry(2, 2)
@@ -28,8 +28,8 @@ export function measureTextures(renderer, root) {
   scene.add(new T.Mesh(geometry, material))
   const target = new T.WebGLRenderTarget(1, 1, { depthBuffer: false })
   const cache = new Map()
-  const grab = (texture, tint) => {
-    const key = [texture.uuid, tint?.getHex()].join('/')
+  const grab = (texture, tint, keep = false) => {
+    const key = [texture.uuid, tint?.getHex(), keep].join('/')
     if (cache.has(key)) return cache.get(key)
     const { width, height } = texture.image
     const length = width * height
@@ -59,6 +59,7 @@ export function measureTextures(renderer, root) {
       low,
       high,
       sd: Math.sqrt(square / length - (sum / length) ** 2),
+      pixels: keep ? buffer : null,
     }
     cache.set(key, result)
     return result
@@ -71,10 +72,11 @@ export function measureTextures(renderer, root) {
       const { albedo, tint, orm, detail, metalness } = o.material.uniforms
       const base = grab(albedo.value, tint.value)
       const grain = grab(detail.value)
-      const mr = grab(orm.value)
+      const mr = grab(orm.value, undefined, Boolean(onSurface))
       list[o.material.name] = {
         base: [base.low, base.high],
         roughnessSD: mr.sd,
+        surfaceSD: onSurface?.(o.material, mr),
         normalSD: grain.sd,
         metal: metalness.value,
         format: orm.value.format,

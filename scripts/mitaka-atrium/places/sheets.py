@@ -66,6 +66,12 @@ assert (
     and metrics["rough"][0] >= 0.04
 )
 assert all(v["normalSD"] > 0 for v in gpu.values())
+# 以前の撮影データには表面で測った値がない。
+if any("surfaceSD" in material for material in gpu.values()):
+    metrics["surfaceRoughness"] = [
+        op(v["surfaceSD"] for v in gpu.values()) for op in (min, max)
+    ]
+    assert metrics["surfaceRoughness"][0] >= 0.04
 assert metrics["light"]["on"] > metrics["light"]["off"]
 metrics["clipping"] = {}
 pale = "#e8eeeb"

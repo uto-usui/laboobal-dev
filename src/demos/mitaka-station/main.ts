@@ -65,6 +65,11 @@ async function start(
       context.getParameter(info.UNMASKED_RENDERER_WEBGL),
     )
   const maxPixels = software ? 125000 : 3200000
+  const queue = !software && 'fenceSync' in context ? context : undefined
+  let pending: WebGLSync | null = null
+  canvas.addEventListener('webglcontextlost', () => {
+    pending = null
+  })
   let presented = false
   let nextDraw = 0
   const {
@@ -91,15 +96,13 @@ async function start(
   const p: Walker = { x: -23, y: height, z: -5 }
   let yaw = 0.065,
     pitch = 0.12
+  let resized: { width: number; height: number } | undefined
   onResize(stage, ({ width, height }) => {
     if (!width || !height) return
     camera.aspect = width / height
     camera.fov = 55 + Math.max(0, 1 - camera.aspect) * 26
     camera.updateProjectionMatrix()
-    renderer.setPixelRatio(
-      Math.min(pixelRatio(), Math.sqrt(maxPixels / (width * height))),
-    )
-    renderer.setSize(width, height, false)
+    resized = { width, height }
     dirty = true
   })
   let time = 0
@@ -262,7 +265,30 @@ async function start(
       }
       presented = true
     }
+    // 描画中のフレームを重ねて送ると、売り場を読み込んだ直後に WebGL が切れることがある。
+    if (queue && pending) {
+      if (queue.clientWaitSync(pending, 0, 0) === queue.TIMEOUT_EXPIRED) {
+        dirty = true
+        return
+      }
+      queue.deleteSync(pending)
+      pending = null
+    }
+    // canvas の寸法を変えると絵も消える。次の画面を描ける時点まで前の絵を残す。
+    if (resized) {
+      const { width, height } = resized
+      renderer.setDrawingBufferSize(
+        width,
+        height,
+        Math.min(pixelRatio(), Math.sqrt(maxPixels / (width * height))),
+      )
+      resized = undefined
+    }
     render(reduced)
+    if (queue && !queue.isContextLost()) {
+      pending = queue.fenceSync(queue.SYNC_GPU_COMMANDS_COMPLETE, 0)
+      queue.flush()
+    }
     dirty = false
   })
 

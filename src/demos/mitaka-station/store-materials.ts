@@ -1,5 +1,4 @@
 import * as T from 'three'
-import { deliShapes, lidLight, roastLight } from './deli-shapes'
 import { height, bay } from './layout'
 
 // 店の正面から見て右が +x、手前が +z。面取りと曲面ガラスもこの座標で組む。
@@ -11,7 +10,6 @@ export const steel = { color: 0xb8b7b0, finish: 'metal' } as const
 export const gold = { color: 0xc59848, finish: 'metal' } as const
 
 const shapes = {
-  ...deliShapes,
   slab: () => new T.BoxGeometry(),
   // 底にマチがあり、口をつぶして封をした菓子袋。
   pouch: () => {
@@ -212,7 +210,7 @@ export function shopParts(scene: T.Scene, cube: T.IUniform) {
   }
   function finish() {
     for (const [shape, items] of groups) {
-      const transparent = shape === 'pane' || shape === 'lid'
+      const transparent = shape === 'pane'
       const geometry = shapes[shape]()
       geometry.setAttribute(
         'surface',
@@ -261,12 +259,8 @@ export function shopParts(scene: T.Scene, cube: T.IUniform) {
             vec3 r=reflect(-view,N);
             float edge=pow(1.-clamp(dot(view,N),0.,1.),3.);
             ${
-              shape === 'lid'
-                ? lidLight
-                : shape === 'slice' || shape === 'crisp' || shape === 'mince'
-                  ? roastLight
-                  : transparent
-                    ? `
+              transparent
+                ? `
               // 印刷面を覆うフィルムは、斜めから見たときにだけ通路の光が広く映り込む。
               if(kind==2.) {
                 float grazing=1.-clamp(dot(view,N),0.,1.);
@@ -283,7 +277,7 @@ export function shopParts(scene: T.Scene, cube: T.IUniform) {
 
               gl_FragColor=vec4(c,.115+.43*edge+rim*.24+kind*.67);
             `
-                    : `
+                : `
               float h=p.y-6.;
               float a=p.x+p.z;
               float fleck=hash(floor(vec2(a,p.y)*530.))-.5;

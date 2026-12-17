@@ -35,7 +35,7 @@ class Front:
     def local(self, x, y, z, yaw=0, tilt=0, roll=0):
         return Front(*self(x, y, z), basis=self.basis @ rotate(yaw, tilt, roll))
 
-    def box(self, mat, x, y, z, a, b, c, r=0.0025, tint=1):
+    def box(self, mat, x, y, z, a, b, c, r=0.0025, tint=1, segments=3):
         # 端面を短辺の中央へ置くと木口の模様が正面に出る。長手に沿わせる。
         size = np.array([a, b, c])
         i = int(size.argmax())
@@ -50,6 +50,7 @@ class Front:
             self.basis[:, (i + 1) % 3],
             r,
             tint=tint,
+            segments=segments,
         )
 
     def beam(self, mat, p, q, width, depth, r=0.0024, axis=Z, tint=1):

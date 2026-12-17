@@ -15,7 +15,11 @@ from workshop import m, unit
 def typeface(weight):
     base = Path(__file__).resolve().parent
     path = check_output(
-        ["python3", "-c", f"from coatings import font; print(font(40,{weight}).path)"],
+        [
+            "python3",
+            "-c",
+            f"from coatings import font; print(font(40,{weight!r}).path)",
+        ],
         cwd=base,
         text=True,
     ).strip()

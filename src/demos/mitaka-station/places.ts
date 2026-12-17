@@ -1,4 +1,6 @@
+import { counterLight, curvedGlass } from './deli-light'
 import * as T from 'three'
+import deli from './assets/deli.glb?url'
 import cafe from './assets/cafe.glb?url'
 import choux from './assets/choux.glb?url'
 import market from './assets/market.glb?url'
@@ -7,7 +9,13 @@ import { passengerDecoder } from './people/decoder'
 import { surfaceGLSL } from './surface'
 import { stationVertex } from './atrium-model'
 
-const areas = { stairs, market, choux, cafe }
+const areas = {
+  stairs: { url: stairs, zone: 0 },
+  market: { url: market, zone: 1 },
+  choux: { url: choux, zone: 2 },
+  cafe: { url: cafe, zone: 3 },
+  deli: { url: deli, zone: 4 },
+}
 
 // 乗り口から見ると、金属の曲面に天井の列と青い内照板が細く映り込む。
 const fragmentShader = /* glsl */ `
@@ -404,7 +412,8 @@ const fragmentShader = /* glsl */ `
         environment+=lit*(.624*honey*bell((r.y-.117)/.046)+cool*.43*bell((r.y+.26)/.085));
       }
     }
-    if(finish==12||finish==13){
+    ${counterLight}
+    if((finish==12||finish==13)&&zone!=4){
       float luma=dot(base,vec3(.367,.412,.221));
       vec3 glaze=normalize(vec3(.48,1.,-.37));
       float pores=texture2D(detail,grainUV*.42).r-.5;
@@ -425,7 +434,7 @@ const fragmentShader = /* glsl */ `
     if(opacity<1.){
       trans=mix(opacity,.93,.71*glancing);
       color=.184*base+.485*min(environment,vec3(1.32));
-      if(zone==3 && finish==11){
+      ${curvedGlass} else if(zone==3 && finish==11){
         // 反射面をガラス表面から数 mm 奥に置く。二重像は手前の薄い反射だけをずらす。
         vec4 hit=cafeProjection*vec4(world,1.);
         vec2 projected=hit.xy/max(.0001,hit.w)*.5+.5;
@@ -597,12 +606,49 @@ const types: Record<string, number> = {
   Portal: 41,
   Hide: 42,
   Piping: 42,
+  Brushed: 1,
+  Tomato: 44,
+  Flesh: 44,
+  Juice: 44,
+  Olive: 44,
+  Pepper: 44,
+  Glaze: 44,
+  Cucumber: 44,
+  Coral: 44,
+  Frisee: 45,
+  Romaine: 45,
+  Purple: 45,
+  Vein: 45,
+  Mesclun: 45,
+  Herb: 45,
+  Chicory: 45,
+  Squash: 46,
+  Yolk: 46,
+  Albumen: 46,
+  PrawnMeat: 46,
+  Potato: 46,
+  Pasta: 46,
+  Flakes: 46,
+  Carrot: 46,
+  Maple: 47,
+  OakTip: 47,
+  LimeGreen: 48,
+  Forest: 48,
+  Pearl: 49,
+  CurvePane: 50,
+  CoolGlass: 51,
+  SaladPET: 52,
+  Lip: 52,
+  CardFilm: 52,
+  Terracotta: 41,
+  Deck: 53,
+  IceWall: 54,
 }
 function shade(
   source: T.MeshStandardMaterial,
   station: T.ShaderMaterial,
   light: T.IUniform,
-  site: string,
+  zone: number,
 ) {
   if (
     !source.map ||
@@ -625,6 +671,8 @@ function shade(
     emission.multiplyScalar(3.1)
   if (source.name === 'SkyGlow' || source.name === 'Sunlight')
     emission.multiplyScalar(4.1)
+  if (['Warm', 'Ice', 'CanopyGlow', 'AmberLite'].includes(source.name))
+    emission.multiplyScalar(3.28)
   const finish = types[source.name] ?? (source.userData.weave ? 5 : 0)
   return new T.ShaderMaterial({
     name: source.name,
@@ -644,16 +692,7 @@ function shade(
       opacity: { value: source.opacity },
       repeatDetail: { value: source.normalMap.repeat },
       finish: { value: finish },
-      zone: {
-        value:
-          site === 'cafe'
-            ? 3
-            : site === 'choux'
-              ? 2
-              : site === 'market'
-                ? 1
-                : 0,
-      },
+      zone: { value: zone },
       cafeMirror: station.uniforms.cafeMirror,
       cafeVisible: station.uniforms.cafeVisible,
       cafeProjection: station.uniforms.cafeProjection,
@@ -671,16 +710,30 @@ export async function loadPlaces(scene: T.Scene, material: T.ShaderMaterial) {
   material.uniforms.platformBoard = { value: null }
   try {
     await Promise.all(
-      Object.entries(areas).map(async ([site, url]) => {
+      Object.entries(areas).map(async ([site, { url, zone }]) => {
         const { scene: root } = await decoder.loader.loadAsync(url)
         root.name = site
         const light = { value: 1 }
+        let submitted = 0
         root.traverse((node) => {
           if (!(node instanceof T.Mesh)) return
           const base = node.material as T.MeshStandardMaterial
           if (site === 'stairs' && base.name === 'LocalEast')
             material.uniforms.platformBoard.value = base.map
-          node.material = shade(base, material, light, site)
+          node.material = shade(base, material, light, zone)
+          // 複製を含む売り場をまとめて送ると、1 コマの途中で WebGL が切れる。描画順は変えずに区切る。
+          const triangles =
+            ((node.geometry.index?.count ??
+              node.geometry.attributes.position.count) /
+              3) *
+            (node instanceof T.InstancedMesh ? node.count : 1)
+          node.onAfterRender = (renderer) => {
+            submitted += triangles
+            if (submitted >= 4_000_000) {
+              renderer.getContext().flush()
+              submitted = 0
+            }
+          }
           base.dispose()
         })
         scene.add(root)

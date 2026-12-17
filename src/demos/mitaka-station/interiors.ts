@@ -419,37 +419,6 @@ function riceShop(face: Front, z: number) {
 }
 
 function southRow(face: Front) {
-  const front = face(7.15, deli.z, west)
-  const corner = face(7.15, 8.7, west)
-  eave(front, deli.d, undefined, 0, true)
-  lights(front, deli.d, -0.601)
-  counter(corner, 'salad', 0.71, 3.49)
-  shelves(face(10.952, 8.37, west), 2.31, -0.043, true)
-  corner.add(0.41, 2.247, -0.988, 3.97, 0.392, 1.19, steel)
-  for (let i = -3; i <= 3; i++) {
-    corner.add(
-      0.41 + 0.47 * i,
-      2.036,
-      -0.794,
-      0.089,
-      0.046,
-      0.596,
-      0xfffbed,
-      'light',
-    )
-  }
-  till(corner, 1.971, -0.486, 1.491)
-  for (const s of [-1, 1])
-    corner.add(s * 2.582, 1.25, -0.127, 0.227, 2.5, 0.242, steel)
-  // 角を回って見えるガラスケース。柱で区切り、奥の棚まで見通せるようにする。
-  const second = face(7.15, 14.12, west)
-  counter(second, 'salad', -0.34, 4.12)
-  kitchen(second, 5.34, 4.92)
-  lights(second, 5.32, -2.09)
-  till(second, 1.86, -0.713, 1.094)
-  for (const x of [2.41, 2.61])
-    second.add(x, 1.25, -0.188, 0.196, 2.5, 0.366, steel)
-  second.add(2.624, 1.22, -2.8, 0.155, 2.44, 5.48, ivory)
   const back = face(20.6, 14.12, east)
   eave(back, 5.44)
   back.add(0, 1.25, -0.094, 5.44, 2.5, 0.16, ivory)
@@ -460,105 +429,80 @@ function southRow(face: Front) {
   wall.add(0, 3.45, -0.13, deli.w, 1.9, 0.19, 0xd5c6af)
   const end = face(20.6, 8.7, east)
   for (const { west: left, east: right, front: z, kind } of southShops) {
-    // 中央の二店は軒、作業場と通路の平台まで同じモデルに含めた。
-    if (kind === 'bento' || kind === 'chicken') continue
+    // 北面の短いケースまで惣菜店とつながる。隣のすし店だけは今の区画に残す。
+    if (kind !== 'sushi') continue
     const mid = (left + right) / 2,
       w = right - left
     const f = face(mid, z, north)
     const edge = face(mid, 6, north)
-    eave(edge, w, kind === 'sushi' ? 'sushi' : undefined, 0, true)
+    eave(edge, w, 'sushi', 0, true)
     lights(f, w, -0.522)
     lights(f, w, -2.21)
-    if (kind === 'salad') kitchen(face(9.588, z, north), 2.928, 5.267)
-    else if (kind === 'sushi') kitchen(face(18.737, z, north), 2.09, 11.267 - z)
-
-    const offset = kind === 'salad' ? -0.48 : 0.46
-    counter(f, kind, offset, w - 0.072 - Math.abs(offset) * 2)
-    if (kind !== 'sushi') {
-      const workZ = -2.998
-      const workWidth = 2.074
-      f.add(0, 0.51, workZ, workWidth, 1.02, 0.801, steel)
-      f.add(0, 1.04, workZ, workWidth + 0.06, 0.068, 0.886, ivory)
-      for (let i = 0; i < 4; i++) {
-        const x = (i - 1.5) * 0.54
-        for (let j = 0; j < (i % 3) + 2; j++) {
-          f.add(x, 1.115 + j * 0.059, -3, 0.35, 0.054, 0.294, steel)
-          f.add(x, 1.146 + j * 0.059, -3, 0.365, 0.012, 0.301, ivory)
-        }
-      }
-    }
-    if (kind !== 'salad') {
-      const depth = 11.21 - z
-      // 手元は腰壁で隠し、上は通路から隣の作業台まで見通せる透明板にする。
-      const divider = w / 2 - 0.039
-      f.add(divider, 0.5, -depth / 2, 0.07, 1, depth, 0x724b36, 'wood')
-      f.add(divider, 1.018, -depth / 2, 0.101, 0.037, depth, 0xb78f59, 'wood')
-      f.add(divider, 1.25, -0.014, 0.067, 2.5, 0.066, 0x493729, 'wood')
-      for (const angle of [east, west])
-        face(left + 0.039, z + depth / 2, angle).glass(
-          0,
-          1.37,
-          0.005,
-          depth - 0.06,
-          0.67,
-        )
-      for (const edge of [-0.04, -depth + 0.04, -depth / 2])
-        f.add(divider, 1.37, edge, 0.022, 0.687, 0.027, steel)
-      f.add(divider, 1.716, -depth / 2, 0.024, 0.016, depth, steel)
-    }
-    if (kind === 'sushi') {
-      lintel(f, w, '千代田鮨')
-      // 角を回るケースの間にある黄土色の小台。写真で見える小袋と札を載せる。
-      f.add(-1.018, 0.477, -0.332, 0.803, 0.954, 0.64, 0xdb9e44, 'wood')
-      f.add(-1.018, 0.962, -0.332, 0.826, 0.035, 0.661, 0x966230, 'wood')
-      f.add(-1.018, 0.088, -0.006, 0.811, 0.135, 0.031, 0x573526)
-      for (let j = 0; j < 5; j++) {
-        const x = -1.314 + 0.145 * j
-        f.add(
-          x,
-          1.053,
-          -0.249,
-          0.127,
-          0.154,
-          0.115,
-          j < 2 ? 0x83282f : 0xf6d494,
-          'wrap',
-          'pouch',
-          -0.17,
-          0.052 * Math.sin(j),
-        )
-      }
-      f.add(
-        -0.981,
-        1.058,
-        -0.054,
-        0.342,
-        0.158,
-        0.022,
-        0xffedc2,
-        'paint',
-        'slab',
-        -0.16,
+    kitchen(face(18.737, z, north), 2.09, 11.267 - z)
+    counter(f, kind, 0.46, w - 0.072 - 0.46 * 2)
+    const depth = 11.21 - z
+    // 手元は腰壁で隠し、上は通路から隣の作業台まで見通せる透明板にする。
+    const divider = w / 2 - 0.039
+    f.add(divider, 0.5, -depth / 2, 0.07, 1, depth, 0x724b36, 'wood')
+    f.add(divider, 1.018, -depth / 2, 0.101, 0.037, depth, 0xb78f59, 'wood')
+    f.add(divider, 1.25, -0.014, 0.067, 2.5, 0.066, 0x493729, 'wood')
+    for (const angle of [east, west])
+      face(left + 0.039, z + depth / 2, angle).glass(
+        0,
+        1.37,
+        0.005,
+        depth - 0.06,
+        0.67,
       )
+    for (const edge of [-0.04, -depth + 0.04, -depth / 2])
+      f.add(divider, 1.37, edge, 0.022, 0.687, 0.027, steel)
+    f.add(divider, 1.716, -depth / 2, 0.024, 0.016, depth, steel)
+    lintel(f, w, '千代田鮨')
+    // 角を回るケースの間にある黄土色の小台。写真で見える小袋と札を載せる。
+    f.add(-1.018, 0.477, -0.332, 0.803, 0.954, 0.64, 0xdb9e44, 'wood')
+    f.add(-1.018, 0.962, -0.332, 0.826, 0.035, 0.661, 0x966230, 'wood')
+    f.add(-1.018, 0.088, -0.006, 0.811, 0.135, 0.031, 0x573526)
+    for (let j = 0; j < 5; j++) {
+      const x = -1.314 + 0.145 * j
       f.add(
-        -0.981,
-        1.086,
-        -0.043,
-        0.316,
-        0.052,
-        0.012,
-        0x993d21,
-        'paint',
-        'slab',
-        -0.16,
+        x,
+        1.053,
+        -0.249,
+        0.127,
+        0.154,
+        0.115,
+        j < 2 ? 0x83282f : 0xf6d494,
+        'wrap',
+        'pouch',
+        -0.17,
+        0.052 * Math.sin(j),
       )
-      till(f, -1.181, -0.584, 1.179)
     }
-    if (kind === 'salad') {
-      f.add(0, 2.154, -1.236, w - 0.15, 0.43, 1.475, steel)
-      f.add(0, 1.926, -0.562, w - 0.171, 0.025, 0.091, 0xfffbec, 'light')
-      till(f, -1.42, -0.57, 1.488)
-    }
+    f.add(
+      -0.981,
+      1.058,
+      -0.054,
+      0.342,
+      0.158,
+      0.022,
+      0xffedc2,
+      'paint',
+      'slab',
+      -0.16,
+    )
+    f.add(
+      -0.981,
+      1.086,
+      -0.043,
+      0.316,
+      0.052,
+      0.012,
+      0x993d21,
+      'paint',
+      'slab',
+      -0.16,
+    )
+    till(f, -1.181, -0.584, 1.179)
   }
   eave(end, 5.4, 'sushi')
   lights(end, 5.4, -0.47)

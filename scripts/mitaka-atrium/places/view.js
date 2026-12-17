@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { roughnessOnSurface } from './roughness'
 import { drawScope, measureTextures } from '../measure'
 import { traffic } from '../../../src/demos/mitaka-station/traffic'
 import { station } from '../../../src/demos/mitaka-station/station'
@@ -57,7 +58,7 @@ window.review = {
   views,
   stats,
   T,
-  maps: () => measureTextures(gl, group),
+  maps: () => measureTextures(gl, group, roughnessOnSurface(group)),
 }
 shoot(Object.keys(views)[0])
 window.completed = true
