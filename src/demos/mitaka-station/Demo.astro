@@ -1,9 +1,14 @@
+---
+import { loadingSize } from './loading-size'
+
+const bytes = await loadingSize()
+---
+
 <div class="mitaka stage">
   <canvas
     class="view"
     aria-label="三鷹駅を歩く。WASD か矢印で移動、Shift で走る。ドラッグで見回す。"
   ></canvas>
-  <p class="loading" role="status" hidden>乗客を読み込んでいます…</p>
   <div class="hud" data-capture-hide>
     <div class="place" role="status"></div>
     <aside aria-label="現在地">
@@ -31,6 +36,21 @@
       >環境音
     </button>
   </div>
+  <div class="loading" role="status" data-bytes={bytes}>
+    <div class="loading-heading">
+      <span class="loading-label">駅を読み込んでいます</span>
+      <span class="loading-percent" aria-hidden="true">0%</span>
+    </div>
+    <div class="loading-track" aria-hidden="true">
+      <div class="loading-fill"></div>
+    </div>
+    <div class="loading-detail">
+      <span class="loading-amount" aria-hidden="true"
+        >0 / {Math.round(bytes / 1e6)} MB</span
+      >
+      <span class="loading-note">ドラッグで見回せます</span>
+    </div>
+  </div>
 </div>
 <script>
   import './main'
@@ -47,18 +67,64 @@
   }
   .loading {
     position: absolute;
-    right: var(--inset);
+    right: max(26px, var(--inset));
     bottom: var(--inset);
+    width: min(260px, 100% - 52px);
     pointer-events: none;
     margin: 0;
-    padding: 0.55em 1em;
+    padding: 0.75em 1em;
     background: #102024d9;
     border-radius: 4px;
     color: #fff;
-    text-align: center;
     font:
-      clamp(11px, 1.2cqw, 14px) system-ui,
+      500 clamp(11px, 1.2cqw, 13px) / 1.4 system-ui,
       sans-serif;
+    font-variant-numeric: tabular-nums;
+  }
+  .loading-heading,
+  .loading-detail {
+    display: flex;
+    align-items: baseline;
+    gap: 1em;
+  }
+  .loading-heading {
+    justify-content: space-between;
+  }
+  .loading-percent {
+    font-weight: 600;
+  }
+  .loading-track {
+    height: 3px;
+    margin: 0.6em 0 0.5em;
+    background: #fff3;
+    border-radius: 3px;
+  }
+  .loading-fill {
+    height: 100%;
+    border-radius: inherit;
+    background: currentColor;
+    transform: scaleX(0);
+    transform-origin: left;
+  }
+  .loading-detail {
+    color: #fffc;
+    font-size: max(10px, 0.85em);
+  }
+  @media (min-width: 641px) and (max-width: 970px) {
+    .loading {
+      bottom: calc(var(--inset) + 28px);
+    }
+  }
+  @media (max-width: 440px) {
+    .loading {
+      width: calc(100% - 164px);
+    }
+  }
+  @media (max-width: 389px) {
+    .loading {
+      width: min(260px, 100% - 52px);
+      bottom: calc(var(--inset) + 150px);
+    }
   }
   .view {
     display: block;
@@ -125,6 +191,10 @@
     text-shadow:
       0 1px 4px #000,
       0 3px 15px #0009;
+  }
+  .mitaka:not([data-playable]) .demo-hint,
+  .mitaka:not([data-playable]) .place {
+    display: none;
   }
   .demo-hint {
     position: absolute;

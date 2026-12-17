@@ -5,7 +5,12 @@ import { drawStation } from './architectural-materials'
 import { createFullscreenScene, FULLSCREEN_VERTEX } from '../../shared/gl'
 import { closeShadow } from './people/light'
 import { patinaGLSL, residue, trafficWear } from './patina'
-import { captureSurroundings, reflection, sunDepth } from './reflection'
+import {
+  captureBuilding,
+  captureSurroundings,
+  reflection,
+  sunDepth,
+} from './reflection'
 import { probeOrigin, probeSize } from './irradiance'
 import { scuffs, surface, surfaceGLSL } from './surface'
 import { shadeGLSL } from './bridge'
@@ -729,8 +734,18 @@ export function lighting(
   )
   common.sunShadow.value = depth.texture
   common.sunMatrix.value = depth.matrix
-  renderer.domElement.addEventListener('webglcontextrestored', depth.draw)
+  // ソフトウェア描画でも使えるよう、最初の深度には駅の共通部分だけを残す。
   const dome = sky(scene)
+  const staticDepth = () => {
+    dome.visible = false
+    try {
+      captureBuilding(scene, material, depth.draw)
+    } finally {
+      dome.visible = true
+    }
+  }
+  staticDepth()
+  renderer.domElement.addEventListener('webglcontextrestored', staticDepth)
   scene.fog = new T.FogExp2(0xc6a698, 0.0058)
   const fill = new T.HemisphereLight(0xfff1dc, 0x8297b7, 1.48)
   scene.add(fill)
@@ -856,7 +871,7 @@ export function lighting(
       #include <colorspace_fragment>
       gl_FragColor.rgb+=(grain(gl_FragCoord.xy)-.5)*.012;
     }`)
-  return (reduced: boolean) => {
+  return (reduced: boolean, changed = false) => {
     const { width, height } = renderer.domElement
     const onPlatform = camera.position.y < 5.5
     // ホームでは列車と歩行者も西日を遮る。屋内では静止物の環境光を使う。
@@ -866,7 +881,7 @@ export function lighting(
       center.lerpVectors(feet[0], feet[1], 0.5)
       near?.draw(center)
       dome.visible = true
-    }
+    } else if (changed && !software) staticDepth()
     fill.intensity = onPlatform ? 1.31 : 1.63
     rim.intensity = onPlatform ? 2.12 : 1.32
     // 高解像度ではサンプル用の色と深度だけで100MBを超えるので、対応していれば2点で描く。

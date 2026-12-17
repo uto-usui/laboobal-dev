@@ -4,6 +4,7 @@ import { entrance, lantern, upperBelt as belt } from './atrium-layout'
 import { beltSpeed, pitch } from './belt'
 import { height } from './layout'
 import { passengerDecoder } from './people/decoder'
+import { captureBuilding } from './reflection'
 import { surfaceGLSL } from './surface'
 
 // 上下のくし板に隠れる分を両端へ均等に配る。
@@ -366,7 +367,7 @@ function finish(
   })
 }
 
-export function loadAtrium(
+export async function loadAtrium(
   root: T.Group,
   scene: T.Scene,
   station: T.ShaderMaterial,
@@ -401,43 +402,49 @@ export function loadAtrium(
       mesh.instanceMatrix.needsUpdate = true
     }
   }
-  const ready = decoder.loader
-    .loadAsync(modelUrl)
-    .then(({ scene: model }) => {
-      const env: T.IUniform = { value: station.uniforms.insideMap.value }
-      model.traverse((node) => {
-        if (!(node instanceof T.Mesh)) return
-        const section = node.userData.assembly
-        const original = node.material
-        node.material = finish(original, section, env, movement, station)
-        original.dispose()
-        if (section === 'Treads' && node instanceof T.InstancedMesh) {
-          node.frustumCulled = false
-          treads.push(node)
-        }
-      })
-      root.add(model)
-      update(movement.value / beltSpeed)
-      if (renderer) {
-        const target = new T.WebGLCubeRenderTarget(384, {
-          type: renderer.extensions.has('EXT_color_buffer_float')
-            ? T.HalfFloatType
-            : T.UnsignedByteType,
-          generateMipmaps: true,
-          minFilter: T.LinearMipmapLinearFilter,
-        })
-        const camera = new T.CubeCamera(0.06, 114, target)
-        camera.position.set(entrance.x - 1.54, height + 1.38, entrance.z)
-        // 乗り口で見える光と店を、ステンレスとガラスが同じ方向に映す。
-        const capture = () => {
-          env.value = station.uniforms.insideMap.value
-          camera.update(renderer, scene)
-          env.value = target.texture
-        }
-        capture()
-        renderer.domElement.addEventListener('webglcontextrestored', capture)
+  try {
+    const { scene: model } = await decoder.model(modelUrl)
+    const env: T.IUniform = { value: station.uniforms.insideMap.value }
+    model.traverse((node) => {
+      if (!(node instanceof T.Mesh)) return
+      const section = node.userData.assembly
+      const original = node.material
+      node.material = finish(original, section, env, movement, station)
+      original.dispose()
+      if (section === 'Treads' && node instanceof T.InstancedMesh) {
+        node.frustumCulled = false
+        treads.push(node)
       }
     })
-    .finally(decoder.dispose)
-  return { ready, update }
+    root.add(model)
+    update(movement.value / beltSpeed)
+    if (renderer) {
+      const target = new T.WebGLCubeRenderTarget(384, {
+        type: renderer.extensions.has('EXT_color_buffer_float')
+          ? T.HalfFloatType
+          : T.UnsignedByteType,
+        generateMipmaps: true,
+        minFilter: T.LinearMipmapLinearFilter,
+      })
+      const camera = new T.CubeCamera(0.06, 114, target)
+      camera.position.set(entrance.x - 1.54, height + 1.38, entrance.z)
+      // 乗り口で見える光と店を、ステンレスとガラスが同じ方向に映す。
+      const capture = () => {
+        env.value = station.uniforms.insideMap.value
+        captureBuilding(scene, station, () => camera.update(renderer, scene))
+        env.value = target.texture
+      }
+      try {
+        capture()
+      } catch (error) {
+        model.removeFromParent()
+        target.dispose()
+        throw error
+      }
+      renderer.domElement.addEventListener('webglcontextrestored', capture)
+    }
+    return update
+  } finally {
+    decoder.dispose()
+  }
 }
