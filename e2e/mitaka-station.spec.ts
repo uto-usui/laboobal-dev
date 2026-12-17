@@ -314,18 +314,20 @@ test('mitaka-station の柱と備品は重ならず、両側に通路が残る',
 test('mitaka-station の西のホームで待合室とらせん階段を両側から回れる', () => {
   for (const z of [-19, 0]) {
     for (const side of [-1, 1]) {
-      for (const [x, depth] of [
+      for (const [x, depth, offset = 0] of [
         [-53.57, 1.37],
         [-67.86, 2.32],
         [-73.423, 2.13],
-        [-47.18, 1.68],
+        [-47.18, 1.68, -0.576],
       ]) {
         const p = { x, y: 0, z: z + side * 3 }
         move(p, 0, -side * 4)
-        expect(side * (p.z - z)).toBeGreaterThanOrEqual(
+        expect(side * (p.z - z - offset)).toBeGreaterThanOrEqual(
           depth / 2 + radius - 0.001,
         )
-        expect(side * (p.z - z)).toBeLessThanOrEqual(depth / 2 + radius + 0.061)
+        expect(side * (p.z - z - offset)).toBeLessThanOrEqual(
+          depth / 2 + radius + 0.061,
+        )
       }
       const p = { x: -51, y: 0, z: z + side * 3 }
       move(p, -72, 0)
@@ -868,14 +870,23 @@ test('mitaka-station の東西の階段で靴底を踏面の中央に置く', ()
           const center = x + facing * (foot.z + 0.052) * build.depth
           // 踊り場を挟んだ段数は、実装の高さ関数から独立に検査する。
           const steps = ramp.top === westStair ? (ramp.z === 19 ? 18 : 16) : 0
-          const count = steps ? 2 * steps + 5 : 36
-          const i = Math.floor(((center - ramp.top) * ramp.sign * count) / run)
-          const rise = steps
-            ? Math.min(steps, i + 1) + Math.max(0, i - steps - 5)
-            : i + 0.5
+          const depth = steps === 16 ? 1.3 : steps === 18 ? (7 * run) / 41 : 0
+          const pitch = steps ? (run - depth) / (2 * steps - 2) : run / 36
+          const d = (center - ramp.top) * ramp.sign
+          const edge = (run - depth) / 2
+          const flat = steps > 0 && d > edge && d < run - edge
+          const down = steps > 0 && d >= run - edge
+          const begin = flat ? edge : down ? run - edge : 0
+          const length = flat ? depth / (steps === 16 ? 4 : 7) : pitch
+          const i = Math.floor((d - begin) / length)
+          const rise = flat
+            ? steps
+            : steps
+              ? (down ? steps : 0) + i + 1
+              : i + 0.5
           error = Math.max(
             error,
-            Math.abs(center - ramp.top - (ramp.sign * (i + 0.5) * run) / count),
+            Math.abs(d - begin - (i + 0.5) * length),
             Math.abs(
               y +
                 build.scale * (foot.y - 0.078) -

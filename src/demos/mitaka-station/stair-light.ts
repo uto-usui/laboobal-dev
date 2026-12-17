@@ -32,10 +32,12 @@ export const stairLight = /* glsl */ `
       float wear=bell((side-.447)/.331)+.65*bell((side+1.08)/.313);
       // 平らな踊り場には段に沿った黒ずみを入れない。
       float onStep=smoothstep(.01,.046,abs(h-3.));
-      float toeLine=lane(s,12./37.);
+      float tread=(12.-1.3)/30.;
+      float phase=s<6.?s:s-12.;
+      float toeLine=lane(phase,tread);
       float joint=1.-smoothstep(.002,.013+fwidth(s),toeLine);
-      float hollow=onStep*bell(lane(s-.025,12./37.)/.058);
-      float face=onStep*bell(lane(s+.097,12./37.)/.043);
+      float hollow=onStep*bell(lane(phase-.025,tread)/.058);
+      float face=onStep*bell(lane(phase+.097,tread)/.043);
       float aggregate=clamp(.768+1.73*(fine-.461)+1.85*(mica-.496)+.875*(large-.55),.237,1.449);
       base*=aggregate*(1.017-.124*wear-.34*hollow-.142*face+.712*(dirt-.52));
       // 石英の微粒は寄ったときだけ一粒ずつ光を返す。

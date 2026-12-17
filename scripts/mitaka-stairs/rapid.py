@@ -197,15 +197,9 @@ def nosing(p, i, z):
                     (0.0036, 0.003, hi - lo - 0.004),
                     0.00131,
                 )
-    if i == 15:
-        # 踊り場は段より目地が細かい。
-        for j in (1, 2, 4, 5):
-            m.panel(
-                "Mortar", p + X * (j * 14 / 37 - 0.043), (0.003, 0.0028, 3.8), 0.00131
-            )
 
 
-def wall(e, wall, n, level, side, z):
+def wall(e, wall, n, level, side, z, d):
     f = Front(*(wall - 0.159 * n), normal=-n)
     # 左右の広告の高さを同じ段から測る。
     signs = (
@@ -241,7 +235,6 @@ def wall(e, wall, n, level, side, z):
     def p(s, y):
         return wall + e * s + Y * y - n * 0.172
 
-    d = 15 * 12 / 37
     h = 0.888
     for s, t, y in [(-0.122, 0, 6), (12.194, 12, 0)]:
         q = p(s, y + h)
@@ -282,8 +275,8 @@ def middle(center, z, level, spans):
             m.pipe("Brush", foot + Y * (at - 0.062), foot + Y * (at - 0.043), 0.023, 56)
 
     for start, end in (spans[0], spans[2]):
-        a = -0.26 if start == 0 else 6.65
-        b = 5.35 if start == 0 else 12.26
+        a = -0.26 if start == 0 else 6.47
+        b = 5.53 if start == 0 else 12.26
         ya = level(start)
         yb = level(end)
         h = 0.906
@@ -293,7 +286,7 @@ def middle(center, z, level, spans):
             handrail([p(s, y + 0.023), p(s, y + h), p(q, y + h)], Z, round_edge)
         m.pipe("Polish", p(start, ya + h), p(end, yb + h), 0.024, 64)
         for idx in (1, 5, 9, 13):
-            s = start + (idx + 0.5) * 12 / 37
+            s = start + (idx + 0.5) * (end - start) / 15
             y = level(s)
             leg(s, y, h + ya + (yb - ya) * (s - start) / (end - start) - y - 0.007)
     m.corner_steps = 3

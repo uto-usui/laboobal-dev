@@ -82,18 +82,44 @@ export const along = (r: Ramp, x: number) => (x - r.top) * r.sign
 export const elevation = (s: number) => height * (1 - s / run)
 // 最後の段で踊り場とホームに着くため、通常の踏面は段数より1枚ずつ少ない。
 export const flightSteps = (r: Ramp) => (enclosed(r) ? 18 : 16)
-export const landing = 7
+export const landingSteps = (r: Ramp) => (enclosed(r) ? 7 : 4)
+export const landingDepth = (r: Ramp) => (enclosed(r) ? (run * 7) / 41 : 1.3)
+export const railOpening = 0.94
 export const stairCount = (r: Ramp) =>
-  hasLanding(r) ? 2 * (flightSteps(r) - 1) + landing : 36
-export const stairPitch = (r: Ramp) => run / stairCount(r)
+  hasLanding(r) ? 2 * (flightSteps(r) - 1) + landingSteps(r) : 36
+
+// 踊り場だけ一歩の長さが違う。歩いた距離から足の順番へ、靴を置くときは逆に変換する。
+function stairPosition(
+  at: number,
+  span: number,
+  flat: number,
+  target: number,
+  landing: number,
+) {
+  const onLanding = Math.max(0, Math.min(flat, at - (span - flat) / 2))
+  return (
+    ((at - onLanding) * (target - landing)) / (span - flat) +
+    (onLanding * landing) / flat
+  )
+}
+export function stairIndex(r: Ramp, distance: number) {
+  const count = stairCount(r)
+  if (!hasLanding(r)) return (distance * count) / run
+  return stairPosition(distance, run, landingDepth(r), count, landingSteps(r))
+}
+export function stairDistance(r: Ramp, index: number) {
+  const count = stairCount(r)
+  if (!hasLanding(r)) return (index * run) / count
+  return stairPosition(index, count, landingSteps(r), run, landingDepth(r))
+}
 export function stairLevel(r: Ramp, distance: number) {
   if (!hasLanding(r)) return elevation(distance)
   const flight = flightSteps(r)
   // 身体とカメラは段の中心を結ぶ線を通る。両端の半歩で最上段と最下段をつなぐ。
-  const t = distance / stairPitch(r)
+  const t = stairIndex(r, distance)
   const upper = Math.min(flight, t + Math.min(t, 0.5))
   const lower =
-    Math.max(0, t - (flight - 1 + landing) + 0.5) +
+    Math.max(0, t - (flight - 1 + landingSteps(r)) + 0.5) +
     Math.max(0, t - stairCount(r) + 0.5)
   return height * (1 - (upper + lower) / (flight * 2))
 }

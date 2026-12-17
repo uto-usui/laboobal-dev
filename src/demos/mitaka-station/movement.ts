@@ -4,6 +4,7 @@ import {
   along,
   blocks,
   centerRail,
+  railOpening,
   rampHeight,
   hall,
   eastLimit,
@@ -36,7 +37,7 @@ function hitsRail(r: Ramp, s: number, z: number) {
     Math.abs(z - rail) < radius + 0.025 &&
     s > -0.26 - radius &&
     s < rampSpan(r) + 0.26 + radius &&
-    Math.abs(s - rampSpan(r) / 2) > 0.65 - radius
+    Math.abs(s - rampSpan(r) / 2) > railOpening / 2 - radius - 0.025
   )
 }
 

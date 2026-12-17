@@ -248,31 +248,31 @@ def flight(top, z, direction, local):
     measured = direction < 0 and not local
     per_flight = 18 if local else 16
     west = direction < 0
-    count = 2 * (per_flight - 1) + 7 if west else 36
-    pitch = 12 / count
-    landing_begin, landing_end = per_flight - 1, per_flight + 6
+    landing = 12 * 7 / 41 if local else 1.3
+    flat_steps = 7 if local else 4
+    count = 2 * (per_flight - 1) + flat_steps
+    landing_begin = (12 - landing) / 2
+    landing_end = 12 - landing_begin
+    pitch = landing_begin / (per_flight - 1) if west else 12 / 36
 
     def level(s):
         if not west:
             return 6 - s / 2
-        t = s / pitch
-        return (
-            6
-            - (
-                min(per_flight, t + min(t, 0.5))
-                + max(0, t - landing_end + 0.5)
-                + max(0, t - count + 0.5)
-            )
-            * 3
-            / per_flight
+        flat = min(landing, max(0, s - landing_begin))
+        t = (s - flat) / pitch + flat * flat_steps / landing
+        upper = min(per_flight, t + min(t, 0.5))
+        lower = max(0, t - (per_flight - 1 + flat_steps) + 0.5) + max(
+            0, t - count + 0.5
         )
+        return 6 - (upper + lower) * 3 / per_flight
 
     # 上下の最終段で踊り場とホームに着く。靴の位置は各踏面の中心。
-    steps = [
-        (i * pitch, (7 if west and i == landing_begin else 1) * pitch)
-        for i in range(count)
-        if not (west and landing_begin < i < landing_end)
-    ]
+    if west:
+        steps = [(i * pitch, pitch) for i in range(per_flight - 1)]
+        steps.append((landing_begin, landing))
+        steps.extend((landing_end + i * pitch, pitch) for i in range(per_flight - 1))
+    else:
+        steps = [(i * pitch, pitch) for i in range(36)]
     for i, (s, d) in enumerate(steps):
         y = level(s + 0.5 * d)
         start = center + e * s + Y * y
@@ -287,8 +287,8 @@ def flight(top, z, direction, local):
                 e,
                 0.003,
             )
-        for j in range(6 if measured and d > 1 else 4):
-            width = 4 / 6 if measured and d > 1 else 1
+        for j in range(4):
+            width = 1
             c = start + Z * ((j + 0.5) * width - 2)
             member(
                 "Granite",
@@ -309,7 +309,7 @@ def flight(top, z, direction, local):
                 e,
                 0.0019,
             )
-        for a in np.arange(-2, 3) * 2 / 3 if measured and d > 1 else (-1, 0, 1):
+        for a in (-1, 0, 1):
             member(
                 "Mortar",
                 start + a * Z - 0.028 * Y,
@@ -343,9 +343,9 @@ def flight(top, z, direction, local):
                 bolt(p + Y * 0.002 + dz * Z, Y, "Screw")
     spans = (
         [
-            (0, landing_begin * pitch),
-            (landing_begin * pitch, landing_end * pitch),
-            (landing_end * pitch, 12),
+            (0, landing_begin),
+            (landing_begin, landing_end),
+            (landing_end, 12),
         ]
         if west
         else [(0, 12)]
@@ -391,7 +391,7 @@ def flight(top, z, direction, local):
                 (opening, 0.009, 0.013),
             )
         if measured:
-            rapid.wall(e, wall, n, level, side, z)
+            rapid.wall(e, wall, n, level, side, z, landing_begin)
             continue
         if local:
             for j, d in enumerate((3.51, 4.84, 6.17, 8.49)):

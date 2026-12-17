@@ -5,12 +5,14 @@ import {
   centerRail,
   enclosed,
   flightSteps,
-  landing,
+  landingSteps,
+  landingDepth,
+  railOpening,
   height,
   run,
   stairCount,
   stairLevel,
-  stairPitch,
+  stairDistance,
   westEnclosure,
   type Ramp,
 } from './layout'
@@ -28,16 +30,17 @@ export function westSteps(r: Ramp, box: Box, prints: Prints, sign: Sign) {
   const { top, z, width } = r
   const flight = flightSteps(r)
   const railZ = centerRail(r)
-  const pitch = stairPitch(r),
-    count = stairCount(r)
+  const count = stairCount(r)
+  const landing = landingSteps(r)
   const stone = surface(0xb1afa9, 'stepStone')
-  const start = (flight - 1) * pitch,
-    end = start + landing * pitch
+  const start = stairDistance(r, flight - 1),
+    end = start + landingDepth(r)
   // 踊り場は一枚として敷き、通常の段鼻の代わりに敷石の継ぎ目だけ残す。
   for (let i = 0; i < count; i++) {
     const flat = i === flight - 1
-    const w = flat ? landing * pitch : pitch
-    const x = top - i * pitch - w / 2
+    const a = stairDistance(r, i)
+    const w = flat ? landingDepth(r) : stairDistance(r, i + 1) - a
+    const x = top - a - w / 2
     const y = stairLevel(r, top - x)
     box(x, y / 2 - 0.1, z, w, y - 0.16, width, plaster)
     box(x, y - 0.06, z, w, 0.12, width, stone)
@@ -66,8 +69,8 @@ export function westSteps(r: Ramp, box: Box, prints: Prints, sign: Sign) {
   if (railZ !== undefined) {
     for (const [a, b] of [
       [0, start],
-      [start, run / 2 - 0.65],
-      [run / 2 + 0.65, end],
+      [start, (run - railOpening) / 2],
+      [(run + railOpening) / 2, end],
       [end, run],
     ]) {
       const ya = stairLevel(r, a),

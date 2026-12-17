@@ -12,7 +12,7 @@ WASD か矢印キーで歩き、Shift を押しながら走る。ドラッグで
 
 [主改札と自由通路](../../../scripts/mitaka-gates/README.md)では、改札の足元の番号、窓口のシャッターとガラス張りの係員室をもとに 14 通路を並べた。外から見た[駅名と発車標](progress/detail/gates-0893.webp)、手元の[読取窓と券口](progress/detail/gates-0896.webp)、内側から見た[南口・北口の案内](progress/detail/gates-0903.webp)を比較できる。掲示と包装は文字や図形を組んで描いた。写真は公開していない。
 
-[西階段](../../../scripts/mitaka-stairs/survey.md)は、[3・4 番線の囲い](progress/detail/stairs-0906.webp)と[5・6 番線の入口](progress/detail/stairs-0910.webp)から見える手すり、壁灯と広告の位置を見直した。[踊り場からホームまで](progress/detail/stairs-0911.webp)は 5・6 番線で 16 段を確認した。上の区間は手前が見切れているため、同じく 16 段と仮定した。3・4 番線の全段数は確定できず、5・6 番線と同じ断面にした。
+[西階段](../../../scripts/mitaka-stairs/survey.md)は、[3・4 番線の囲い](progress/detail/stairs-0906.webp)と[5・6 番線の入口](progress/detail/stairs-0910.webp)から見える手すり、壁灯と広告の位置を見直した。[踊り場からホームまで](progress/detail/stairs-0911.webp)は 5・6 番線で 16 段を確認した。上の区間は手前が見切れているため、同じく 16 段と仮定した。3・4 番線の全段数は確定できず、5・6 番線と同じ断面にした。上下から見た黄色い線と目地を照合し、[踊り場の奥行き](progress/detail/stairs-0909-depth.webp)を約 1.30 m と見積もった。
 
 [ホームの 14 視点](../../../scripts/mitaka-platform/README.md)では、5・6 番線の[柱と自販機](progress/detail/platform-0913.webp)、[ベンチの座面](progress/detail/platform-0918.webp)、[ガラスの待合室](progress/detail/platform-0919.webp)、[線路の向こうの 3・4 番線](progress/detail/platform-0921.webp)、[柱の停車駅図](progress/detail/platform-0927.webp)を照らし合わせた。屋根の下の照明は電車の側板にも映る。夜の写真と比べるために、デモの空や時計は変えていない。
 
