@@ -26,6 +26,27 @@ const LENGTH = 3600
 // poster: 'late' は、切り出しの終わりの 0.4 秒前のコマにする。描き足していくデモで、始めのコマではほとんど何も映らないため。
 // poster に数を書くと、切り出しの始めからその秒数のコマにする
 const TUNE = {
+  // 交差点を渡り、赤いパラソルの横を抜けてカフェに入る。
+  'toy-town': {
+    jpegQuality: 5,
+    poster: 0.28,
+    prepare: async (page) => {
+      await page.addStyleTag({ content: 'canvas {outline: none !important}' })
+      await page.mouse.move(400, 250)
+      await page.mouse.down()
+      await page.mouse.move(314, 224)
+      await wait(page, 1370)
+    },
+    act: async (page) => {
+      await wait(page, 425)
+      await page.mouse.move(452, 176)
+      await wait(page, 2310)
+      await page.mouse.move(327, 224)
+      await wait(page, 385)
+      await page.mouse.up()
+      await wait(page, 550)
+    },
+  },
   'toy-figure': {
     chrome: true,
     ready: '.toy-figure[aria-busy="false"]',
@@ -383,6 +404,7 @@ for (const demo of targets) {
   if (typeof tune.ready === 'function') await tune.ready(page)
   else if (tune.ready) await page.locator(tune.ready).waitFor()
   await wait(page, tune.warmup ?? WARMUP)
+  if (tune.prepare) await tune.prepare(page)
   const offset = (Date.now() - started) / 1000
   await (tune.act ? tune.act(page) : act(page, demo.interaction))
   await context.close()
@@ -448,7 +470,13 @@ for (const demo of targets) {
     'scale=480:300',
     frame,
   )
-  ffmpeg('-i', frame, '-q:v', '4', join(OUT, `${demo.slug}.jpg`))
+  ffmpeg(
+    '-i',
+    frame,
+    '-q:v',
+    String(tune.jpegQuality ?? 4),
+    join(OUT, `${demo.slug}.jpg`),
+  )
   webp(frame, demo.slug)
   console.log(`${demo.slug} (${demo.interaction})`)
 }

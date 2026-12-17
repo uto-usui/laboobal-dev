@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "港町の会話1ジャンル分",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "a",
+    "b"
+  ],
+  "properties": {
+    "a": {
+      "$ref": "#/$defs/voice"
+    },
+    "b": {
+      "$ref": "#/$defs/voice"
+    }
+  },
+  "$defs": {
+    "voice": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "first",
+        "again"
+      ],
+      "properties": {
+        "first": {
+          "$ref": "#/$defs/pair"
+        },
+        "again": {
+          "$ref": "#/$defs/pair"
+        }
+      }
+    },
+    "pair": {
+      "type": "array",
+      "minItems": 8,
+      "uniqueItems": true,
+      "items": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 2,
+        "uniqueItems": true,
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^(?!\\s)(?!.*\\s$)[^\\r\\n\\t]+$"
+        }
+      }
+    }
+  }
+}
