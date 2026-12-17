@@ -90,7 +90,7 @@ def crossings(south):
         "南出口　남쪽 출구" if south else "北出口　북쪽 출구",
         110,
         black,
-        4,
+        "AppleGothic",
     )
     xx = [2148, 3358, 5260, 6598] if south else [224, 1512, 3235, 5036]
     for i, (jp, en) in enumerate(names):

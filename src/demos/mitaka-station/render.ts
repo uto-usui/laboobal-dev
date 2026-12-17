@@ -15,7 +15,15 @@ import { probeOrigin, probeSize } from './irradiance'
 import { scuffs, surface, surfaceGLSL } from './surface'
 import { shadeGLSL } from './bridge'
 import { meter, lensGLSL } from './lens'
-import { bay, blocks, height, ramps, rampSpan, openingLength } from './layout'
+import {
+  bay,
+  blocks,
+  height,
+  ramps,
+  rampSpan,
+  openingLength,
+  gatePitch,
+} from './layout'
 
 // 柱や壁からの距離は不変なので、床の陰を上から一度だけ描いておく。
 function floorShade(upper: boolean) {
@@ -51,11 +59,11 @@ function floorShade(upper: boolean) {
   for (const b of blocks) {
     if (b.kind === 'gate' && upper) {
       const west = b.w < b.d
-      const n = Math.round(Math.max(b.d, b.w) / 1.2)
+      const n = west ? 14 : Math.round(b.w / 1.2)
       for (let i = 0; i <= n; i++)
         shadow(
           b.x + (west ? 0 : b.w * (i / n - 0.5)),
-          b.z + (west ? b.d * (i / n - 0.5) : 0),
+          b.z + (west ? gatePitch * (i - n / 2) : 0),
           west ? b.w : 0.3,
           west ? 0.3 : b.d,
         )
