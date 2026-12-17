@@ -253,9 +253,9 @@ function supermarket(face: Front) {
 }
 
 function central(face: Front) {
+  const side = face(20.4, -3.2, east)
   const donut = face(kiosk.x, -8.4, north)
   const rolls = face(rollsShop.x, 2, south)
-  const side = face(20.4, -3.2, east)
   const rear = face(16.1, kiosk.z, west)
   eave(donut, kiosk.w, 'donut', 0.26)
   eave(rolls, rollsShop.w, 'gimbap', -0.45)
@@ -629,26 +629,48 @@ export function chouxFront(face: Front) {
   creamShop(face, front)
 }
 
+export function eastCounters(face: Front, prints: Prints, box: Box) {
+  box(
+    bakery.x,
+    height + 3.461,
+    bakery.z,
+    bakery.w - 0.36,
+    1.88,
+    bakery.d - 0.36,
+    0x574336,
+  )
+  face(bakery.x, bakery.z, south).add(
+    0,
+    2.519,
+    0,
+    bakery.w - 0.02,
+    0.044,
+    bakery.d - 0.02,
+    ivory,
+  )
+  miniOne(face(7.15, bakery.z, west), face(bakery.x, -12.2, south))
+  northLanding(face, prints)
+}
+
 // 駅の案内板と異なり、店名は軒の折れ線や光の上に直接描く。
 export function stores(
   scene: T.Scene,
   box: Box,
   prints: Prints,
   cube: T.IUniform,
+  cross: T.Object3D,
 ) {
   const { face, finish } = shopParts(scene, cube)
-  paving(scene)
-  for (const b of [bakery, ...market, kiosk, rollsShop, deli]) {
+  paving(scene, cross)
+  for (const b of [...market, kiosk, rollsShop, deli]) {
     box(b.x, height + 3.461, b.z, b.w - 0.36, 1.88, b.d - 0.36, 0x574336)
     box(b.x, height + 3.14, b.z, b.w - 0.14, 0.021, b.d - 0.14, 0xffefd3)
     face(b.x, b.z, south).add(0, 2.519, 0, b.w - 0.02, 0.044, b.d - 0.02, ivory)
   }
-  miniOne(face(7.15, bakery.z, west), face(bakery.x, -12.2, south))
   supermarket(face)
-  central(face)
   riceShop(face, eastShops[1])
-  northLanding(face, prints)
   southRow(face, prints, box, 'sushi')
+  central(face)
   passageCeilings(face)
   const trim = trimBatch(scene, cube)
   plazaFronts(face, box, trim.add)

@@ -11,6 +11,7 @@ const sites = [
   'cafe',
   'deli',
   'choux',
+  'east',
   'platform',
 ]
 const details = new RegExp(
@@ -32,6 +33,7 @@ test.describe('mitaka-station の読み込み', () => {
     const stairs = Promise.withResolvers<void>()
     const plaza = Promise.withResolvers<void>()
     const shops = Promise.withResolvers<void>()
+    const counters = Promise.withResolvers<void>()
     const requests: string[] = []
     await page.route(heroFile, async (route) => {
       await hero.promise
@@ -43,6 +45,7 @@ test.describe('mitaka-station の読み込み', () => {
       if (name === 'stairs') await stairs.promise
       if (name === 'atrium' || name === 'gates') await plaza.promise
       if (name === 'market' || name === 'cafe') await shops.promise
+      if (name === 'choux' || name === 'deli') await counters.promise
       await route.abort()
     })
     await page.goto(`/${slug}/`)
@@ -102,8 +105,12 @@ test.describe('mitaka-station の読み込み', () => {
       .poll(() => requests.slice(3).sort(), { timeout: 45_000 })
       .toEqual(['cafe', 'market'])
     shops.resolve()
+    await expect
+      .poll(() => requests.slice(5).sort(), { timeout: 45000 })
+      .toEqual(['choux', 'deli'])
+    counters.resolve()
     await expect(panel).toHaveCount(0, { timeout: 45_000 })
-    expect(requests.slice(5).sort()).toEqual(['choux', 'deli', 'platform'])
+    expect(requests.slice(7).sort()).toEqual(['east', 'platform'])
     await expect(page.locator('.demo-fallback')).toHaveCount(0)
     await walk()
     expect(errors).toEqual([])

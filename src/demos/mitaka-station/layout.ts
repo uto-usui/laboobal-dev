@@ -4,18 +4,22 @@ import { eastShops, mealTable, packTable, storeBlocks } from './store-layout'
 // 東が +x、南が +z。1階のホームを高さ0とする。単位は m。
 export const height = 6
 export const hall = { west: -28, east: 26, south: 25 }
-// 5・6 番線側だけ、囲いから東壁までにエスカレーターの乗降スペースがある。
-const corner = -13.35,
-  extra = 2.8
-export const bay = {
-  x: hall.east + extra / 2,
-  z: (corner - hall.south) / 2,
-  w: extra,
-  d: hall.south + corner,
-  south: corner,
-  east: hall.east + extra,
-}
-export const eastLimit = (z: number) => (z < bay.south ? bay.east : hall.east)
+// 三つの上り口は売り場の裏まで東へ入り込む。売り場の幅だけは壁を残す。
+export const bays = [
+  [-hall.south, -13.35],
+  [-7.45, 2.5],
+  [8.1, hall.south],
+].map(([north, south]) => ({
+  north,
+  south,
+  x: hall.east + 1.4,
+  z: (north + south) / 2,
+  w: 2.8,
+  d: south - north,
+  east: hall.east + 2.8,
+}))
+export const eastLimit = (z: number) =>
+  bays.find(({ north, south }) => z >= north && z <= south)?.east ?? hall.east
 export const islands = [-19, 0, 19]
 export const halfWidth = 5.5
 export const halfLength = (z: number) => (z === 19 ? 104 : 125)
@@ -182,19 +186,29 @@ for (const side of [-1, 1]) {
 
   block('column', -11, 9.5 * side, 0.8, 0.8)
 }
-block('wall', hall.east, 9.5, 0.4, 17)
-block('wall', hall.east, 22.5, 0.4, 5)
-block('wall', hall.east, (bay.south - 1) / 2, 0.4, -1 - bay.south)
-block('wall', bay.x, bay.south, bay.w, 0.4)
-block('wall', bay.x, -hall.south, bay.w, 0.4)
-for (const [start, end] of [
-  [-hall.south, -20.1],
-  [-17.9, bay.south],
-]) {
-  block('wall', bay.east, (start + end) / 2, 0.4, end - start)
+for (const [i, bay] of bays.entries()) {
+  const z = islands[i]
+  if (i > 0) {
+    const start = bays[i - 1].south
+    block('wall', hall.east, (start + bay.north) / 2, 0.4, bay.north - start)
+  }
+  for (const side of [-1, 1]) {
+    const end = side < 0 ? bay.north : bay.south
+    const edge = z + side * 1.1
+    block('wall', bay.x, end, bay.w, 0.4)
+    block('wall', bay.east, (end + edge) / 2, 0.4, Math.abs(end - edge))
+    const depth = z < 0 ? 0.7 : 1.266
+    block(
+      'amenity',
+      bay.east - 0.1 - depth / 2,
+      z + side * 1.33,
+      depth,
+      0.46,
+      height,
+      3.04,
+    )
+  }
 }
-for (const side of [-1, 1])
-  block('amenity', bay.east - 0.45, -19 + side * 1.33, 0.7, 0.46, height, 3.04)
 // 柵とベルトの手前で足を止める。東の横通路の誘導線は空けておく。
 export const queue = { offset: 0.49, d: 2.85, side: 2.423 }
 block(
@@ -207,7 +221,7 @@ block(
   0.92,
 )
 block('amenity', 23.299, eastShops[0] + queue.side, 0.081, 0.081, height, 0.947)
-export const landingRail = { x: bay.east - 1.36, z: -19.82, w: 1.27 }
+export const landingRail = { x: bays[0].east - 1.36, z: -19.82, w: 1.27 }
 block(
   'amenity',
   landingRail.x,
@@ -217,7 +231,7 @@ block(
   height,
   0.91,
 )
-block('amenity', 25.56, -5.96, 0.277, 0.29, height, 0.53)
+block('amenity', 26.223, -7.036, 0.26, 0.261, height, 0.988)
 // 北壁に正対する列と、東の昇降路の向かいの小型ロッカーは別の場所。
 export const northBank = { x: -4.48, z: -24.418, w: 4.149, d: 0.682 }
 block(
@@ -256,7 +270,7 @@ block(
   height,
   1.16,
 )
-export const lockers = { x: 20.655, z: -22.03, w: 0.51, d: 1.56 }
+export const lockers = { x: 28.51, z: -16.484, w: 0.23, d: 1.421 }
 block('amenity', lockers.x, lockers.z, lockers.w, lockers.d, height, 2.08)
 // アトレ口の西隣は窓。壁と同じ位置で歩行を止め、向こうに客席を描く。
 block('wall', -19.45, 25, 17.1, 0.4)
@@ -296,10 +310,19 @@ block('upper', 11.24, -3.93, 9.52, 3.45)
 block('wall', 0, -25, 4, 0.4)
 block('amenity', -24.7, -22.8, 6, 4.4)
 block('amenity', -26.12, -11.04, 3.49, 1.42)
+// 1・2番線と3・4番線の北面。掲示のある柱を回った東側を乗降に使う。
+for (const z of [0, 19]) {
+  block('amenity', 24.102, z - 1.139, 0.92, 1.786, height, 3.04)
+  block('amenity', 26.978, z - 0.807, 1.23, 0.052, height, 0.921)
+}
+block('amenity', 22.813, 17.292, 1.408, 0.455, height, 1.49)
+block('amenity', 21.811, -23.833, 3.414, 1.93, height, 3.04)
+block('amenity', 24.822, 23.84, 1.08, 0.699, height, 2.092)
+block('amenity', 27.93, -17.37, 0.261, 0.26, height, 0.988)
 // 東の上り口の先で、柱を背にした2台。間の隙間には背板があり通り抜けられない。
 export const eastPost: Block = {
   kind: 'support',
-  x: hall.east + escalator.span + 2.1,
+  x: eastLimit(19) + escalator.span + 1.7,
   z: 19,
   w: 0.48,
   d: 0.58,

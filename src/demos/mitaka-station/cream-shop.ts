@@ -16,7 +16,7 @@ import {
   south,
   steel,
 } from './store-materials'
-import { bay, queue, landingRail } from './layout'
+import { bays, queue, landingRail } from './layout'
 import type { Prints } from './west-print'
 
 type Front = ReturnType<typeof shopParts>['face']
@@ -268,6 +268,7 @@ function frame(f: Face, x: number, red = false) {
 
 export function northLanding(face: Front, prints: Prints) {
   // 幅木の厚みだけ見込みを取り、乗降スペースの東端は既存の壁に合わせる。
+  const bay = bays[0]
   const edge = bay.east - 0.241
   const wall = face(edge, (-17.44 + bay.south - 0.24) / 2, west)
   panels(wall, 17.44 + bay.south - 0.24)

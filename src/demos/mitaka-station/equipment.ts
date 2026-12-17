@@ -11,10 +11,12 @@ export function onModel(
 ) {
   const model = scene.getObjectByName(name)
   if (model) return connect(model)
-  function added({ child }: { child: T.Object3D }) {
-    if (child.name !== name) return
+  function added({ child }: { child: T.Object3D | null }) {
+    // ガラスの別描画で add が入れ子になると、three.js が共有するイベントの child が先に消える。
+    const current = child ?? scene.getObjectByName(name)
+    if (current?.name !== name) return
     scene.removeEventListener('childadded', added)
-    connect(child)
+    connect(current)
   }
   scene.addEventListener('childadded', added)
 }

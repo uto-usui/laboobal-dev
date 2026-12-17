@@ -178,6 +178,7 @@ export function concourse(
   ticket: Box,
   gateSign: Sign,
   platform: Box,
+  eastBase: { box: Box; sign: Sign },
 ) {
   for (const b of blocks) {
     const { x, z, w, d, bottom, h } = b
@@ -239,6 +240,20 @@ export function concourse(
         cream,
       )
       ticket(x, bottom + h / 2, (side * (7 + end)) / 2, w, h, end - 7, cream)
+    } else if (
+      b.kind === 'wall' &&
+      z === hall.south &&
+      x > 0 &&
+      x < hall.east
+    ) {
+      // 東通路の突き当たりにあるガラスの部分だけを差し替える。
+      const cut = 19.12,
+        start = x - w / 2,
+        end = x + w / 2
+      box((start + cut) / 2, bottom + h / 2, z, cut - start, h, d, cream)
+      eastBase.box((cut + end) / 2, bottom + h / 2, z, end - cut, h, d, cream)
+    } else if (b.kind === 'wall' && z === hall.south && x > hall.east) {
+      eastBase.box(x, bottom + h / 2, z, w, h, d, cream)
     } else if (b.kind === 'upper' || b.kind === 'lift') continue
     else {
       const column = b.kind === 'column'
@@ -279,40 +294,47 @@ export function concourse(
   for (const delta of [-0.108, -0.036, 0.036, 0.108])
     box(-23.51 + delta, floor + 0.027, -12.85, 0.02, 0.008, 15.72, 0xe1bc56)
   const board = boards(box, sign)
+  const wallSign = boards(eastBase.box, eastBase.sign)
   for (const z of islands) {
     const east = eastLimit(z)
-    if (east > hall.east) {
-      // 5・6 番線の案内の下には奥行きのある白い見込みがある。
-      board(east - 0.92, z, 2.29, 0.414, 'stairs-east', -1, z, floor + 2.693)
-      box(east - 0.42, floor + 2.69, z, 0.68, 0.68, 2.85, cream)
-      for (const side of [-1, 1]) {
-        box(east - 0.45, floor + 1.52, z + side * 1.33, 0.7, 3.04, 0.46, cream)
-        box(
-          east - 0.45,
-          floor + 0.06,
-          z + side * 1.33,
-          0.72,
-          0.12,
-          0.475,
-          steel,
-        )
-        box(
-          east + 1.38,
-          floor + 1.18,
-          z + side * 1.12,
-          3.15,
-          2.48,
-          0.05,
-          0x9faeba,
-        )
-      }
-      box(east - 1.13, floor + 0.012, z, 0.31, 0.018, 2.21, amber)
-    } else board(east - 0.17, z, 2.83, 0.44, 'stairs-east', -1, z, floor + 2.59)
+
+    wallSign(east - 0.92, z, 2.29, 0.414, 'stairs-east', -1, z, floor + 2.693)
+    eastBase.box(east - 0.42, floor + 2.69, z, 0.68, 0.68, 2.85, cream)
+    for (const side of [-1, 1]) {
+      eastBase.box(
+        east - 0.45,
+        floor + 1.52,
+        z + side * 1.33,
+        0.7,
+        3.04,
+        0.46,
+        cream,
+      )
+      eastBase.box(
+        east - 0.45,
+        floor + 0.06,
+        z + side * 1.33,
+        0.72,
+        0.12,
+        0.475,
+        steel,
+      )
+      eastBase.box(
+        east + 1.38,
+        floor + 1.18,
+        z + side * 1.12,
+        3.15,
+        2.48,
+        0.05,
+        0x9faeba,
+      )
+    }
+    eastBase.box(east - 1.13, floor + 0.012, z, 0.31, 0.018, 2.21, amber)
   }
   board(1.354, 22.79, 1.85, 0.518, 'stairs-east', -1, 19, floor + 2.961)
   board(-4.97, 4.68, 3.76, 0.596, 'junction', -1, 0, 9.13)
   board(-24.1, -7.73, 1.82, 0.46, 'wc-arrow', 1)
-  board(21.87, 6.05, 2.53, 0.442, 'cross-passage', 0, 0, 8.68)
+  wallSign(21.87, 6.05, 2.53, 0.442, 'cross-passage', 0, 0, 8.68)
   for (const z of [-10.19, 4.06]) {
     board(
       6.91,
@@ -325,7 +347,7 @@ export function concourse(
       8.98,
       z < 0 ? 'exit-restroom' : undefined,
     )
-    board(
+    wallSign(
       z < 0 ? 20.51 : 20.46,
       z < 0 ? -9.62 : z,
       z < 0 ? 3.35 : 2.86,
@@ -341,12 +363,18 @@ export function concourse(
   // 茶色の石張りより上に敷き、角と分岐だけを点状ブロックにする。
   const crossX = 21.34,
     aisleZ = -10.23
-  function guide(x: number, z: number, length: number, across: boolean) {
+  function guide(
+    x: number,
+    z: number,
+    length: number,
+    across: boolean,
+    part: Box = box,
+  ) {
     const n = Math.ceil(length / 0.32)
     const pitch = length / n
     for (let j = 0; j < n; j++) {
       const s = pitch * (j + 0.5 - n / 2)
-      box(
+      part(
         x + (across ? s : 0),
         floor + 0.012,
         z + (across ? 0 : s),
@@ -357,7 +385,7 @@ export function concourse(
       )
     }
     for (const side of [-0.108, -0.036, 0.036, 0.108])
-      box(
+      part(
         x + (across ? 0 : side),
         floor + 0.024,
         z + (across ? side : 0),
@@ -368,15 +396,12 @@ export function concourse(
       )
   }
   guide((crossX - 1) / 2, aisleZ, crossX + 1, true)
-  guide(crossX, 0, 38, false)
-  for (const z of islands) guide(crossX + 0.246, z, 0.492, true)
-  for (const [x, z] of [
-    [-1, aisleZ],
-    [crossX, aisleZ],
-    ...islands.map((z) => [crossX, z]),
-  ]) {
-    box(x, floor + 0.031, z, 0.622, 0.018, 0.622, 0xf3b437)
+  guide(crossX, 0, 38, false, eastBase.box)
+  for (const z of islands) guide(crossX + 0.246, z, 0.492, true, eastBase.box)
+  for (const [x, z] of [[crossX, aisleZ], ...islands.map((z) => [crossX, z])]) {
+    eastBase.box(x, floor + 0.031, z, 0.622, 0.018, 0.622, 0xf3b437)
   }
+  box(-1, floor + 0.031, aisleZ, 0.622, 0.018, 0.622, 0xf3b437)
   for (const z of [-5, 5]) {
     box(-25.5, floor + 0.008, z, 4, 0.016, 0.32, amber)
     for (const delta of [-0.108, -0.036, 0.036, 0.108])

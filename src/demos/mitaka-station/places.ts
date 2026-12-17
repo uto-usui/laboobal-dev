@@ -1,8 +1,10 @@
+import { eastLight, eastGlass } from './east-light'
 import { platformLight, platformGlass } from './platform-light'
 import { stairLight } from './stair-light'
 import { gateGlass, gateLight } from './gate-light'
 import gates from './assets/gates.glb?url'
 import platform from './assets/platform.glb?url'
+import east from './assets/east.glb?url'
 import { counterLight, curvedGlass } from './deli-light'
 import * as T from 'three'
 import deli from './assets/deli.glb?url'
@@ -18,6 +20,7 @@ const areas = {
   stairs: { url: stairs, zone: 0 },
   gates: { url: gates, zone: 5 },
   platform: { url: platform, zone: 6 },
+  east: { url: east, zone: 7 },
   market: { url: market, zone: 1 },
   choux: { url: choux, zone: 2 },
   cafe: { url: cafe, zone: 3 },
@@ -39,6 +42,9 @@ const fragmentShader = /* glsl */ `
   uniform vec3 tint,emission;
   uniform float strength,opacity,metalness,lit;
   uniform int finish,zone;
+  uniform vec2 aisleSize,viewport;
+  uniform float nearGlass;
+  uniform sampler2D aisleMirror,background;
   ${surfaceGLSL}
   float bell(float x){return exp2(-x*x);}
   float lane(float x,float pitch){return abs(mod(x+.5*pitch,pitch)-.5*pitch);}
@@ -420,6 +426,7 @@ const fragmentShader = /* glsl */ `
         environment+=lit*(.624*honey*bell((r.y-.117)/.046)+cool*.43*bell((r.y+.26)/.085));
       }
     }
+    ${eastLight}
     ${platformLight}
     ${stairLight}
     ${gateLight}
@@ -445,7 +452,7 @@ const fragmentShader = /* glsl */ `
     if(opacity<1.){
       trans=mix(opacity,.93,.71*glancing);
       color=.184*base+.485*min(environment,vec3(1.32));
-      ${platformGlass} else ${gateGlass} else ${curvedGlass} else if(zone==3 && finish==11){
+      ${eastGlass} else ${platformGlass} else ${gateGlass} else ${curvedGlass} else if(zone==3 && finish==11){
         // 反射面をガラス表面から数 mm 奥に置く。二重像は手前の薄い反射だけをずらす。
         vec4 hit=cafeProjection*vec4(world,1.);
         vec2 projected=hit.xy/max(.0001,hit.w)*.5+.5;
@@ -537,6 +544,24 @@ const fragmentShader = /* glsl */ `
 `
 
 const types: Record<string, number> = {
+  AisleStone: 110,
+  LiftPanel: 111,
+  LiftSteel: 111,
+  Slat: 112,
+  CeilingStrip: 112,
+  WarmWall: 113,
+  LightTile: 113,
+  ShaftDark: 114,
+  BayWall: 115,
+  NightPane: 116,
+  East12: 117,
+  East34: 117,
+  East43: 117,
+  East56: 117,
+  EastClock: 118,
+  LiftGlass: 119,
+  BoardLens: 120,
+  StreetGlass: 121,
   Rock: 100,
   StoneBed: 101,
   TrackBolt: 102,
@@ -762,7 +787,7 @@ function shade(
     name: source.name,
     vertexColors: true,
     transparent: source.transparent,
-    depthWrite: !source.transparent,
+    depthWrite: !source.transparent || source.name === 'LiftGlass',
     vertexShader: stationVertex,
     fragmentShader,
     uniforms: {
@@ -784,6 +809,11 @@ function shade(
       deckShade: station.uniforms.platformShade,
       platformFeet: station.uniforms.feet,
       live: { value: null },
+      aisleSize: station.uniforms.viewport,
+      aisleMirror: station.uniforms.mirror,
+      nearGlass: { value: 0 },
+      background: { value: null },
+      viewport: { value: new T.Vector2() },
       lit: light,
       room: zone === 6 ? station.uniforms.outsideMap : insideMap,
       probes,

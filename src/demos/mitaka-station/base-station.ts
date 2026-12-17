@@ -6,7 +6,7 @@ import { inAtrium, stairEntrance, stairFlight } from './base-stairs'
 import { boxes, type stationParts } from './boxes'
 import { cafe } from './cafe'
 import { upperEscalators } from './escalator'
-import { chouxFront, southRow } from './interiors'
+import { chouxFront, southRow, eastCounters } from './interiors'
 import { drinkDisplays } from './drink-display'
 import { vending } from './vending'
 import { ivy } from './ivy'
@@ -32,6 +32,7 @@ export function baseStation(
     stairs: new T.Group(),
     gates: new T.Group(),
     platform: new T.Group(),
+    east: new T.Group(),
     atrium: new T.Group(),
     market: new T.Group(),
     cafe: new T.Group(),
@@ -57,6 +58,20 @@ export function baseStation(
     }
   }
 
+  const aisle = section(areas.east)
+  const directions = createSigns(areas.east, 6)
+  const cards = westPrint(areas.east, paper)
+  eastCounters(aisle.face, cards, aisle.box)
+  const east = {
+    root: areas.east,
+    box: aisle.box,
+    sign: directions.sign,
+    finish() {
+      cards.finish()
+      directions.finish()
+      aisle.finish()
+    },
+  }
   const ground = section(areas.platform)
   const lowerLabels = lettering(areas.platform)
   const lowerSigns = createSigns(areas.platform, 2)
@@ -170,6 +185,7 @@ export function baseStation(
   return {
     root,
     platform,
+    east,
     stairs,
     belts,
     remove,

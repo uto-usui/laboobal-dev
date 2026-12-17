@@ -14,7 +14,7 @@ import {
 import { board, carry } from '../src/demos/mitaka-station/rider'
 import { expect, test } from '@playwright/test'
 import { controller } from '../src/demos/mitaka-station/control'
-import { gateDoors } from '../src/demos/mitaka-station/equipment'
+import { gateDoors, onModel } from '../src/demos/mitaka-station/equipment'
 import { gait, stride } from '../src/demos/mitaka-station/gait'
 import { spacing } from '../src/demos/mitaka-station/spacing'
 import { passengers, walk } from '../src/demos/mitaka-station/passengers'
@@ -400,6 +400,22 @@ test('mitaka-station は床が映るときだけ反射を描き、通常の描�
   expect(calls).toBe(2)
 })
 
+test('mitaka-station の昇降路で別のシーンにガラスを加えても発車標が同じ区画に付く', () => {
+  const scene = new Scene()
+  const east = new Group()
+  east.name = 'east'
+  const attached: Group[] = []
+  onModel(scene, 'east', () => {
+    new Scene().add(new Group())
+  })
+  onModel(scene, 'east', (model) => {
+    if (model instanceof Group) attached.push(model)
+  })
+  scene.add(east)
+  scene.add(new Group())
+  expect(attached).toEqual([east])
+})
+
 test('mitaka-station の環境マップに仮の部材や前のフレームの反射を残さない', () => {
   const scene = new Scene()
   const base = new Group()
@@ -407,6 +423,9 @@ test('mitaka-station の環境マップに仮の部材や前のフレームの�
   const fixed = new Group()
   hidden.visible = false
   scene.add(base, hidden, fixed)
+  const platform = new Group()
+  fixed.add(platform)
+  transient.add(platform)
   transient.add(base)
   transient.add(hidden)
   const mirror = { value: 'floor' }
@@ -415,6 +434,7 @@ test('mitaka-station の環境マップに仮の部材や前のフレームの�
   expect(() =>
     captureBuilding(scene, material, () => {
       expect(base.visible).toBe(false)
+      expect(platform.visible).toBe(false)
       expect(hidden.visible).toBe(false)
       expect(fixed.visible).toBe(true)
       expect(mirror.value).toBeNull()
@@ -423,6 +443,7 @@ test('mitaka-station の環境マップに仮の部材や前のフレームの�
     }),
   ).toThrow('描画中断')
   expect(base.visible).toBe(true)
+  expect(platform.visible).toBe(true)
   expect(hidden.visible).toBe(false)
   expect(mirror.value).toBe('floor')
   expect(cafeVisible.value).toBe(true)
@@ -477,6 +498,27 @@ test('mitaka-station の5・6番線は囲いの東に乗降スペースがあり
   move(p, 0, 6)
   expect(p.z).toBeLessThan(-13.7)
   expect(p.y).toBe(height)
+})
+
+test('mitaka-station の東の通路で貸し傘と柱をよけ、3・4番線と1・2番線の上り口に回れる', () => {
+  const rack: Walker = { x: 22.64, y: height, z: 15 }
+  move(rack, 0, 4)
+  expect(rack.z).toBeGreaterThan(16.66)
+  expect(rack.z).toBeLessThan(16.76)
+  for (const z of [0, 19]) {
+    const p: Walker = { x: 24.1, y: height, z: z - 3 }
+    move(p, 0, 2)
+    expect(p.z).toBeLessThan(z - 2.34)
+    move(p, 24.98 - p.x, 0)
+    move(p, 0, z - p.z)
+    expect(p.z).toBeCloseTo(z)
+    move(p, 2.1, 0)
+    expect(p.x).toBeCloseTo(27.08)
+    move(p, 0, -1)
+    expect(p.z).toBeGreaterThan(z - 0.47)
+    expect(p.z).toBeLessThan(z - 0.36)
+    expect(p.ramp).toBeUndefined()
+  }
 })
 
 test('mitaka-station の1・2番線で東の自販機と回収箱をよけて上り口に回れる', () => {

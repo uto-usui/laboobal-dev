@@ -16,7 +16,7 @@ import { scuffs, surface, surfaceGLSL } from './surface'
 import { shadeGLSL } from './bridge'
 import { meter, lensGLSL } from './lens'
 import {
-  bay,
+  bays,
   blocks,
   height,
   ramps,
@@ -198,7 +198,7 @@ export function architecture() {
         vec2 plane=abs(n.y)>.7?p.xz:(abs(n.x)>.7?p.zy:p.xy);
         vec4 micro=texture2D(surfaceMap,plane*1.08);
         vec4 wear=texture2D(surfaceMap,plane*.104);
-        bool hall=p.y>5.92 && abs(p.z)<26. && p.x<(p.z<${bay.south}?${bay.east}+.1:26.1) && p.x>-39.;
+        bool hall=p.y>5.92 && abs(p.z)<26. && p.x<${bays[0].east}+.1 && p.x>-39.;
         bool stone=coating.z==1. && n.y>.99&&(abs(p.y-6.)<.004||abs(p.y)<.004);
         float plaza=stone && hall && p.x<7.16?smoothstep(-15.,-7.,p.x)*smoothstep(-14.,-9.,p.z):0.;
         if(stone&&hall&&p.x<0.&&p.z< -16.){
@@ -660,7 +660,7 @@ export function architecture() {
           color=vec3(.64,.531,.413)*(1.-.51*slot-.13*seam+.23*soft(spot,.5)-.58*rim);
           float shopLight=soft(p.z+10.25,3.1)*soft(p.x-21.37,2.15);
           color+=vec3(.02,.112,.21)*shopLight;
-          float signX=p.z<${bay.south}? ${bay.east}-1.27:25.36;
+          float signX=${bays[0].east}-1.27;
           color+=vec3(.28,.075,.022)*soft(p.x-signX,1.1)*soft(lane(p.z,19.),1.35);
         }
         color*=1.+fade*(grain(floor((p.xy+p.z*vec2(.3,.7))*156.))-.5)*.042;

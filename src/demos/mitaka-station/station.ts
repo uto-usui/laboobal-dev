@@ -14,7 +14,7 @@ import { boxes, stationParts, type Box } from './boxes'
 import { surface } from './finishes'
 import {
   hall,
-  bay,
+  bays,
   eastLimit,
   height,
   ramps,
@@ -48,12 +48,18 @@ export function station(
   const poster = posters(scene)
   for (const [i, x] of stairFrames.entries())
     poster(i, x, 7.534, stairWall.z - stairWall.d / 2 - 0.078, 0.785, 1.247, 2)
-  elevators(scene, parts.material.uniforms.insideMap, box, signs.sign)
   const prints = westPrint(scene)
-  stores(scene, box, prints, parts.material.uniforms.insideMap)
   const base = baseStation(parts, prints.material)
   scene.add(base.root)
   transient.add(base.root)
+  stores(scene, box, prints, parts.material.uniforms.insideMap, base.east.root)
+  elevators(
+    scene,
+    base.east.root,
+    parts.material.uniforms.insideMap,
+    base.east.box,
+    base.east.sign,
+  )
   const volume: Box = (x, y, z, w, h, d, coat) =>
     parts.grid.sample(
       x,
@@ -72,7 +78,9 @@ export function station(
     base.gates.box,
     base.gates.sign,
     base.platform.box,
+    base.east,
   )
+  base.east.finish()
   base.stairs.finish()
   upperLanding(box, signs.sign)
   const upper = atrium(scene, volume)
@@ -127,7 +135,8 @@ export function station(
     }
     floor(hall.south)
   }
-  box(bay.x, height - 0.2, bay.z, bay.w, 0.4, bay.d, stone)
+  for (const bay of bays)
+    box(bay.x, height - 0.2, bay.z, bay.w, 0.4, bay.d, stone)
   box(-33, height - 0.2, 0, 10, 0.4, 33, stone)
   box(0, height - 0.2, 28, 6, 0.4, 6, stone)
   for (const r of ramps) {
@@ -222,7 +231,7 @@ export function station(
     await people?.visible
     await Promise.all([replace('atrium'), replace('gates')])
     const remaining = (
-      ['market', 'cafe', 'deli', 'choux', 'platform'] as const
+      ['market', 'cafe', 'deli', 'choux', 'east', 'platform'] as const
     ).values()
     async function loadNext() {
       for (const site of remaining) await replace(site)
