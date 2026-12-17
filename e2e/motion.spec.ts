@@ -9,6 +9,7 @@ import { skipOnCi } from './meta'
 
 // ひとりでに動き続けるデモ。動きを減らす設定では止まった絵になる
 const AUTOPLAY = [
+  'toy-town',
   'amoeba',
   'blob',
   'blobradius',
@@ -144,6 +145,7 @@ test.describe('指でのスクロールを奪わない', () => {
 
   const HOST = '/__touch-host__'
   const DRAG = [
+    'toy-town',
     'drag-pinch-simple',
     'drag-pinch-friction',
     'drag-pinch-lines',
@@ -172,6 +174,11 @@ test.describe('指でのスクロールを奪わない', () => {
       baseURL,
     }) => {
       test.skip(skipOnCi(slug), 'CI では飛ばす（e2e/meta.ts の SKIP_ON_CI）')
+      // GPU がない CI では街の自動描画が続くと、タップから4秒以内に
+      // touch-action を読み取れない。住人を止め、指での移動とスクロールは同じ手順で調べる。
+      if (process.env.CI && slug === 'toy-town') {
+        await page.emulateMedia({ reducedMotion: 'reduce' })
+      }
       const horizontalOnly = slug === 'toy-figure'
       const demo = new URL(`/${slug}/`, baseURL)
       const article = `<!doctype html><meta name="viewport" content="width=device-width">
