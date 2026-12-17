@@ -407,6 +407,7 @@ def build():
     for island in (-19, 0):
         f = Front(0, 0, island)
         f.place("RoundPier", -40, 0, 0)
+        m.part = "ColumnNotices"
         for k in (-1, 1):
             f.place("Alarm", -40, 0, k * 0.276, yaw=0 if k > 0 else pi)
             sign = Front(-39.874, 0, island + 0.359 * k, X)
