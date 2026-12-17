@@ -10,7 +10,7 @@ import { brushedSteel } from './architectural-materials'
 import type { Box } from './boxes'
 
 // 同じ断面のステンレスを一度に描く。カフェ入口の見切りと階段脇の柱で共用する。
-export function trimBatch(scene: T.Scene, room: T.IUniform) {
+export function trimBatch(scene: T.Object3D, room: T.IUniform) {
   const frames: T.Matrix4[] = []
   const add = (
     x: number,
@@ -23,6 +23,7 @@ export function trimBatch(scene: T.Scene, room: T.IUniform) {
     frames.push(new T.Matrix4().makeScale(w, h, d).setPosition(x, y, z))
   }
   function finish() {
+    if (!frames.length) return
     const trim = new T.InstancedMesh(
       new T.BoxGeometry(),
       brushedSteel(room, 0xe1d7cb),

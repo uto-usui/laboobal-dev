@@ -108,57 +108,7 @@ function gates(b: Block, box: Box, sign: Sign) {
   }
 }
 
-export function concourse(box: Box, sign: Sign, light: Box) {
-  for (const b of blocks) {
-    const { x, z, w, d, bottom, h } = b
-    if (
-      b.kind === 'drinks' ||
-      b.kind === 'rack' ||
-      b.kind === 'bench' ||
-      b.kind === 'bins' ||
-      b.kind === 'fire'
-    )
-      continue
-    if (b.kind === 'support' || b.kind === 'amenity' || b.kind === 'shop')
-      continue
-    if (b.kind === 'gate') gates(b, box, sign)
-    else if (b.kind === 'upper' || b.kind === 'lift') continue
-    else {
-      const column = b.kind === 'column'
-      if (column && bottom === floor) {
-        light(x, bottom + h / 2, z, w, h, d, 0xd1cdc1)
-        continue
-      }
-      box(
-        x,
-        bottom + h / 2,
-        z,
-        w,
-        h,
-        d,
-        column ? 0xd1cdc1 : cream,
-        0,
-        0,
-        column ? 'post' : undefined,
-      )
-      box(x, bottom + 0.16, z, w + 0.055, 0.32, d + 0.055, navy)
-      box(x, bottom + h - 0.24, z, w + 0.11, 0.48, d + 0.11, dark)
-      if (column) {
-        box(x, bottom + 2.38, z, w + 0.04, 0.13, d + 0.04, amber)
-        box(x, bottom + 2.61, z, w + 0.03, 0.3, d + 0.03, navy)
-      }
-    }
-  }
-  box(-37.95, floor + 2.25, 0, 0.25, 4.5, 35, 0xa9987a)
-  for (let z = -14; z <= 14; z += 2) {
-    box(-37.7, floor + 1.55, z, 0.32, 3.1, 1.85, 0x576d75)
-    box(-37.5, floor + 3.2, z, 0.34, 0.14, 2, 0xffde9a)
-  }
-  ceiling(box, light)
-  northEnd(box, sign)
-  box(-23.51, floor + 0.012, -12.85, 0.317, 0.024, 15.72, amber)
-  for (const delta of [-0.108, -0.036, 0.036, 0.108])
-    box(-23.51 + delta, floor + 0.027, -12.85, 0.02, 0.008, 15.72, 0xe1bc56)
+export function boards(box: Box, sign: Sign) {
   function board(
     x: number,
     z: number,
@@ -215,6 +165,63 @@ export function concourse(box: Box, sign: Sign, light: Box) {
     )
     if (back) sign(back, line, x - turn * 0.071, y, z, width, h, -turn)
   }
+  return board
+}
+
+export function concourse(box: Box, sign: Sign, light: Box, stairs: Box) {
+  for (const b of blocks) {
+    const { x, z, w, d, bottom, h } = b
+    if (
+      b.kind === 'drinks' ||
+      b.kind === 'rack' ||
+      b.kind === 'bench' ||
+      b.kind === 'bins' ||
+      b.kind === 'fire'
+    )
+      continue
+    if (b.kind === 'support' || b.kind === 'amenity' || b.kind === 'shop')
+      continue
+    if (b.kind === 'gate') gates(b, box, sign)
+    else if (b.kind === 'upper' || b.kind === 'lift') continue
+    else {
+      const column = b.kind === 'column'
+      const temporary = column && bottom === floor
+      if (temporary) {
+        light(x, bottom + h / 2, z, w, h, d, 0xd1cdc1)
+        stairs(x, 10.48, z, 0.55, 0.65, 0.74, steel)
+      }
+      const part = temporary ? stairs : box
+      part(
+        x,
+        bottom + h / 2,
+        z,
+        w,
+        h,
+        d,
+        column ? 0xd1cdc1 : cream,
+        0,
+        0,
+        column ? 'post' : undefined,
+      )
+      part(x, bottom + 0.16, z, w + 0.055, 0.32, d + 0.055, navy)
+      part(x, bottom + h - 0.24, z, w + 0.11, 0.48, d + 0.11, dark)
+      if (column) {
+        part(x, bottom + 2.38, z, w + 0.04, 0.13, d + 0.04, amber)
+        part(x, bottom + 2.61, z, w + 0.03, 0.3, d + 0.03, navy)
+      }
+    }
+  }
+  box(-37.95, floor + 2.25, 0, 0.25, 4.5, 35, 0xa9987a)
+  for (let z = -14; z <= 14; z += 2) {
+    box(-37.7, floor + 1.55, z, 0.32, 3.1, 1.85, 0x576d75)
+    box(-37.5, floor + 3.2, z, 0.34, 0.14, 2, 0xffde9a)
+  }
+  ceiling(box, light, stairs)
+  northEnd(box, sign)
+  box(-23.51, floor + 0.012, -12.85, 0.317, 0.024, 15.72, amber)
+  for (const delta of [-0.108, -0.036, 0.036, 0.108])
+    box(-23.51 + delta, floor + 0.027, -12.85, 0.02, 0.008, 15.72, 0xe1bc56)
+  const board = boards(box, sign)
   for (const z of islands) {
     const east = eastLimit(z)
     if (east > hall.east) {
@@ -340,7 +347,12 @@ export function concourse(box: Box, sign: Sign, light: Box) {
 }
 
 // 主改札から見える吹き抜け。梁の下が案内板、上が季節の垂れ幕。
-function ceiling(box: Box, light: Box) {
+function ceiling(box: Box, light: Box, stairs: Box) {
+  // 灯具は階段と一緒に差し替える。照度の計算には共通の発光面を使う。
+  const lamp: Box = (...args) => {
+    light(...args)
+    stairs(...args)
+  }
   for (const [x, z, w, d] of [
     [-24.5, -5, 7, 10],
     // 4階の踊り場の手前は床も照明も通さない。
@@ -364,19 +376,55 @@ function ceiling(box: Box, light: Box) {
 
     for (let j = 2.5; j < d; j += 5) {
       const lane = z - d / 2 + j
-      if (lane > 11) continue
+      // 北の窓の前は横梁を切り、窓に直交する照明レールへつなぐ。
       if (lane === -22.5) {
-        for (const [cx, span] of [
+        for (const [center, width] of [
           [-19.5, 17],
           [13, 26],
-        ])
-          light(cx, 10.21, lane, span, 0.08, 0.22, 0xf8efd3)
+        ]) {
+          stairs(center, 10.37, lane, width, 0.26, 0.48, 0x354552)
+          lamp(center, 10.21, lane, width, 0.08, 0.22, 0xf8efd3)
+        }
         continue
       }
-      light(x, 10.21, lane, w, 0.08, 0.22, 0xf8efd3)
-      if (j + 2.12 <= d)
-        for (let i = 2; i < w; i += 5)
-          light(x - w / 2 + i, 10.22, lane + 1.92, 3.49, 0.04, 0.28, 0xffffeb)
+      if (lane > 11) {
+        stairs(x, 10.347, lane, w, 0.295, 0.26, cream)
+        stairs(x, 10.171, lane, w, 0.07, 0.074, steel)
+        for (let i = 1; i < w; i += 2.2) {
+          stairs(
+            x - w / 2 + i,
+            10.467,
+            lane + 1.4,
+            0.19,
+            0.064,
+            0.19,
+            steel,
+            0,
+            0,
+            'post',
+          )
+          stairs(
+            x - w / 2 + i,
+            10.431,
+            lane + 1.4,
+            0.145,
+            0.014,
+            0.145,
+            0xfffaef,
+            0,
+            0,
+            'post',
+          )
+        }
+        continue
+      }
+      stairs(x, 10.37, lane, w, 0.26, 0.48, 0x354552)
+      lamp(x, 10.21, lane, w, 0.08, 0.22, 0xf8efd3)
+      if (j + 2.12 > d) continue
+      for (let i = 2; i < w; i += 5) {
+        stairs(x - w / 2 + i, 10.33, lane + 1.92, 3.6, 0.19, 0.38, 0x48505b)
+        lamp(x - w / 2 + i, 10.22, lane + 1.92, 3.49, 0.04, 0.28, 0xffffeb)
+      }
     }
   }
 }

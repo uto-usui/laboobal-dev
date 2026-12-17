@@ -1,4 +1,9 @@
-import { inMirror, reflection } from '../src/demos/mitaka-station/reflection'
+import {
+  captureBuilding,
+  inMirror,
+  reflection,
+  transient,
+} from '../src/demos/mitaka-station/reflection'
 import { atrium } from '../src/demos/mitaka-station/atrium'
 import {
   beltPath,
@@ -24,6 +29,7 @@ import {
   Matrix4,
   PerspectiveCamera,
   Scene,
+  ShaderMaterial,
   Vector3,
   Group,
   HalfFloatType,
@@ -297,6 +303,34 @@ test('mitaka-station は床が映るときだけ反射を描き、通常の描�
   camera.position.y = 1.57
   expect(draw()).toBeNull()
   expect(calls).toBe(2)
+})
+
+test('mitaka-station の環境マップに仮の部材や前のフレームの反射を残さない', () => {
+  const scene = new Scene()
+  const base = new Group()
+  const hidden = new Group()
+  const fixed = new Group()
+  hidden.visible = false
+  scene.add(base, hidden, fixed)
+  transient.add(base)
+  transient.add(hidden)
+  const mirror = { value: 'floor' }
+  const cafeVisible = { value: true }
+  const material = new ShaderMaterial({ uniforms: { mirror, cafeVisible } })
+  expect(() =>
+    captureBuilding(scene, material, () => {
+      expect(base.visible).toBe(false)
+      expect(hidden.visible).toBe(false)
+      expect(fixed.visible).toBe(true)
+      expect(mirror.value).toBeNull()
+      expect(cafeVisible.value).toBe(false)
+      throw new Error('描画中断')
+    }),
+  ).toThrow('描画中断')
+  expect(base.visible).toBe(true)
+  expect(hidden.visible).toBe(false)
+  expect(mirror.value).toBe('floor')
+  expect(cafeVisible.value).toBe(true)
 })
 
 test('mitaka-station の吹き抜けでは4階行きの踏段の上が空き、入口の前を横切れる', () => {

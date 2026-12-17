@@ -705,40 +705,40 @@ function shade(
     },
   })
 }
-export async function loadPlaces(scene: T.Scene, material: T.ShaderMaterial) {
+export async function loadPlace(
+  site: keyof typeof areas,
+  material: T.ShaderMaterial,
+) {
   const decoder = passengerDecoder()
-  material.uniforms.platformBoard = { value: null }
+  const { url, zone } = areas[site]
   try {
-    await Promise.all(
-      Object.entries(areas).map(async ([site, { url, zone }]) => {
-        const { scene: root } = await decoder.loader.loadAsync(url)
-        root.name = site
-        const light = { value: 1 }
-        let submitted = 0
-        root.traverse((node) => {
-          if (!(node instanceof T.Mesh)) return
-          const base = node.material as T.MeshStandardMaterial
-          if (site === 'stairs' && base.name === 'LocalEast')
-            material.uniforms.platformBoard.value = base.map
-          node.material = shade(base, material, light, zone)
-          // 複製を含む売り場をまとめて送ると、1 コマの途中で WebGL が切れる。描画順は変えずに区切る。
-          const triangles =
-            ((node.geometry.index?.count ??
-              node.geometry.attributes.position.count) /
-              3) *
-            (node instanceof T.InstancedMesh ? node.count : 1)
-          node.onAfterRender = (renderer) => {
-            submitted += triangles
-            if (submitted >= 4_000_000) {
-              renderer.getContext().flush()
-              submitted = 0
-            }
-          }
-          base.dispose()
-        })
-        scene.add(root)
-      }),
-    )
+    const { scene: root } = await decoder.model(url)
+    let board: T.Texture | null = null
+    root.name = site
+    const light = { value: 1 }
+    let submitted = 0
+    root.traverse((node) => {
+      if (!(node instanceof T.Mesh)) return
+      const base = node.material as T.MeshStandardMaterial
+      if (site === 'stairs' && base.name === 'LocalEast') board = base.map
+      node.material = shade(base, material, light, zone)
+      // 複製を含む売り場をまとめて送ると、1 コマの途中で WebGL が切れる。描画順は変えずに区切る。
+      const triangles =
+        ((node.geometry.index?.count ??
+          node.geometry.attributes.position.count) /
+          3) *
+        (node instanceof T.InstancedMesh ? node.count : 1)
+      node.onAfterRender = (renderer) => {
+        submitted += triangles
+        if (submitted >= 4_000_000) {
+          renderer.getContext().flush()
+          submitted = 0
+        }
+      }
+      base.dispose()
+    })
+    if (board) material.uniforms.platformBoard.value = board
+    return root
   } finally {
     decoder.dispose()
   }

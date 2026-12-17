@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { loadBuffer } from './decoder'
 import { loadPassengerRig } from './passenger'
 import { catalog, slots, type Outfit, type Part, type Slot } from './outfit'
 import { luggageFits } from './luggage'
@@ -77,17 +78,19 @@ export async function loadWardrobe(
   async function load(part: Part, file: string) {
     if (part.slot === 'shape') {
       if (!part.grid) throw new Error(`Missing grid: ${part.id}`)
-      const response = await get(resource(file))
+      const buffer = await loadBuffer(resource(file).href)
       // Blender の確認画面は未圧縮の格子も読む。
       const data = !part.grid.compression
-        ? await response.arrayBuffer()
+        ? buffer
         : await new Response(
-            response.body!.pipeThrough(new DecompressionStream('gzip')),
+            new Blob([buffer])
+              .stream()
+              .pipeThrough(new DecompressionStream('gzip')),
           ).arrayBuffer()
       if (!disposed)
         shapes.set(file, bodyShape(part.grid, new Float32Array(data)))
     } else {
-      const { scene } = await rig.loader.loadAsync(resource(file).href)
+      const { scene } = await rig.model(resource(file).href)
       rig.register(scene)
       scenes.set(file, scene)
     }
