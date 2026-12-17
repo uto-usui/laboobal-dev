@@ -1,4 +1,5 @@
 import type { Box } from './boxes'
+import { entrance, upperBelt } from './atrium-layout'
 import { surface } from './finishes'
 import type { Sign } from './signs'
 import { height as floor } from './layout'
@@ -182,105 +183,21 @@ export function northEnd(box: Box, sign: Sign) {
   }
 }
 
-export function upperEntrance(box: Box, sign: Sign) {
-  const z = -3.93
-  for (const side of [-1, 1]) {
-    const rail = z + 1.62 * side
-    for (let j = 0; j <= 6; j++)
-      box(
-        6.52 - 0.12 * j,
-        floor + 0.427,
-        rail,
-        0.028,
-        0.845,
-        0.028,
-        metal,
-        0,
-        0,
-        'post',
-      )
-    box(6.16, floor + 0.866, rail, 0.78, 0.055, 0.055, metal, 0, 0, 'pipe')
-    box(6.16, floor + 0.133, rail, 0.78, 0.038, 0.038, metal, 0, 0, 'pipe')
-  }
-  // 上階の店名案内は右柱、館名は上の梁に付く。
-  box(7.12, floor + 2.21, -2.32, 0.51, 4.42, 0.57, frame)
-  box(6.84, floor + 1.624, -2.32, 0.142, 2.31, 0.667, 0x252529)
-  box(6.765, floor + 2.101, -2.32, 0.037, 1.213, 0.593, 0x547e92)
-  box(6.766, floor + 1.035, -2.32, 0.035, 0.779, 0.591, ivory)
-  sign('level4', 0, 6.742, floor + 1.027, -2.32, 0.587, 0.743, -1)
-  for (let k = 0; k < 5; k++) {
-    box(
-      6.736,
-      floor + 1.77 + 0.151 * k,
-      -2.32,
-      0.03,
-      0.13,
-      0.589,
-      k % 2 ? 0xbb8e54 : 0x325485,
-    )
-    for (let j = -1; j <= 1; j++)
-      box(
-        6.712,
-        floor + 1.77 + 0.151 * k,
-        -2.32 + j * 0.155,
-        0.038,
-        0.118,
-        0.118,
-        k % 2 ? 0xfedb88 : 0x8ea9ce,
-        Math.PI / 2,
-        0,
-        'post',
-      )
-  }
-  box(7.08, floor + 4.44, z, 0.39, 0.18, 3.32, 0x6e5338)
-  box(7.2, floor + 3.842, z, 0.487, 1.07, 3.34, surface(0xf4eadc, 'fascia'))
-}
-
 // 4階でエスカレーターを降りたところ。3階から見通せる棚と照明まで作る。
 export function upperLanding(box: Box, sign: Sign) {
-  const z = -3.93
+  const z = entrance.z
+  const end = entrance.x + upperBelt.span
   box(16.01, 14.54, z, 10.12, 0.18, 4.21, 0xc69972)
-  box(18.79, 10.585, z, 5.58, 0.172, 4.16, 0xc09c76)
+  // 上端のくし板の手前まで床を延ばすと、水平に戻る途中の踏段が隠れる。
+  box((end + 21.58) / 2, 10.585, z, 21.58 - end, 0.172, 4.16, 0xc09c76)
   for (const side of [-1, 1]) {
     const edge = z + side * 2.03
     box(15.92, 12.56, edge, 10.12, 3.89, 0.133, 0xc6ad89)
-    box(11.49, 10.45, edge, 9.12, 0.293, 0.161, 0x846041)
-    box(11.49, 10.318, edge, 9.12, 0.097, 0.172, 0xffebc0)
-    box(
-      12.65,
-      11.55,
-      edge - 0.081 * side,
-      7.04,
-      0.07,
-      0.068,
-      metal,
-      0,
-      0,
-      'pipe',
-    )
     for (let i = 0; i < 11; i++) {
       const x = 8.99 + 0.68 * i
-      box(x, 11.09, edge - 0.08 * side, 0.048, 0.957, 0.036, metal)
       box(x, 13.77, edge - 0.16 * side, 0.075, 1.275, 0.23, wood)
       box(x, 13.12, edge - 0.153 * side, 0.11, 0.04, 0.22, glowing)
     }
-  }
-  // 傾斜の先で手すりを水平に戻す。
-  for (const offset of [-1.64, 0, 1.64]) {
-    box(16.43, 11.03, z + offset, 0.9, 1.02, 0.138, 0xa9beaf)
-    box(16.43, 11.492, z + offset, 0.91, 0.104, 0.167, 0x342625, 0, 0, 'pipe')
-    box(
-      16.841,
-      11.34,
-      z + offset,
-      0.36,
-      0.17,
-      0.414,
-      0x342625,
-      0,
-      Math.PI / 2,
-      'post',
-    )
   }
   box(20.87, 12.51, z, 0.18, 4, 4.26, 0x916d4d)
   box(19.76, 13.12, z, 0.16, 0.55, 4.1, 0x811c39)

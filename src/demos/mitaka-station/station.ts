@@ -1,6 +1,7 @@
 import { stairWall, stairFrames } from './store-layout'
-import { ivy } from './ivy'
 import { atrium } from './atrium'
+import { loadPlaces } from './places'
+import { loadAtrium } from './atrium-model'
 import { escalators } from './escalator'
 import { upperLanding } from './amenities'
 import { elevators } from './elevators'
@@ -15,7 +16,6 @@ import {
   eastLimit,
   height,
   ramps,
-  run,
   openingLength,
   enclosed,
 } from './layout'
@@ -29,9 +29,9 @@ import { platforms } from './platforms'
 import { createSigns } from './signs'
 
 import { westPrint } from './west-print'
-import { westSteps } from './west-steps'
+import { westLanding } from './west-steps'
 
-export function station(scene: T.Scene) {
+export function station(scene: T.Scene, renderer?: T.WebGLRenderer) {
   const parts = stationParts()
   const batch = boxes(scene, parts)
   const { box } = batch
@@ -42,10 +42,29 @@ export function station(scene: T.Scene) {
   elevators(scene, parts.material.uniforms.insideMap, box, signs.sign)
   const prints = westPrint(scene)
   stores(scene, box, prints, parts.material.uniforms.insideMap)
-  concourse(box, signs.sign)
+  concourse(box, signs.sign, (x, y, z, w, h, d, coat) =>
+    parts.grid.sample(
+      x,
+      y,
+      z,
+      w,
+      h,
+      d,
+      typeof coat === 'number' ? coat : coat.color,
+    ),
+  )
   upperLanding(box, signs.sign)
-  atrium(scene, box)
-  ivy(scene, box)
+  const upper = atrium(scene, (x, y, z, w, h, d, coat) =>
+    parts.grid.sample(
+      x,
+      y,
+      z,
+      w,
+      h,
+      d,
+      typeof coat === 'number' ? coat : coat.color,
+    ),
+  )
   const below = new T.Group()
   scene.add(below)
   const ground = boxes(below, parts, true)
@@ -57,13 +76,15 @@ export function station(scene: T.Scene) {
   const labels = lettering(scene)
   fittings(box, labels.put)
   labels.finish()
-  const updateBelts = escalators(scene)
+  const platformBelts = escalators(scene)
+  const model = loadAtrium(upper, scene, parts.material, renderer)
+  const updateBelts = (time: number) => {
+    platformBelts(time)
+    model.update(time)
+  }
   updateBelts(0)
-  const steel = surface(0x4c606e, 'metal')
   const stone = surface(0xaaa6a0, 'stone')
   const trim = 0xe1ded2
-  // ホームに面した固定壁は踏段の種類によらず同じ仕上げ。
-  const cladding = surface(0xcac5ba, 'panel')
   // 開口を横切る床が残らないよう、階段の端で床を分割する。
   const cuts = [
     ...new Set([
@@ -97,7 +118,20 @@ export function station(scene: T.Scene) {
       openingLength(r),
       r.sign < 0 ? r.top - hall.west : eastLimit(r.z) - r.top,
     )
-    if (inset > 0) {
+    if (!r.belt) {
+      // 囲いは GLB の曲げ板。駅の照度格子には開口側の壁だけを渡す。
+      for (const side of [-1, 1])
+        parts.grid.sample(
+          r.top + (r.sign * inset) / 2,
+          height + 0.5,
+          r.z + (side * r.width) / 2,
+          inset,
+          1,
+          0.1,
+          trim,
+        )
+      if (enclosed(r)) westLanding(r, box, prints)
+    } else if (inset > 0) {
       for (const side of [-1, 1]) {
         const z = r.z + (side * r.width) / 2
         box(
@@ -107,7 +141,7 @@ export function station(scene: T.Scene) {
           inset,
           1.06,
           0.1,
-          enclosed(r) ? surface(0xe5e4da, 'stucco') : trim,
+          trim,
         )
         box(
           r.top + (r.sign * inset) / 2,
@@ -121,24 +155,6 @@ export function station(scene: T.Scene) {
           0,
           'cap',
         )
-      }
-      if (!r.belt) {
-        for (const side of [-1, 1]) {
-          for (let i = 0; i < inset / 2; i++) {
-            const x = r.top + r.sign * (1 + 2 * i)
-            const z = r.z + side * (r.width / 2 + 0.055)
-            box(x, height + 0.54, z, 1.96, 0.96, 0.04, steel)
-            poster(
-              side > 0 ? 5 - i : i,
-              x,
-              height + 0.54,
-              z + side * 0.024,
-              1.84,
-              0.85,
-              side > 0 ? 0 : 2,
-            )
-          }
-        }
       }
       const end = r.top + r.sign * inset
       box(end, height + 0.53, r.z, 0.14, 1.06, r.width, trim)
@@ -155,50 +171,17 @@ export function station(scene: T.Scene) {
         'cap',
       )
     }
-    if (enclosed(r)) {
-      westSteps(r, box, prints, signs.sign)
-      continue
-    }
-    if (r.belt) continue
-    const steps = 36
-    for (let i = 0; i < steps; i++) {
-      const s = (i + 0.5) / steps
-      const x = r.top + r.sign * run * s
-      const y = height * (1 - s)
-      box(
-        x,
-        (y - 0.24) / 2 - 0.03,
-        r.z,
-        run / steps,
-        Math.max(0.04, y - 0.18),
-        r.width,
-        cladding,
-      )
-      box(x, y - 0.12, r.z, run / steps, 0.24, r.width, stone)
-      box(x + r.sign * 0.145, y, r.z, 0.042, 0.014, r.width - 0.08, 0xe0bf55)
-    }
-    for (const side of [-1, 1]) {
-      const z = r.z + side * (r.width / 2 - 0.05)
-      for (let i = 0; i <= 8; i++) {
-        const s = i / 8
-        box(
-          r.top + run * r.sign * s,
-          height * (1 - s) + 0.423,
-          z,
-          0.053,
-          0.91,
-          0.053,
-          steel,
-          0,
-          0,
-          'post',
-        )
-      }
-    }
   }
+  const details = loadPlaces(scene, parts.material)
   prints.finish()
   batch.finish()
   signs.finish()
   parts.material.uniforms.probes.value = parts.grid.solve()
-  return { updateBelts, below, material: parts.material }
+  return {
+    updateBelts,
+    below,
+    material: parts.material,
+    ready: Promise.all([model.ready, details]),
+    upper,
+  }
 }

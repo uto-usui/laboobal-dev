@@ -53,6 +53,8 @@ async function start(
   renderer: T.WebGLRenderer,
   ready: Promise<Awaited<ReturnType<typeof loadPassenger>> | null>,
 ) {
+  // 売り場や乗客を読んでいる間も、記事側の縦スクロールとタップを区別する。
+  const releaseTouch = touchGate(stage)
   const scene = new T.Scene()
   // ソフトウェア描画では反射用の2回目の描画が操作を数秒止めてしまう。
   const context = renderer.getContext()
@@ -63,25 +65,44 @@ async function start(
       context.getParameter(info.UNMASKED_RENDERER_WEBGL),
     )
   const maxPixels = software ? 125000 : 3200000
+  const queue = !software && 'fenceSync' in context ? context : undefined
+  let pending: WebGLSync | null = null
+  canvas.addEventListener('webglcontextlost', () => {
+    pending = null
+  })
   let presented = false
   let nextDraw = 0
-  const { updateBelts, below, material } = station(scene)
+  const {
+    updateBelts,
+    below,
+    material,
+    ready: stationReady,
+  } = station(scene, software ? undefined : renderer)
   const camera = new T.PerspectiveCamera(55, 1, 0.045, 365)
   const render = lighting(renderer, scene, camera, material, software)
+  // 天井や床が抜けた状態を、最初の画面として表示しない。
+  try {
+    await stationReady
+    dirty = true
+  } catch {
+    releaseTouch()
+    showFallback(
+      '駅のデータを読み込めませんでした。ページを再読み込みしてください。',
+    )
+    return
+  }
   const updateCamera = follow(camera)
   const updateTrains = traffic(scene, material.uniforms.bridgeMap)
   const p: Walker = { x: -23, y: height, z: -5 }
   let yaw = 0.065,
     pitch = 0.12
+  let resized: { width: number; height: number } | undefined
   onResize(stage, ({ width, height }) => {
     if (!width || !height) return
     camera.aspect = width / height
     camera.fov = 55 + Math.max(0, 1 - camera.aspect) * 26
     camera.updateProjectionMatrix()
-    renderer.setPixelRatio(
-      Math.min(pixelRatio(), Math.sqrt(maxPixels / (width * height))),
-    )
-    renderer.setSize(width, height, false)
+    resized = { width, height }
     dirty = true
   })
   let time = 0
@@ -127,7 +148,6 @@ async function start(
     keys.add(e.code)
   })
   window.addEventListener('keyup', (e) => keys.delete(e.code))
-  touchGate(stage)
   if (software && window.self !== window.top) {
     // 記事の慣性スクロール中に重い描画を始めると、親ページのスクロールまで止まる。
     // 別ドメインの親でも、デモが画面に入っている割合の変化は検知できる。
@@ -245,18 +265,43 @@ async function start(
       }
       presented = true
     }
+    // 描画中のフレームを重ねて送ると、売り場を読み込んだ直後に WebGL が切れることがある。
+    if (queue && pending) {
+      if (queue.clientWaitSync(pending, 0, 0) === queue.TIMEOUT_EXPIRED) {
+        dirty = true
+        return
+      }
+      queue.deleteSync(pending)
+      pending = null
+    }
+    // canvas の寸法を変えると絵も消える。次の画面を描ける時点まで前の絵を残す。
+    if (resized) {
+      const { width, height } = resized
+      renderer.setDrawingBufferSize(
+        width,
+        height,
+        Math.min(pixelRatio(), Math.sqrt(maxPixels / (width * height))),
+      )
+      resized = undefined
+    }
     render(reduced)
+    if (queue && !queue.isContextLost()) {
+      pending = queue.fenceSync(queue.SYNC_GPU_COMMANDS_COMPLETE, 0)
+      queue.flush()
+    }
     dirty = false
   })
 
   const library = await ready
   if (!library) return
   const create = actors(library, material, software)
+  let initial = true
   const { enqueue, ready: visible } = preparePeople(
     renderer,
     scene,
     () => {
-      dirty = true
+      // 静止画では、駅と主人公を出した後は視野内の乗客がそろった時点で更新する。
+      if (!initial || !reduced) dirty = true
     },
     software,
   )
@@ -265,9 +310,12 @@ async function start(
     build: () => create(),
     accept(person) {
       player = person
+      dirty = true
       scene.add(player.root)
       updateCrowd = crowd(scene, waiting, camera, create, enqueue)
     },
   })
   await visible
+  initial = false
+  dirty = true
 }

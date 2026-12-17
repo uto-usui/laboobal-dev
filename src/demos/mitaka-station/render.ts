@@ -1,4 +1,5 @@
-import { lantern } from './atrium-layout'
+import { windowReflection } from './cafe-glass'
+import { entrance, lantern } from './atrium-layout'
 import * as T from 'three'
 import { drawStation } from './architectural-materials'
 import { createFullscreenScene, FULLSCREEN_VERTEX } from '../../shared/gl'
@@ -63,6 +64,15 @@ function floorShade(upper: boolean) {
     const length = upper ? openingLength(r) : rampSpan(r)
     shadow(r.top + (r.sign * length) / 2, r.z, length, r.width)
   }
+  if (upper) {
+    // 幅木と乗り口の柵は衝突判定の長方形より前に出ている。
+    for (const s of [-1, 1]) {
+      shadow(entrance.x - 0.65, entrance.z + 1.685 * s, 1.11, 0.06)
+      shadow(10, 2 * s, 6, 0.102)
+    }
+    shadow(entrance.x + 0.2, entrance.z + 1.958, 0.86, 1)
+    shadow(entrance.x - 0.353, entrance.z + 2.534, 0.35, 0.35)
+  }
   const texture = new T.CanvasTexture(canvas)
   texture.flipY = false
   return texture
@@ -89,6 +99,9 @@ export function architecture() {
     uniforms: {
       feet: { value: feet },
       mirror: { value: null },
+      cafeMirror: { value: null },
+      cafeVisible: { value: false },
+      cafeProjection: { value: new T.Matrix4() },
       ...sunUniforms,
       viewport: { value: new T.Vector2() },
       surfaceMap: { value: surface() },
@@ -410,6 +423,10 @@ export function architecture() {
             float roof=soft(p.z+3.4,7.1);
             vec3 diffuse=vec3(.95,.946,.935)*(1.+.14*roof)*(1.-.218*smoothstep(-1.,4.5,p.x));
             diffuse+=vec3(.065,.022,.008)*soft(p.x-6.5,4.);
+            // 床の上で乳白板の光と、乗降口の両脇からの暖かい反射が重なる。
+            vec2 opening=p.xz-vec2(${entrance.x},${entrance.z});
+            float landing=soft(opening.x,2.18)*soft(opening.y,4.72);
+            diffuse+=landing*vec3(.295,.155,.134)+.138*irradiance(p,n)*landing;
             vec3 granite=diffuse*max(.08,mineral-worn)*(.13+.87*shade);
             color=mix(color,(granite+.25*color+floorGlow)*(1.-.464*line),plaza);
           }
@@ -727,6 +744,7 @@ export function lighting(
   const type = hdr ? T.HalfFloatType : T.UnsignedByteType
   if (!software) captureSurroundings(renderer, scene, material, type)
   const reflected = reflection(renderer, scene, camera, type)
+  const windows = windowReflection(renderer, scene, camera, type, common)
   const samples = software ? [] : frameSamples(renderer, hdr)
   common.coverage = { value: samples.length > 0 }
   const frame = new T.WebGLRenderTarget(1, 1, {
@@ -859,7 +877,11 @@ export function lighting(
     texel.set(1 / width, 1 / height)
     common.viewport.value.set(width, height)
     common.mirror.value = null
-    if (!software) common.mirror.value = reflected()
+    if (!software) {
+      // 同じフレームの窓の反射を床からも読める順に描く。
+      windows()
+      common.mirror.value = reflected()
+    }
     renderer.setRenderTarget(frame)
     // 反射を描いた直後は、駅と乗客のワールド行列をそのまま使える。
     const auto = scene.matrixWorldAutoUpdate

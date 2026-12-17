@@ -96,6 +96,7 @@ export function fittings(box: Box, label: Label) {
         label.drinks(b)
         break
       case 'column':
+        if (y > 0) break
         for (const s of [-1, 1]) {
           const number = y === 0 ? Math.round(x / 8) + 16 : z < 0 ? 1 : 2
           label(
