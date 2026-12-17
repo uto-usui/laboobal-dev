@@ -475,3 +475,12 @@ GPUが使えないときは描画した直後に少し間を取り、指での�
 - [北壁の案内画面と広告灯](m102/market-west-05.webp)
 - [ロッカーと北窓の筋交い](m102/market-west-06.webp)
 - [南通路を歩いて見える2店](m102/market-walk.webp)
+
+## シュークリーム店
+
+写真から視点と寸法を見積もり、同じ位置で撮った。左が改修前、右が改修後。[寸法と測定結果](../../../../scripts/mitaka-choux/README.md)も記録した。
+
+- [北通路の突き当たり](m103/choux-beardpapa-01.webp)
+- [窓越しに見えるシューと厨房](m103/choux-beardpapa-02.webp)
+- [北側の丸看板とエスカレーター](m103/choux-beardpapa-03.webp)
+- [列の脇から見たカウンター](m103/choux-walk.webp)

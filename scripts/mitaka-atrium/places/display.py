@@ -249,3 +249,22 @@ def cloth(f, x, y, z, width, drop, colour, point=True):
     delta = np.linalg.norm(full[1::2] - (grid[1:] + grid[:-1]) * 0.5, axis=2).max()
     # 表と裏の縫い目も一周させる。端には裾と同じ生地を張る。
     rings(colour, grid, delta + 0.0021 * (1 - cos(pi / 20)))
+
+
+def medallion(f, mat, x, y, z, r, depth=0.009, n=204):
+    """円盤の小口は巻き、表裏は正面から版を当てる。"""
+    group = (m.part, mat)
+    middle = f(x, y, z)
+    direction = depth * 0.5 * f.n
+    m.sweep(
+        mat,
+        [middle - direction, middle + direction],
+        f.n,
+        f.u,
+        m.round_section(r, n),
+        min(depth * 0.35, 0.0016),
+        uv_scale=1.6,
+    )
+    for index in [-1, -2]:
+        p, _normal, _tri, uv, _tint = m.arrays[group][index]
+        uv[:] = 0.5 + ((p - middle) @ np.stack([f.u, -f.up], axis=1)) / (2 * r)

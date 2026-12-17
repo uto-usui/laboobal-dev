@@ -22,17 +22,30 @@ def typeface(weight):
     return bpy.data.fonts.load(path)
 
 
-def raised(f, mat, x, y, z, label, size, depth=0.035, weight=6):
+def raised(
+    f,
+    mat,
+    x,
+    y,
+    z,
+    label,
+    size,
+    depth=0.035,
+    weight=6,
+    divisions=44,
+    rim=0.0014,
+    steps=4,
+):
     data = bpy.data.curves.new("Lettering", "FONT")
     data.font = typeface(weight)
     data.body = label
     data.align_x = "CENTER"
     data.align_y = "CENTER"
     data.size = size
-    data.bevel_depth = 0.0014
-    data.bevel_resolution = 4
+    data.bevel_depth = rim
+    data.bevel_resolution = steps
     data.extrude = depth / 2
-    data.resolution_u = 44
+    data.resolution_u = divisions
     obj = bpy.data.objects.new("Lettering", data)
     bpy.context.collection.objects.link(obj)
     dep = bpy.context.evaluated_depsgraph_get()

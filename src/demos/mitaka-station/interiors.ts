@@ -1,5 +1,5 @@
 import { cafe } from './cafe'
-import { creamShop, northLanding } from './cream-shop'
+import { northLanding } from './cream-shop'
 import type { Prints } from './west-print'
 import { trimBatch } from './atrium'
 import { plazaFronts } from './plaza-fronts'
@@ -589,10 +589,6 @@ export function stores(
   supermarket(face)
   central(face)
   riceShop(face, eastShops[1])
-  const front = face(23.15, eastShops[0], west)
-  kitchen(front, 4.24, 2.593)
-  till(front, 1.49, -0.51, 1.229)
-  creamShop(face, front)
   northLanding(face, prints)
   southRow(face)
   passageCeilings(face)
