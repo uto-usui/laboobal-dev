@@ -98,12 +98,17 @@ const isBlank = async (page: Page, target: Locator) => {
  * 1 枚だけで決めない。写真を読み終えるまでや、押して画面いっぱいに 1 色で広がる途中（three-scale）は 1 色になりうる。
  * CI のマシンには GPU がなく、WebGL をソフトウェアで描くので遅すぎて当てにならない。画素は手元でだけ見る
  */
-const expectNotBlank = async (page: Page, target: Locator, label: string) => {
+const expectNotBlank = async (
+  page: Page,
+  target: Locator,
+  label: string,
+  timeout = 10_000,
+) => {
   if (process.env.CI) return
   await expect
     .poll(() => isBlank(page, target), {
       message: `${label} が 1 色のまま`,
-      timeout: 10000,
+      timeout,
     })
     .toBe(false)
 }
@@ -165,8 +170,8 @@ test('トップに全デモが並ぶ', async ({ page }) => {
 for (const demo of demos) {
   test(`@${demo.batch} ${demo.slug}`, async ({ page }) => {
     test.skip(skipOnCi(demo.slug), 'CI では飛ばす（e2e/meta.ts の SKIP_ON_CI）')
-    // 乗客の読み込みと展開が描画を詰まらせ、ほかのテストと並ぶと 30 秒を超える
-    if (demo.slug === 'mitaka-station') test.setTimeout(60_000)
+    // ソフトウェア描画では、区画の差し替えに重なるとスクショ1枚に10秒以上かかる。
+    if (demo.slug === 'mitaka-station') test.setTimeout(120_000)
     const errors = watchErrors(page)
     const response = await page.goto(`/${demo.slug}/`)
     expect(response?.status()).toBe(200)
@@ -178,7 +183,12 @@ for (const demo of demos) {
       const canvases = page.locator('canvas')
       const count = await canvases.count()
       for (let i = 0; i < count; i++) {
-        await expectNotBlank(page, canvases.nth(i), `${when}canvas ${i}`)
+        await expectNotBlank(
+          page,
+          canvases.nth(i),
+          `${when}canvas ${i}`,
+          demo.slug === 'mitaka-station' ? 40_000 : undefined,
+        )
       }
     }
 
