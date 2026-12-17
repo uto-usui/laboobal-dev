@@ -21,10 +21,11 @@ cmp ".work/$site/$site.glb" "src/demos/mitaka-station/assets/$site.glb"
 
 [Vite で開く画面](view.js)は駅と同じ描画処理を使う。建具の比較では人を隠し、列車とエスカレーターは時刻 0 に固定。出発点は実際のページを「動きを減らす」で開き、乗客がそろったところを撮る。比較の両側はそれぞれ 1920 × 1080 px。写真と近い構図は `views.json` に、位置 3 成分、東から南に向く角、見上げる角（ラジアン）、焦点距離と切り出し上端（px）の順で記録した。縦写真を 1200 × 1600 に正規化し、横に 360 px ずつ描き足した範囲をカメラに設定した。
 
-次の 2 つのサーバーを別の端末で動かす。
+次の 2 つのサーバーを別の端末で動かす。更新前の Vite が残っていても、Astro が使う版を起動する。
 
 ```sh
-node node_modules/.pnpm/vite@*/node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5401 --strictPort
+vite_pkg=$(node -p "require.resolve('vite/package.json', { paths: [require.resolve('astro/package.json')] })")
+node "$(dirname "$vite_pkg")/bin/vite.js" --host 127.0.0.1 --port 5401 --strictPort
 ```
 
 ```sh

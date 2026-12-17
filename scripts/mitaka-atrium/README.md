@@ -31,10 +31,11 @@ cmp .work/atrium/atrium.glb src/demos/mitaka-station/assets/atrium.glb
 
 [review.js](review.js) は通常の駅と同じ描画処理を呼ぶ。写真 03・06・07 に合わせたカメラの数値は [views.json](views.json) にある。`?people=1` で既存の乗客を初期状態から 6 秒進める。出発点は動きを減らした状態で、ビルドした実ページを撮る。
 
-[撮影スクリプト](capture.mjs) は独立した `agent-browser --session … --webgpu` を開く。次の 2 つのサーバーは別々の端末で動かす。
+[撮影スクリプト](capture.mjs) は独立した `agent-browser --session … --webgpu` を開く。次の 2 つのサーバーは別々の端末で動かす。更新前の Vite が残っていても、Astro が使う版を起動する。
 
 ```sh
-node node_modules/.pnpm/vite@*/node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5386 --strictPort
+vite_pkg=$(node -p "require.resolve('vite/package.json', { paths: [require.resolve('astro/package.json')] })")
+node "$(dirname "$vite_pkg")/bin/vite.js" --host 127.0.0.1 --port 5386 --strictPort
 ```
 
 ```sh
