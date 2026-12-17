@@ -1,3 +1,4 @@
+import { stairLight } from './stair-light'
 import { gateGlass, gateLight } from './gate-light'
 import gates from './assets/gates.glb?url'
 import { counterLight, curvedGlass } from './deli-light'
@@ -415,6 +416,7 @@ const fragmentShader = /* glsl */ `
         environment+=lit*(.624*honey*bell((r.y-.117)/.046)+cool*.43*bell((r.y+.26)/.085));
       }
     }
+    ${stairLight}
     ${gateLight}
     ${counterLight}
     if((finish==12||finish==13)&&zone!=4){
@@ -530,6 +532,11 @@ const fragmentShader = /* glsl */ `
 `
 
 const types: Record<string, number> = {
+  GripBase: 69,
+  Grit: 69,
+  LipYellow: 70,
+  Platinum: 71,
+  PlatformStone: 72,
   GateSteel: 55,
   NameMetal: 56,
   Lattice: 57,

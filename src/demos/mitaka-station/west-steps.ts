@@ -2,7 +2,9 @@ import type { Box } from './boxes'
 import { surface, handrailSteel } from './finishes'
 import {
   footPost,
-  flight,
+  centerRail,
+  enclosed,
+  flightSteps,
   landing,
   height,
   run,
@@ -24,6 +26,8 @@ const white = surface(0xfffaef, 'opal')
 export function westSteps(r: Ramp, box: Box, prints: Prints, sign: Sign) {
   const { length, thickness, lintel, beamAt, beamDepth } = westEnclosure
   const { top, z, width } = r
+  const flight = flightSteps(r)
+  const railZ = centerRail(r)
   const pitch = stairPitch(r),
     count = stairCount(r)
   const stone = surface(0xb1afa9, 'stepStone')
@@ -46,10 +50,58 @@ export function westSteps(r: Ramp, box: Box, prints: Prints, sign: Sign) {
     }
     const lip = x - w / 2
     box(lip + 0.048, y + 0.001, z, 0.09, 0.003, width - 0.19, black)
-    for (const t of [0.028, 0.065])
-      box(lip + t, y + 0.003, z, 0.022, 0.003, width - 0.22, yellow)
+    for (const t of enclosed(r) ? [0.028, 0.065] : [0.048])
+      box(
+        lip + t,
+        y + 0.003,
+        z,
+        enclosed(r) ? 0.022 : 0.039,
+        0.003,
+        width - 0.22,
+        yellow,
+      )
     for (const side of [-1, 1])
       box(x, y + 0.068, z + side * (width / 2 - 0.07), w, 0.17, 0.048, black)
+  }
+  if (railZ !== undefined) {
+    for (const [a, b] of [
+      [0, start],
+      [start, run / 2 - 0.65],
+      [run / 2 + 0.65, end],
+      [end, run],
+    ]) {
+      const ya = stairLevel(r, a),
+        yb = stairLevel(r, b)
+      const length = Math.hypot(b - a, ya - yb)
+      box(
+        top - (a + b) / 2,
+        (ya + yb) / 2 + 0.905,
+        railZ,
+        length + 0.01,
+        0.048,
+        0.048,
+        handrailSteel,
+        Math.atan2(ya - yb, b - a),
+        0,
+        'pipe',
+      )
+      const n = Math.ceil((b - a) / 1.42)
+      for (let i = 0; i <= n; i++) {
+        const s = a + (i * (b - a)) / n
+        box(
+          top - s,
+          stairLevel(r, s) + 0.454,
+          railZ,
+          0.048,
+          0.915,
+          0.048,
+          steel,
+          0,
+          0,
+          'post',
+        )
+      }
+    }
   }
   const beam = top - beamAt
   const cap = surface(0xbab7af, 'cap')
@@ -59,7 +111,7 @@ export function westSteps(r: Ramp, box: Box, prints: Prints, sign: Sign) {
     box(top - length / 2, height / 2, wall, length, height, thickness, plaster)
     box(top - length, height / 2, wall, 0.06, height, 0.134, steel)
     // 南の壁は吊り案内より高い。北側は囲い越しに売場を見通す。
-    if (side > 0) {
+    if ((enclosed(r) && side > 0) || (r.z < 0 && side < 0)) {
       box(
         top - beamAt / 2,
         8.77,

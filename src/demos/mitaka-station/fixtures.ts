@@ -7,6 +7,7 @@ import {
   islands,
   localBoards,
   eastDrinks,
+  westDrinks,
 } from './layout'
 import type { Sign } from './signs'
 import { leafletRack, vending } from './vending'
@@ -116,7 +117,7 @@ export function fixtures(box: Box, sign: Sign, ticket: Box) {
   for (const b of blocks) {
     const { x, z, kind, bottom } = b
     if (kind === 'bench') bench(box, x, z)
-    if (kind === 'drinks') vending(box, b)
+    if (kind === 'drinks' && b !== westDrinks) vending(box, b)
     if (kind === 'rack') leafletRack(box, b)
     if (kind === 'column' && bottom === 0) {
       box(x, 0.45, z, 0.52, 0.9, 0.61, 0x947b68, 0, 0, 'post')

@@ -3,7 +3,7 @@ import type { Box } from './boxes'
 import { surface, handrailSteel } from './finishes'
 import {
   eastStair,
-  enclosed,
+  hasLanding,
   height,
   openingLength,
   run,
@@ -43,7 +43,7 @@ export function stairEntrance(
     -side,
     z,
   )
-  if (!enclosed(r)) {
+  if (!hasLanding(r)) {
     const x = top + side * 8.44
     box(x, 5.14, z, 0.28, 1.02, 3.98, 0xc2beb4)
     sign('up-down', 0, x - side * 0.149, 4.91, z, 3.79, 0.474, -side)
@@ -61,7 +61,7 @@ export function stairEntrance(
         inset,
         1.06,
         0.1,
-        enclosed(r) ? surface(0xe5e4da, 'stucco') : trim,
+        hasLanding(r) ? surface(0xe5e4da, 'stucco') : trim,
       )
       box(
         r.top + (r.sign * inset) / 2,
@@ -110,7 +110,7 @@ export function stairEntrance(
 }
 
 export function stairFlight(r: Ramp, box: Box, prints: Prints, sign: Sign) {
-  if (enclosed(r)) {
+  if (hasLanding(r)) {
     westSteps(r, box, prints, sign)
     return
   }

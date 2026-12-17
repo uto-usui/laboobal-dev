@@ -9,6 +9,8 @@ import numpy as np
 sys.path.insert(
     0, str(Path(__file__).resolve().parents[1] / "mitaka-atrium" / "places")
 )
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import rapid
 import workshop as w
 from workshop import X, Y, Z, bolt, button, m, member, pane, panel, pipe, place, sheet
 
@@ -16,6 +18,7 @@ from workshop import X, Y, Z, bolt, button, m, member, pane, panel, pipe, place,
 def guards(top, z, direction, length, local):
     m.part = "GuardWest" if direction < 0 else "GuardEast"
     # 横長の一枚にせず、継ぎ目ごとに下地・折り返し・ビス・ヘアラインの向きを分ける。
+    measured = direction < 0 and not local
     e = direction * X
     origin = X * top + Y * 6 + Z * z
     for i in (-1, 1, 0):
@@ -91,10 +94,24 @@ def guards(top, z, direction, length, local):
         # 半円の笠木はパイプを芯材に深くかぶせ、外側だけが光を拾う。
         for k in range(ceil(distance / 2.1)):
             size = distance / ceil(distance / 2.1)
-            p = a + 1.101 * Y + k * size * run
-            pipe("Polish", p, p + run * size, 0.0766, 72, 0.0022)
+            p = a + (1.044 if measured else 1.101) * Y + k * size * run
+            pipe(
+                "Polish",
+                p,
+                p + run * size,
+                0.134 if measured else 0.0766,
+                116 if measured else 72,
+                0.0022,
+            )
             if k:
-                pipe("Satin", p - 0.019 * run, p + 0.019 * run, 0.079, 72, 0.002)
+                pipe(
+                    "Satin",
+                    p - 0.019 * run,
+                    p + 0.019 * run,
+                    0.136 if measured else 0.079,
+                    116 if measured else 72,
+                    0.002,
+                )
                 span("Steel", p - 0.062 * Y, -0.019, 0.019, 0.091, 0.165)
         for h in (0.956, 1.006):
             p = inside + Y * h - normal * 0.027
@@ -103,6 +120,9 @@ def guards(top, z, direction, length, local):
                 pipe("Polish", p + run * (j - 0.012), p + run * (j + 0.012), 0.016, 28)
                 span("Satin", p + run * j + normal * 0.009, -0.016, 0.016, 0.058, 0.021)
         for end in (0, distance):
+            if measured and i and end == 0:
+                rapid.newel(a, i, z)
+                continue
             p = a + run * end
             member("Polish", p, p + 1.094 * Y, 0.176, 0.045, normal, 0.004)
             member("Satin", p + Y * 0.014, p + 0.152 * Y, 0.18, 0.065, normal, 0.004)
@@ -159,9 +179,13 @@ def guards(top, z, direction, length, local):
                 0.008,
             )
         elif not (local and i == 1):
-            count = int(distance / 2)
+            count = 2 if measured else int(distance / 2)
+            step = distance / count
             for j in range(count):
-                p = front + run * (1 + j * 2) + Y * 0.578
+                p = front + run * (j + 0.5) * step + Y * 0.578
+                if measured:
+                    rapid.billboard(p, normal, step, i, j)
+                    continue
                 # 鍵付きの額。裏板、戸当たり、ガラスと紙面を離す。
                 span("Seal", p + 0.022 * normal, -0.941, 0.941, 0.815, 0.042)
                 artwork = ["Garden", "Evening", "Tea", "Museum", "Tea", "Garden"][
@@ -221,19 +245,33 @@ def flight(top, z, direction, local):
     m.part = "Local" if local else "Descent"
     e = direction * X
     center = top * X + z * Z
-    pitch = 12 / (41 if local else 36)
+    measured = direction < 0 and not local
+    per_flight = 18 if local else 16
+    west = direction < 0
+    count = 2 * (per_flight - 1) + 7 if west else 36
+    pitch = 12 / count
+    landing_begin, landing_end = per_flight - 1, per_flight + 6
 
     def level(s):
-        if not local:
+        if not west:
             return 6 - s / 2
         t = s / pitch
-        return 6 - (min(18, t + min(t, 0.5)) + max(0, t - 23.5) + max(0, t - 40.5)) / 6
+        return (
+            6
+            - (
+                min(per_flight, t + min(t, 0.5))
+                + max(0, t - landing_end + 0.5)
+                + max(0, t - count + 0.5)
+            )
+            * 3
+            / per_flight
+        )
 
-    # 既存の歩行と同じ段の中央、踊り場と段鼻の位置を使う。
+    # 上下の最終段で踊り場とホームに着く。靴の位置は各踏面の中心。
     steps = [
-        (i * pitch, (7 if local and i == 17 else 1) * pitch)
-        for i in range(41 if local else 36)
-        if not (local and 18 <= i < 24)
+        (i * pitch, (7 if west and i == landing_begin else 1) * pitch)
+        for i in range(count)
+        if not (west and landing_begin < i < landing_end)
     ]
     for i, (s, d) in enumerate(steps):
         y = level(s + 0.5 * d)
@@ -249,14 +287,15 @@ def flight(top, z, direction, local):
                 e,
                 0.003,
             )
-        for j in range(4):
-            c = start + Z * (j - 1.5)
+        for j in range(6 if measured and d > 1 else 4):
+            width = 4 / 6 if measured and d > 1 else 1
+            c = start + Z * ((j + 0.5) * width - 2)
             member(
                 "Granite",
                 c + 0.0015 * e - 0.086 * Y,
                 c + (d - 0.0015) * e - 0.086 * Y,
                 0.172,
-                0.997,
+                width - 0.003,
                 Y,
                 0.0025,
                 tint=0.88 + 0.1 * cos(i * 13 + j * 7),
@@ -266,11 +305,11 @@ def flight(top, z, direction, local):
                 c - e * 0.0008 - 0.092 * Y,
                 c - e * 0.0008 - 0.143 * Y,
                 0.007,
-                0.983,
+                width - 0.017,
                 e,
                 0.0019,
             )
-        for a in (-1, 0, 1):
+        for a in np.arange(-2, 3) * 2 / 3 if measured and d > 1 else (-1, 0, 1):
             member(
                 "Mortar",
                 start + a * Z - 0.028 * Y,
@@ -283,31 +322,41 @@ def flight(top, z, direction, local):
         if d > 1:
             for u in (1 / 3, 2 / 3):
                 panel("Mortar", start + e * d * u, (0.005, 0.003, 3.95), 0.0014)
-        # 黒い基板に滑り止めを 2 本埋める。濡れ跡が段の中央に偏る。
+        # 5・6番線の接写では、黒い帯の内側に黄色い一本線がある。
         p = lip - 0.043 * e
-        panel("Carborundum", p + Y * 0.001, (0.085, 0.003, 3.823), 0.0013)
-        for off in (-0.018, 0.018):
-            panel("Warning", p + e * off + 0.0035 * Y, (0.025, 0.0038, 3.807), 0.0014)
+        if measured:
+            rapid.nosing(p, i, z)
+        else:
+            panel("Carborundum", p + Y * 0.001, (0.085, 0.003, 3.823), 0.0013)
+            for off in (-0.018, 0.018):
+                panel(
+                    "Warning", p + e * off + 0.0035 * Y, (0.025, 0.0038, 3.807), 0.0014
+                )
         for side in (-1, 1):
             panel(
                 "Kick",
                 start + e * 0.5 * d + Z * 1.921 * side + 0.018 * Y,
                 (d + 0.002, 0.195, 0.037),
             )
-        for dz in (-1.795, -0.58, 0.58, 1.795):
-            bolt(p + Y * 0.002 + dz * Z, Y, "Screw")
+        if not measured:
+            for dz in (-1.795, -0.58, 0.58, 1.795):
+                bolt(p + Y * 0.002 + dz * Z, Y, "Screw")
     spans = (
-        [(0, 17 * pitch), (17 * pitch, 24 * pitch), (24 * pitch, 12)]
-        if local
+        [
+            (0, landing_begin * pitch),
+            (landing_begin * pitch, landing_end * pitch),
+            (landing_end * pitch, 12),
+        ]
+        if west
         else [(0, 12)]
     )
-    opening = 8.52 if local else (6 if z == 0 and direction > 0 else 12)
+    opening = 8.52 if west else (6 if z == 0 and direction > 0 else 12)
     # R40 の東階段には手すりが途中まである。
     front = 6 if z == 0 and direction > 0 else 0
     for side in (-1, 1):
         n = side * Z
         wall = center + n * 2
-        if local and side > 0:
+        if (local and side > 0) or (measured and side < 0 and z < 0):
             panel("Plaster", wall + e * 4.26 + 8.798 * Y, (8.52, 3.402, 0.103))
             for d in np.arange(0.03, 8.51, 0.634):
                 member(
@@ -318,7 +367,7 @@ def flight(top, z, direction, local):
                     0.007,
                 )
             panel("Aluminium", wall - e * 0.027 + Y * 8.239, (0.082, 4.481, 0.151))
-        length = 11 if local else 11.35
+        length = 9.05 if measured else 11 if local else 11.35
         panel("Concrete", wall + e * length * 0.5 + Y * 2.99, (length, 6.02, 0.086))
         for i in range(10):
             d = length / 10
@@ -341,6 +390,9 @@ def flight(top, z, direction, local):
                 wall + e * opening * 0.5 + Y * 5.993 - 0.061 * n,
                 (opening, 0.009, 0.013),
             )
+        if measured:
+            rapid.wall(e, wall, n, level, side, z)
+            continue
         if local:
             for j, d in enumerate((3.51, 4.84, 6.17, 8.49)):
                 key = ["Hike", "Patisserie", "Gallery", "Tsubaki"][(j + (side + 1)) % 4]
@@ -438,6 +490,9 @@ def flight(top, z, direction, local):
             )
             for p in (start, end):
                 member("Steel", p - n * 0.069, p + 0.059 * n, 0.142, 0.022, Y, 0.004)
+    if measured:
+        rapid.middle(center, z, level, spans)
+        rapid.platform(center, z)
     if front > 0:
         for n in (-1, 1):
             for i in range(3):
@@ -452,8 +507,8 @@ def flight(top, z, direction, local):
                     0.009,
                 )
     if front == 0:
-        enclosed = local or (z == 19 and direction > 0)
-        d = 8.23 if local else 11.707
+        enclosed = west or (z == 19 and direction > 0)
+        d = 8.23 if west else 11.707
         o = center + e * d
         # 内照案内と額の奥に梁を通す。頭上の実寸を変えず、額縁が踏面にせり出さないようにする。
         # 奥の幕板を開口の途中にせず、床の小口と背面で結ぶ。
@@ -477,7 +532,9 @@ def flight(top, z, direction, local):
                 (0.007, 2.074 if enclosed else 1.08, 0.006),
             )
         panel("Satin", o + Y * 4.926, (0.085, 0.057, 3.938))
-        if local:
+        if measured:
+            rapid.lintel(o, z)
+        elif local:
             pane(
                 "Transit",
                 o - e * 0.067 + Y * 6.39,
@@ -593,7 +650,9 @@ def flight(top, z, direction, local):
                         place(
                             "StudTile", pos + 0.006 * Y + X * 0.054 * u + Z * 0.054 * v
                         )
-        if z == 19:
+        if measured:
+            rapid.floor_directions(center, z)
+        elif z == 19:
             for s in (-1, 1):
                 at = center - 0.933 * e + Y * 6.0035 + Z * 1.328 * s
                 # 上下の矢印は左右の通行帯に合わせる。
@@ -615,7 +674,8 @@ def ceiling_fittings():
         (13.5, -0.93, 5, 1.86),
         (21, -5, 10, 10),
         (-1, -17.5, 54, 15),
-        (-15.9, 5.5, 24.2, 11),
+        (-24.5, 5.5, 7, 11),
+        (-12.4, 8.94, 17.2, 4.12),
         (18.5, 5.5, 15, 11),
         (-1, 18, 54, 14),
     ]:
@@ -770,7 +830,7 @@ def signage(top, z, side):
         return
     m.part = "Stationery"
     p = X * (top - 0.09 * side) + Y * 8.92 + Z * z
-    width = 3.18 if z != 19 or side > 0 else 2.91
+    width = (2.763 if z < 0 else 2.821 if z == 0 else 2.91) if side < 0 else 3.18
     mat = ("Local" if z == 19 else "Rapid" if z == 0 else "Express") + (
         "East" if side > 0 else "West"
     )
@@ -810,48 +870,57 @@ def signage(top, z, side):
             bolt(at - 0.009 * side * X + Y * y, -X * side, "Screw")
         holder = p + 0.052 * side * X + Z * width * 0.474 * s
         panel("Steel", holder + 0.308 * Y, (0.13, 0.068, 0.09))
-        member("Aluminium", holder + 0.294 * Y, holder + 1.623 * Y, 0.031, 0.038)
+        member(
+            "Aluminium",
+            holder + 0.294 * Y,
+            holder + (2.524 if z == 0 else 1.623) * Y,
+            0.031,
+            0.038,
+        )
         panel("Satin", holder + 1.558 * Y, (0.152, 0.057, 0.139))
 
 
 def build():
+    rapid.templates()
     for z in (-19, 0, 19):
         for top, direction in ((-8, -1), (7, 1)):
             local = z == 19 and direction < 0
             if not (z == 0 and direction > 0):
-                guards(top, z, direction, 8.52 if local else 12, local)
+                guards(top, z, direction, 8.52 if direction < 0 else 12, local)
             flight(top, z, direction, local)
             signage(top, z, direction)
-    # 主改札に背を向けた案内板では、化粧蓋と配線の固定部が正面から見える。
+    # 改札から見て案内板の奥に、配線の固定部と化粧蓋を収める。
     m.part = "Hangers"
-    case = np.array([-8.334, 9.13, 4.68])
+    case = np.array([-4.886, 9.13, 4.68])
     panel("Charcoal", case, (0.043, 0.667, 3.821), 0.005)
     for k in (-1, 1):
         p = case + k * 0.937 * Z
-        panel("Angle", p - 0.023 * X, (0.012, 0.569, 1.836), 0.004)
-        w.trim("Satin", p - 0.026 * X, 1.857, 0.603, 0.011, 0.009)
+        panel("Angle", p + 0.023 * X, (0.012, 0.569, 1.836), 0.004)
+        w.trim("Satin", p + 0.026 * X, 1.857, 0.603, 0.011, 0.009)
         for u in (-0.88, 0.88):
             for v in (-0.26, 0.26):
-                bolt(p - 0.032 * X + Z * u + Y * v, -X, "Screw")
+                bolt(p + 0.032 * X + Z * u + Y * v, X, "Screw")
         for j in range(9):
             panel(
                 "Seal",
-                p - 0.031 * X + Z * 0.55 * k + Y * (0.084 + j * 0.016),
+                p + 0.031 * X + Z * 0.55 * k + Y * (0.084 + j * 0.016),
                 (0.005, 0.006, 0.35),
                 0.0015,
             )
     pane(
         "Inspection",
-        case - 0.038 * X - 1.484 * Z - 0.164 * Y,
+        case + 0.038 * X - 1.484 * Z - 0.164 * Y,
         0.196,
         0.071,
-        -X,
+        X,
         "Steel",
         0.009,
         0.009,
     )
     ceiling_fittings()
     pillars()
+    rapid.gallery()
+    rapid.north_end()
 
 
 if __name__ == "__main__":

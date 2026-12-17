@@ -4,7 +4,7 @@ import {
   along,
   blocks,
   rampHeight,
-  enclosed,
+  hasLanding,
   westEnclosure,
   hall,
   eastLimit,
@@ -33,7 +33,7 @@ function obstructed(x: number, y: number, z: number) {
     const s = along(r, x)
     if (s < 0 || s > rampSpan(r) || Math.abs(z - r.z) > r.width / 2 + 0.06)
       continue
-    if (enclosed(r)) {
+    if (hasLanding(r)) {
       const { length, thickness, lintel, beamAt, beamDepth } = westEnclosure
       if (
         s < length + 0.12 &&

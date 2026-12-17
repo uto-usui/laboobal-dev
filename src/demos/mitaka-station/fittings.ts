@@ -1,7 +1,15 @@
 import type { Box } from './boxes'
 import { surface } from './finishes'
 import type { Label } from './lettering'
-import { blocks, enclosed, halfWidth, height, islands, ramps } from './layout'
+import {
+  blocks,
+  hasLanding,
+  halfWidth,
+  height,
+  islands,
+  ramps,
+  westDrinks,
+} from './layout'
 
 const steel = surface(0xaeb2ae, 'metal')
 const dark = 0x26292b
@@ -98,7 +106,7 @@ export function fittings(
         fireCabinet(box, label, x, y, z)
         break
       case 'drinks':
-        label.drinks(b)
+        if (b !== westDrinks) label.drinks(b)
         break
       case 'column':
         if (y > 0) break
@@ -173,7 +181,7 @@ export function fittings(
   for (const r of ramps) {
     const side = r.sign === 1 ? -1 : 1
     if (!r.belt) {
-      if (!enclosed(r))
+      if (!hasLanding(r))
         label(
           'warn',
           0,
@@ -185,17 +193,18 @@ export function fittings(
           side,
           true,
         )
-      label(
-        'way',
-        0,
-        r.top + r.sign * 12.77,
-        0.019,
-        r.z,
-        1.15,
-        0.33,
-        -side,
-        true,
-      )
+      if (!hasLanding(r) || r.z === 19)
+        label(
+          'way',
+          0,
+          r.top + r.sign * 12.77,
+          0.019,
+          r.z,
+          1.15,
+          0.33,
+          -side,
+          true,
+        )
       for (const s of [-1, 1]) {
         const front = r.z + s * 2.09
         box(r.top + 5.1 * r.sign, 1.65, front, 2.78, 0.72, 0.1, steel)

@@ -7,8 +7,10 @@ import { boxes, type stationParts } from './boxes'
 import { cafe } from './cafe'
 import { upperEscalators } from './escalator'
 import { chouxFront, southRow } from './interiors'
+import { drinkDisplays } from './drink-display'
+import { vending } from './vending'
 import { ivy } from './ivy'
-import { blocks, height, ramps } from './layout'
+import { blocks, height, ramps, westDrinks } from './layout'
 import { lettering } from './lettering'
 import { northLockers } from './north-lockers'
 import { marketFacade } from './passages'
@@ -64,6 +66,8 @@ export function baseStation(
   const poster = posterBatch(areas.stairs)
   const central = posterBatch(areas.atrium)
   const notices = westPrint(areas.stairs, paper)
+  vending(stairs.box, westDrinks)
+  drinkDisplays(areas.stairs)(westDrinks)
   basePillars(stairs.box, stairs.trim)
   for (const b of blocks) {
     if (b.kind !== 'column' || b.bottom !== height) continue

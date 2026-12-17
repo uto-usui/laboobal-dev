@@ -277,7 +277,7 @@ export function concourse(
     } else board(east - 0.17, z, 2.83, 0.44, 'stairs-east', -1, z, floor + 2.59)
   }
   board(1.354, 22.79, 1.85, 0.518, 'stairs-east', -1, 19, floor + 2.961)
-  board(-8.25, 4.68, 3.76, 0.596, 'junction', -1, 0, 9.13)
+  board(-4.97, 4.68, 3.76, 0.596, 'junction', -1, 0, 9.13)
   board(-24.1, -7.73, 1.82, 0.46, 'wc-arrow', 1)
   board(21.87, 6.05, 2.53, 0.442, 'cross-passage', 0, 0, 8.68)
   for (const z of [-10.19, 4.06]) {
@@ -355,16 +355,20 @@ export function concourse(
       box(-12.25, floor + 0.019, z + delta, 22.5, 0.006, 0.022, 0xe1bc56)
   }
   // 5・6番線の西階段から北壁の窓に沿って折れる。
-  guide(-7.037, -20.608, 3.215, false)
+  guide(-7.037, -22.006, 0.42, false)
   guide(-3.587, -22.216, 6.9, true)
-  for (const z of [-19, -22.216])
-    box(-7.037, floor + 0.034, z, 0.494, 0.012, 0.489, 0xefbd44)
+  box(-7.037, floor + 0.034, -22.216, 0.494, 0.012, 0.489, 0xefbd44)
   guide(-1, 1.68, 41.36, false)
   guide(-1, 22.36, 10.8, true)
   for (const z of [-15.8, -5, 5, 15.8])
     box(-1, floor + 0.027, z, 0.64, 0.02, 0.64, 0xf1a831)
   for (const z of islands) {
-    guide(-0.5, z, 14, true)
+    // 西側は下り口の端に沿わせ、階段の中央から伸びる案内と重ねない。
+    if (z === 19) guide(-0.5, z, 14, true)
+    else {
+      guide(2.75, z, 7.5, true)
+      guide(-4.2, z + (z < 0 ? 1.38 : -0.76), 6.4, true)
+    }
     for (const x of z === 0 ? [-1, eastStair - 0.5] : [-1])
       box(x, floor + 0.03, z, 0.64, 0.02, 0.64, 0xf1a831)
   }
@@ -372,6 +376,8 @@ export function concourse(
 
 // 主改札から見える吹き抜け。梁の下が案内板、上が季節の垂れ幕。
 function ceiling(box: Box, light: Box, stairs: Box) {
+  // 広場側の折り上げ天井は西階段の区画に入る。
+  stairs(-12.4, 10.6, 3.44, 17.2, 0.2, 6.88, surface(0xe5dfd1, 'slats'))
   // 灯具は階段と一緒に差し替える。照度の計算には共通の発光面を使う。
   const lamp: Box = (...args) => {
     light(...args)
@@ -384,7 +390,8 @@ function ceiling(box: Box, light: Box, stairs: Box) {
     [13.5, -0.93, 5, 1.86],
     [21, -5, 10, 10],
     [-1, -17.5, 54, 15],
-    [-15.9, 5.5, 24.2, 11],
+    [-24.5, 5.5, 7, 11],
+    [-12.4, 8.94, 17.2, 4.12],
     [18.5, 5.5, 15, 11],
     [-1, 18, 54, 14],
   ]) {

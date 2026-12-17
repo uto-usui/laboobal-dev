@@ -48,7 +48,7 @@ import {
   queue,
   landingRail,
   routeHeight,
-  enclosed,
+  centerRail,
   blocks,
   eastStair,
   westStair,
@@ -124,6 +124,35 @@ test('mitaka-station の各ホームへ東の階段から下り、西から戻�
     move(p, 20, 0)
     expect(p.y).toBe(height)
     expect(p.x).toBeCloseTo(-1)
+  }
+})
+
+test('mitaka-station の3～6番線の西階段で中央手すりを避け、踊り場で反対側に移れる', () => {
+  for (const z of [0, -19]) {
+    const ramp = ramps.find((r) => r.top === westStair && r.z === z)!
+    const rail = centerRail(ramp)!
+    // 下側の手すりは開口の先の床を歩く人には当たらない。
+    const above: Walker = { x: westStair - 10, y: height, z: z - 2.5 }
+    move(above, 0, 5)
+    expect(above.z).toBeCloseTo(z + 2.5)
+    expect(above.ramp).toBeUndefined()
+    const p: Walker = { x: westStair + 1, z: rail, y: height }
+    move(p, -2, 0)
+    expect(p.ramp).toBeUndefined()
+    move(p, 0, -0.72)
+    move(p, westStair - 2 - p.x, 0)
+    expect(p.ramp).toBe(ramp)
+    move(p, 0, 2)
+    expect(p.z).toBeLessThanOrEqual(rail - radius)
+    move(p, -4, 0)
+    expect(p.y).toBeCloseTo(3)
+    move(p, 0, 1.6)
+    expect(p.z).toBeGreaterThan(rail + radius)
+    move(p, -2, 0)
+    move(p, 0, -3)
+    expect(p.z).toBeGreaterThanOrEqual(rail + radius)
+    move(p, -5, 0)
+    expect(p.y).toBe(0)
   }
 })
 
@@ -810,17 +839,20 @@ test('mitaka-station の東西の階段で靴底を踏面の中央に置く', ()
           )
           const foot = pose.legs.find((f) => f.planted)!
           const center = x + facing * (foot.z + 0.052) * build.depth
-          // 西階段の17枚、踊り場の7歩、下側の17枚を実装の高さ関数と独立に検査する。
-          const count = enclosed(ramp) ? 41 : 36
+          // 踊り場を挟んだ段数は、実装の高さ関数から独立に検査する。
+          const steps = ramp.top === westStair ? (ramp.z === 19 ? 18 : 16) : 0
+          const count = steps ? 2 * steps + 5 : 36
           const i = Math.floor(((center - ramp.top) * ramp.sign * count) / run)
-          const rise = enclosed(ramp)
-            ? Math.min(18, i + 1) + Math.max(0, i - 23)
+          const rise = steps
+            ? Math.min(steps, i + 1) + Math.max(0, i - steps - 5)
             : i + 0.5
           error = Math.max(
             error,
             Math.abs(center - ramp.top - (ramp.sign * (i + 0.5) * run) / count),
             Math.abs(
-              y + build.scale * (foot.y - 0.078) - height * (1 - rise / 36),
+              y +
+                build.scale * (foot.y - 0.078) -
+                height * (1 - rise / (steps ? 2 * steps : 36)),
             ),
           )
         }

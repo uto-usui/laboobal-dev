@@ -65,25 +65,30 @@ export const westEnclosure = {
   beamAt: 8.52,
   beamDepth: 0.58,
 }
-export const enclosed = (r: Ramp) => r.top === westStair && r.z === 19
+export const hasLanding = (r: Ramp) => r.top === westStair
+export const enclosed = (r: Ramp) => hasLanding(r) && r.z === 19
+// 西へ下る人の右が北。1・2番線の中央には手すりを置かない。
+export const centerRail = (r: Ramp) =>
+  hasLanding(r) && r.z !== 19 ? r.z - (r.z === 0 ? 0.39 : 0.473) : undefined
 
 // 3・4番線の東階段は途中から売り場の下にもぐる。歩く距離は他の階段と同じ。
 export const openingLength = (r: Ramp) =>
-  enclosed(r)
+  hasLanding(r)
     ? westEnclosure.beamAt
     : r.top === eastStair && r.z === 0
       ? 6
       : rampSpan(r)
 export const along = (r: Ramp, x: number) => (x - r.top) * r.sign
 export const elevation = (s: number) => height * (1 - s / run)
-// 上下各18段の間に7歩分の踊り場を取る。踏面は17枚ずつで、18段目が踊り場とホーム。
-export const flight = 18
+// 最後の段で踊り場とホームに着くため、通常の踏面は段数より1枚ずつ少ない。
+export const flightSteps = (r: Ramp) => (enclosed(r) ? 18 : 16)
 export const landing = 7
 export const stairCount = (r: Ramp) =>
-  enclosed(r) ? 2 * (flight - 1) + landing : 36
+  hasLanding(r) ? 2 * (flightSteps(r) - 1) + landing : 36
 export const stairPitch = (r: Ramp) => run / stairCount(r)
 export function stairLevel(r: Ramp, distance: number) {
-  if (!enclosed(r)) return elevation(distance)
+  if (!hasLanding(r)) return elevation(distance)
+  const flight = flightSteps(r)
   // 身体とカメラは段の中心を結ぶ線を通る。両端の半歩で最上段と最下段をつなぐ。
   const t = distance / stairPitch(r)
   const upper = Math.min(flight, t + Math.min(t, 0.5))
@@ -92,18 +97,12 @@ export function stairLevel(r: Ramp, distance: number) {
     Math.max(0, t - stairCount(r) + 0.5)
   return height * (1 - (upper + lower) / (flight * 2))
 }
-const westLocal = ramps.find(enclosed)!
+const west = ramps.filter(hasLanding)
 // 経路の端点を直線補間すると、踊り場でも乗客の高さが変わってしまう。
 export function routeHeight(x: number, z: number, y: number) {
-  if (
-    y <= 0 ||
-    y >= height ||
-    x > westStair ||
-    x < westStair - run ||
-    Math.abs(z - westLocal.z) > westLocal.width / 2
-  )
-    return y
-  return stairLevel(westLocal, westStair - x)
+  if (y <= 0 || y >= height || x > westStair || x < westStair - run) return y
+  const ramp = west.find((r) => Math.abs(z - r.z) <= r.width / 2)
+  return ramp ? stairLevel(ramp, westStair - x) : y
 }
 
 export const nearestIsland = (z: number) => islands[Math.round(z / 19) + 1]
@@ -246,7 +245,22 @@ for (const { u, v, w, d, h } of cafeStands)
 for (const { x, z, w, d } of storeBlocks) block('shop', x, z, w, d)
 for (const t of [mealTable, packTable])
   block('shop', t.x, t.z, t.w, t.d, height, 1.18)
-block('drinks', -20.9, -19.4, 1.22, 0.91, height, 1.84)
+// 5・6番線の囲いの左奥に自販機が見える。正面を階段に向ける。
+export const westDrinks: Block = {
+  kind: 'drinks',
+  x: -20.99,
+  z: -17.269,
+  w: 0.91,
+  d: 1.22,
+  bottom: height,
+  h: 1.998,
+}
+blocks.push(westDrinks)
+block('shop', -27.07, 11.315, 1.564, 4.493, height, 3.28)
+block('amenity', -25.517, -18.896, 1.867, 4.391, height, 3.13)
+for (const z of [-19, 0])
+  for (const side of [-1, 1])
+    block('support', -20.378, z + side * 2.272, 0.484, 0.484, 0, 5.5)
 // 南は機体の右側の回収箱を含む。正面から見て右が西になる。
 block('drinks', -17.21, 24.2, 1.64, 0.91, height, 1.84)
 block('rack', -16.11, 24.17, 0.49, 0.48, height, 1.16)
