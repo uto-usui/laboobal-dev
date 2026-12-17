@@ -65,9 +65,24 @@ async function start(
   const maxPixels = software ? 125000 : 3200000
   let presented = false
   let nextDraw = 0
-  const { updateBelts, below, material } = station(scene)
+  const {
+    updateBelts,
+    below,
+    material,
+    ready: atriumReady,
+  } = station(scene, software ? undefined : renderer)
   const camera = new T.PerspectiveCamera(55, 1, 0.045, 365)
   const render = lighting(renderer, scene, camera, material, software)
+  // 天井や床が抜けた状態を、最初の画面として表示しない。
+  try {
+    await atriumReady
+    dirty = true
+  } catch {
+    showFallback(
+      '吹き抜けのデータを読み込めませんでした。ページを再読み込みしてください。',
+    )
+    return
+  }
   const updateCamera = follow(camera)
   const updateTrains = traffic(scene, material.uniforms.bridgeMap)
   const p: Walker = { x: -23, y: height, z: -5 }

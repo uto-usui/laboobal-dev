@@ -1,4 +1,5 @@
-import { northEnd, upperEntrance } from './amenities'
+import { northEnd } from './amenities'
+import { entrance } from './atrium-layout'
 import type { Box } from './boxes'
 import { surface, type Coating } from './finishes'
 import {
@@ -122,8 +123,7 @@ export function concourse(box: Box, sign: Sign) {
     if (b.kind === 'support' || b.kind === 'amenity' || b.kind === 'shop')
       continue
     if (b.kind === 'gate') gates(b, box, sign)
-    else if (b.kind === 'upper') upperEntrance(box, sign)
-    else if (b.kind === 'lift') continue
+    else if (b.kind === 'upper' || b.kind === 'lift') continue
     else {
       const column = b.kind === 'column'
       box(
@@ -223,7 +223,8 @@ export function concourse(box: Box, sign: Sign) {
       1,
       z,
     )
-    board(eastStair - 0.09, z, 3.18, 0.482, 'stairs-east', -1, z)
+    // 3・4 番線の東側だけは表示面、筐体と吊り棒を吹き抜けに含めた。
+    if (z !== 0) board(eastStair - 0.09, z, 3.18, 0.482, 'stairs-east', -1, z)
     const east = eastLimit(z)
     if (east > hall.east) {
       // 5・6 番線の案内の下には奥行きのある白い見込みがある。
@@ -254,6 +255,7 @@ export function concourse(box: Box, sign: Sign) {
     } else board(east - 0.17, z, 2.83, 0.44, 'stairs-east', -1, z, floor + 2.59)
     for (const side of [-1, 1]) {
       if (side < 0 && z === 19) continue
+      if (side > 0 && z === 0) continue
       const x = (side < 0 ? westStair : eastStair) + side * 8.44
       box(x, 5.14, z, 0.28, 1.02, 3.98, 0xc2beb4)
       sign('up-down', 0, x - side * 0.149, 4.91, z, 3.79, 0.474, -side)
@@ -366,7 +368,15 @@ function ceiling(box: Box) {
     [18.5, 5.5, 15, 11],
     [-1, 18, 54, 14],
   ]) {
-    box(x, 10.6, z, w, 0.2, d, surface(0xe5dfd1, 'slats'))
+    const slats = surface(0xe5dfd1, 'slats')
+    if (x === 21 && z === -5) {
+      // 4 階の床は踊り場の側で張る。天井を一枚で通すと上端の踏段にかぶる。
+      const left = entrance.z - 2.08,
+        right = entrance.z + 2.08
+      box(x, 10.6, (-10 + left) / 2, w, 0.2, left + 10, slats)
+      box(x, 10.6, right / 2, w, 0.2, -right, slats)
+      box((21.58 + 26) / 2, 10.6, entrance.z, 26 - 21.58, 0.2, 4.16, slats)
+    } else box(x, 10.6, z, w, 0.2, d, slats)
 
     for (let j = 2.5; j < d; j += 5) {
       const lane = z - d / 2 + j

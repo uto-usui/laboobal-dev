@@ -1,6 +1,7 @@
 import { stairWall, stairFrames } from './store-layout'
 import { ivy } from './ivy'
 import { atrium } from './atrium'
+import { loadAtrium } from './atrium-model'
 import { escalators } from './escalator'
 import { upperLanding } from './amenities'
 import { elevators } from './elevators'
@@ -13,6 +14,7 @@ import {
   hall,
   bay,
   eastLimit,
+  eastStair,
   height,
   ramps,
   run,
@@ -31,7 +33,7 @@ import { createSigns } from './signs'
 import { westPrint } from './west-print'
 import { westSteps } from './west-steps'
 
-export function station(scene: T.Scene) {
+export function station(scene: T.Scene, renderer?: T.WebGLRenderer) {
   const parts = stationParts()
   const batch = boxes(scene, parts)
   const { box } = batch
@@ -44,8 +46,18 @@ export function station(scene: T.Scene) {
   stores(scene, box, prints, parts.material.uniforms.insideMap)
   concourse(box, signs.sign)
   upperLanding(box, signs.sign)
-  atrium(scene, box)
-  ivy(scene, box)
+  const upper = atrium(scene, (x, y, z, w, h, d, coat) =>
+    parts.grid.sample(
+      x,
+      y,
+      z,
+      w,
+      h,
+      d,
+      typeof coat === 'number' ? coat : coat.color,
+    ),
+  )
+  ivy(scene)
   const below = new T.Group()
   scene.add(below)
   const ground = boxes(below, parts, true)
@@ -57,7 +69,12 @@ export function station(scene: T.Scene) {
   const labels = lettering(scene)
   fittings(box, labels.put)
   labels.finish()
-  const updateBelts = escalators(scene)
+  const platformBelts = escalators(scene)
+  const model = loadAtrium(upper, scene, parts.material, renderer)
+  const updateBelts = (time: number) => {
+    platformBelts(time)
+    model.update(time)
+  }
   updateBelts(0)
   const steel = surface(0x4c606e, 'metal')
   const stone = surface(0xaaa6a0, 'stone')
@@ -97,37 +114,41 @@ export function station(scene: T.Scene) {
       openingLength(r),
       r.sign < 0 ? r.top - hall.west : eastLimit(r.z) - r.top,
     )
+    // 広場に面した開口の手すりと床端は、上階の縁と一緒に書き出す。
+    const plaza = r.top === eastStair && r.z === 0
     if (inset > 0) {
-      for (const side of [-1, 1]) {
-        const z = r.z + (side * r.width) / 2
-        box(
-          r.top + (r.sign * inset) / 2,
-          height + 0.53,
-          z,
-          inset,
-          1.06,
-          0.1,
-          enclosed(r) ? surface(0xe5e4da, 'stucco') : trim,
-        )
-        box(
-          r.top + (r.sign * inset) / 2,
-          height + 1.09,
-          z,
-          inset,
-          0.14,
-          0.176,
-          surface(0xaeb2ae, 'cap'),
-          0,
-          0,
-          'cap',
-        )
+      if (!plaza) {
+        for (const side of [-1, 1]) {
+          const z = r.z + (side * r.width) / 2
+          box(
+            r.top + (r.sign * inset) / 2,
+            height + 0.53,
+            z,
+            inset,
+            1.06,
+            0.1,
+            enclosed(r) ? surface(0xe5e4da, 'stucco') : trim,
+          )
+          box(
+            r.top + (r.sign * inset) / 2,
+            height + 1.09,
+            z,
+            inset,
+            0.14,
+            0.176,
+            surface(0xaeb2ae, 'cap'),
+            0,
+            0,
+            'cap',
+          )
+        }
       }
       if (!r.belt) {
         for (const side of [-1, 1]) {
           for (let i = 0; i < inset / 2; i++) {
             const x = r.top + r.sign * (1 + 2 * i)
             const z = r.z + side * (r.width / 2 + 0.055)
-            box(x, height + 0.54, z, 1.96, 0.96, 0.04, steel)
+            if (!plaza) box(x, height + 0.54, z, 1.96, 0.96, 0.04, steel)
             poster(
               side > 0 ? 5 - i : i,
               x,
@@ -140,20 +161,22 @@ export function station(scene: T.Scene) {
           }
         }
       }
-      const end = r.top + r.sign * inset
-      box(end, height + 0.53, r.z, 0.14, 1.06, r.width, trim)
-      box(
-        end,
-        height + 1.09,
-        r.z,
-        0.172,
-        0.14,
-        r.width,
-        surface(0xaeb2ae, 'cap'),
-        0,
-        0,
-        'cap',
-      )
+      if (!plaza) {
+        const end = r.top + r.sign * inset
+        box(end, height + 0.53, r.z, 0.14, 1.06, r.width, trim)
+        box(
+          end,
+          height + 1.09,
+          r.z,
+          0.172,
+          0.14,
+          r.width,
+          surface(0xaeb2ae, 'cap'),
+          0,
+          0,
+          'cap',
+        )
+      }
     }
     if (enclosed(r)) {
       westSteps(r, box, prints, signs.sign)
@@ -200,5 +223,11 @@ export function station(scene: T.Scene) {
   batch.finish()
   signs.finish()
   parts.material.uniforms.probes.value = parts.grid.solve()
-  return { updateBelts, below, material: parts.material }
+  return {
+    updateBelts,
+    below,
+    material: parts.material,
+    ready: model.ready,
+    upper,
+  }
 }

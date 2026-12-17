@@ -56,8 +56,6 @@ function column(box: Box, trim: Trim, z: number) {
 
 // 柱の内側だけに押さえ縁を出し、ホームへの階段の幅は残す。
 export function plazaFronts(face: Faces, box: Box, trim: Trim) {
-  const upper = face(6.93, -3.93, west)
-  letters(upper, 'atré vie', 0, 3.82, 0.056, 2.28, '#a11e3a', 1.45)
   const shop = face(7.15, deli.z, west)
   letters(shop, 'Green', -3.386, 2.791, 0.058, 1.07, '#326337', 1.47)
   letters(shop, 'gourmet', -2.114, 2.791, 0.058, 1.42, '#85a831', 1.39)
@@ -97,7 +95,8 @@ export function plazaFronts(face: Faces, box: Box, trim: Trim) {
   for (const x of stairFrames) {
     trim(x, 7.534, wall - 0.046, 0.859, 1.33, 0.057)
   }
-  for (const center of [0, 19]) {
+  {
+    const center = 19
     // ステンレスの縁と誘導ブロックの終端。上部の幕板は案内板の取り付け下地。
     box(6.79, 10.276, center, 0.355, 0.296, 4.41, surface(0xe7e4db, 'truss'))
     for (const offset of [-1.19, 1.19])
@@ -107,8 +106,10 @@ export function plazaFronts(face: Faces, box: Box, trim: Trim) {
       trim(7.9, 7.026, center + 1.913 * s, 1.58, 0.06, 0.058)
       for (let j = 0; j < 5; j++)
         trim(7.137 + 0.331 * j, 6.503, center + 1.914 * s, 0.033, 0.981, 0.037)
-      box(6.68, 6.028, center + s * 0.902, 0.329, 0.024, 1.22, 0xf7bb42)
     }
+    for (const z of [0, 19])
+      for (const s of [-1, 1])
+        box(6.68, 6.028, z + s * 0.902, 0.329, 0.024, 1.22, 0xf7bb42)
   }
   // 冷蔵ケースの上に隠れないよう、開口の端に縦のガラス戸を並べる。
   for (const z of [10.52, 16.07]) {

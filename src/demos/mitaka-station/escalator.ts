@@ -1,13 +1,12 @@
 import * as T from 'three'
 import {
-  beltPath,
   beltSpeed,
   pitch,
   railSpacing,
   treadWidth,
   type BeltPath,
 } from './belt'
-import { escalator, height, ramps } from './layout'
+import { escalator, ramps } from './layout'
 
 // 本体は上端を原点に +X へ下る。乗り場の平板の下に、折り返した段が戻る空間を残す。
 function machine(
@@ -354,19 +353,6 @@ export function escalators(scene: T.Scene) {
   const units = ramps
     .filter((r) => r.belt)
     .map((r) => machine(scene, escalator, r.top, r.z, r.sign, 0, true))
-  const upper = beltPath(4.67, 0.82)
-  for (const side of [-1, 1])
-    units.push(
-      machine(
-        scene,
-        upper,
-        6.65 + upper.span,
-        -3.93 + 0.849 * side,
-        -1,
-        height,
-        side === -1,
-      ),
-    )
   return (time: number) => {
     for (const update of units) update(time)
   }

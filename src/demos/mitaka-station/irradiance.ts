@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { lantern } from './atrium-layout'
 
 // 幅1 mの格子に静止物の反射率と発光を記録する。下層から順に x、y、z。
 // 画面を動かしても光の計算が変わらないよう、駅舎を組み終えた時点で一度だけ解く。
@@ -65,6 +66,23 @@ export function bake() {
       mark(x, y, z, w, h, d, tint)
   }
   function solve() {
+    // 発光面の長さで重み付けし、同じセルに複数の輪が通る分も足す。
+    for (const [inset, drop] of lantern.rings) {
+      const radius = lantern.radius - inset - 0.09
+      for (let j = 0; j < 96; j++) {
+        const a = (j * Math.PI) / 48
+        mark(
+          lantern.x + radius * Math.cos(a),
+          lantern.y - drop - 0.26,
+          lantern.z + radius * Math.sin(a),
+          0.012,
+          0.012,
+          0.012,
+          0xffdefa,
+          0.052 * radius,
+        )
+      }
+    }
     for (const s of [-1, 1]) {
       mark(7, 8, 10.5 * s, 1, 2, 9, 0xffad63, 2.3)
       mark(-5, 12, -5 + 4.8 * s, 24, 1.7, 0.5, 0xc2e6ff, 1.8)
