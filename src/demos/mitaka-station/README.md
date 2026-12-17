@@ -18,6 +18,19 @@ WASD か矢印キーで歩き、Shift を押しながら走る。ドラッグで
 
 ## 作り方
 
+### 駅を読み込む間に歩き始める
+
+右下の[棒と割合](loading.ts)は、[受け取ったバイト数](people/decoder.ts)を[ビルド時に調べたファイルの合計サイズ](loading-size.ts)で割って求める。駅と乗客のモデル、体型のデータ、掲示の画像が対象で、複数の乗客が使うファイルは一度だけ数える。人に近づいたときに読み足す肌の画像は含めない。スクリーンリーダーでは数字の更新を読み上げず、歩けるようになったときに案内が切り替わる。
+
+最初に[以前の階段や売り場](base-station.ts)をプログラムで組み立てておき、主人公が現れたら歩けるようにした。出発点の右手にある階段の囲い、吹き抜け、店先の順に[細かいモデルを読み込む](station.ts)。店先は同時に 2 区画まで。読み込みに失敗した区画には最初の形を残す。床の開口と当たり判定は共通なので、階段を下りている途中で形が替わっても、歩く位置や靴の高さは変わらない。
+
+出発点で「動きを減らす」を有効にして、同じ向きで撮った。
+
+| 画面       | 最初の表示                               | 歩ける状態                                     | 階段の差し替え後                            | 店先の読み込み中                                | 全区画の差し替え後                            |
+| ---------- | ---------------------------------------- | ---------------------------------------------- | ------------------------------------------- | ----------------------------------------------- | --------------------------------------------- |
+| 1280 × 633 | [駅](progress/loading/pc-start.webp)     | [主人公](progress/loading/pc-walking.webp)     | [階段](progress/loading/pc-stairs.webp)     | [吹き抜け](progress/loading/pc-during.webp)     | [完了](progress/loading/pc-complete.webp)     |
+| 390 × 844  | [駅](progress/loading/mobile-start.webp) | [主人公](progress/loading/mobile-walking.webp) | [階段](progress/loading/mobile-stairs.webp) | [吹き抜け](progress/loading/mobile-during.webp) | [完了](progress/loading/mobile-complete.webp) |
+
 ### 上下の階を歩き分ける
 
 ホームと改札階を結ぶ[エスカレーター](belt.ts)は階段と別に計算する。[三菱電機の仕様例](https://us.mitsubishielectric.com/sites/us_ssl/en/building-solutions/escalators/brochures/Escalators_for_USA.pdf#page=7)と[KONE の設計図](https://www.kone.co.th/en/Images/planning-guide-kone-transitmaster-140_tcm147-19064.pdf#page=2)を手掛かりに、傾斜 30 度、線速 0.5 m/s、踏段幅 1 m、手すりの中心間隔 1.44 m、外装幅 1.70 m と仮定した。実機の型番や寸法は未確認。手すりの間隔はカタログの外幅を配置の目安にした。
