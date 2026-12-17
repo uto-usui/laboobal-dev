@@ -31,6 +31,7 @@ export function baseStation(
   const areas = {
     stairs: new T.Group(),
     gates: new T.Group(),
+    platform: new T.Group(),
     atrium: new T.Group(),
     market: new T.Group(),
     cafe: new T.Group(),
@@ -56,6 +57,20 @@ export function baseStation(
     }
   }
 
+  const ground = section(areas.platform)
+  const lowerLabels = lettering(areas.platform)
+  const lowerSigns = createSigns(areas.platform, 2)
+  const platform = {
+    root: areas.platform,
+    box: ground.box,
+    label: lowerLabels.put,
+    sign: lowerSigns.sign,
+    finish() {
+      ground.finish()
+      lowerLabels.finish()
+      lowerSigns.finish()
+    },
+  }
   const gates = section(areas.gates)
   const gateSigns = createSigns(areas.gates, 1)
   const tickets = lettering(areas.gates, 1)
@@ -154,6 +169,7 @@ export function baseStation(
   }
   return {
     root,
+    platform,
     stairs,
     belts,
     remove,

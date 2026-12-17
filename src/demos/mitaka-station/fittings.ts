@@ -9,6 +9,8 @@ import {
   islands,
   ramps,
   westDrinks,
+  westPlatform,
+  platformPart,
 } from './layout'
 
 const steel = surface(0xaeb2ae, 'metal')
@@ -55,7 +57,14 @@ function fireCabinet(box: Box, label: Label, x: number, y: number, z: number) {
 }
 
 // 車体中心から普通車と2階建ての扉の位置を求め、乗車列が戸袋を向かないようにする。
-function boarding(box: Box, label: Label, z: number, s: number) {
+type Ground = { box: Box; label: Label }
+function boarding(
+  box: Box,
+  label: Label,
+  z: number,
+  s: number,
+  platform: Ground,
+) {
   const local = z === 19
   const count = local ? 10 : 12
   const edge = z + s * halfWidth
@@ -67,14 +76,17 @@ function boarding(box: Box, label: Label, z: number, s: number) {
     const doors = deck ? [-7.32, 7.32] : [-6.75, -2.25, 2.25, 6.75]
     for (const offset of doors) {
       const x = centre + orientation * (offset - (cab ? 0.41 : 0))
+      const west = x < -36 && westPlatform(z)
+      const stripe = west ? platform.box : box
+      const arrow = west ? platform.label : label
       const color = deck ? 0x268366 : x < 0 ? 0xab365c : 0x367999
       for (const k of [-1, 1]) {
-        box(x + 0.56 * k, 0.004, edge - 1.89 * s, 0.044, 0.007, 1.83, color)
-        box(x + 0.41 * k, 0.004, edge - 2.795 * s, 0.34, 0.008, 0.047, color)
+        stripe(x + 0.56 * k, 0.004, edge - 1.89 * s, 0.044, 0.007, 1.83, color)
+        stripe(x + 0.41 * k, 0.004, edge - 2.795 * s, 0.34, 0.008, 0.047, color)
       }
       const facing = s > 0 ? 2 : 0
-      box(x, 0.006, edge - 1.265 * s, 1.12, 0.012, 0.36, color)
-      label(
+      stripe(x, 0.006, edge - 1.265 * s, 1.12, 0.012, 0.36, color)
+      arrow(
         'car',
         car + (local ? 100 : 0),
         x,
@@ -85,7 +97,7 @@ function boarding(box: Box, label: Label, z: number, s: number) {
         facing,
         true,
       )
-      label('queue', 0, x, 0.008, edge - 2.43 * s, 0.74, 0.202, facing, true)
+      arrow('queue', 0, x, 0.008, edge - 2.43 * s, 0.74, 0.202, facing, true)
     }
   }
 }
@@ -95,24 +107,27 @@ export function fittings(
   label: Label,
   ticket: Box,
   gateLabel: Label,
+  platform: Ground,
 ) {
   for (const b of blocks) {
+    const part = platformPart(b) ? platform.box : box
+    const mark = platformPart(b) ? platform.label : label
     const { x, z, bottom: y } = b
     switch (b.kind) {
       case 'bins':
-        recycling(box, label, x, y, z)
+        recycling(part, mark, x, y, z)
         break
       case 'fire':
-        fireCabinet(box, label, x, y, z)
+        fireCabinet(part, mark, x, y, z)
         break
       case 'drinks':
-        if (b !== westDrinks) label.drinks(b)
+        if (b !== westDrinks) mark.drinks(b)
         break
       case 'column':
         if (y > 0) break
         for (const s of [-1, 1]) {
           const number = y === 0 ? Math.round(x / 8) + 16 : z < 0 ? 1 : 2
-          label(
+          mark(
             'pillar',
             number,
             x + s * (b.w / 2 + 0.022),
@@ -123,7 +138,7 @@ export function fittings(
             s,
           )
           if (y === 0)
-            label(
+            mark(
               'name',
               0,
               x,
@@ -140,8 +155,8 @@ export function fittings(
       case 'lift':
         for (const s of [-1, 1]) {
           const front = z + s * (b.d / 2 + 0.025)
-          box(x, 1.52, front, 1.56, 0.78, 0.046, dark)
-          label(
+          part(x, 1.52, front, 1.56, 0.78, 0.046, dark)
+          mark(
             'network',
             0,
             x,
@@ -151,7 +166,7 @@ export function fittings(
             0.435,
             s > 0 ? 0 : 2,
           )
-          label(
+          mark(
             'notice',
             0,
             x,
@@ -166,15 +181,16 @@ export function fittings(
     }
   }
   for (const z of islands) {
-    for (const s of [-1, 1]) boarding(box, label, z, s)
+    for (const s of [-1, 1]) boarding(box, label, z, s, platform)
     for (const x of [-76, -50, -29, 31, 50, 77]) {
+      const grate = x < -36 && westPlatform(z) ? platform.box : box
       for (const side of [-1, 1]) {
         const u = z + side * 3.65
-        box(x, 0.003, u, 0.854, 0.006, 0.42, 0x4b4743)
-        box(x, 0.007, u, 0.808, 0.007, 0.387, steel)
-        box(x, 0.012, u, 0.74, 0.006, 0.318, 0x656764)
+        grate(x, 0.003, u, 0.854, 0.006, 0.42, 0x4b4743)
+        grate(x, 0.007, u, 0.808, 0.007, 0.387, steel)
+        grate(x, 0.012, u, 0.74, 0.006, 0.318, 0x656764)
         for (let i = -3; i < 4; i++)
-          box(x + 0.09 * i, 0.017, u, 0.018, 0.004, 0.22, 0x414246)
+          grate(x + 0.09 * i, 0.017, u, 0.018, 0.004, 0.22, 0x414246)
       }
     }
   }

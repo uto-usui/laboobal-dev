@@ -1,10 +1,17 @@
 import type { Box } from './boxes'
 import { surface } from './finishes'
-import { eastLimit, halfLength, halfWidth, islands } from './layout'
+import {
+  eastLimit,
+  halfLength,
+  halfWidth,
+  islands,
+  westPlatform,
+} from './layout'
 import { skyline } from './skyline'
 import type { Sign } from './signs'
 
-export function platforms(box: Box, sign: Sign) {
+export type PlatformParts = { box: Box; sign: Sign }
+export function platforms(box: Box, sign: Sign, platform: PlatformParts) {
   skyline(box)
   const steel = surface(0x435462, 'metal')
   // 軌道の鋼材と区別し、側壁を受ける柱、斜めの覆いは塗装面とする。
@@ -14,35 +21,66 @@ export function platforms(box: Box, sign: Sign) {
   box(0, -1.2, 0, 684, 0.2, 200, 0x534c49)
   for (const z of islands) {
     const end = halfLength(z)
-    box(0, -0.55, z, 2 * end, 1.1, halfWidth * 2, concrete)
+    if (westPlatform(z)) {
+      platform.box(
+        -(end + 36) / 2,
+        -0.55,
+        z,
+        end - 36,
+        1.1,
+        halfWidth * 2,
+        concrete,
+      )
+      box((end - 36) / 2, -0.55, z, end + 36, 1.1, halfWidth * 2, concrete)
+    } else box(0, -0.55, z, 2 * end, 1.1, halfWidth * 2, concrete)
     for (const side of [-1, 1]) {
       const edge = z + side * halfWidth
       const track = edge + side * 1.75
-      box(0, 0.01, edge - side * 0.77, 2 * end, 0.02, 0.32, 0xd5ad49)
-      box(0, 0.01, edge - side * 0.14, 2 * end, 0.025, 0.24, 0xeae1cc)
-      box(0, 0.012, edge - side * 0.29, 2 * end, 0.018, 0.091, 0xdd5039)
-      for (const k of [-1, 1]) {
-        box(0, -0.97, track + k * 0.535, 670, 0.16, 0.075, steel)
-        box(0, -0.88, track + k * 0.535, 670, 0.025, 0.1, rim)
+      const margin = (part: Box, x: number, w: number) => {
+        part(x, 0.01, edge - side * 0.77, w, 0.02, 0.32, 0xd5ad49)
+        part(x, 0.01, edge - side * 0.14, w, 0.025, 0.24, 0xeae1cc)
+        part(x, 0.012, edge - side * 0.29, w, 0.018, 0.091, 0xdd5039)
       }
-      for (let x = -150; x < 151; x += 0.84)
-        box(x, -1.05, track, 0.23, 0.12, 2.5, 0x362e2b)
+      if (westPlatform(z)) {
+        margin(platform.box, -(end + 36) * 0.5, end - 36)
+        margin(box, (end - 36) * 0.5, end + 36)
+      } else margin(box, 0, 2 * end)
+      // 新しいレールの下に古い頭部を重ねず、区画の両端でつなぐ。
+      const detailed = track < -6
+      function pair(rail: Box, x: number, w: number) {
+        for (const k of [-1, 1]) {
+          rail(x, -0.97, track + k * 0.535, w, 0.16, 0.075, steel)
+          rail(x, -0.88, track + k * 0.535, w, 0.025, 0.1, rim)
+        }
+      }
+      if (detailed) {
+        pair(box, -234, 202)
+        pair(platform.box, -84.5, 97)
+        pair(box, 149.5, 371)
+      } else pair(box, 0, 670)
+      for (let x = -150; x < 151; x += 0.84) {
+        const tie = detailed && x > -133 && x < -36 ? platform.box : box
+        tie(x, -1.05, track, 0.23, 0.12, 2.5, 0x362e2b)
+      }
       box(0, 4.21, track, 620, 0.025, 0.025, steel)
       box(0, 5, track, 620, 0.025, 0.025, steel)
       for (let x = -160; x < 160; x += 5)
         box(x, 4.6, track, 0.024, 0.8, 0.024, steel)
+      const west = side < 0 && westPlatform(z)
+      const roof = west ? platform.box : box
+      const notice = west ? platform.sign : sign
       const start = side > 0 ? 38.5 : 36
       const mid = ((start + end) / 2) * side
-      box(mid, 4.54, z, end - start, 0.16, 11, 0x858a79)
-      box(mid, 4.29, z, end - start, 0.36, 0.47, steel)
+      roof(mid, 4.54, z, end - start, 0.16, 11, 0x858a79)
+      roof(mid, 4.29, z, end - start, 0.36, 0.47, steel)
       for (const k of [-1, 1]) {
-        box(mid, 4.4, z + k * 5.39, end - start, 0.36, 0.21, steel)
-        box(mid, 4.25, z + k * 3.2, end - start, 0.2, 0.19, rim)
-        box(mid, 4.1, z + k * 3.2, end - start, 0.08, 0.16, 0xfff5dc)
+        roof(mid, 4.4, z + k * 5.39, end - start, 0.36, 0.21, steel)
+        roof(mid, 4.25, z + k * 3.2, end - start, 0.2, 0.19, rim)
+        roof(mid, 4.1, z + k * 3.2, end - start, 0.08, 0.16, 0xfff5dc)
       }
       for (const k of [-1, 1]) {
         for (const delta of [1.35, 1.47, 1.61, 4.5]) {
-          box(
+          roof(
             mid,
             4.08,
             z + delta * k,
@@ -53,18 +91,18 @@ export function platforms(box: Box, sign: Sign) {
           )
         }
         for (let x = start + 2; x < end; x += 2)
-          box(x * side, 4.01, z + k * 1.47, 0.065, 0.06, 0.56, rim)
+          roof(x * side, 4.01, z + k * 1.47, 0.065, 0.06, 0.56, rim)
       }
       for (let x = start + 1; x < end; x += 4) {
-        box(x * side, 4.3, z, 0.18, 0.25, 10.8, steel)
-        box(x * side, 4.16, z, 0.27, 0.044, 10.8, rim)
+        roof(x * side, 4.3, z, 0.18, 0.25, 10.8, steel)
+        roof(x * side, 4.16, z, 0.27, 0.044, 10.8, rim)
       }
       for (let x = 44; x < end; x += 32) {
         const at = side * x
-        box(at, 3.1, z, 0.17, 0.88, 3.77, steel)
+        roof(at, 3.1, z, 0.17, 0.88, 3.77, steel)
         for (const k of [-1, 1]) {
-          box(at, 3.7, z + k * 1.28, 0.056, 1.15, 0.05, steel)
-          sign(
+          roof(at, 3.7, z + k * 1.28, 0.056, 1.15, 0.05, steel)
+          notice(
             k === side ? 'up' : 'station',
             z,
             at + k * 0.091,
@@ -76,9 +114,9 @@ export function platforms(box: Box, sign: Sign) {
           )
         }
       }
-      box(end * side, 1, z, 0.12, 0.09, 11, steel)
+      roof(end * side, 1, z, 0.12, 0.09, 11, steel)
       for (let k = -5; k <= 5; k++)
-        box(end * side, 0.5, z + k, 0.08, 1, 0.07, steel)
+        roof(end * side, 0.5, z + k, 0.08, 1, 0.07, steel)
     }
     for (const s of [-1, 1]) {
       const x = s > 0 ? eastLimit(z) + 6.25 : -32

@@ -265,6 +265,19 @@ function surface(map: T.Texture, glass: boolean) {
           color*=mix(1.,concourseShadow(p),.89);
           color+=vec3(.054,.05,.042)*bridge*band(p.y-1.7,.68);
         }
+        // 西の上屋の蛍光管と、明るいタイルの照り返し。車両の帯にも同じ光を当てる。
+        if(p.x< -35. && p.z<9. && p.z> -29. && p.y>-.36 && p.y<3.618){
+          float stop=smoothstep(-130.,-119.,p.x)*(1.-smoothstep(-39.,-35.,p.x));
+          float line=abs(mod(p.x+.657+1.845,3.69)-1.845);
+          float tube=.456+.542*band(line,1.365);
+          float face=abs(n.z);
+          float reflected=band(p.y-1.772-r.y*.493,.056)+band(p.y-.427,.093);
+          if(mat==1.) color+=vec3(.998,.957,.839)*stop*face*(.174+.178*tube+.164*reflected);
+          if(mat==4.) color+=vec3(.141,.163,.176)*stop*tube*face;
+          if(mat==0. && finish.r>.55 && finish.g<.41){
+            color+=stop*face*vec3(.26,.186,.023)*(.686+tube*.533);
+          }
+        }
         float fog=1.-exp(-dist*dist*.000034);
         color=mix(color,mix(vec3(.32,.394,.535),vec3(.811,.433,.218),smoothstep(.4,1.,v.x)),fog);
         gl_FragColor=vec4(color,opacity);

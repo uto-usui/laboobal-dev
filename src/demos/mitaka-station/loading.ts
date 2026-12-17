@@ -24,7 +24,7 @@ export function loading(element: HTMLElement) {
       } else if (!frame) frame = requestAnimationFrame(draw)
     },
     walk() {
-      label.textContent = '店先の細部を読み込んでいます'
+      label.textContent = '駅の細部を読み込んでいます'
       note.textContent = '歩きながら待てます'
     },
     finish() {

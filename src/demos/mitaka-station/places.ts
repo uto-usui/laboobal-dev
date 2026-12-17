@@ -1,6 +1,8 @@
+import { platformLight, platformGlass } from './platform-light'
 import { stairLight } from './stair-light'
 import { gateGlass, gateLight } from './gate-light'
 import gates from './assets/gates.glb?url'
+import platform from './assets/platform.glb?url'
 import { counterLight, curvedGlass } from './deli-light'
 import * as T from 'three'
 import deli from './assets/deli.glb?url'
@@ -15,6 +17,7 @@ import { stationVertex } from './atrium-model'
 const areas = {
   stairs: { url: stairs, zone: 0 },
   gates: { url: gates, zone: 5 },
+  platform: { url: platform, zone: 6 },
   market: { url: market, zone: 1 },
   choux: { url: choux, zone: 2 },
   cafe: { url: cafe, zone: 3 },
@@ -29,7 +32,8 @@ const fragmentShader = /* glsl */ `
   uniform vec2 repeatDetail;
   uniform sampler2D albedo,detail,orm;
   uniform samplerCube room;
-  uniform sampler2D cafeMirror,platformBoard,live;
+  uniform sampler2D cafeMirror,platformBoard,live,deckShade;
+  uniform vec3 platformFeet[2];
   uniform mat4 cafeProjection;
   uniform bool cafeVisible;
   uniform vec3 tint,emission;
@@ -416,6 +420,7 @@ const fragmentShader = /* glsl */ `
         environment+=lit*(.624*honey*bell((r.y-.117)/.046)+cool*.43*bell((r.y+.26)/.085));
       }
     }
+    ${platformLight}
     ${stairLight}
     ${gateLight}
     ${counterLight}
@@ -440,7 +445,7 @@ const fragmentShader = /* glsl */ `
     if(opacity<1.){
       trans=mix(opacity,.93,.71*glancing);
       color=.184*base+.485*min(environment,vec3(1.32));
-      ${gateGlass} else ${curvedGlass} else if(zone==3 && finish==11){
+      ${platformGlass} else ${gateGlass} else ${curvedGlass} else if(zone==3 && finish==11){
         // 反射面をガラス表面から数 mm 奥に置く。二重像は手前の薄い反射だけをずらす。
         vec4 hit=cafeProjection*vec4(world,1.);
         vec2 projected=hit.xy/max(.0001,hit.w)*.5+.5;
@@ -532,6 +537,58 @@ const fragmentShader = /* glsl */ `
 `
 
 const types: Record<string, number> = {
+  Rock: 100,
+  StoneBed: 101,
+  TrackBolt: 102,
+  RailWear: 102,
+  RailHead: 103,
+  TrackSteel: 103,
+  Rust: 102,
+  SleepWood: 104,
+  StationTile: 105,
+  BluePane: 106,
+  Retaining: 107,
+  Twig: 108,
+  Reed: 108,
+  Mitaka: 109,
+  Chuo: 109,
+  Paving: 81,
+  Cement: 82,
+  BedJoint: 83,
+  DeckEdge: 84,
+  Coping: 84,
+  Tarmac: 85,
+  SafetyOchre: 86,
+  TactileDot: 87,
+  TactileTile: 87,
+  Pillar: 88,
+  ColumnBase: 89,
+  PipeSkin: 90,
+  StrapMetal: 90,
+  BeamPaint: 91,
+  BeamEdge: 91,
+  Corrugated: 92,
+  Channel: 92,
+  Gutter: 93,
+  Flashing: 93,
+  NameFilm: 94,
+  OrangeBand: 95,
+  PodStone: 96,
+  StairPaint: 97,
+  AlarmPanel: 98,
+  GreenPaint: 99,
+  SeatBead: 73,
+  Moulding: 73,
+  ShellBack: 74,
+  CafeOrange: 75,
+  ArmPorcelain: 76,
+  Alloy: 77,
+  ApronSteel: 77,
+  FrameWhite: 77,
+  Stanchion: 78,
+  BaseIron: 78,
+  FrostFilm: 79,
+  ClearRoom: 80,
   GripBase: 69,
   Grit: 69,
   LipYellow: 70,
@@ -724,9 +781,11 @@ function shade(
       cafeVisible: station.uniforms.cafeVisible,
       cafeProjection: station.uniforms.cafeProjection,
       platformBoard: station.uniforms.platformBoard,
+      deckShade: station.uniforms.platformShade,
+      platformFeet: station.uniforms.feet,
       live: { value: null },
       lit: light,
-      room: insideMap,
+      room: zone === 6 ? station.uniforms.outsideMap : insideMap,
       probes,
       fieldSize,
       fieldOrigin,

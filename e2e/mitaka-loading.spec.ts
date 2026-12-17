@@ -3,7 +3,16 @@ import { expect, test } from '@playwright/test'
 import { skipOnCi } from './meta'
 
 const slug = 'mitaka-station'
-const sites = ['stairs', 'atrium', 'gates', 'market', 'cafe', 'deli', 'choux']
+const sites = [
+  'stairs',
+  'atrium',
+  'gates',
+  'market',
+  'cafe',
+  'deli',
+  'choux',
+  'platform',
+]
 const details = new RegExp(
   `/(${sites.join('|')})(?:\\.[^/]+)?\\.glb(?:\\?.*)?$`,
 )
@@ -94,7 +103,7 @@ test.describe('mitaka-station の読み込み', () => {
       .toEqual(['cafe', 'market'])
     shops.resolve()
     await expect(panel).toHaveCount(0, { timeout: 45_000 })
-    expect(requests.slice(5).sort()).toEqual(['choux', 'deli'])
+    expect(requests.slice(5).sort()).toEqual(['choux', 'deli', 'platform'])
     await expect(page.locator('.demo-fallback')).toHaveCount(0)
     await walk()
     expect(errors).toEqual([])

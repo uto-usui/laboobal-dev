@@ -10,6 +10,7 @@ import {
   islands,
   eastStair,
   gatePitch,
+  platformPart,
   type Block,
 } from './layout'
 import type { Sign } from './signs'
@@ -176,6 +177,7 @@ export function concourse(
   stairs: Box,
   ticket: Box,
   gateSign: Sign,
+  platform: Box,
 ) {
   for (const b of blocks) {
     const { x, z, w, d, bottom, h } = b
@@ -187,6 +189,37 @@ export function concourse(
       b.kind === 'fire'
     )
       continue
+    if (platformPart(b)) {
+      // 待合室などは、細かい形が来ない場合も歩ける通路の境を見せる。
+      if (b.kind === 'amenity') {
+        platform(x, bottom + h * 0.5, z, w, h, d, 0xd5d2c9)
+        platform(x, bottom + h - 0.228, z, w + 0.06, 0.228, d + 0.06, 0xd47435)
+        for (const k of [-1, 1])
+          platform(
+            x,
+            bottom + h * 0.52,
+            z + k * d * 0.5,
+            w - 0.11,
+            h * 0.65,
+            0.041,
+            0x668087,
+          )
+      }
+      if (b.kind === 'column')
+        platform(
+          x,
+          bottom + h * 0.5,
+          z,
+          w,
+          h,
+          d,
+          0xe1dcca,
+          0,
+          0,
+          x === -40 ? 'post' : undefined,
+        )
+      continue
+    }
     if (b.kind === 'support' || b.kind === 'amenity' || b.kind === 'shop')
       continue
     if (b.kind === 'gate') {

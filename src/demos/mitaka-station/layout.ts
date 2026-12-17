@@ -289,10 +289,26 @@ export const eastDrinks: Block = {
   bottom: 0,
   h: 1.84,
 }
+// 5・6番線と、向かいに見える3・4番線の西側。ベンチはほかのホームにも同じ形を使う。
+export const westPlatform = (z: number) => z === -19 || z === 0
+export const platformPart = (b: Block) =>
+  b.bottom === 0 &&
+  (b.kind === 'bench' ||
+    (b.x <= -36 && westPlatform(nearestIsland(b.z)) && b.kind !== 'support'))
 for (const z of islands) {
-  for (const x of [-60, 60]) block('bench', x, z, 3.12, 1.2, 0, 1.05)
-  block('drinks', -44, z, 1.22, 0.91, 0, 1.84)
-  block('bins', -42.54, z, 1.38, 0.61, 0, 1.08)
+  for (const x of [westPlatform(z) ? -53.57 : -60, 60])
+    block('bench', x, z, 3.57, 1.37, 0, 1.604)
+  if (westPlatform(z)) {
+    block('amenity', -67.86, z, 5.92, 2.32, 0, 2.75)
+    block('amenity', -73.423, z, 2.17, 2.13, 0, 4.392)
+    for (const side of [-1, 1])
+      block('support', -123.692, z + 2.572 * side, 0.181, 0.186, 0, 3.862)
+    block('amenity', -47.18, z - 0.576, 1.839, 1.68, 0, 2.389)
+    block('drinks', -94.2, z, 0.905, 1.22, 0, 2.016)
+  }
+  if (westPlatform(z)) block('drinks', -44, z, 0.905, 1.22, 0, 2.016)
+  else block('drinks', -44, z, 1.22, 0.91, 0, 1.84)
+  block('bins', westPlatform(z) ? -87.292 : -42.54, z, 1.38, 0.61, 0, 1.08)
   block('fire', -45.14, z, 0.43, 0.42, 0, 1.58)
   if (z === eastDrinks.z) blocks.push(eastPost, eastDrinks)
   else {
@@ -306,7 +322,10 @@ for (const z of islands) {
   // 支柱の間にベンチと自販機が入るよう、ホームの端ではなく駅の中心から割り付ける。
   const lastColumn = Math.floor((halfLength(z) - 4) / 8) * 8
   for (let x = -lastColumn; x <= lastColumn; x += 8) {
-    if (x < -38 || x > 40) block('column', x, z, 0.45, 0.55, 0, 4.4)
+    if (x <= -48 && westPlatform(z)) {
+      for (const side of [-1, 1])
+        block('column', x, z + side * 2.22, 0.394, 0.229, 0, 3.85)
+    } else if (x < -38 || x > 40) block('column', x, z, 0.45, 0.55, 0, 4.4)
   }
 }
 

@@ -311,6 +311,33 @@ test('mitaka-station の柱と備品は重ならず、両側に通路が残る',
   }
 })
 
+test('mitaka-station の西のホームで待合室とらせん階段を両側から回れる', () => {
+  for (const z of [-19, 0]) {
+    for (const side of [-1, 1]) {
+      for (const [x, depth] of [
+        [-53.57, 1.37],
+        [-67.86, 2.32],
+        [-73.423, 2.13],
+        [-47.18, 1.68],
+      ]) {
+        const p = { x, y: 0, z: z + side * 3 }
+        move(p, 0, -side * 4)
+        expect(side * (p.z - z)).toBeGreaterThanOrEqual(
+          depth / 2 + radius - 0.001,
+        )
+        expect(side * (p.z - z)).toBeLessThanOrEqual(depth / 2 + radius + 0.061)
+      }
+      const p = { x: -51, y: 0, z: z + side * 3 }
+      move(p, -72, 0)
+      expect(p.x).toBeCloseTo(-123)
+      move(p, 0, -side * 6)
+      expect(p.z).toBeCloseTo(z - side * 3)
+      move(p, 70, 0)
+      expect(p.x).toBeCloseTo(-53)
+    }
+  }
+})
+
 test('mitaka-station の東通路で各エレベーターの扉まで進み、囲いの外を回れる', () => {
   const lifts = blocks.filter((b) => b.kind === 'lift')
   expect(lifts.map((b) => b.z)).toEqual(islands)

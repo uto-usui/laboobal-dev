@@ -1,6 +1,12 @@
 import type { Box } from './boxes'
 import { surface, type Coating } from './finishes'
-import { eastDrinks, eastPost, westDrinks, type Block } from './layout'
+import {
+  eastDrinks,
+  eastPost,
+  westDrinks,
+  platformPart,
+  type Block,
+} from './layout'
 
 // 駅舎の白い壁に使うタイル目地の対象から、塗装面を外す。
 const paint = 0xd2d4d2
@@ -22,7 +28,7 @@ export function vendingPositions(b: Block) {
       x: b.x - (bin ? 0.21 * side : 0),
       z: b.z,
       scale: 1,
-      east: b === westDrinks,
+      east: b === westDrinks || platformPart(b),
       side,
       bin,
     },

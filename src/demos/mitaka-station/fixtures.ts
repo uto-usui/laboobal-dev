@@ -8,7 +8,10 @@ import {
   localBoards,
   eastDrinks,
   westDrinks,
+  platformPart,
+  westPlatform,
 } from './layout'
+import type { PlatformParts } from './platforms'
 import type { Sign } from './signs'
 import { leafletRack, vending } from './vending'
 
@@ -112,21 +115,37 @@ function boardCases(box: Box) {
   }
 }
 
-export function fixtures(box: Box, sign: Sign, ticket: Box) {
+export function fixtures(
+  box: Box,
+  sign: Sign,
+  ticket: Box,
+  platform: PlatformParts,
+) {
   boardCases(box)
   for (const b of blocks) {
+    const part = platformPart(b) ? platform.box : box
     const { x, z, kind, bottom } = b
-    if (kind === 'bench') bench(box, x, z)
-    if (kind === 'drinks' && b !== westDrinks) vending(box, b)
+    if (kind === 'bench') bench(part, x, z)
+    if (kind === 'drinks' && b !== westDrinks) vending(part, b)
     if (kind === 'rack') leafletRack(box, b)
     if (kind === 'column' && bottom === 0) {
-      box(x, 0.45, z, 0.52, 0.9, 0.61, 0x947b68, 0, 0, 'post')
+      part(x, 0.45, z, 0.52, 0.9, 0.61, 0x947b68, 0, 0, 'post')
       for (const side of [-1, 1]) {
-        box(x + 0.18 * side, 3.72, z, 0.065, 0.62, 0.61, alloy)
-        box(x, 3.68, z + side * 0.56, 0.14, 1.42, 0.13, enamel, 0, -side * 0.91)
-        box(x - 0.185, 2.53, z + 0.3 * side, 0.051, 3.99, 0.053, 0x4b4c48)
-        box(x, 1.91, z + 0.3 * side, 0.31, 1.45, 0.049, 0xece6d8)
-        box(x, 1.17, z + 0.322 * side, 0.31, 0.085, 0.032, 0x466e5b)
+        part(x + 0.18 * side, 3.72, z, 0.065, 0.62, 0.61, alloy)
+        part(
+          x,
+          3.68,
+          z + side * 0.56,
+          0.14,
+          1.42,
+          0.13,
+          enamel,
+          0,
+          -side * 0.91,
+        )
+        part(x - 0.185, 2.53, z + 0.3 * side, 0.051, 3.99, 0.053, 0x4b4c48)
+        part(x, 1.91, z + 0.3 * side, 0.31, 1.45, 0.049, 0xece6d8)
+        part(x, 1.17, z + 0.322 * side, 0.31, 0.085, 0.032, 0x466e5b)
       }
     }
   }
@@ -136,8 +155,11 @@ export function fixtures(box: Box, sign: Sign, ticket: Box) {
     // 東側はエスカレーターの斜めの覆いより手前に出し、両側から数字が見えるようにする。
     for (const s of [-1, 1]) {
       for (const x of [-84, -35, -4, local ? eastDrinks.x : 34, 68, 92]) {
+        const west = x < -36 && westPlatform(z)
+        const hung = west ? platform.box : box
+        const notice = west ? platform.sign : sign
         const at = z + s * (local ? 2.47 : 2.19)
-        box(
+        hung(
           x,
           3.02,
           at,
@@ -147,7 +169,7 @@ export function fixtures(box: Box, sign: Sign, ticket: Box) {
           local ? 0x5b5147 : 0x363738,
         )
         for (const k of [-1, 1]) {
-          box(
+          hung(
             x,
             Math.abs(x) < 36 ? 4.45 : 3.88,
             at + k * 0.68,
@@ -157,7 +179,7 @@ export function fixtures(box: Box, sign: Sign, ticket: Box) {
             0x494c4c,
           )
           const id = s > 0 ? 'odd' : 'even'
-          sign(
+          notice(
             local && k > 0 ? `${id}-back` : id,
             z,
             x + k * 0.08,

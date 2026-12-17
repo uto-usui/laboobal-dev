@@ -71,6 +71,7 @@ export function station(
     base.stairs.box,
     base.gates.box,
     base.gates.sign,
+    base.platform.box,
   )
   base.stairs.finish()
   upperLanding(box, signs.sign)
@@ -78,13 +79,16 @@ export function station(
   const below = new T.Group()
   scene.add(below)
   const ground = boxes(below, parts, true)
-  platforms(ground.box, signs.sign)
-  structure(box)
+  below.add(base.platform.root)
+  transient.add(base.platform.root)
+  platforms(ground.box, signs.sign, base.platform)
+  structure(box, base.platform.box)
   bridge(ground.box)
   ground.finish()
-  fixtures(box, signs.sign, base.gates.box)
+  fixtures(box, signs.sign, base.gates.box, base.platform)
   const labels = lettering(scene)
-  fittings(box, labels.put, base.gates.box, base.gates.label)
+  fittings(box, labels.put, base.gates.box, base.gates.label, base.platform)
+  base.platform.finish()
   base.gates.finish()
   labels.finish()
   const platformBelts = escalators(scene)
@@ -200,7 +204,9 @@ export function station(
           upperBelts = await loadAtrium(upper, scene, parts.material, renderer)
           upperBelts(elapsed)
         } else {
-          scene.add(await loadPlace(site, parts.material))
+          const model = await loadPlace(site, parts.material)
+          if (site === 'platform') below.add(model)
+          else scene.add(model)
         }
       } catch (error) {
         console.warn(`三鷹駅の ${site} は簡易表示を続けます`, error)
@@ -215,11 +221,13 @@ export function station(
     // 描き始めると、全ファイルを受け取っても乗客の準備が終わらない。
     await people?.visible
     await Promise.all([replace('atrium'), replace('gates')])
-    const shops = (['market', 'cafe', 'deli', 'choux'] as const).values()
-    async function loadShops() {
-      for (const site of shops) await replace(site)
+    const remaining = (
+      ['market', 'cafe', 'deli', 'choux', 'platform'] as const
+    ).values()
+    async function loadNext() {
+      for (const site of remaining) await replace(site)
     }
-    await Promise.all([loadShops(), loadShops()])
+    await Promise.all([loadNext(), loadNext()])
   }
   return {
     updateBelts,
