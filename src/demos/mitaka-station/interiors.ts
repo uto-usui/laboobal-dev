@@ -1,9 +1,11 @@
-import { northLanding } from './cream-shop'
+import { creamShop, northLanding } from './cream-shop'
+import { foldingTables, packs, riceFront, skewers } from './south-deli'
 import type { Prints } from './west-print'
+import { surface } from './finishes'
 import { trimBatch } from './atrium'
 import { plazaFronts } from './plaza-fronts'
 import { marketDisplay, deliDisplay } from './store-displays'
-import { islandTop } from './merchandise'
+import { boxedMeals, islandTop } from './merchandise'
 import type * as T from 'three'
 import type { Box } from './boxes'
 import { height } from './layout'
@@ -16,6 +18,8 @@ import {
   southShops,
   kiosk,
   rollsShop,
+  mealTable,
+  packTable,
   eastShops,
 } from './store-layout'
 import {
@@ -418,92 +422,196 @@ function riceShop(face: Front, z: number) {
   f.add(0, 2.56, -0.45, w, 0.12, 0.94, ivory)
 }
 
-function southRow(face: Front) {
-  const back = face(20.6, 14.12, east)
-  eave(back, 5.44)
-  back.add(0, 1.25, -0.094, 5.44, 2.5, 0.16, ivory)
-  for (let i = -3; i <= 3; i++)
-    back.add(0.734 * i, 1.25, -0.007, 0.016, 2.49, 0.019, steel)
-  const wall = face(deli.x, 16.84, south)
-  wall.add(0, 1.25, -0.06, deli.w, 2.5, 0.117, 0xc7b8a5)
-  wall.add(0, 3.45, -0.13, deli.w, 1.9, 0.19, 0xd5c6af)
-  const end = face(20.6, 8.7, east)
+// 北面が連続するので、通路の角と正面を同じ区画に所属させる。
+export function southRow(
+  face: Front,
+  prints: Prints,
+  box: Box,
+  area: 'deli' | 'market' | 'sushi',
+) {
+  if (area === 'deli') {
+    const front = face(7.15, deli.z, west)
+    const corner = face(7.15, 8.7, west)
+    eave(front, deli.d, undefined, 0, true)
+    lights(front, deli.d, -0.601)
+    counter(corner, 'salad', 0.71, 3.49)
+    shelves(face(10.952, 8.37, west), 2.31, -0.043, true)
+    corner.add(0.41, 2.247, -0.988, 3.97, 0.392, 1.19, steel)
+    for (let i = -3; i <= 3; i++) {
+      corner.add(
+        0.41 + 0.47 * i,
+        2.036,
+        -0.794,
+        0.089,
+        0.046,
+        0.596,
+        0xfffbed,
+        'light',
+      )
+    }
+    till(corner, 1.971, -0.486, 1.491)
+    for (const s of [-1, 1])
+      corner.add(s * 2.582, 1.25, -0.127, 0.227, 2.5, 0.242, steel)
+    // 角を回って見えるガラスケース。柱で区切り、奥の棚まで見通せるようにする。
+    const second = face(7.15, 14.12, west)
+    counter(second, 'salad', -0.34, 4.12)
+    kitchen(second, 5.34, 4.92)
+    lights(second, 5.32, -2.09)
+    till(second, 1.86, -0.713, 1.094)
+    for (const x of [2.41, 2.61])
+      second.add(x, 1.25, -0.188, 0.196, 2.5, 0.366, steel)
+    second.add(2.624, 1.22, -2.8, 0.155, 2.44, 5.48, ivory)
+  } else if (area === 'sushi') {
+    const back = face(20.6, 14.12, east)
+    eave(back, 5.44)
+    back.add(0, 1.25, -0.094, 5.44, 2.5, 0.16, ivory)
+    for (let i = -3; i <= 3; i++)
+      back.add(0.734 * i, 1.25, -0.007, 0.016, 2.49, 0.019, steel)
+    const wall = face(deli.x, 16.84, south)
+    wall.add(0, 1.25, -0.06, deli.w, 2.5, 0.117, 0xc7b8a5)
+    wall.add(0, 3.45, -0.13, deli.w, 1.9, 0.19, 0xd5c6af)
+  } else {
+    foldingTables(
+      face(mealTable.x, mealTable.z, north),
+      prints.face(mealTable.x, mealTable.z, -1),
+    )
+    packs(
+      face(packTable.x, packTable.z, north),
+      prints.face(packTable.x, packTable.z, -1),
+    )
+  }
   for (const { west: left, east: right, front: z, kind } of southShops) {
-    // 北面の短いケースまで惣菜店とつながる。隣のすし店だけは今の区画に残す。
-    if (kind !== 'sushi') continue
+    const section =
+      kind === 'salad' ? 'deli' : kind === 'sushi' ? 'sushi' : 'market'
+    if (area !== section) continue
     const mid = (left + right) / 2,
       w = right - left
     const f = face(mid, z, north)
     const edge = face(mid, 6, north)
-    eave(edge, w, 'sushi', 0, true)
+    if (kind === 'salad' || kind === 'sushi')
+      eave(edge, w, kind === 'sushi' ? 'sushi' : undefined, 0, true)
     lights(f, w, -0.522)
     lights(f, w, -2.21)
-    kitchen(face(18.737, z, north), 2.09, 11.267 - z)
-    counter(f, kind, 0.46, w - 0.072 - 0.46 * 2)
-    const depth = 11.21 - z
-    // 手元は腰壁で隠し、上は通路から隣の作業台まで見通せる透明板にする。
-    const divider = w / 2 - 0.039
-    f.add(divider, 0.5, -depth / 2, 0.07, 1, depth, 0x724b36, 'wood')
-    f.add(divider, 1.018, -depth / 2, 0.101, 0.037, depth, 0xb78f59, 'wood')
-    f.add(divider, 1.25, -0.014, 0.067, 2.5, 0.066, 0x493729, 'wood')
-    for (const angle of [east, west])
-      face(left + 0.039, z + depth / 2, angle).glass(
-        0,
-        1.37,
-        0.005,
-        depth - 0.06,
-        0.67,
-      )
-    for (const edge of [-0.04, -depth + 0.04, -depth / 2])
-      f.add(divider, 1.37, edge, 0.022, 0.687, 0.027, steel)
-    f.add(divider, 1.716, -depth / 2, 0.024, 0.016, depth, steel)
-    lintel(f, w, '千代田鮨')
-    // 角を回るケースの間にある黄土色の小台。写真で見える小袋と札を載せる。
-    f.add(-1.018, 0.477, -0.332, 0.803, 0.954, 0.64, 0xdb9e44, 'wood')
-    f.add(-1.018, 0.962, -0.332, 0.826, 0.035, 0.661, 0x966230, 'wood')
-    f.add(-1.018, 0.088, -0.006, 0.811, 0.135, 0.031, 0x573526)
-    for (let j = 0; j < 5; j++) {
-      const x = -1.314 + 0.145 * j
-      f.add(
-        x,
-        1.053,
-        -0.249,
-        0.127,
-        0.154,
-        0.115,
-        j < 2 ? 0x83282f : 0xf6d494,
-        'wrap',
-        'pouch',
-        -0.17,
-        0.052 * Math.sin(j),
-      )
+    if (kind === 'salad') kitchen(face(9.588, z, north), 2.928, 5.267)
+    else if (kind === 'sushi') kitchen(face(18.737, z, north), 2.09, 11.267 - z)
+
+    const offset = kind === 'salad' ? -0.48 : kind === 'sushi' ? 0.46 : 0
+    counter(f, kind, offset, w - 0.072 - Math.abs(offset) * 2)
+    if (kind !== 'sushi') {
+      const workZ = kind === 'salad' ? -2.998 : -1.775
+      const workWidth = kind === 'salad' ? 2.074 : w - 0.28
+      f.add(0, 0.51, workZ, workWidth, 1.02, 0.801, steel)
+      f.add(0, 1.04, workZ, workWidth + 0.06, 0.068, 0.886, ivory)
+      if (kind === 'salad')
+        for (let i = 0; i < 4; i++) {
+          const x = (i - 1.5) * 0.54
+          for (let j = 0; j < (i % 3) + 2; j++) {
+            f.add(
+              x,
+              1.115 + j * 0.059,
+              -3,
+              0.35,
+              0.054,
+              0.294,
+              kind === 'salad' ? steel : dark,
+            )
+            f.add(x, 1.146 + j * 0.059, -3, 0.365, 0.012, 0.301, ivory)
+          }
+        }
     }
-    f.add(
-      -0.981,
-      1.058,
-      -0.054,
-      0.342,
-      0.158,
-      0.022,
-      0xffedc2,
-      'paint',
-      'slab',
-      -0.16,
-    )
-    f.add(
-      -0.981,
-      1.086,
-      -0.043,
-      0.316,
-      0.052,
-      0.012,
-      0x993d21,
-      'paint',
-      'slab',
-      -0.16,
-    )
-    till(f, -1.181, -0.584, 1.179)
+    if (kind !== 'salad') {
+      const depth = 11.21 - z
+      // 手元は腰壁で隠し、上は通路から隣の作業台まで見通せる透明板にする。
+      const divider = w / 2 - 0.039
+      f.add(divider, 0.5, -depth / 2, 0.07, 1, depth, 0x724b36, 'wood')
+      f.add(divider, 1.018, -depth / 2, 0.101, 0.037, depth, 0xb78f59, 'wood')
+      f.add(divider, 1.25, -0.014, 0.067, 2.5, 0.066, 0x493729, 'wood')
+      for (const angle of [east, west])
+        face(left + 0.039, z + depth / 2, angle).glass(
+          0,
+          1.37,
+          0.005,
+          depth - 0.06,
+          0.67,
+        )
+      for (const edge of [-0.04, -depth + 0.04, -depth / 2])
+        f.add(divider, 1.37, edge, 0.022, 0.687, 0.027, steel)
+      f.add(divider, 1.716, -depth / 2, 0.024, 0.016, depth, steel)
+    }
+    if (kind === 'sushi') {
+      lintel(f, w, '千代田鮨')
+      // 角を回るケースの間にある黄土色の小台。写真で見える小袋と札を載せる。
+      f.add(-1.018, 0.477, -0.332, 0.803, 0.954, 0.64, 0xdb9e44, 'wood')
+      f.add(-1.018, 0.962, -0.332, 0.826, 0.035, 0.661, 0x966230, 'wood')
+      f.add(-1.018, 0.088, -0.006, 0.811, 0.135, 0.031, 0x573526)
+      for (let j = 0; j < 5; j++) {
+        const x = -1.314 + 0.145 * j
+        f.add(
+          x,
+          1.053,
+          -0.249,
+          0.127,
+          0.154,
+          0.115,
+          j < 2 ? 0x83282f : 0xf6d494,
+          'wrap',
+          'pouch',
+          -0.17,
+          0.052 * Math.sin(j),
+        )
+      }
+      f.add(
+        -0.981,
+        1.058,
+        -0.054,
+        0.342,
+        0.158,
+        0.022,
+        0xffedc2,
+        'paint',
+        'slab',
+        -0.16,
+      )
+      f.add(
+        -0.981,
+        1.086,
+        -0.043,
+        0.316,
+        0.052,
+        0.012,
+        0x993d21,
+        'paint',
+        'slab',
+        -0.16,
+      )
+      till(f, -1.181, -0.584, 1.179)
+    }
+    if (kind === 'bento' || kind === 'chicken') {
+      const put = prints.face(mid, z, -1)
+      if (kind === 'bento') {
+        box(
+          mid,
+          height + 2.892,
+          5.58,
+          w,
+          0.744,
+          0.138,
+          surface(0xfdfbf6, 'fascia'),
+        )
+        put('name', 0, 2.803, z - 5.453, 0.937, 0.435, 1.27, 0.053)
+        riceFront(f, put, w)
+      } else skewers(f, put, w)
+      boxedMeals(f, kind === 'chicken')
+      till(f, kind === 'bento' ? -1.13 : 0.19, -0.49, 1.131)
+    }
+    if (kind === 'salad') {
+      f.add(0, 2.154, -1.236, w - 0.15, 0.43, 1.475, steel)
+      f.add(0, 1.926, -0.562, w - 0.171, 0.025, 0.091, 0xfffbec, 'light')
+      till(f, -1.42, -0.57, 1.488)
+    }
   }
+  if (area !== 'sushi') return
+  const end = face(20.6, 8.7, east)
   eave(end, 5.4, 'sushi')
   lights(end, 5.4, -0.47)
   lintel(end, 5.2, '千代田鮨')
@@ -512,6 +620,13 @@ function southRow(face: Front) {
   till(end, -1.56, -0.421, 1.486)
   end.add(-2.3, 1.25, -0.463, 0.764, 2.5, 0.83, 0xc6a379, 'wood')
   end.add(2.584, 1.25, -0.12, 0.225, 2.5, 0.234, steel)
+}
+
+export function chouxFront(face: Front) {
+  const front = face(23.15, eastShops[0], west)
+  kitchen(front, 4.24, 2.593)
+  till(front, 1.49, -0.51, 1.229)
+  creamShop(face, front)
 }
 
 // 駅の案内板と異なり、店名は軒の折れ線や光の上に直接描く。
@@ -533,7 +648,7 @@ export function stores(
   central(face)
   riceShop(face, eastShops[1])
   northLanding(face, prints)
-  southRow(face)
+  southRow(face, prints, box, 'sushi')
   passageCeilings(face)
   const trim = trimBatch(scene, cube)
   plazaFronts(face, box, trim.add)

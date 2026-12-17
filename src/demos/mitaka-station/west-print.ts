@@ -4,8 +4,28 @@ import cells from './assets/west-print.json'
 import { passengerDecoder } from './people/decoder'
 import { height } from './layout'
 
-// 店名、献立、階段と北の掲示を同じ KTX2 と一つの描画命令で扱う。文字は普通の書体。
-export function westPrint(scene: T.Scene) {
+// 駅本体と仮の階段・店舗で同じ画像を一度だけ読み、貼る面は区画ごとに分ける。
+function paper() {
+  const material = new T.MeshBasicMaterial({
+    vertexColors: true,
+    alphaTest: 0.45,
+  })
+  material.visible = false
+  const decoder = passengerDecoder()
+  decoder
+    .texture(atlas)
+    .then((map) => {
+      map.anisotropy = 4
+      material.map = map
+      material.visible = true
+      material.needsUpdate = true
+    })
+    .catch(() => material.dispose())
+    .finally(decoder.dispose)
+  return material
+}
+
+export function westPrint(scene: T.Object3D, material = paper()) {
   const size = 1536
   const vertices: number[] = [],
     uv: number[] = [],
@@ -67,26 +87,9 @@ export function westPrint(scene: T.Scene) {
     geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
     geo.setAttribute('color', new T.Float32BufferAttribute(tones, 3))
     geo.setIndex(indices)
-    const decoder = passengerDecoder()
-    decoder
-      .texture(atlas)
-      .then((map) => {
-        map.anisotropy = 4
-        scene.add(
-          new T.Mesh(
-            geo,
-            new T.MeshBasicMaterial({
-              map,
-              vertexColors: true,
-              alphaTest: 0.45,
-            }),
-          ),
-        )
-      })
-      .catch(() => geo.dispose())
-      .finally(decoder.dispose)
+    scene.add(new T.Mesh(geo, material))
   }
-  return { face, finish }
+  return { face, finish, material }
 }
 export type Prints = ReturnType<typeof westPrint>
 export type Print = ReturnType<Prints['face']>
