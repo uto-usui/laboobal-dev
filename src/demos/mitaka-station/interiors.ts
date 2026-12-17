@@ -1,4 +1,3 @@
-import { cafe } from './cafe'
 import { northLanding } from './cream-shop'
 import type { Prints } from './west-print'
 import { trimBatch } from './atrium'
@@ -593,7 +592,6 @@ export function stores(
   southRow(face)
   passageCeilings(face)
   const trim = trimBatch(scene, cube)
-  cafe(scene, face(0, 24.8, north), box, cube, trim.add)
   plazaFronts(face, box, trim.add)
   trim.finish()
   finish()

@@ -484,3 +484,13 @@ GPUが使えないときは描画した直後に少し間を取り、指での�
 - [窓越しに見えるシューと厨房](m103/choux-beardpapa-02.webp)
 - [北側の丸看板とエスカレーター](m103/choux-beardpapa-03.webp)
 - [列の脇から見たカウンター](m103/choux-walk.webp)
+
+## 南側のカフェとアトレ口
+
+写真から視点と寸法を見積もり、同じ位置で撮った。左が改修前、右が改修後。[寸法と測定結果](../../../../scripts/mitaka-cafe/README.md)も記録した。
+
+- [斜めから見た窓と入口](m104/cafe-cafe-01.webp)
+- [正面から見た軒下と館名](m104/cafe-cafe-02.webp)
+- [正面のガラスと格子](m104/cafe-center-01.webp)
+- [入口の案内とカカオの垂れ幕](m104/cafe-center-02.webp)
+- [客席の前を歩いたときの窓](m104/cafe-walk.webp)

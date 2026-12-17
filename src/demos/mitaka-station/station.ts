@@ -1,5 +1,4 @@
 import { stairWall, stairFrames } from './store-layout'
-import { ivy } from './ivy'
 import { atrium } from './atrium'
 import { loadPlaces } from './places'
 import { loadAtrium } from './atrium-model'
@@ -66,7 +65,6 @@ export function station(scene: T.Scene, renderer?: T.WebGLRenderer) {
       typeof coat === 'number' ? coat : coat.color,
     ),
   )
-  ivy(scene)
   const below = new T.Group()
   scene.add(below)
   const ground = boxes(below, parts, true)

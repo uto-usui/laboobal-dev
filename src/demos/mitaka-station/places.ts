@@ -1,4 +1,5 @@
 import * as T from 'three'
+import cafe from './assets/cafe.glb?url'
 import choux from './assets/choux.glb?url'
 import market from './assets/market.glb?url'
 import stairs from './assets/stairs.glb?url'
@@ -6,7 +7,7 @@ import { passengerDecoder } from './people/decoder'
 import { surfaceGLSL } from './surface'
 import { stationVertex } from './atrium-model'
 
-const areas = { stairs, market, choux }
+const areas = { stairs, market, choux, cafe }
 
 // 乗り口から見ると、金属の曲面に天井の列と青い内照板が細く映り込む。
 const fragmentShader = /* glsl */ `
@@ -16,6 +17,9 @@ const fragmentShader = /* glsl */ `
   uniform vec2 repeatDetail;
   uniform sampler2D albedo,detail,orm;
   uniform samplerCube room;
+  uniform sampler2D cafeMirror,platformBoard;
+  uniform mat4 cafeProjection;
+  uniform bool cafeVisible;
   uniform vec3 tint,emission;
   uniform float strength,opacity,metalness,lit;
   uniform int finish,zone;
@@ -314,6 +318,92 @@ const fragmentShader = /* glsl */ `
         environment*=.25;
       }
     }
+    if(zone==3){
+      float h=world.y-6.;
+      float u=-world.x;
+      float d=world.z-24.8;
+      float entry=1.-smoothstep(1.61,1.99,u);
+      float interior=smoothstep(.043,.414,d);
+      float canopy=bell((d+.67)/.56);
+      float cove=bell((h-4.117)/.195);
+      float windowLight=bell((d-.46)/.871);
+      float rail=bell(lane(u-3.55,1.849)/.715);
+      float stripLight=bell(lane(d-.732,1.043)/.494);
+      float pendant=bell(lane(u-2.823,1.627)/.647)*bell((d-3.)/1.866);
+      float farGlow=bell((d-6.02)/.756);
+      float gate=bell((h-2.58)/.58);
+      float front=bell((h-1.52)/.813)*bell((u-2.01)/.577);
+      vec3 cafeLamp=vec3(1.,.638,.328);
+      vec3 honey=vec3(1.,.805,.548);
+      vec3 welcome=vec3(1.,.94,.78);
+      vec3 cold=vec3(.573,.719,.938);
+      vec3 key=normalize(vec3(.82-lane(u-2.881,1.6),max(.68,3.39-h),-d+.381));
+      float cosLamp=max(dot(n,key),0.);
+      float reflectedSky=max(0.,-n.z);
+      bounce*=mix(vec3(.837,.84,.855),vec3(.53,.452,.324),interior);
+      incoming=welcome*(.277+.51*cosLamp)*(.48+canopy*.64+windowLight*.43);
+      incoming+=honey*(.28+.73*interior)*entry;
+      incoming+=cold*(.139*reflectedSky+.29*front+.314*windowLight);
+      incoming+=cafeLamp*interior*(.28+rail*stripLight*.738+pendant*.541+farGlow*gate*.69);
+      incoming+=honey*.976*bell((h-3.206)/.446)*bell((d+.46)/.542);
+      float railGlow=bell((h-.98)/.221)*bell((d-4.31)/.397);
+      incoming+=cafeLamp*railGlow*1.15;
+      environment*=.712-.21*interior;
+      environment+=lit*(.182*welcome+.47*rail*stripLight*honey);
+      float screen=bell((u-2.016)/.532)*bell((h-1.46)/.964)*bell((d+.198)/.352);
+      if(finish==40 && screen>.014){
+        base*=vec3(.654,.821,1.);
+        ambient*=.92;
+        environment*=.38;
+      }
+      if(finish==33){
+        float shade=texture2D(orm,vec2(u/12.,d/8.)).r;
+        ambient=relief*shade*.841;
+        base*=.825;
+        incoming*=.79;
+        environment*=.5;
+      }
+      if(finish==34||finish==42){
+        float lower=bell((h-.128)/.347);
+        float edgeLight=bell((h-.73)/.145);
+        base*=1.+.237*(texture2D(detail,st*.18).g-.5);
+        incoming+=honey*(edgeLight*.36+.32)*max(n.y,0.);
+        ambient*=.967-.32*lower;
+        environment*=.81;
+      }
+      if(finish==35){
+        incoming+=honey*(.36+1.47*cove);
+        ambient*=.927+.037*cos(d*3.6);
+      }
+      if(finish==36){
+        float root=bell((h-3.232)/.195);
+        vec3 edge=vec3(.87,1.,.514);
+        incoming+=edge*(.76+.611*max(0.,-n.z));
+        incoming+=vec3(.723,.918,1.)*root*bell((u-.224)/.638);
+        incoming*=.631;
+        environment*=.384;
+        ambient*=.886;
+      }
+      if(finish==37){environment*=.394;}
+      if(finish==40 || finish==5){
+        environment*=.238;
+        base=pow(base,vec3(1.147));
+        ambient=mix(ambient,vec3(.945),.673);
+        incoming=welcome*(.34+.548*windowLight+.15*entry);
+      }
+      if(finish==41){
+        float stand=length(vec2(u-3.34,d+.452));
+        float leg=length(vec2(abs(u-5.815)-.343,abs(d+.394)-.208));
+        ambient=relief*grain.r*(.976-.72*bell(stand/.221))*(1.-.522*bell(leg/.108));
+        float join=bell((d+.18)/.732);
+        ambient*=1.-join*(.211+.24*bell((d+.111)/.098));
+        incoming+=honey*(.11+entry*.277);
+        incoming*=.788;
+      }
+      if(finish==1||finish==2){
+        environment+=lit*(.624*honey*bell((r.y-.117)/.046)+cool*.43*bell((r.y+.26)/.085));
+      }
+    }
     if(finish==12||finish==13){
       float luma=dot(base,vec3(.367,.412,.221));
       vec3 glaze=normalize(vec3(.48,1.,-.37));
@@ -335,7 +425,36 @@ const fragmentShader = /* glsl */ `
     if(opacity<1.){
       trans=mix(opacity,.93,.71*glancing);
       color=.184*base+.485*min(environment,vec3(1.32));
-      if(zone==2 && (finish==28 || finish==10)){
+      if(zone==3 && finish==11){
+        // 反射面をガラス表面から数 mm 奥に置く。二重像は手前の薄い反射だけをずらす。
+        vec4 hit=cafeProjection*vec4(world,1.);
+        vec2 projected=hit.xy/max(.0001,hit.w)*.5+.5;
+        vec2 bend=(texture2D(detail,st*.066).rg-.5)*.0016;
+        float edgeDistance=max(abs(projected.x-.5),abs(projected.y-.5));
+        vec3 reflected=env;
+        if(cafeVisible&&hit.w>0.&&edgeDistance<.501){
+          vec3 image=textureLod(cafeMirror,projected+bend,.58).rgb;
+          vec3 echo=textureLod(cafeMirror,projected+bend+vec2(.0031,-.001),1.37).rgb;
+          reflected=mix(image,echo,.168);
+        }
+        float patchiness=texture2D(orm,st*.38).g-.27;
+        trans=clamp(.113+.344*pow(1.-view,2.)+.062*patchiness,.101,.618);
+        color=.834*reflected*vec3(.89,.973,1.)+.066*cool;
+        // 柱で途切れる案内の反射は、写真から見積もった距離で既存の階段の版を読む。
+        vec2 viewRay=world.xy+r.xy*4.85/max(.12,-r.z);
+        vec2 board=(viewRay-vec2(.32,9.26))/vec2(2.64,.493)+.5;
+        vec2 uvEdge=abs(board-.5);
+        vec3 copy=texture2D(platformBoard,1.-board,.75).rgb;
+        if(max(uvEdge.x,uvEdge.y)<.5){
+          color=copy*1.09+color*.165;
+          trans+=.486;
+        }
+        ambient=mix(ambient,vec3(1.),.82);
+      }else if(zone==3 && (finish==38||finish==39)){
+        float roll=bell((r.y-.254-.036*r.x)/.052);
+        trans=opacity+.47*glancing;
+        color=.481*env+.25*cool+lit*(.677+roll*2.1)*warm*.415;
+      }else if(zone==2 && (finish==28 || finish==10)){
         vec2 plane=world.zy+r.zy*3.72/max(.183,abs(r.x));
         float spots=bell(lane(plane.x+.098,1.74)/.095)*bell((plane.y-9.278)/.084);
         float lightBar=bell((plane.y-8.738)/.225)*bell(lane(plane.x-.28,5.5)/1.119);
@@ -384,7 +503,14 @@ const fragmentShader = /* glsl */ `
         }
       }
     }
-    color=color*ambient+base*emission*lit;
+    float radiance=lit;
+    if(finish==43){
+      // 文字は正面の乳白板だけが強く光る。厚い小口まで白くすると斜めから読めない。
+      float faceLight=smoothstep(.41,.89,-n.z);
+      color*=.31+.59*faceLight;
+      radiance*=.13+.87*faceLight;
+    }
+    color=color*ambient+base*emission*radiance;
     float fog=1.-exp(-.000084*depth*depth);
     gl_FragColor=vec4(mix(color,vec3(.382,.378,.367),fog),trans);
   }
@@ -450,6 +576,27 @@ const types: Record<string, number> = {
   Sunlight: 30,
   FloorClay: 31,
   Relief: 32,
+  FloorOak: 33,
+  Oak: 34,
+  Beech: 34,
+  Walnut: 34,
+  Honey: 34,
+  Canopy: 35,
+  Leaf: 36,
+  MallName: 43,
+  Milk: 37,
+  PanelLight: 37,
+  Cove: 37,
+  BannerFilm: 38,
+  BookGlass: 38,
+  BeverageGlass: 39,
+  Swallow: 40,
+  CacaoPoster: 40,
+  Guide: 40,
+  Travertine: 41,
+  Portal: 41,
+  Hide: 42,
+  Piping: 42,
 }
 function shade(
   source: T.MeshStandardMaterial,
@@ -469,6 +616,13 @@ function shade(
   const { probes, fieldSize, fieldOrigin, insideMap } = station.uniforms
   const emission = source.emissive.clone()
   if (source.name === 'Lamp') emission.multiplyScalar(5.7)
+  if (source.name === 'MallName') emission.multiplyScalar(2.72)
+  if (
+    source.name === 'Cove' ||
+    source.name === 'PanelLight' ||
+    source.name === 'Milk'
+  )
+    emission.multiplyScalar(3.1)
   if (source.name === 'SkyGlow' || source.name === 'Sunlight')
     emission.multiplyScalar(4.1)
   const finish = types[source.name] ?? (source.userData.weave ? 5 : 0)
@@ -490,7 +644,20 @@ function shade(
       opacity: { value: source.opacity },
       repeatDetail: { value: source.normalMap.repeat },
       finish: { value: finish },
-      zone: { value: site === 'choux' ? 2 : site === 'market' ? 1 : 0 },
+      zone: {
+        value:
+          site === 'cafe'
+            ? 3
+            : site === 'choux'
+              ? 2
+              : site === 'market'
+                ? 1
+                : 0,
+      },
+      cafeMirror: station.uniforms.cafeMirror,
+      cafeVisible: station.uniforms.cafeVisible,
+      cafeProjection: station.uniforms.cafeProjection,
+      platformBoard: station.uniforms.platformBoard,
       lit: light,
       room: insideMap,
       probes,
@@ -501,6 +668,7 @@ function shade(
 }
 export async function loadPlaces(scene: T.Scene, material: T.ShaderMaterial) {
   const decoder = passengerDecoder()
+  material.uniforms.platformBoard = { value: null }
   try {
     await Promise.all(
       Object.entries(areas).map(async ([site, url]) => {
@@ -510,6 +678,8 @@ export async function loadPlaces(scene: T.Scene, material: T.ShaderMaterial) {
         root.traverse((node) => {
           if (!(node instanceof T.Mesh)) return
           const base = node.material as T.MeshStandardMaterial
+          if (site === 'stairs' && base.name === 'LocalEast')
+            material.uniforms.platformBoard.value = base.map
           node.material = shade(base, material, light, site)
           base.dispose()
         })

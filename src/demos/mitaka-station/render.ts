@@ -1,3 +1,4 @@
+import { windowReflection } from './cafe-glass'
 import { entrance, lantern } from './atrium-layout'
 import * as T from 'three'
 import { drawStation } from './architectural-materials'
@@ -98,6 +99,9 @@ export function architecture() {
     uniforms: {
       feet: { value: feet },
       mirror: { value: null },
+      cafeMirror: { value: null },
+      cafeVisible: { value: false },
+      cafeProjection: { value: new T.Matrix4() },
       ...sunUniforms,
       viewport: { value: new T.Vector2() },
       surfaceMap: { value: surface() },
@@ -740,6 +744,7 @@ export function lighting(
   const type = hdr ? T.HalfFloatType : T.UnsignedByteType
   if (!software) captureSurroundings(renderer, scene, material, type)
   const reflected = reflection(renderer, scene, camera, type)
+  const windows = windowReflection(renderer, scene, camera, type, common)
   const samples = software ? [] : frameSamples(renderer, hdr)
   common.coverage = { value: samples.length > 0 }
   const frame = new T.WebGLRenderTarget(1, 1, {
@@ -872,7 +877,11 @@ export function lighting(
     texel.set(1 / width, 1 / height)
     common.viewport.value.set(width, height)
     common.mirror.value = null
-    if (!software) common.mirror.value = reflected()
+    if (!software) {
+      // 同じフレームの窓の反射を床からも読める順に描く。
+      windows()
+      common.mirror.value = reflected()
+    }
     renderer.setRenderTarget(frame)
     // 反射を描いた直後は、駅と乗客のワールド行列をそのまま使える。
     const auto = scene.matrixWorldAutoUpdate

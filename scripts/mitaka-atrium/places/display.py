@@ -268,3 +268,24 @@ def medallion(f, mat, x, y, z, r, depth=0.009, n=204):
     for index in [-1, -2]:
         p, _normal, _tri, uv, _tint = m.arrays[group][index]
         uv[:] = 0.5 + ((p - middle) @ np.stack([f.u, -f.up], axis=1)) / (2 * r)
+
+
+def turned(mat, profile, center=(0, 0, 0), sides=100, edge_error=0.000053):
+    """縦断面を回す。始点を終点に戻す器だけ内側の壁を持つ。"""
+    y, r = np.asarray(profile).T
+    theta = np.linspace(0, 2 * pi, sides + 1)
+    p = np.stack(
+        (
+            r[:, None] * np.cos(theta),
+            y[:, None] * np.ones_like(theta),
+            -r[:, None] * np.sin(theta),
+        ),
+        axis=2,
+    )
+    p[:, -1] = p[:, 0]
+    rings(
+        mat,
+        p + center,
+        r.max() * (1 - cos(pi / sides)) + edge_error,
+        closed=profile[0] == profile[-1],
+    )

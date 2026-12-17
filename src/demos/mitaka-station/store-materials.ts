@@ -1,5 +1,4 @@
 import * as T from 'three'
-import { cafeShapes } from './cafe-furniture'
 import { deliShapes, lidLight, roastLight } from './deli-shapes'
 import { height, bay } from './layout'
 
@@ -13,8 +12,6 @@ export const gold = { color: 0xc59848, finish: 'metal' } as const
 
 const shapes = {
   ...deliShapes,
-  ...cafeShapes,
-  contact: () => new T.PlaneGeometry().rotateX(-Math.PI / 2),
   slab: () => new T.BoxGeometry(),
   // 底にマチがあり、口をつぶして封をした菓子袋。
   pouch: () => {
@@ -215,8 +212,7 @@ export function shopParts(scene: T.Scene, cube: T.IUniform) {
   }
   function finish() {
     for (const [shape, items] of groups) {
-      const transparent =
-        shape === 'pane' || shape === 'lid' || shape === 'contact'
+      const transparent = shape === 'pane' || shape === 'lid'
       const geometry = shapes[shape]()
       geometry.setAttribute(
         'surface',
@@ -265,17 +261,12 @@ export function shopParts(scene: T.Scene, cube: T.IUniform) {
             vec3 r=reflect(-view,N);
             float edge=pow(1.-clamp(dot(view,N),0.,1.),3.);
             ${
-              shape === 'contact'
-                ? `
-                float r2=dot(st-.5,st-.5);
-                gl_FragColor=vec4(tint,.33*exp(-17.*r2)+.24*exp(-53.*r2));
-              `
-                : shape === 'lid'
-                  ? lidLight
-                  : shape === 'slice' || shape === 'crisp' || shape === 'mince'
-                    ? roastLight
-                    : transparent
-                      ? `
+              shape === 'lid'
+                ? lidLight
+                : shape === 'slice' || shape === 'crisp' || shape === 'mince'
+                  ? roastLight
+                  : transparent
+                    ? `
               // 印刷面を覆うフィルムは、斜めから見たときにだけ通路の光が広く映り込む。
               if(kind==2.) {
                 float grazing=1.-clamp(dot(view,N),0.,1.);
@@ -292,7 +283,7 @@ export function shopParts(scene: T.Scene, cube: T.IUniform) {
 
               gl_FragColor=vec4(c,.115+.43*edge+rim*.24+kind*.67);
             `
-                      : `
+                    : `
               float h=p.y-6.;
               float a=p.x+p.z;
               float fleck=hash(floor(vec2(a,p.y)*530.))-.5;
@@ -399,7 +390,6 @@ export function shopParts(scene: T.Scene, cube: T.IUniform) {
           }`,
       })
       const mesh = new T.InstancedMesh(geometry, material, items.length)
-      if (shape === 'contact') mesh.renderOrder = -1
       const tint = new T.Color()
       items.forEach(({ matrix, color }, i) => {
         mesh.setMatrixAt(i, matrix)
