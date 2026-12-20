@@ -139,9 +139,26 @@ export function passengerDecoder() {
           controller.enqueue(chunk)
         },
       })
-      const body = response.body
-        .pipeThrough(meter)
-        .pipeThrough(new DecompressionStream('gzip'))
+      // 配信側が .gzip に Content-Encoding を付けると、ブラウザが先に展開して GLB のまま届く。
+      // 先頭が gzip の印（1f 8b）のときだけ展開する。
+      const reader = response.body.pipeThrough(meter).getReader()
+      const first = await reader.read()
+      const head = first.value
+      const received = new ReadableStream<Uint8Array<ArrayBuffer>>({
+        start(controller) {
+          if (head) controller.enqueue(head)
+          if (first.done) controller.close()
+        },
+        async pull(controller) {
+          const { done, value } = await reader.read()
+          if (done) controller.close()
+          else controller.enqueue(value)
+        },
+      })
+      const gzip = head?.[0] === 0x1f && head[1] === 0x8b
+      const body = gzip
+        ? received.pipeThrough(new DecompressionStream('gzip'))
+        : received
       const glb = await new Response(body).arrayBuffer()
       return loader.parseAsync(glb, new URL('.', href).href)
     },
