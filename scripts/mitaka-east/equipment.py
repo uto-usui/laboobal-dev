@@ -174,13 +174,26 @@ def curve(f, mat, u, width, thick, top, radius, front):
     )
 
 
-def chiller(name, span, levels, *, top=1.253, bend=0.332):
+def chiller(name, span, levels, *, top=1.253, bend=0.332, body=None):
     m.part = name
     f = Front()
     f.box("Stanchion", 0, 0.252, -0.449, span - 0.028, 0.397, 0.733)
     f.box("ShaftDark", 0, 0.071, -0.391, span - 0.03, 0.142, 0.539)
     f.box("Gasket", 0, 0.034, -0.127, span - 0.028, 0.067, 0.066)
-    ribbed(f.local(0, 0.067, -0.036), span - 0.015, 0.398)
+    if body is None:
+        ribbed(f.local(0, 0.067, -0.036), span - 0.015, 0.398)
+    else:
+        f.box(body, 0, 0.262, -0.062, span - 0.012, 0.392, 0.061)
+        f.box("Seal", 0, 0.284, -0.026, span - 0.004, 0.011, 0.014)
+        f.box("Kick", 0, 0.066, -0.046, span - 0.009, 0.046, 0.049)
+        f.box("Satin", 0, 0.072, -0.022, span - 0.02, 0.011, 0.012)
+        f.round("Polish", span * 0.38, 0.217, -0.024, 0.014, 0.016, Z, n=31)
+        f.box("Seal", span * 0.38, 0.217, -0.014, 0.005, 0.016, 0.006, 0.00164)
+        for j in range(9):
+            f.box(
+                "Coal", 0, 0.308 + 0.0127 * j, -0.029, span - 0.062, 0.005, 0.018, 0.002
+            )
+        f.box("ColdTube", 0, 0.464, -0.052, span - 0.015, 0.016, 0.049)
     f.box("Brush", 0, 0.458, -0.424, span, 0.059, 0.788)
     f.box("Polish", 0, 0.479, -0.041, span - 0.008, 0.024, 0.068)
     f.box("ShaftDark", 0, 0.824, -0.814, span, 0.688, 0.041)

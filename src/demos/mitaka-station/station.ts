@@ -52,7 +52,7 @@ export function station(
   const base = baseStation(parts, prints.material)
   scene.add(base.root)
   transient.add(base.root)
-  stores(scene, box, prints, parts.material.uniforms.insideMap, base.east.root)
+  stores(scene, box, parts.material.uniforms.insideMap, base.east.root)
   elevators(
     scene,
     base.east.root,

@@ -45,6 +45,7 @@ import {
   rampSpan,
   rampHeight,
   northBank,
+  lockers,
   queue,
   landingRail,
   routeHeight,
@@ -62,6 +63,11 @@ import {
   ramps,
   run,
 } from '../src/demos/mitaka-station/layout'
+import {
+  marketEdge,
+  riceCounterX,
+  riceFixtures,
+} from '../src/demos/mitaka-station/store-layout'
 import { move, passBy, type Walker } from '../src/demos/mitaka-station/movement'
 
 test('mitaka-station の改札の手前で止まり、改札沿いには歩ける', () => {
@@ -1052,6 +1058,44 @@ test('mitaka-station の広場から北と南の売場を通り、東の横通�
       expect(clearance).toBeLessThanOrEqual(radius + 0.061)
     }
   }
+})
+
+test('mitaka-station の東通路でおむすび店の台と立て札をよけ、腰窓まで近づける', () => {
+  const p: Walker = { x: 21.34, y: height, z: 4 }
+  const approach = (z: number, front: number) => {
+    move(p, 0, z - p.z)
+    expect(p.z).toBeCloseTo(z)
+    move(p, 4, 0)
+    expect(front - p.x).toBeGreaterThanOrEqual(radius - 0.001)
+    expect(front - p.x).toBeLessThan(radius + 0.061)
+    expect(p.y).toBe(height)
+    expect(p.ramp).toBeUndefined()
+    move(p, 21.34 - p.x, 0)
+  }
+  for (const { x, z, w } of riceFixtures) approach(z, x - w / 2)
+  approach(5.923, riceCounterX)
+  // 隣のシュー店と同じ位置に古い壁を残すと、腰窓の前を横切れない。
+  move(p, 23.349 - p.x, 0)
+  move(p, 0, 8.49 - p.z)
+  expect(p.x).toBeCloseTo(23.349)
+  expect(p.z).toBeCloseTo(8.49)
+})
+
+test('mitaka-station のスーパーの東面をたどり、昇降路の北側からロッカーに回れる', () => {
+  const p: Walker = { x: 20.305, y: height, z: -10.23 }
+  move(p, 0, -8.77)
+  expect(p.z).toBeCloseTo(-19)
+  move(p, -2, 0)
+  expect(p.x - marketEdge).toBeGreaterThanOrEqual(radius - 0.001)
+  expect(p.x - marketEdge).toBeLessThan(radius + 0.061)
+  move(p, 20.305 - p.x, 0)
+  move(p, 0, lockers.z - p.z)
+  move(p, 10, 0)
+  const gap = lockers.x - lockers.w / 2 - p.x
+  expect(gap).toBeGreaterThanOrEqual(radius - 0.001)
+  expect(gap).toBeLessThan(radius + 0.061)
+  expect(p.y).toBe(height)
+  expect(p.ramp).toBeUndefined()
 })
 
 test('mitaka-station の店先のベルトと5・6番線の柵を避けて横通路へ戻れる', () => {

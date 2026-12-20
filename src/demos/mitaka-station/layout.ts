@@ -1,5 +1,11 @@
 import { beltPath, caseWidth } from './belt'
-import { eastShops, mealTable, packTable, storeBlocks } from './store-layout'
+import {
+  eastShops,
+  mealTable,
+  packTable,
+  riceFixtures,
+  storeBlocks,
+} from './store-layout'
 
 // 東が +x、南が +z。1階のホームを高さ0とする。単位は m。
 export const height = 6
@@ -270,7 +276,7 @@ block(
   height,
   1.16,
 )
-export const lockers = { x: 28.51, z: -16.484, w: 0.23, d: 1.421 }
+export const lockers = { x: 28.232, z: -21.318, w: 0.676, d: 1.781 }
 block('amenity', lockers.x, lockers.z, lockers.w, lockers.d, height, 2.08)
 // アトレ口の西隣は窓。壁と同じ位置で歩行を止め、向こうに客席を描く。
 block('wall', -19.45, 25, 17.1, 0.4)
@@ -283,6 +289,8 @@ export const cafeStands = [
 for (const { u, v, w, d, h } of cafeStands)
   block('amenity', -u, 24.8 - v, w, d, height, h)
 for (const { x, z, w, d } of storeBlocks) block('shop', x, z, w, d)
+for (const { x, z, w, d } of riceFixtures)
+  block('amenity', x, z, w, d, height, 0.83)
 for (const t of [mealTable, packTable])
   block('shop', t.x, t.z, t.w, t.d, height, 1.18)
 // 5・6番線の囲いの左奥に自販機が見える。正面を階段に向ける。
@@ -316,9 +324,9 @@ for (const z of [0, 19]) {
   block('amenity', 26.978, z - 0.807, 1.23, 0.052, height, 0.921)
 }
 block('amenity', 22.813, 17.292, 1.408, 0.455, height, 1.49)
-block('amenity', 21.811, -23.833, 3.414, 1.93, height, 3.04)
+block('amenity', 20.982, -23.833, 2.804, 1.93, height, 3.04)
 block('amenity', 24.822, 23.84, 1.08, 0.699, height, 2.092)
-block('amenity', 27.93, -17.37, 0.261, 0.26, height, 0.988)
+block('amenity', 27.724, -20.519, 0.261, 0.26, height, 0.988)
 // 東の上り口の先で、柱を背にした2台。間の隙間には背板があり通り抜けられない。
 export const eastPost: Block = {
   kind: 'support',

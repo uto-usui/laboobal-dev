@@ -14,6 +14,7 @@ import { counter, shelves } from './store-cases'
 import {
   bakery,
   market,
+  marketEdge,
   deli,
   southShops,
   kiosk,
@@ -21,6 +22,8 @@ import {
   mealTable,
   packTable,
   eastShops,
+  riceCounterX,
+  riceFixtures,
 } from './store-layout'
 import {
   type Face,
@@ -180,10 +183,10 @@ function supermarket(face: Front) {
   const open = face(main.x, -12.2, south)
   eave(open, main.w, 'market', -0.5, true)
   lights(open, main.w, -0.452)
-  open.add(-3.01, 1.25, -0.344, 1.426, 2.5, 0.687, ivory)
-  board(open, -3.01, 1.75, 0.013, 1.35, 0.33, 'QUEEN’S ISETAN', '#f4edda')
-  const corner = face(19.72, -12.2, south)
-  corner.add(0, 1.25, -0.596, 1.35, 2.5, 1.185, ivory)
+  open.add(-2.608, 1.25, -0.344, 1.426, 2.5, 0.687, ivory)
+  board(open, -2.608, 1.75, 0.013, 1.35, 0.33, 'QUEEN’S ISETAN', '#f4edda')
+  const corner = face(marketEdge - 0.325, -12.2, south)
+  corner.add(0, 1.25, -0.596, 0.65, 2.5, 1.185, ivory)
   board(
     corner,
     0,
@@ -196,7 +199,7 @@ function supermarket(face: Front) {
     undefined,
     true,
   )
-  const side = face(20.4, -18.48, east)
+  const side = face(marketEdge, -18.48, east)
   eave(side, 12.56, 'market', -2.96)
   lights(side, 12.56, -0.394)
   const end = face(7.15, back.z, west)
@@ -215,10 +218,19 @@ function supermarket(face: Front) {
       side.add(x + (s * w) / 2, 1.25, -0.073, 0.039, 2.5, 0.063, steel)
   }
   side.add(0.521, 1.25, -bridge.w + 0.085, bridge.d, 2.5, 0.162, ivory)
-  side.add(0.521, 0.45, -0.69, bridge.d, 0.9, 0.69, 0xbb8859, 'wood')
+  side.add(
+    0.521,
+    0.45,
+    -bridge.w / 2,
+    bridge.d,
+    0.9,
+    bridge.w - 0.035,
+    0xbb8859,
+    'wood',
+  )
   open.add(0, 1.25, -4.564, main.w, 2.5, 0.11, ivory)
   shelves(open, main.w - 0.12, -4.21, true)
-  for (const [variant, x] of [14.94, 16.5, 18.67].entries()) {
+  for (const [variant, x] of [14.94, 16.5, 18.31].entries()) {
     const top = 0.3 + (2 + variant) * 0.336
     const island = face(x, [-13.27, -13.88, -13.53][variant], south)
     shelves(island, 1.26, -1.39, false, variant)
@@ -244,7 +256,7 @@ function supermarket(face: Front) {
     )
   const aisle = face(back.x, -21.16, south)
   shelves(aisle, back.w - 0.41, -3.19, true)
-  aisle.add(-0.608, 1.25, -0.059, 12.01, 2.5, 0.11, ivory)
+  aisle.add(-bridge.w / 2, 1.25, -0.059, back.w - bridge.w, 2.5, 0.11, ivory)
   for (let j = 0; j < 7; j++) {
     const x = 8.14 + j * 1.77
     shelves(face(x, -22.72, east), 1.612, -0.043)
@@ -253,7 +265,6 @@ function supermarket(face: Front) {
 }
 
 function central(face: Front) {
-  const side = face(20.4, -3.2, east)
   const donut = face(kiosk.x, -8.4, north)
   const rolls = face(rollsShop.x, 2, south)
   const rear = face(16.1, kiosk.z, west)
@@ -289,6 +300,10 @@ function central(face: Front) {
   till(donut, 1.503, -0.508, 1.409)
   till(rolls, -2.72, -0.508, 1.409)
   for (const v of [-1.71, -2.98]) lights(rolls, 5.28, v)
+}
+
+function sweets(face: Front) {
+  const side = face(20.4, -3.2, east)
   for (const i of [-1, 1]) {
     const f = face(20.4, -3.2 + i * 2.6, east)
     // 南半分は青緑の什器だけが写真で分かる。上の軒は無地にする。
@@ -355,27 +370,31 @@ function central(face: Front) {
 }
 
 function riceShop(face: Front, z: number) {
-  const f = face(23.15, z, west)
+  const f = face(riceCounterX, z, west)
   const w = 4.24
   eave(f, w, 'rice')
   lights(f, w, -0.426)
-  kitchen(f, w, 2.593, true)
+  kitchen(f, w, 1.405, true)
   for (const s of [-1, 1])
-    f.add(s * 2.185, 1.25, -1.723, 0.13, 2.5, 1.78, ivory)
+    f.add(s * 2.185, 1.25, -1.194, 0.13, 2.5, 0.479, ivory)
   for (const s of [-1, 1]) {
     const angle = west + (s * Math.PI) / 4
-    const chamfer = face(23.49, z + s * 2.46, angle)
+    const chamfer = face(riceCounterX + 0.34, z + s * 2.46, angle)
     eave(chamfer, 0.962)
     chamfer.add(0, 1.25, -0.088, 0.962, 2.5, 0.17, 0xd1ae81, 'wood')
     chamfer.add(0, 3.74, -0.12, 0.965, 1.298, 0.23, ivory)
-    const side = face(24.816, z + s * 2.8, s < 0 ? north : south)
-    eave(side, 1.972)
-    side.add(0, 1.25, -0.097, 1.97, 2.5, 0.188, 0xd5b993, 'wood')
-    side.add(0, 3.74, -0.131, 1.98, 1.298, 0.24, ivory)
+    const side = face(
+      (riceCounterX + 0.68 + 25.8) / 2,
+      z + s * 2.8,
+      s < 0 ? north : south,
+    )
+    eave(side, 0.77)
+    side.add(0, 1.25, -0.097, 0.77, 2.5, 0.188, 0xd5b993, 'wood')
+    side.add(0, 3.74, -0.131, 0.77, 1.298, 0.24, ivory)
     f.add(s * 2.024, 1.25, -0.13, 0.195, 2.5, 0.263, steel)
 
     board(chamfer, 0, 1.505, 0.018, 0.75, 0.466, 'ほんのり屋', '#e4dbce')
-    board(side, 0, 1.51, 0.016, 1.79, 0.514, 'ほんのり屋', '#e4dbce')
+    board(side, 0, 1.51, 0.016, 0.681, 0.325, 'ほんのり屋', '#e4dbce')
   }
   counter(f, 'rice', -0.901, 1.85)
   for (const x of [-1.85, 0.062, 1.876])
@@ -418,7 +437,7 @@ function riceShop(face: Front, z: number) {
     )
   }
   f.add(0, 3.742, -0.164, w, 1.299, 0.31, ivory)
-  f.add(0, 3.47, -1.602, w + 1.29, 1.947, 1.87, ivory)
+  f.add(0, 3.47, -1.117, w + 1.29, 1.947, 0.642, ivory)
   f.add(0, 2.56, -0.45, w, 0.12, 0.94, ivory)
 }
 
@@ -630,46 +649,47 @@ export function chouxFront(face: Front) {
 }
 
 export function eastCounters(face: Front, prints: Prints, box: Box) {
-  box(
-    bakery.x,
-    height + 3.461,
-    bakery.z,
-    bakery.w - 0.36,
-    1.88,
-    bakery.d - 0.36,
-    0x574336,
-  )
-  face(bakery.x, bakery.z, south).add(
-    0,
-    2.519,
-    0,
-    bakery.w - 0.02,
-    0.044,
-    bakery.d - 0.02,
-    ivory,
-  )
+  for (const b of [bakery, ...market]) {
+    box(b.x, height + 3.461, b.z, b.w - 0.36, 1.88, b.d - 0.36, 0x574336)
+    face(b.x, b.z, south).add(0, 2.519, 0, b.w - 0.02, 0.044, b.d - 0.02, ivory)
+  }
+  supermarket(face)
   miniOne(face(7.15, bakery.z, west), face(bakery.x, -12.2, south))
   northLanding(face, prints)
+  southRow(face, prints, box, 'sushi')
+  sweets(face)
+  riceShop(face, eastShops[1])
+  const [table, board] = riceFixtures
+  box(table.x, height + 0.788, table.z, table.w, 0.026, table.d, 0xcaae7f)
+  for (const k of [-1, 1]) {
+    for (const j of [-1, 1])
+      box(
+        table.x + k * (table.w / 2 - 0.014),
+        height + 0.393,
+        table.z + j * (table.d / 2 - 0.014),
+        0.023,
+        0.786,
+        0.023,
+        steel,
+      )
+  }
+  box(board.x, height + 0.361, board.z, 0.031, 0.74, board.d, 0xe6dccf, -0.32)
 }
 
 // 駅の案内板と異なり、店名は軒の折れ線や光の上に直接描く。
 export function stores(
   scene: T.Scene,
   box: Box,
-  prints: Prints,
   cube: T.IUniform,
   cross: T.Object3D,
 ) {
   const { face, finish } = shopParts(scene, cube)
   paving(scene, cross)
-  for (const b of [...market, kiosk, rollsShop, deli]) {
+  for (const b of [kiosk, rollsShop, deli]) {
     box(b.x, height + 3.461, b.z, b.w - 0.36, 1.88, b.d - 0.36, 0x574336)
     box(b.x, height + 3.14, b.z, b.w - 0.14, 0.021, b.d - 0.14, 0xffefd3)
     face(b.x, b.z, south).add(0, 2.519, 0, b.w - 0.02, 0.044, b.d - 0.02, ivory)
   }
-  supermarket(face)
-  riceShop(face, eastShops[1])
-  southRow(face, prints, box, 'sushi')
   central(face)
   passageCeilings(face)
   const trim = trimBatch(scene, cube)

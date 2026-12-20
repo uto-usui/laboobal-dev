@@ -69,7 +69,7 @@ def tiles():
             if right - left < 0.032:
                 continue
             x = (left + right) * 0.5
-            tint = rng.uniform(0.932, 1.026)
+            tint = rng.uniform(0.829, 1.081)
             if right - left < 0.609:
                 f.box("AisleStone", x, -0.022, z, right - left - 0.004, 0.067, 0.301)
             else:
@@ -78,12 +78,21 @@ def tiles():
                     x,
                     0,
                     z,
-                    tint=(tint, tint * rng.uniform(0.971, 1.009), tint * 0.988),
+                    tint=(
+                        tint,
+                        tint * rng.uniform(0.961, 1.013),
+                        tint * rng.uniform(0.915, 1.019),
+                    ),
                 )
     for i in range(-63, 64):
         z = i * 19 / 63
         turn = i in (-63, 0, 63)
-        f.place("Branch" if turn else "Line", 21.211, 0.01, z, yaw=pi / 2)
+        x = 20.305 if z < -12.1 else 21.211
+        f.place("Branch" if turn or i in (-40, -41) else "Line", x, 0.01, z, yaw=pi / 2)
+    for x in (20.305, 20.607, 20.909):
+        f.place("Branch", x, 0.01, -40 * 19 / 63)
+    for x in (20.607, 20.909, 21.211):
+        f.place("Line", x, 0.01, -19)
     for z in [-19, 0, 19]:
         f.place("Branch", 21.515, 0.01, z)
         f.place("Branch", 21.819, 0.01, z)
@@ -150,9 +159,7 @@ def soffit():
             g.box("Aluminium", 0, 0.143, 0, 0.308, 0.044, 0.083)
     # 軒の端の面発光の見切り。通路側から見ると天井に色が映る。
     for x, z, span in [
-        (20.528, -4.012, 8.433),
-        (20.482, -15.845, 6.814),
-        (20.639, 10.672, 9.271),
+        (19.632, -15.845, 6.814),
         (20.426, 19.282, 3.991),
     ]:
         g = Front(x, 8.973, z, X)
@@ -308,23 +315,23 @@ def lockers():
     for k in (-1, 1):
         f.box("Ivory", k * 0.9, 1.055, -0.041, 0.043, 2.069, 0.602)
     f.sign("LockerTop", 0, 2.02, 0.273, 1.796, 0.158, "Satin", 0.081, 0.012)
-    Front(28.532, 6, -16.484, -X).place("LockerUnit", 0, 0, 0, scale=(0.773, 1, 0.552))
+    Front(28.143, 6, -21.318, -X).place("LockerUnit", 0, 0, 0, scale=(0.965, 1, 0.917))
 
 
 def north():
     m.part = "NorthWall"
-    f = Front(21.811, 6, -22.871, Z)
-    f.box("Plaster", 0, 1.46, -0.965, 3.414, 2.917, 1.89)
-    f.box("Kick", 0, 0.067, -0.004, 3.412, 0.126, 0.046)
+    f = Front(20.982, 6, -22.871, Z)
+    f.box("Plaster", 0, 1.46, -0.965, 2.804, 2.917, 1.89)
+    f.box("Kick", 0, 0.067, -0.004, 2.801, 0.126, 0.046)
     f.box("WarmWall", 0, 2.64, 0.077, 3.847, 0.666, 0.365)
     f.box("Lamp", 0, 2.982, 0.277, 3.836, 0.043, 0.065)
-    f.mark("SuperName", -0.116, 1.486, 0.006, 2.884, 0.588)
+    f.mark("SuperName", -0.115, 1.486, 0.006, 2.256, 0.587)
     for j in range(16):
         f.local(-1.803 + 0.246 * j, 2.636, 0.261, roll=(-1) ** j * 0.499).box(
             "Panel", 0, 0, 0, 0.012, 0.719, 0.019
         )
-    f.box("Satin", 1.719, 1.14, 0.016, 0.072, 2.282, 0.085)
-    f.sign("Guide", 1.546, 1.395, 0.037, 0.264, 0.381, "Satin", 0.03, 0.011)
+    f.box("Satin", 1.396, 1.14, 0.016, 0.072, 2.282, 0.085)
+    f.sign("Guide", 1.195, 1.395, 0.037, 0.264, 0.381, "Satin", 0.03, 0.011)
     for i in range(5):
         g = Front(28.565, 6, -16.601 + i * 0.685, -X)
         g.box("WarmWall", 0, 1.519, 0, 0.682, 3.026, 0.049)
@@ -359,7 +366,7 @@ def north():
         for i in (-1, 0, 1):
             g.box("Gutter", i * 0.702, 1.518, 0.036, 0.009, 3.011, 0.012)
         g.sign("Berry", -0.414, 1.561, 0.071, 0.73, 1.008, "Steel", 0.042, 0.024, True)
-    extinguisher(Front(27.93, 6, -17.37, -X))
+    extinguisher(Front(27.724, 6, -20.519, -X))
     extinguisher(Front(26.223, 6, -7.036, -X))
     # 店の角にある出口と化粧室の矢印は、通路の両側から読む。
     for z in (-9.62, 4.06):
@@ -367,16 +374,18 @@ def north():
         size = 3.346 if z < 0 else 2.842
         for side in (-1, 1):
             f.local(0, 0, 0, yaw=0 if side > 0 else pi).sign(
-                "Transfer", 0, 0, 0.067, size, 0.446, "ShaftDark", 0.104, 0.024
+                "ExitGuide" if z > 0 and side < 0 else "Transfer",
+                0,
+                0,
+                0.067,
+                size,
+                0.446,
+                "ShaftDark",
+                0.104,
+                0.024,
             )
         for k in (-1, 1):
             f.box("Angle", k * size * 0.339, 0.312, 0, 0.031, 0.233, 0.034)
-    f = Front(21.063, 8.727, 3.714)
-    for side in (-1, 1):
-        f.local(0, 0, 0, yaw=0 if side > 0 else pi).sign(
-            "ExitGuide", 0, 0, 0.066, 1.979, 0.386, "ShaftDark", 0.118, 0.024
-        )
-        f.box("Satin", 0.814 * side, 0.281, 0, 0.034, 0.289, 0.044)
 
 
 def hall():

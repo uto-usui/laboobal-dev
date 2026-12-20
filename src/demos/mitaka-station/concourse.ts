@@ -361,7 +361,9 @@ export function concourse(
   }
   // 広場の縦の誘導線から北の店先を通り、東で各ホームのエレベーターへ分かれる。
   // 茶色の石張りより上に敷き、角と分岐だけを点状ブロックにする。
-  const crossX = 21.34,
+  const crossX = 21.211,
+    northX = 20.305,
+    turnZ = -(40 * 19) / 63,
     aisleZ = -10.23
   function guide(
     x: number,
@@ -396,11 +398,22 @@ export function concourse(
       )
   }
   guide((crossX - 1) / 2, aisleZ, crossX + 1, true)
-  guide(crossX, 0, 38, false, eastBase.box)
-  for (const z of islands) guide(crossX + 0.246, z, 0.492, true, eastBase.box)
-  for (const [x, z] of [[crossX, aisleZ], ...islands.map((z) => [crossX, z])]) {
-    eastBase.box(x, floor + 0.031, z, 0.622, 0.018, 0.622, 0xf3b437)
+  // スーパーの手前で線が折れ、北側だけはガラスの壁に沿う。
+  guide(crossX, (19 + turnZ) / 2, 19 - turnZ, false, eastBase.box)
+  guide(northX, (-19 + turnZ) / 2, 19 + turnZ, false, eastBase.box)
+  guide((crossX + northX) / 2, turnZ, crossX - northX, true, eastBase.box)
+  for (const z of islands) {
+    const x = z < 0 ? northX : crossX
+    const length = crossX - x + 0.573
+    guide(x + length / 2, z, length, true, eastBase.box)
+    eastBase.box(x, floor + 0.031, z, 0.43, 0.018, 0.43, 0xf3b437)
   }
+  for (const [x, z] of [
+    [crossX, aisleZ],
+    [crossX, turnZ],
+    [northX, turnZ],
+  ])
+    eastBase.box(x, floor + 0.031, z, 0.336, 0.018, 0.336, 0xf3b437)
   box(-1, floor + 0.031, aisleZ, 0.622, 0.018, 0.622, 0xf3b437)
   for (const z of [-5, 5]) {
     box(-25.5, floor + 0.008, z, 4, 0.016, 0.32, amber)

@@ -16,7 +16,7 @@ WASD か矢印キーで歩き、Shift を押しながら走る。ドラッグで
 
 [ホームの 14 視点](../../../scripts/mitaka-platform/README.md)では、5・6 番線の[柱と自販機](progress/detail/platform-0913.webp)、[ベンチの座面](progress/detail/platform-0918.webp)、[ガラスの待合室](progress/detail/platform-0919.webp)、[線路の向こうの 3・4 番線](progress/detail/platform-0921.webp)、[柱の停車駅図](progress/detail/platform-0927.webp)を照らし合わせた。屋根の下の照明は電車の側板にも映る。夜の写真と比べるために、デモの空や時計は変えていない。
 
-[東の通路とパン屋](../../../scripts/mitaka-east/README.md)では、[5・6 番線](progress/detail/east-0930.webp)、[3・4 番線](progress/detail/east-0932.webp)、[1・2 番線](progress/detail/east-0934.webp)の発車標と、柱の奥に見える上り口を合わせた。[パン屋](progress/detail/east-0942.webp)は焼き菓子のケースと天板の台車を作った。スーパー、寿司店、菓子店、おむすび店はこれまでの売り場を使っている。
+[東の通路と売り場](../../../scripts/mitaka-east/README.md)では、[5・6 番線](progress/detail/east-0930.webp)、[3・4 番線](progress/detail/east-0932.webp)、[1・2 番線](progress/detail/east-0934.webp)の発車標と、柱の奥に見える上り口を合わせた。[パン屋](progress/detail/east-0942.webp)は焼き菓子のケースと天板の台車を作った。その後、同じ区画に[スーパーのレジと陳列棚](progress/detail/east-0928.webp)、[寿司店の曲げガラス](progress/detail/east-0937.webp)、[菓子店の会計台](progress/detail/east-counter-sweets.webp)、[おむすび店の腰窓と台](progress/detail/east-0936.webp)を加えた。東側の 7 か所で、床の色と明るさのばらつきを[写真と比べた](../../../scripts/mitaka-east/README.md#石の色と明るさ)。
 
 ## 大事なところ
 
@@ -45,7 +45,7 @@ WASD か矢印キーで歩き、Shift を押しながら走る。ドラッグで
 
 ホームと改札階を結ぶ[エスカレーター](belt.ts)は階段と別に計算する。[三菱電機の仕様例](https://us.mitsubishielectric.com/sites/us_ssl/en/building-solutions/escalators/brochures/Escalators_for_USA.pdf#page=7)と[KONE の設計図](https://www.kone.co.th/en/Images/planning-guide-kone-transitmaster-140_tcm147-19064.pdf#page=2)を手掛かりに、傾斜 30 度、線速 0.5 m/s、踏段幅 1 m、手すりの中心間隔 1.44 m、外装幅 1.70 m と仮定した。実機の型番や寸法は未確認。手すりの間隔はカタログの外幅を配置の目安にした。
 
-階高 6 m、踏段のピッチ 40 cm、上下端の水平部分各 1 m（2.5 段）、移行部の半径 1.25 m、水平距離は約 13.06 m。裏側の折り返し半径は 34.5 cm。東の1・2番線の自販機脇の柱は下端から 2.1 m 離した。4階行きは高低差 4.67 m、両端の水平部分を各 82 cm と見積もり、北側が上り、南側が下りとした。4階は見える部分だけを描く。
+階高 6 m、踏段のピッチ 40 cm、上下端の水平部分各 1 m（2.5 段）、移行部の半径 1.25 m、水平距離は約 13.06 m。裏側の折り返し半径は 34.5 cm。東の1・2番線の自販機脇の柱は下端から 1.7 m 離した。4階行きは高低差 4.67 m、両端の水平部分を各 82 cm と見積もり、北側が上り、南側が下りとした。4階は見える部分だけを描く。
 
 ホームの東に各 1 基、1・2番線の西に 1 基の上りという配置は暫定。下端に入ると乗る段を決め、主人公と乗客を同じ時計で運び、上端では約 60 cm 歩いて降りる。ベルトと手すりは同じ線速で動く。動きを減らす設定では自動運転を止め、キーで上れる。
 
