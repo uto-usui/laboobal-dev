@@ -7,7 +7,7 @@ const bytes = await loadingSize()
 <div class="mitaka stage">
   <canvas
     class="view"
-    aria-label="三鷹駅を歩く。WASD か矢印で移動、Shift で走る。ドラッグで見回す。"
+    aria-label="三鷹駅を歩く。WASD か矢印で移動、Shift で走る。ドラッグで見回す。P で写真を保存する。"
   ></canvas>
   <div class="hud" data-capture-hide>
     <div class="place" role="status"></div>
@@ -18,23 +18,47 @@ const bytes = await loadingSize()
       </div>
     </aside>
     <p class="demo-hint">WASD / 矢印で歩く　Shift で走る　ドラッグで見回す</p>
-    <button type="button" aria-pressed="false">
-      <svg
-        viewBox="0 0 18 18"
-        width="16"
-        height="16"
-        aria-hidden="true"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="1.5"
-        stroke-linecap="round"
+    <div class="tools">
+      <button type="button" class="sound" aria-pressed="false">
+        <svg
+          viewBox="0 0 18 18"
+          width="16"
+          height="16"
+          aria-hidden="true"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.5"
+          stroke-linecap="round"
+        >
+          <path d="M2 7h3l4-4v12l-4-4H2Z" />
+          <path class="waves" d="M12 6q2 3 0 6 M14 3q5 6 0 12" />
+          <path class="mute" d="m12 7 4 4m0-4-4 4" />
+        </svg
+        >環境音
+      </button>
+      <button
+        type="button"
+        class="shot"
+        aria-keyshortcuts="P"
+        title="P キーでも撮れます"
       >
-        <path d="M2 7h3l4-4v12l-4-4H2Z" />
-        <path class="waves" d="M12 6q2 3 0 6 M14 3q5 6 0 12" />
-        <path class="mute" d="m12 7 4 4m0-4-4 4" />
-      </svg
-      >環境音
-    </button>
+        <svg
+          viewBox="0 0 18 18"
+          width="16"
+          height="16"
+          aria-hidden="true"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.5"
+          stroke-linejoin="round"
+        >
+          <path d="M2 6h3l1.5-2h5L13 6h3v9H2Z" />
+          <circle cx="9" cy="10" r="2.8" />
+        </svg
+        >写真
+      </button>
+    </div>
+    <p class="saved" role="status" hidden>写真を保存しました<span></span></p>
   </div>
   <div class="loading" role="status" data-bytes={bytes}>
     <div class="loading-heading">
@@ -207,10 +231,14 @@ const bytes = await loadingSize()
       0 1px 4px #000,
       0 1px 8px #000;
   }
-  button {
+  .tools {
     position: absolute;
     left: var(--inset);
     top: var(--inset);
+    display: flex;
+    gap: 8px;
+  }
+  button {
     background: #0c1d22b8;
     border: 1px solid #fff4;
     padding: 7px 10px;
@@ -222,6 +250,24 @@ const bytes = await loadingSize()
     font: inherit;
     pointer-events: auto;
     cursor: pointer;
+  }
+  .saved {
+    position: absolute;
+    top: var(--inset);
+    left: 50%;
+    transform: translateX(-50%);
+    margin: 0;
+    padding: 7px 12px;
+    white-space: nowrap;
+    background: #0c1d22b8;
+    border: 1px solid #fff4;
+    border-radius: 4px;
+  }
+  .saved span {
+    margin-left: 1em;
+  }
+  .saved[hidden] {
+    display: none;
   }
   button[aria-pressed="true"] {
     color: #a4f9e4;
@@ -237,8 +283,18 @@ const bytes = await loadingSize()
     .place {
       top: 13%;
     }
-    button {
+    .tools,
+    .saved {
       top: 44px;
+    }
+    /* 狭い画面では、ボタンと同じ段の右に収まるよう名前を省く。 */
+    .saved {
+      left: auto;
+      right: var(--inset);
+      transform: none;
+    }
+    .saved span {
+      display: none;
     }
   }
 </style>
