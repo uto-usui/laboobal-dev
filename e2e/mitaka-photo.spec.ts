@@ -8,6 +8,8 @@ const sites =
 
 test.describe('mitaka-station の写真', () => {
   test.skip(skipOnCi(slug), 'GPU のある手元のブラウザで確かめる')
+  // 自動再生が止まっていても、ボタンとキーの操作だけで撮影できることを確かめる。
+  test.use({ reducedMotion: 'reduce' })
 
   test('ボタンと P キーで、表示のない画角を canvas と同じ大きさの PNG で保存する', async ({
     page,
@@ -15,10 +17,14 @@ test.describe('mitaka-station の写真', () => {
     test.setTimeout(90_000)
     const errors: string[] = []
     page.on('pageerror', (error) => errors.push(error.message))
-    // 写真の書き出しは区画の読み込みと関係しないので、区画を待たない。
+    // 写真には仮の駅を使う。区画を受け取れないときにも撮れることを確かめる。
     await page.route(sites, (route) => route.abort())
     await page.goto(`/${slug}/`)
     await expect(page.locator('.mitaka[data-playable]')).toHaveCount(1, {
+      timeout: 60_000,
+    })
+    // 乗客の初回描画が通知の 2 秒と重なると、ソフトウェア描画中に非表示の確認が遅れる。
+    await expect(page.locator('.mitaka .loading')).toHaveCount(0, {
       timeout: 60_000,
     })
     const canvas = page.locator('.mitaka canvas.view')
