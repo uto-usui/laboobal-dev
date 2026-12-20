@@ -1,13 +1,26 @@
 """三鷹駅の乗客の顔。座標と各部の変位は、造形中だけ mm で扱う。"""
 
+import json
+import os
 from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
-from complexion import HEIGHT, ORIGIN, SKIN, WIDTH, bilinear
+from complexion import (
+    HEIGHT,
+    LANDMARKS,
+    ORIGIN,
+    SKIN,
+    WIDTH,
+    bilinear,
+    face_material,
+    portrait_pixels,
+)
 from features import OPENING, lid_height
 from mathutils.bvhtree import BVHTree
 from mesh import texture
 from portrait import skin
+from sheet import crops
 
 
 @dataclass(frozen=True)
@@ -20,6 +33,7 @@ class Portrait:
     cheek: float
     nose: float
     corner: float
+    mouth: float
     # 目の間隔の片側の差、目尻の傾き、上下の開き、眉山の高さ、上まぶたの折れ目の強さ。
     spacing: float
     tilt: float
@@ -28,88 +42,119 @@ class Portrait:
     crease: float
     tone: tuple
     seed: int
+    sheet: str
 
 
+# 眼球・毛根の位置は共通のまま、瞳間を 62 mm とした設定画の
+# 顎先、口角の高さと幅を目安に正面の変位を決める。値は mm。
+BASE = Portrait(
+    sex="m",
+    age="adult",
+    jaw=-3.4,
+    chin=11.2,
+    cheek=0.4,
+    nose=-1.5,
+    corner=1.75,
+    mouth=1.2,
+    spacing=0,
+    tilt=0.8,
+    opening=7.65,
+    arch=3.6,
+    crease=0.34,
+    tone=(1, 1, 1),
+    seed=37,
+    sheet="10",
+)
 PROFILES = {
     "oval": Portrait(
         sex="f",
         age="adult",
-        jaw=-9.5,
-        chin=9,
-        cheek=3.4,
-        nose=-3.5,
-        corner=2.4,
+        jaw=-5.2,
+        chin=14,
+        cheek=2.3,
+        nose=-3.3,
+        corner=2.45,
+        mouth=2.9,
         spacing=1,
         tilt=1.55,
         opening=8.15,
-        arch=3.45,
+        arch=4.57,
         crease=1.0,
         tone=(1, 0.987, 0.996),
         seed=41,
+        sheet="17",
     ),
     "round": Portrait(
         sex="f",
         age="adult",
-        jaw=-8.3,
-        chin=11,
-        cheek=5.6,
-        nose=-5.5,
-        corner=1.9,
+        jaw=-1.7,
+        chin=16,
+        cheek=4.2,
+        nose=-5.2,
+        corner=3.12,
+        mouth=3.7,
         spacing=-0.7,
         tilt=1.1,
-        opening=8.1,
-        arch=3.1,
+        opening=8.32,
+        arch=3.65,
         crease=0.05,
         tone=(0.947, 0.918, 0.91),
         seed=59,
+        sheet="20",
     ),
     "soft-older": Portrait(
         sex="f",
         age="older",
-        jaw=-7,
-        chin=7,
-        cheek=1.4,
-        nose=-0.8,
-        corner=-0.8,
-        spacing=1.5,
-        tilt=-0.3,
-        opening=7.6,
-        arch=4.6,
+        jaw=-3.65,
+        chin=15.4,
+        cheek=1.36,
+        nose=-3.7,
+        corner=2.58,
+        mouth=2.72,
+        spacing=0.6,
+        tilt=-0.28,
+        opening=6.1,
+        arch=4.24,
         crease=0.86,
         tone=(0.968, 0.936, 0.90),
         seed=65,
+        sheet="04",
     ),
     "lean-older": Portrait(
         sex="m",
         age="older",
-        jaw=-4,
-        chin=-1,
-        cheek=-3.4,
-        nose=3.8,
-        corner=-0.4,
-        spacing=-1,
-        tilt=0.2,
-        opening=7.8,
-        arch=1.8,
+        jaw=-2.2,
+        chin=11.3,
+        cheek=-0.4,
+        nose=0.9,
+        corner=1.54,
+        mouth=2.5,
+        spacing=-0.65,
+        tilt=0.33,
+        opening=6.25,
+        arch=3.9,
         crease=0.57,
         tone=(0.89, 0.88, 0.84),
         seed=73,
+        sheet="13",
     ),
     "broad": Portrait(
         sex="m",
         age="adult",
-        jaw=3.5,
-        chin=3,
-        cheek=3.3,
-        nose=-1.7,
-        corner=1,
-        spacing=2,
-        tilt=1.8,
-        opening=8.35,
-        arch=-1,
+        jaw=2.35,
+        chin=10.1,
+        cheek=2.65,
+        nose=-0.9,
+        corner=2.82,
+        mouth=3.8,
+        spacing=1.23,
+        tilt=1.52,
+        opening=7.46,
+        arch=2.2,
         crease=0.12,
         tone=(0.925, 0.89, 0.87),
         seed=87,
+        sheet="08",
     ),
 }
 VARIANTS = {
@@ -158,20 +203,23 @@ def shape(x, y, z, p):
     if female:
         # 顎先の両脇と下唇の下で、角張った輪郭を丸くする。
         dx -= (
-            2.7 * lower * patch(31, 1482, 23, 23)
-            + 2 * patch(58, 1527, 20, 25) * lower
-            + 2.9 * patch(63, 1553, 14, 23) * lower
+            3.5 * lower * patch(32, 1471, 21, 18)
+            + 0.9 * patch(58, 1527, 20, 25) * lower
+            + 1.1 * patch(63, 1553, 14, 23) * lower
         )
-        dy_chin = 2.3 * patch(32, 1475, 19, 19) * lower
+        dy_chin = 2.82 * patch(32, 1475, 19, 19) * lower
     else:
         dy_chin = 0
     dx += front * (
         (-2.2 if female else 1.5) * patch(15, 1544, 9, 10)
-        + (0.5 * p.cheek - 1) * patch(23, 1512, 15, 13)
+        + p.mouth * patch(21, 1510, 19, 15)
     )
-    dy = dy_chin + p.chin * ramp((z - 47) / 60) * ramp((1544 - y) / 80)
+    # 唇の高さを変えずに口から顎を持ち上げる。唇を上下で別々に
+    # 移すと下唇と口角の厚みが失われ、口を横に引いた表情になる。
+    height = 0.43 * ramp((1548 - y) / 29) + 0.57 * ramp((1502 - y) / 42)
+    dy = dy_chin + p.chin * ramp((z - 49) / 65) * height
     dy += front * (
-        p.corner * patch(24, 1509, 10, 9)
+        p.corner * patch(23, 1509, 12, 11)
         + (0.5 if female else -1.5) * patch(0, 1545, 18, 14)
     )
     dz = p.cheek * patch(46, 1533, 22, 25) - 0.36 * p.cheek * patch(44, 1559, 20, 13)
@@ -190,8 +238,20 @@ def shape(x, y, z, p):
         dz -= 0.95 * patch(26, 1480, 16, 16) + 1.6 * patch(46, 1558, 19, 15)
         dz += 1.3 * patch(5, 1497, 20, 6)
         dy += front * (1.5 * patch(5, 1546, 15, 11) - 0.16 * patch(4, 1505, 14, 6))
-    dz += (-3.2 if female else 0.8) * patch(32, 1599, 29, 10)
-    dz += (1.9 if female else -0.6) * patch(7, 1625, 44, 23)
+    # 共通の頭は眉弓と頬骨が強く突き出している。上まぶたを埋めないよう、
+    # 眉下と頬の下半分の厚みを別々に調整し、こめかみで髪に接する面は保つ。
+    dz -= (7.5 if female else 6.25) * patch(26, 1598, 33, 10)
+    dz -= 2.9 * patch(12, 1618, 43, 17)
+    dz -= 4.1 * patch(39, 1560, 25, 14)
+    dz += 2.12 * patch(47, 1531, 23, 24) + 0.64 * patch(50, 1513, 19, 23)
+    dz -= 2.1 * patch(0, 1566, 9, 18)
+    dz -= 2.6 * patch(28, 1471, 26, 22)
+    dx += 1.95 * lower * patch(59, 1535, 19, 32)
+    # 口の両端を頬へなじませ、下唇の下に顎へ切り替わるくぼみを残す。
+    dz += 1.14 * patch(23, 1508, 6, 6) - 1.66 * patch(10, 1489, 20, 8)
+    dz -= 0.93 * patch(16, 1522, 21, 8)
+    dx -= 2.9 * lower * patch(29, 1467, 17, 13)
+    dx += front * 1.3 * np.tanh((a - 32) / 9) * patch(32, 1585, 26, 13)
 
     # 目の中央は基準の開きから調整する。眉弓の変形でも少し動く。
     # 目頭・目尻と上下のまぶたは同じ曲面に沿って動かし、折れ目の有無と開きを分ける。
@@ -206,23 +266,23 @@ def shape(x, y, z, p):
         + p.arch * patch(36, 1598, 21, 8)
     )
     dz -= 0.74 * p.crease * patch(32, eyelid(a), 13, 1.02)
-    dz += (0.2 + 0.38 * p.crease) * patch(32, 1589.3, 14, 1.35)
+    dz += (0.16 + 0.29 * p.crease) * patch(32, 1589.3, 14, 1.35)
     # 顎角から口の外側へつながる稜を残し、頬骨の下を斜めに絞る。
     dx -= lower * (1.4 if female else 0.9) * patch(55, 1520, 17, 28)
-    dz -= (0.58 if older else 1.64) * patch(44 + 0.28 * (y - 1534), 1534, 14, 17)
+    dz -= (0.26 if older else 0.59) * patch(44 + 0.28 * (y - 1534), 1534, 14, 17)
     if older:
         # 頬の脂肪が下がった分を口元の外と下顎に残す。
         dy -= (3.6 if female else 5.1) * patch(46, 1527, 20, 37) * lower
         dx += (1.65 if female else 2.9) * patch(48, 1496, 16, 15) * lower
-        dz += 2.6 * patch(fold_path(y) + 7, 1521, 9, 18) - 1.8 * patch(
+        dz += 0.56 * patch(fold_path(y) + 7, 1521, 9, 18) - 0.19 * patch(
             fold_path(y), 1526, 3.5, 17
         )
         dz -= 1.15 * patch(26, 1499, 3.2, 9) + 1.5 * patch(10, 1509, 19, 7)
-        dz += 2.15 * patch(33, 1575, 14, 4.8) - 1.05 * patch(32, 1570, 15, 3)
+        dz += 0.53 * patch(33, 1575, 14, 5.4) + 0.18 * patch(32, 1570, 15, 4)
         dz += (0.85 if female else -0.9) * patch(40, 1541, 17, 21)
         dz -= 1.5 * patch(52, 1593, 12, 19)
         # 大きな起伏は面にもつけ、溝の底やしみの細かい凹凸は法線に残す。
-        dz -= 0.48 * lines(x, y, a, 2.4)
+        dz -= 0.24 * lines(x, y, a, 2.4)
         neck = neck_lines(a, y, 3.5) * ramp((90 - z) / 20) * ramp((z + 8) / 33)
         dx -= 0.57 * neck
         dz -= 0.53 * neck
@@ -235,8 +295,13 @@ def shape(x, y, z, p):
         s
         * np.sin(p.seed)
         * front
-        * (0.75 * patch(23, 1509, 9, 8) + 0.94 * patch(19, 1598, 14, 7))
+        * (0.64 * patch(23, 1509, 9, 8) + 0.89 * patch(19, 1598, 14, 7))
     )
+    # 瞼より少し上の眉山を横へ伸ばす。眼球の対応点は動かさない。
+    dx += front * 2.55 * patch(47, 1599, 14, 8)
+    # 頬骨の下の面をなだらかにする。耳の前から首までの線を保つ。
+    dx -= lower * 1.8 * patch(54, 1504, 17, 18)
+    dz += 0.91 * patch(48, 1535, 19, 14)
     return x + s * dx, y + dy, z + front * dz
 
 
@@ -248,12 +313,12 @@ def coloring(mesh, x, y, z, p):
     def spot(h, v, w, t):
         return bell(a - h, w) * bell(y - v, t)
 
-    shadow = 0.23 * spot(31, 1587, 23, 10) + 0.21 * spot(18, 1542, 3, 6)
-    shadow += 0.46 * spot(10, 1537, 5, 2.6) + 0.20 * spot(0, 1497, 17, 4)
-    shadow += 0.35 * spot(0, 1510 - 2.3 * (a / 23) ** 2, 24, 1.4) + 0.32 * spot(
+    shadow = 0.10 * spot(31, 1587, 23, 10) + 0.13 * spot(18, 1542, 3, 6)
+    shadow += 0.36 * spot(10, 1537, 5, 2.6) + 0.15 * spot(0, 1497, 17, 4)
+    shadow += 0.23 * spot(0, 1510 - 2.3 * (a / 23) ** 2, 24, 1.4) + 0.20 * spot(
         23, 1507, 4, 3
     )
-    shadow += (0.23 if p.age == "older" else 0.075) * spot(fold_path(y), 1526, 3, 18)
+    shadow += (0.13 if p.age == "older" else 0.044) * spot(fold_path(y), 1526, 3, 18)
     ear = ramp((a - 65) / 11) * bell(z - 29, 20) * bell(y - 1564, 39)
     shadow *= front
     shadow += ear * (0.13 + 0.39 * bell(z - 33, 9) * bell(y - 1560, 14))
@@ -305,6 +370,47 @@ def lines(x, y, a, scale=1):
     return folds
 
 
+def complexion_source(p):
+    folder = os.environ.get("MITAKA_PORTRAITS")
+    if not folder:
+        return face_material()
+    # 設定画の正面から色だけを採る。眉と目は立体、毛穴と皺の法線は
+    # 別の工程で作るので、設定画の明暗を法線に写さない。
+    points = json.loads(
+        Path(__file__).with_name("face").joinpath("marks.json").read_text()
+    )
+    markers = {k: (*LANDMARKS[k][:2], *v) for k, v in points[p.sheet].items()}
+    (source,) = crops(
+        Path(folder) / "people-sheets" / "hires" / (p.sheet + ".jpg"),
+        [0],
+        0,
+        [2048, 2048],
+    )
+
+    def sample(x, y):
+        sx, sy = np.moveaxis(portrait_pixels(x, y, markers), -1, 0)
+        pixels = bilinear(source, sx, sy)
+        # 片頬の光が強くても、立体に重ねたとき左右の陰が二重にならないよう
+        # 頬の色を左右別々に測り、こめかみと生え際の髪を除外する。
+        a = abs(x)
+        cheeks = (a > 0.024) & (a < 0.047) & (y > 1.535) & (y < 1.558)
+        left = np.median(pixels[cheeks & (x < 0)], axis=0)
+        right = np.median(pixels[cheeks & (x > 0)], axis=0)
+        level = left + (right - left) * ramp((x + 0.037) / 0.074)[..., None]
+        # 背景の無彩色が顎の縁に入らないように、赤みのない画素も外す。
+        clean = ramp((pixels[:, :, 0] - 0.27) / 0.16)
+        clean *= ramp((pixels[:, :, 0] - pixels[:, :, 2] - 0.039) / 0.096)
+        clean *= ramp((y - 1.461) / 0.021)
+        clean *= ramp((np.hypot((a - 0.032) / 0.019, (y - 1.584) / 0.007) - 1) / 0.37)
+        clean *= ramp((np.hypot((a - 0.032) / 0.026, (y - 1.599) / 0.008) - 1) / 0.36)
+        clean *= ramp((1.632 - y) / 0.021)
+        if p.sheet == "10":
+            clean *= ramp((1.587 - y) / 0.013)
+        return pixels * ([0.824, 0.673, 0.586] / level), clean
+
+    return face_material(sample, photo_relief=0, measured_brows=True)
+
+
 def complexion(mat, p):
     # 既存の30点投影は変形前の面に固定する。鼻や口を動かしても色がずれない。
     images = {
@@ -344,18 +450,23 @@ def complexion(mat, p):
     color *= p.tone
     color += cheeks[:, :, None] * [0.014, -0.008, -0.006]
     crease = bell(y - eyelid(a), 0.74) * bell(a - 32, 13)
-    color -= p.crease * crease[:, :, None] * [0.134, 0.146, 0.113]
+    color -= p.crease * crease[:, :, None] * [0.067, 0.073, 0.057]
     beard = bell(a - 27, 35) * bell(y - 1484, 17) + bell(a - 11, 14) * bell(y - 1523, 5)
     # 剃り跡は唇を外し、ひげの根元の粒とその周りの青みを分ける。
     beard *= (1 - lips) * ramp((y - 1460) / 16)
     # 虹彩の周りが白く浮かないよう、目のくぼみから眉の下にかけて陰をつなぐ。
     orbit = bell(a - 32, 21) * bell(y - 1587, 10)
-    color -= orbit[:, :, None] * [0.035, 0.048, 0.042]
-    color -= under[:, :, None] * [0.041, 0.058, 0.046] * (0.85 if older else 0.38)
+    color -= orbit[:, :, None] * [0.032, 0.044, 0.033]
+    # 実際の毛より広い範囲に眉下の薄い影を残す。遠くで毛の隙間がつぶれても眉山が欠けにくい。
+    slope = np.clip((a - 11) / 41, 0, 1)
+    arch = 1596 + 3.15 * np.sin(np.pi * slope) - 3.1 * slope**2
+    shade = bell(y - arch, 3.05) * ramp((a - 8) / 11) * ramp((54 - a) / 12)
+    color *= 1 - (0.26 if older else 0.33) * shade[:, :, None]
+    color -= under[:, :, None] * [0.024, 0.038, 0.032] * (0.62 if older else 0.31)
     if female:
         color += beard[:, :, None] * [0.036, 0.025, 0.014]
         normal[:, :, :2] *= 1 - 0.65 * beard[:, :, None]
-        color += (lips * (0.64 if older else 1))[:, :, None] * [0.002, -0.069, -0.048]
+        color += (lips * (0.49 if older else 1))[:, :, None] * [0.008, -0.049, -0.025]
         color -= (0.065 * bell(a - 6, 16) * bell(y - center - 2.9, 2.1))[:, :, None]
     else:
         roots = beard * (rng.random(rough.shape) < 0.075)
@@ -392,10 +503,10 @@ def complexion(mat, p):
         color += contrast * bilinear(
             noise, np.arange(width)[None, :] / scale, np.arange(height)[:, None] / scale
         )
-    color -= marks[:, :, None] * [0.089, 0.102, 0.079]
+    color -= marks[:, :, None] * [0.063, 0.072, 0.054]
     if older:
         grooves = lines(x, y, a) + 0.56 * neck_lines(a, y, 1) * ramp((a - 65) / 12)
-        color -= grooves[:, :, None] * [0.141, 0.153, 0.124]
+        color -= grooves[:, :, None] * [0.095, 0.111, 0.093]
         rough += 0.046 + 0.064 * grooves
         height_map -= 0.000153 * grooves + 0.000035 * marks
         gloss -= 0.08 * grooves + 0.07 * marks
@@ -524,20 +635,97 @@ def upper_lid(mesh, p):
     mesh.normals_split_custom_set_from_vertices([v.normal for v in mesh.vertices])
 
 
+def contour(mesh, co, p):
+    # 肌の下地の角ばった顎と頬骨を、個別モデルで使った中立の面へ寄せる。
+    # 目と唇は開きと厚みを残す。頭皮と襟には移動量を渡さない。
+    folder = os.environ.get("MITAKA_PORTRAITS")
+    if not folder:
+        return
+    from study.check_ears import safe_transfer
+    from study.finish import colors, ear
+    from study.transfer import nearest, normalize, ply
+
+    guides = {
+        "04": "35",
+        "17": "33",
+        "20": "35",
+        "13": "18",
+        "10": "18",
+        "08": "",
+    }
+    path = Path(folder) / "colab" / ("out-flame" + guides[p.sheet])
+    models = list(path.rglob("flame_canonical.ply"))
+    if len(models) != 1:
+        raise ValueError(f"{path} に flame_canonical.ply を 1 つだけ置いてください")
+    vertices, faces = ply(models[0])
+    source = co[:, [0, 2, 1]] * [1, 1, -1]
+    target = normalize(vertices, source)
+    tree = BVHTree.FromPolygons(target, faces[faces.max(1) < 3931], all_triangles=True)
+    x, y, z = (source * 1000).T
+    a = abs(x)
+    temple = ramp((z - 41) / 64)
+    edge = ramp((y - 1500 + 57 * temple) / 31) * ramp((1642 - y) / 39)
+    edge *= ramp((z - 28) / 55)
+    eye = np.exp(-(((a - 31) / 23) ** 4) - ((y - 1585) / 13) ** 2)
+    mouth = np.exp(-((a / 28) ** 4) - ((y - 1516) / 9) ** 2)
+    nose = bell(a, 19) * bell(y - 1547, 14)
+    blend = edge * (1 - eye) * (1 - 0.96 * mouth) * (1 - 0.59 * nose)
+    mask = blend > 0
+    closest, _ = nearest(tree, source[mask])
+    delta = closest - source[mask]
+    # 口腔の奥や鼻の穴は無理に表へ引き出さない。
+    shift = np.zeros_like(source)
+    trust = ramp((0.018 - np.linalg.norm(delta, axis=1)) / 0.01)
+    shift[mask] = delta * (blend[mask] * trust)[:, None]
+    edges = np.empty((len(mesh.edges), 2), np.int32)
+    mesh.edges.foreach_get("vertices", edges.ravel())
+    src, dst = np.concatenate([edges, edges[:, ::-1]]).T
+    count = np.maximum(1, np.bincount(dst, minlength=len(source)))
+
+    def smooth(vec):
+        return np.column_stack(
+            [
+                np.bincount(dst, weights=q[src], minlength=len(source)) / count
+                for q in vec.T
+            ]
+        )
+
+    offset = shift
+    for _ in range(25):
+        offset = 0.073 * shift + 0.927 * smooth(offset)
+    result = source + offset * (0.64 if p.age == "older" else 0.79)
+    # 首と顎の境で、元の首の断面に戻る段差を消す。
+    mask = ramp((y - 1454) / 20) * ramp((1540 - y) / 35) * ramp((z - 23) / 45)
+    mask *= (1 - ramp((z - 91) / 28)) + ramp((z - 91) / 28) * ramp((a - 22) / 25)
+    for _ in range(17):
+        result += (smooth(result) - result) * (0.71 * mask)[:, None]
+    tint = colors(mesh)
+    points = result * 1000
+    ear(mesh, points, tint, 0.78)
+    mesh.calc_loop_triangles()
+    result = safe_transfer(mesh, result, points * 0.001)
+    mesh.color_attributes["Color"].data.foreach_set("color", tint.ravel())
+    co[:] = result[:, [0, 2, 1]] * [1, -1, 1]
+
+
 def build(ctx, key):
-    p = PROFILES[key]
-    before = set(ctx.arm.children)
     # 基準体は生成時に入力の奥行きを変更する。衣服に渡す座標は共有しない。
-    skin(ctx.points.copy(), ctx.faces, ctx.weights, ctx.arm)
-    objects = {o.name.split(".")[0]: o for o in ctx.arm.children if o not in before}
+    return fit_head(ctx.points.copy(), ctx.faces, ctx.weights, ctx.arm, PROFILES[key])
+
+
+def fit_head(points, faces, weights, arm, p=BASE):
+    before = set(arm.children)
+    skin(points, faces, weights, arm, complexion=lambda: complexion_source(p))
+    objects = {o.name.split(".")[0]: o for o in arm.children if o not in before}
     body = objects["Skin"]
-    complexion(body.data.materials[0], p)
+    if p is not BASE:
+        complexion(body.data.materials[0], p)
     for name, obj in objects.items():
         mesh = obj.data
         co = np.empty((len(mesh.vertices), 3), np.float32)
         mesh.vertices.foreach_get("co", co.ravel())
         x, y, z = co[:, 0] * 1000, co[:, 2] * 1000, -co[:, 1] * 1000
-        if name == "Skin":
+        if name == "Skin" and p is not BASE:
             coloring(mesh, x, y, z, p)
         u, v, w = shape(x, y, z, p)
         if name in ("Eye", "Lid", "Lash"):
@@ -550,11 +738,15 @@ def build(ctx, key):
             ].default_value = (*rgb, 1)
         # 顎下と喉の境を滑らかにつなぐ。台襟の高さまでは基準体のまま。
         amount = np.maximum(
-            ramp((y - 1466) / 27), ramp((z - 84) / 43) * ramp((y - 1442) / 14)
+            ramp((y - 1466) / 27), ramp((z - 73) / 42) * ramp((y - 1442) / 14)
         )
         co += np.column_stack((u - x, z - w, v - y)) * (amount[:, None] * 0.001)
-        if name == "Skin" and p.sex == "f":
+        if name == "Skin":
             smooth_jaw(mesh, co, y, z)
+            contour(mesh, co, p)
+        elif name == "OralShadow":
+            # 幅の広い口でも、口腔の端が引き上げた口角からのぞかないようにする。
+            co[:, 1] += 0.002 + 0.009 * ramp((abs(x) - 11) / 14)
         mesh.vertices.foreach_set("co", co.ravel())
         mesh.update()
     # Catmull-Clark の補間で手指の境に5本以上の重みが生じる。
@@ -575,8 +767,7 @@ def build(ctx, key):
         all_triangles=True,
     )
 
-    if p.sex == "f":
-        refine_brow(objects["Brow"].data, hull, p)
+    refine_brow(objects["Brow"].data, hull, p)
     upper_lid(objects["Lid"].data, p)
     return hull
 
@@ -592,8 +783,9 @@ def refine_brow(mesh, hull, p):
             - 3.1 * t * t
             + p.arch * bell(t - 0.61, 0.48)
         )
+        spread = 0.78 if p.sex == "f" else 1.02
         y = (
-            center + 2.1 - 0.96 * np.sin(np.pi * t) + 0.78 * (y * 1000 - center)
+            center + 1.7 - 0.96 * np.sin(np.pi * t) + spread * (y * 1000 - center)
         ) / 1000
         hit = hull.ray_cast((x, y, 0.24), (0, 0, -1))[0]
         vert.co = (x, -hit.z - 0.00035, y)

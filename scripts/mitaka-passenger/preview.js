@@ -22,6 +22,7 @@ const key = new T.DirectionalLight(0xc5dbff, 1.36)
 key.position.set(4, 3, 1.5)
 scene.add(key)
 const query = new URLSearchParams(location.search)
+let shoe
 async function selected() {
   const number = query.get('sheet')
   if (!number) return loadPassenger(query.has('base') ? 'base' : 'hero')
@@ -34,7 +35,8 @@ async function selected() {
   )
   const load = profiles[`./study/profiles/${number.padStart(2, '0')}.json`]
   if (!load) throw new Error('設定画の番号を確認してください')
-  const { asset } = await load()
+  const { asset, heel } = await load()
+  shoe = heel
   const url = models[`../../src/demos/mitaka-station/people/${asset}.glb`]
   if (!url) throw new Error('install で人物を配置してください')
   return loadPassengerRig(await url())
@@ -116,13 +118,18 @@ window.testWalk = (fps = 60, mode = 'walk', end = 5.25) => {
         continue
       }
       const section = f.pitch < 0 ? 'heel' : f.pitch > 0 ? 'toe' : 'sole'
-      const pivot = foot.localToWorld(
-        new T.Vector3(
-          0,
-          -0.078,
-          section === 'heel' ? -0.064 : section === 'toe' ? 0.12 : 0,
-        ),
+      // ヒールの高さと初期の傾きを除き、駅で固定している靴底の位置を測る。
+      const point = new T.Vector3(
+        0,
+        -0.078 - (shoe?.rise ?? 0),
+        section === 'heel'
+          ? (shoe?.heel ?? -0.064)
+          : section === 'toe'
+            ? (shoe?.ball ?? 0.12)
+            : 0,
       )
+      if (shoe) point.applyAxisAngle(new T.Vector3(1, 0, 0), -shoe.pitch)
+      const pivot = foot.localToWorld(point)
       const last = anchors[j]
       if (!last && i) contacts++
       if (last?.section === section)
@@ -155,15 +162,20 @@ window.step = (t, mode = 'walk', angle = 90, h = 1.92, y = 0.89) => {
 window.twins = () => {
   const other = library.create(0.51)
   other.update(0.65, 0, 0, 0, 0, undefined, 0, 1.3)
-  const shirt = (o) => o.root.getObjectByName('Shirt')
-  const a = shirt(person),
-    b = shirt(other)
+  // 基準体はシャツ、主人公はパーカ。ワンピースのように肘のモーフがない場合も骨を比べる。
+  const garment = (o) =>
+    o.root.getObjectByName('Shirt') ??
+    o.root.getObjectByName('Outer') ??
+    o.root.getObjectByName('Skin')
+  const a = garment(person),
+    b = garment(other)
   const ok =
     a.material !== b.material &&
     a.geometry === b.geometry &&
     a.skeleton !== b.skeleton &&
     a.skeleton.bones[0] !== b.skeleton.bones[0] &&
-    a.morphTargetInfluences !== b.morphTargetInfluences
+    (!a.morphTargetInfluences ||
+      a.morphTargetInfluences !== b.morphTargetInfluences)
   other.dispose()
   return ok
 }

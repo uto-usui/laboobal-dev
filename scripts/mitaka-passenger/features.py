@@ -3,10 +3,9 @@
 from math import exp, pi, sin
 
 import numpy as np
-from mathutils import Vector
-
 from anatomy import socket
 from complexion import project_uv
+from mathutils import Vector
 from mesh import Surface, ease, material, xyz
 
 HEAD = {"head": 1}
@@ -182,10 +181,10 @@ def gaze(hull, arm, complexion, eyes=None):
                     lash.grid(1, 4, cilium, side < 0)
         tear.oval(lens(0.04, 0.45), (0.00135, 0.00079, 0.00048), HEAD)
         # 眉頭では毛を立て、眉山を越えるとこめかみへ寝かせる。
-        for _ in range(275 if shape else 123):
+        for _ in range(275 if shape else 228):
             root = rng.uniform(0.018, 0.907)
             spread = sin(pi * root) ** 0.45
-            sigma = shape.brow(root)[2] * 0.36 if shape else 0.00122
+            sigma = shape.brow(root)[2] * 0.36 if shape else 0.00153
             band = rng.normal(0, sigma) * spread
             for strand in (-1, 0, 1):
                 start = root + rng.uniform(-0.006, 0.006)

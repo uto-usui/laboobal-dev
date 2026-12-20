@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { clamp, damp, lerp } from '../../../shared/math'
 import { strapGrip, toteClearance } from './luggage'
+import { attachPhone, handsetSize, rightFingers } from './hands'
 import { height, nearestIsland } from '../layout'
 import type { Passenger } from '../passengers'
 import type { gait } from '../gait'
@@ -8,10 +9,10 @@ import type { gait } from '../gait'
 type Rig = ReturnType<typeof gait>
 type Load = { strap?: 'r' | 'both'; grip?: { side: 'l' | 'r' } }
 const smooth = T.MathUtils.smoothstep
-const handset = new T.BoxGeometry(0.072, 0.148, 0.009)
+const handset = new T.BoxGeometry(...handsetSize)
 const screen = new T.PlaneGeometry(0.065, 0.135)
 
-// 待っている間だけ手元を読む。手から離れないよう、画面の中心は手首の骨に置く。
+// 待っている間だけ手元を読む。親指と他の四指の間に端末を挟み、手首と一緒に傾ける。
 function phone(hand: T.Bone) {
   const shell = new T.Mesh(
     handset,
@@ -24,17 +25,8 @@ function phone(hand: T.Bone) {
   const glass = new T.Mesh(screen, new T.MeshBasicMaterial({ color: 0x7d9caf }))
   glass.position.z = 0.005
   shell.add(glass)
-  shell.position.set(0.021, -0.093, 0.006)
-  hand.add(shell)
-  const inverse = new T.Quaternion()
-  const facing = new T.Quaternion().setFromEuler(
-    new T.Euler(-0.46, 2.83, -0.12, 'YXZ'),
-  )
+  attachPhone(hand, shell)
   return {
-    update(root: T.Object3D) {
-      hand.getWorldQuaternion(inverse).invert()
-      shell.quaternion.copy(inverse).multiply(root.quaternion).multiply(facing)
-    },
     show(visible: boolean) {
       shell.visible = visible
     },
@@ -79,10 +71,7 @@ export function commuter(root: T.Object3D, seed: number, load: Load) {
         right.wrist,
       )
     : undefined
-  const fingers = ['index', 'middle', 'ring', 'pinky'].map((f) =>
-    [1, 2, 3].map((i) => joint(`${f}_0${i}_r`)),
-  )
-  const thumb = joint('thumb_01_r')
+  const curl = rightFingers(joint)
   let mobile: ReturnType<typeof phone> | undefined
   const phase = seed * 2 * Math.PI
   const energy = 0.5 + 0.5 * Math.sin(phase * 11 + 0.72)
@@ -259,24 +248,22 @@ export function commuter(root: T.Object3D, seed: number, load: Load) {
         aim(wrist, reading, -0.28, -0.81, 0.15)
       }
     }
-    const curl = Math.max(reading, grasp)
-    if (curl > 0.001) {
-      for (const finger of fingers) {
-        aim(finger[0], curl, 0, 0, 0.39)
-        aim(finger[1], curl, 0, 0, 0.87)
-        aim(finger[2], curl, 0, 0, 0.54)
-      }
-      aim(thumb, curl, 0.26 + 0.076 * Math.sin(clock * 4), 0, 0.11)
-    }
-    if (reading > 0.12) {
-      mobile ??= phone(arms[0].wrist)
-      mobile.update(root)
-    }
+    curl(reading, grasp, clock)
+    if (reading > 0.12) mobile ??= phone(arms[0].wrist)
     mobile?.show(reading > 0.12)
   }
   return {
     bones,
     pose,
+    get look() {
+      return look
+    },
+    get tilt() {
+      return tilt
+    },
+    get speaking() {
+      return talk
+    },
     hold() {
       gripStrap?.(grasp)
       tote?.()

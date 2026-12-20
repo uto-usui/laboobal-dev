@@ -4,13 +4,12 @@ from math import cos, pi, sin, tau
 
 import bpy
 import numpy as np
-
 from mesh import Surface, ease, material, relief
 from parts import lower
 from parts.top import Cut, Garment, add, bell
 from tailor import elbow_creases, trunk
 
-OLIVE = np.array((0.157, 0.146, 0.104))
+OLIVE = np.array((0.214, 0.213, 0.149))
 CHARCOAL = np.array((0.029, 0.026, 0.021))
 CUT = Cut(
     "light",
@@ -40,10 +39,10 @@ def fabric(name, nylon):
     if nylon:
         warp = np.sin(328 * tau * u)
         weft = np.sin(322 * tau * v)
-        h = 0.000005 * (warp + weft + 0.4 * warp * weft)
+        h = 0.000007 * (warp + weft + 0.4 * warp * weft)
         h += rng.normal(0, 0.000004, h.shape)
         # 周期の整数倍でつなぎ、繰り返しの境で反射が切れないようにする。
-        for _ in range(10):
+        for _ in range(13):
             a, b = rng.integers(2, 9, 2)
             if rng.random() < 0.5:
                 a = -a
@@ -52,15 +51,15 @@ def fabric(name, nylon):
             )
             wave = np.sin(phase)
             h += (
-                0.000035
-                * np.arctan(4 * wave)
+                0.000042
+                * np.arctan(5 * wave)
                 * (0.55 + 0.45 * np.sin(tau * (u + v) + rng.uniform(0, tau)))
             )
     else:
         h = 0.000014 * (np.sin(151 * tau * u) + np.cos(148 * tau * v))
         h += rng.normal(0, 0.000021, h.shape)
     normal = relief(name + "Weave", h, 0.16, 0.16)
-    return material(name, (1, 1, 1), 0.54 if nylon else 0.91, normal, vertex=True)
+    return material(name, (1, 1, 1), 0.63 if nylon else 0.91, normal, vertex=True)
 
 
 def folds(shell, sheet):
@@ -88,7 +87,7 @@ def folds(shell, sheet):
         col[:, 1]
         - sum(rgb[sy + i, sx + j, 1] for i, j in [(0, 5), (0, -5), (6, 0), (-6, 0)]) / 4
     )
-    shade = np.clip(1 + detail * 0.64, 0.945, 1.054)
+    shade = np.clip(1 + detail * 1.28, 0.86, 1.15)
     shell.colors = np.multiply(
         shell.colors, np.where(valid, shade, 1)[:, None]
     ).tolist()
@@ -106,14 +105,14 @@ class Parka(Garment):
         super().point(u, v)
         x, y, _ = self.shell.v[-1] * 1000
         a = tau * u
-        t = ease((1390 - y) / 115) * ease((y - 817) / 32)
+        t = ease((1405 - y) / 107) * ease((y - 817) / 27)
         # 脇から腰へ引っ張る折り目と、縫い合わせの両側で寄る短いしわ。
         seam = min(abs(y - h + 7 * cos(2 * a)) for h in (1073, 1268))
         fold = t * (
-            2.8 * sin(14 * a + 0.006 * y + 1.3 * sin(4 * a + 0.021 * y))
-            + 1.1 * cos(25 * a - 0.028 * y)
-            + 2.6 * sin(35 * a + 0.064 * y + sin(12 * a)) * bell(seam / 28)
-            - 2.1 * bell(seam / 6)
+            2.4 * sin(14 * a + 0.007 * y + 1.3 * sin(4 * a + 0.021 * y))
+            + 1.4 * cos(23 * a - 0.039 * y + 1.4 * sin(7 * a))
+            + 3.6 * sin(35 * a + 0.047 * y + sin(12 * a)) * bell(seam / 24)
+            - 2.75 * bell(seam / 6)
         )
         for level, slope in [(1040, 0.82), (1210, -0.64), (924, -0.54)]:
             crease = y - level - slope * (abs(x) - 135) - 9 * sin(6 * a)
@@ -122,10 +121,30 @@ class Parka(Garment):
                 * bell((abs(x) - 116) / 50)
                 * (5.7 * bell(crease / 15) - 3 * bell((crease - 14) / 10))
             )
+        # 背中は肩甲骨から反対側の腰へ斜めに引かれる。背中心で山を止めず、
+        # 胸と腰の切り替えでだけ細くなるよう、山と谷の幅を分ける。
+        back = ease((-cos(a) - 0.14) / 0.67)
+        for level, slope, radius, height in [
+            (1241, -0.39, 13, 5.8),
+            (1173, -0.62, 18, 5.1),
+            (1104, 0.24, 11, 3.6),
+            (1041, -0.26, 16, 6.5),
+            (976, 0.48, 20, 4.2),
+            (855, -0.13, 9, 4.6),
+        ]:
+            path = y - level - slope * x - 10 * sin(5 * a + level * 0.13)
+            fade = bell((x - 112 * sin(level)) / 124)
+            fold += (
+                back
+                * fade
+                * t
+                * height
+                * (bell(path / radius) - 0.71 * bell((path + radius) / (0.52 * radius)))
+            )
         self.shell.v[-1] += np.array([sin(a), 0, cos(a)]) * fold / 1000
         factor = (
             1
-            + 0.017 * fold
+            + 0.026 * fold
             - 0.11 * bell((y - 1073) / 5)
             - 0.14 * bell((y - 1268 + 7 * cos(2 * a)) / 4)
         )
@@ -148,12 +167,15 @@ class Parka(Garment):
             fold = join * (
                 2 * stretch
                 - 3 * seam
-                + 4 * bell(crease / 12)
-                - 3 * bell((crease - 12) / 9)
+                + 5.4 * bell(crease / 12)
+                - 4.3 * bell((crease - 12) / 9)
+                + 4.6 * bell((h - 265 - 18 * cos(a + s)) / 11)
+                - 3.9 * bell((h - 277 - 20 * cos(a + s)) / 8)
+                + 3.1 * bell((h - 96 + 24 * sin(2 * a + s)) / 12)
             )
             self.shell.v[i] += np.array([sin(a), 0, cos(a)]) * fold / 1000
             self.shell.colors[i] = np.array(self.shell.colors[i]) * (
-                1 - 0.34 * seam * join + 0.02 * fold
+                1 - 0.34 * seam * join + 0.031 * fold
             )
 
     def tee(self):
@@ -180,7 +202,7 @@ class Parka(Garment):
             x, y, z = p * 1000
             # 首の前中央で深く、左右で浅くなる丸首。
             throat = ease((y - 1310) / 113) * max(0, 1 - (x / 69) ** 2)
-            self.inner.v[i][1] -= 0.047 * throat
+            self.inner.v[i][1] -= 0.032 * throat
             self.inner.v[i][2] += 0.007 * throat
             grain = 0.88 + 0.065 * sin(158 * x + 17 * y) + 0.04 * cos(37 * y - x * 43)
             self.inner.colors[i] = (
@@ -193,8 +215,8 @@ class Parka(Garment):
 
         def collar(u, v):
             x = (2 * u - 1) * 70
-            y = 1373 + 44 * (x / 70) ** 2 + 13 * v
-            z = self.inside(y, x) + 7.2 + sin(pi * v) * 2.1
+            y = 1386 + 32 * (x / 70) ** 2 + 15 * v
+            z = self.inside(y, x) + 9.6 + sin(pi * v) * 2.1
             add(
                 self.inner,
                 (x, y, z),
@@ -257,11 +279,14 @@ class Parka(Garment):
                 [93, 132, 146, 133, 119, 100, 72],
             )
             r += (
-                6 * sin(8 * a + 5 * v)
-                + 3.4 * cos(14 * a - 8 * v)
+                4.6 * sin(8 * a + 5 * v)
+                + 3.1 * cos(14 * a - 8 * v)
                 + 2.1 * sin(28 * a + 3 * cos(6 * v))
             )
-            r += 5.8 * brim - 5 * bell((v - 0.56) / 0.045)
+            r += 6.3 * brim - 4.5 * bell((v - 0.56) / 0.044)
+            # たたんだ袋の中央に布が余る。肩の両脇へ斜めに走る折り返し。
+            tuck = v - 0.38 - 0.062 * cos(a * 2.2) + 0.047 * sin(a * 4.1)
+            r += t * (6 * bell(tuck / 0.073) - 4.3 * bell((tuck - 0.081) / 0.042))
             x = r * sin(a) * (1 + 0.10 * t)
             y = np.interp(
                 v,
@@ -278,13 +303,23 @@ class Parka(Garment):
                 ],
             )
             y += 4.6 * sin(4 * a + v * 7) + 2 * sin(11 * a + v * 15) - 21 * (1 - t)
+            y -= (7.8 + 4.3 * sin(a * 3)) * t * sin(pi * v)
             z = 12 + r * cos(a) * (1 + 0.23 * t)
             z -= 20 * t * bell((v - 0.22) / 0.28)
+            # 折り返した袋の端は立ち襟の内側へ縫い込む。丸い断面のまま
+            # 切ると下端がインナーを突き抜け、正面から尖って見える。
+            end = 1 - ease(min(u, 1 - u) / 0.072)
+            if end:
+                side = 1 if u < 0.5 else -1
+                seam = self.edge(side, 1345 + 70 * v)
+                seam[0] += side * (17 + 21 * sin(pi * v))
+                seam[2] += 1.8 + 2.3 * sin(pi * v)
+                x, y, z = np.array((x, y, z)) * (1 - end) + seam * end
             center = bell((a - pi) / 0.014) + 0.64 * bell((abs(a - pi) - 0.67) / 0.027)
             z += center * 4
             shade = (
-                0.84
-                + 0.055 * sin(9 * a + 7 * v)
+                0.87
+                + 0.041 * sin(9 * a + 7 * v)
                 + 0.021 * sin(28 * a - 8 * v)
                 - 0.40 * center
                 - 0.16 * brim
@@ -292,10 +327,13 @@ class Parka(Garment):
             )
             base = OLIVE if v < 0.79 else np.array([0.184, 0.175, 0.161])
             shade -= 0.22 * bell((v - 0.625) / 0.02) + 0.12 * bell((v - 0.685) / 0.019)
+            shade += t * (
+                0.10 * bell(tuck / 0.069) - 0.23 * bell((tuck - 0.086) / 0.058)
+            )
             shade += 0.14 * bell((v - 0.652) / 0.017) + 0.015 * sin(a * 53 + v * 38)
             add(hood, (x, y, z), base * shade, (u * 4, v * 1.5), trunk(1.39))
 
-        hood.grid(132, 48, fold)
+        hood.grid(158, 64, fold)
         # 左右の引きひもと留め具。
         for s in [1, -1]:
 
@@ -422,24 +460,28 @@ class Parka(Garment):
             for shift in (0, 5):
 
                 def line(u, v, y=y, shift=shift):
-                    k = round(u * 96)
+                    k = min(95, int(u * 96))
                     a = u * tau
                     j = np.interp(
-                        y + shift + v * 1.7 - 7 * cos(2 * a),
+                        y + shift + v * 1.45 - 7 * cos(2 * a),
                         self.heights,
                         np.arange(self.last + 1),
                     )
-                    p = self.grid[int(j), k] * (1 - j % 1) + self.grid[
-                        int(j) + 1, k
-                    ] * (j % 1)
+                    row = (1 - j % 1) * self.grid[int(j), k : k + 2] + (
+                        j % 1
+                    ) * self.grid[int(j) + 1, k : k + 2]
+                    p = row[0] + (row[1] - row[0]) * (u * 96 - k)
+                    # 糸の山を作り、針の入るところは表地へ沈める。
+                    thread = 0.5 - 0.5 * cos(192 * a)
+                    lift = 1.82 + 0.21 * thread * sin(pi * v) + 0.13 * sin(52 * a)
                     add(
                         self.trim,
-                        p + np.array([sin(a), 0, cos(a)]) * 2,
-                        0.49 + 0.07 * cos(156 * a),
-                        (u * 6, v),
+                        p + np.array([sin(a), 0, cos(a)]) * lift,
+                        0.58 + 0.47 * thread * sin(pi * v),
+                        (u * 6, v * 0.009),
                     )
 
-                self.trim.grid(96, 1, line)
+                self.trim.grid(768, 2, line)
 
     def build(self, arm, sheet):
         self.body()

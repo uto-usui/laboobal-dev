@@ -2,6 +2,12 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import * as T from 'three'
+import {
+  attention,
+  blinkMaterial,
+} from '../../src/demos/mitaka-station/people/expression.ts'
+import { relaxedHands } from '../../src/demos/mitaka-station/people/hands.ts'
+import { fabric } from '../../src/demos/mitaka-station/people/fabric.ts'
 import { eyes } from '../../src/demos/mitaka-station/people/hero-eyes.ts'
 import { hair } from '../../src/demos/mitaka-station/people/hero-hair.ts'
 import {
@@ -105,4 +111,83 @@ test('虹彩の倍率と角膜の反射の中心を同じ設定から読む', ()
     if (name === 'Eye') assert.match(shader.fragmentShader, /\/irisProfile.x/)
     else assert.match(shader.vertexShader, /irisProfile.w/)
   }
+})
+
+test('歩調の違う二人は別々に瞬き、同じ時刻に戻れば視線と表情も戻る', () => {
+  const a = attention(0)
+  const b = attention(0.38)
+  a.look(0, 0, 0)
+  const initial = a.gaze.clone()
+  const expression = a.movement.clone()
+  let closed = 0,
+    separate = false
+  for (let i = 0; i <= 1200; i++) {
+    a.look(i / 60, 0.8, -0.4)
+    b.look(i / 60, -0.5, 0.2, 0.7)
+    if (a.gaze.z > 0.95) closed++
+    if (a.gaze.z > 0.95 && b.gaze.z < 0.1) separate = true
+    for (const { gaze, movement } of [a, b]) {
+      assert.ok(gaze.z >= 0 && gaze.z <= 1)
+      assert.ok(Math.hypot(gaze.x, gaze.y) < 0.003)
+      assert.ok(movement.length() < 0.003)
+    }
+  }
+  assert.ok(separate && closed >= 4)
+  a.look(0, 0, 0)
+  assert.deepEqual(a.gaze, initial)
+  assert.deepEqual(a.movement, expression)
+})
+
+test('空いた手だけ歩調に合わせて曲げ、寸法の違う手でも関節の中心を保つ', () => {
+  function sample(phase) {
+    const bones = new Map()
+    function find(name) {
+      const bone = new T.Bone()
+      bone.name = name
+      bones.set(name, bone)
+      return bone
+    }
+    const center = new T.Vector3(-0.028, 0.006, 0.003)
+    const offsets = new Map([['index_01_r', center]])
+    const hands = relaxedHands(find, offsets, 0.27, 0.92, 'l')
+    hands.pose(2.5, phase, 1, 0)
+    hands.align()
+    const index = bones.get('index_01_r')
+    const pivot = center
+      .clone()
+      .applyQuaternion(index.quaternion)
+      .add(index.position)
+    assert.ok(pivot.distanceTo(center) < 1e-8)
+    return bones
+  }
+  const a = sample(0.18),
+    b = sample(0.68)
+  for (const name of ['thumb_03_l', 'middle_02_l', 'pinky_01_l', 'hand_l'])
+    assert.ok(a.get(name).quaternion.equals(b.get(name).quaternion))
+  for (const name of ['index_01_r', 'middle_02_r', 'pinky_03_r', 'hand_r'])
+    assert.ok(a.get(name).quaternion.angleTo(b.get(name).quaternion) > 0.01)
+})
+
+test('角膜は瞳と同じ瞬きの量で覆い、服だけに織り目を載せる', () => {
+  const gaze = new T.Vector3(0.0005, 0, 0.5)
+  const lens = new T.MeshStandardMaterial()
+  lens.name = 'Cornea'
+  lens.onBeforeCompile = (program) =>
+    eyes(program, lens.name, 1, undefined, gaze)
+  blinkMaterial(lens, gaze)
+  const shader = { ...T.ShaderLib.physical, uniforms: {} }
+  lens.onBeforeCompile(shader)
+  assert.equal(shader.uniforms.motionEye.value, gaze)
+  assert.equal(shader.uniforms.gaze.value, gaze)
+  assert.match(shader.fragmentShader, /openUntil < motionEye/)
+  const cloth = new T.MeshStandardMaterial()
+  cloth.name = 'Shell'
+  const mesh = new T.SkinnedMesh()
+  mesh.name = 'top__knit__Outer'
+  fabric(mesh, cloth)
+  const wool = { ...T.ShaderLib.physical, uniforms: {} }
+  cloth.onBeforeCompile(wool)
+  assert.ok(wool.uniforms.yarn.value.isVector4)
+  assert.match(wool.fragmentShader, /wrinkles\(panelPoint\)/)
+  assert.doesNotMatch(shader.fragmentShader, /wrinkles\(panelPoint\)/)
 })
