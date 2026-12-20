@@ -1,3 +1,15 @@
+import {
+  eyelids,
+  eyeProfile,
+} from '../../src/demos/mitaka-station/people/expression.ts'
+import { fingertips } from '../../src/demos/mitaka-station/people/fingertips.ts'
+import {
+  attachPhone,
+  fingerCenters,
+  handsetSize,
+  relaxedHands,
+  rightFingers,
+} from '../../src/demos/mitaka-station/people/hands.ts'
 import { restoreLevels } from '../../src/demos/mitaka-station/people/skin-detail.ts'
 import { hash } from './packing.mjs'
 import { gunzipSync } from 'node:zlib'
@@ -150,6 +162,185 @@ test('変形は同じ形状で共有し、元の形状と他の体型に影響�
   g.dispose()
 })
 
+// 顔の形を替えても、目頭から目尻までの開口と指の関節を実際の配布データから取れること。
+function checkPose(doc, decode, file) {
+  const part = (key) =>
+    doc.meshes.find((m) => m.name.split('__').at(-1) === key)
+  if (!part('Cornea')) return
+  function attribute(id) {
+    const a = doc.accessors[id]
+    const ArrayType = {
+      5121: Uint8Array,
+      5122: Int16Array,
+      5123: Uint16Array,
+      5126: Float32Array,
+    }[a.componentType]
+    const data = decode(doc.bufferViews[a.bufferView])
+    // 法線の 3 成分は 8 バイト境界にそろえている。
+    const stride = doc.bufferViews[a.bufferView].byteStride
+    const width = stride
+      ? stride / ArrayType.BYTES_PER_ELEMENT
+      : { VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 }[a.type]
+    return new T.BufferAttribute(
+      new ArrayType(
+        data.buffer,
+        data.byteOffset + (a.byteOffset ?? 0),
+        a.count * width,
+      ),
+      width,
+      a.normalized,
+    )
+  }
+  const head = new T.Group()
+  for (const k of ['Eye', 'Lid', 'Lash', 'Tear', 'Cornea']) {
+    const mesh = new T.SkinnedMesh()
+    const { attributes: a } = part(k).primitives[0]
+    mesh.name = part(k).name
+    mesh.geometry.setAttribute('position', attribute(a.POSITION))
+    if (k === 'Cornea')
+      mesh.geometry.setAttribute('uv', attribute(a.TEXCOORD_0))
+    head.add(mesh)
+  }
+  eyelids(head)
+  for (const { geometry } of head.children) {
+    const iris = eyeProfile(geometry)
+    assert.ok(iris.y + iris.z > 0.055 && iris.y + iris.z < 0.071, file)
+    const delta = geometry.attributes.lidPose
+    assert.ok(delta.array.every(Number.isFinite), file)
+  }
+  const { position, lidPose: lid } = head.getObjectByName(part('Lid').name)
+    .geometry.attributes
+  for (const side of [-1, 1]) {
+    const motion = []
+    for (let i = 0; i < lid.count; i++)
+      if (Math.sign(position.getX(i)) === side) motion.push(lid.getY(i))
+    assert.ok(
+      Math.min(...motion) < -0.003 && Math.max(...motion) > 0.0007,
+      file,
+    )
+  }
+  const { joints, inverseBindMatrices } = doc.skins[0]
+  const bones = joints.map((i) =>
+    Object.assign(new T.Bone(), { name: doc.nodes[i].name }),
+  )
+  for (const [i, index] of joints.entries())
+    for (const child of doc.nodes[index].children ?? [])
+      if (joints.includes(child)) bones[i].add(bones[joints.indexOf(child)])
+  const skin = new T.SkinnedMesh()
+  const bind = attribute(inverseBindMatrices)
+  skin.skeleton = new T.Skeleton(
+    bones,
+    bones.map((_, i) => new T.Matrix4().fromArray(bind.array, 16 * i)),
+  )
+  const data = part('Skin').primitives[0].attributes
+  skin.geometry.setAttribute('position', attribute(data.POSITION))
+  skin.geometry.setAttribute('skinWeight', attribute(data.WEIGHTS_0))
+  skin.geometry.setAttribute('skinIndex', attribute(data.JOINTS_0))
+  skin.geometry.setAttribute('normal', attribute(data.NORMAL))
+  const { offset, positions } = fingerCenters(skin)
+  fingertips(skin, positions)
+  const nail = skin.geometry.attributes.fingertip
+  assert.ok(nail.array.every(Number.isFinite), file)
+  // 姿勢を変える前に、指先の表側にだけ爪の幅と長さを収められる。
+  const tips = new Set()
+  for (let i = 0; i < nail.count; i++)
+    if (nail.getZ(i) > 0.5 && Math.hypot(nail.getX(i), nail.getY(i)) < 1)
+      tips.add(bones[skin.geometry.attributes.skinIndex.getX(i)].name)
+  assert.equal(tips.size, 10, file)
+  if (file === 'face/oval.glb') checkPhone(skin, offset)
+  if (file.endsWith('/sheet33.glb')) {
+    // 袖で隠れない左右の手首。位置に加えて法線と関節の重みを比べ、
+    // 手首を返したときに境界だけが光ったり割れたりしないことを確かめる。
+    function seam(attrs) {
+      const p = attribute(attrs.POSITION)
+      const n = attribute(attrs.NORMAL)
+      const joint = attribute(attrs.JOINTS_0),
+        weight = attribute(attrs.WEIGHTS_0)
+      const points = new Map()
+      for (let i = 0; i < p.count; i++) {
+        if (p.getY(i) < 0.8 || p.getY(i) > 0.9) continue
+        const key = [p.getX(i), p.getY(i), p.getZ(i)].join(',')
+        const w = new Float32Array(bones.length)
+        for (let k = 0; k < 4; k++)
+          w[joint.getComponent(i, k)] += weight.getComponent(i, k)
+        points.set(key, {
+          side: Math.sign(p.getX(i)),
+          normal: new T.Vector3().fromBufferAttribute(n, i),
+          w,
+        })
+      }
+      return points
+    }
+    const hands = seam(data)
+    const total = { '-1': 0, 1: 0 }
+    for (const [key, arm] of seam(part('Forearms').primitives[0].attributes)) {
+      const hand = hands.get(key)
+      if (!hand) continue
+      total[arm.side]++
+      assert.ok(arm.normal.dot(hand.normal) > 0.999, key)
+      assert.ok(
+        arm.w.every((w, i) => Math.abs(w - hand.w[i]) < 1e-5),
+        key,
+      )
+    }
+    assert.deepEqual(total, { '-1': 96, 1: 96 })
+  }
+  for (const side of ['l', 'r'])
+    for (const finger of ['thumb', 'index', 'middle', 'ring', 'pinky'])
+      for (const joint of [1, 2, 3]) {
+        const name = `${finger}_0${joint}_${side}`
+        assert.ok(offset.get(name)?.length() < 0.075, `${file}: ${name}`)
+      }
+}
+
+// ホームで端末を見る二人は oval の手を使う。手首を基準に、端末の
+// 中に入った頂点がなく、親指が画面まで届くことを実際の骨と肌で調べる。
+function checkPhone(skin, offset) {
+  const find = (name) => skin.skeleton.getBoneByName(name)
+  const device = new T.Object3D()
+  attachPhone(find('hand_r'), device)
+  const hold = rightFingers(find)
+  const hands = relaxedHands(find, offset, 0.41, 1)
+  const { position, skinIndex } = skin.geometry.attributes
+  const point = new T.Vector3()
+  const half = new T.Vector3(...handsetSize).multiplyScalar(0.5)
+  const thumb = skin.skeleton.bones.indexOf(find('thumb_03_r'))
+  for (const angle of [-Math.PI / 2, Math.PI / 2]) {
+    skin.skeleton.pose()
+    hands.pose(0, 0.31, 0, 0)
+    hold(0.12, 0, angle / 4)
+    hands.align()
+    for (const bone of skin.skeleton.bones)
+      if (!bone.parent) bone.updateMatrixWorld(true)
+    const inverse = device.matrixWorld.clone().invert()
+    let contact = Infinity,
+      clearance = Infinity
+    for (let i = 0; i < position.count; i++) {
+      if (position.getX(i) > 0 || position.getY(i) > 0.855) continue
+      skin.getVertexPosition(i, point).applyMatrix4(inverse)
+      if (
+        skinIndex.getX(i) === thumb &&
+        Math.abs(point.x) < 0.0325 &&
+        Math.abs(point.y) < 0.0675
+      )
+        contact = Math.min(contact, point.z - 0.005)
+      clearance = Math.min(
+        clearance,
+        Math.max(
+          Math.abs(point.x) - half.x,
+          Math.abs(point.y) - half.y,
+          Math.abs(point.z) - half.z,
+        ),
+      )
+    }
+    assert.ok(clearance >= 0, `端末と手のすき間 ${clearance} m`)
+    assert.ok(
+      contact >= 0 && contact < 0.001,
+      `親指と画面のすき間 ${contact} m`,
+    )
+  }
+}
+
 test('配布用の全 GLB を共有バッファと合わせて展開できる', async () => {
   await MeshoptDecoder.ready
   const common = new Map()
@@ -237,6 +428,7 @@ test('配布用の全 GLB を共有バッファと合わせて展開できる', 
     for (const view of doc.bufferViews) {
       if (view.extensions?.[ext]) decode(view)
     }
+    checkPose(doc, decode, file)
     const marker = doc.asset.extras?.portrait
     if (file === '../../people/hero.glb') assert.equal(marker?.version, 1)
     if (file === '../../people/passenger.glb') assert.equal(marker, undefined)

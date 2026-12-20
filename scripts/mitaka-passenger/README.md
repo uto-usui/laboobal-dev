@@ -28,11 +28,11 @@ passenger_browser eval 'twins()'
 ```
 
 - `view(角度, 高さ, 注視点の高さ, 透視投影)` は正面 0、左側面 90、背面 180 度です。透視投影を true にすると縦画角は 55 度です。
-- `testWalk(fps, "walk")` は 1.3 m/s で 5.25 秒、`"turn"` は発進、90 度の旋回、停止です。slip は踵、足裏、つま先の支点ごとに、同じ足の固定区間の先頭から駅座標で何 m 動いたかの最大値です。靴底全体の変形量は含めません。dy は腰の 1 フレームあたりの最大上下動です。samples は時刻（秒）、腰、胸、頭の向き（度）、腰の高さ（m）の順です。
+- `testWalk(fps, "walk")` は 1.3 m/s で 5.25 秒、`"turn"` は発進、90 度の旋回、停止です。slip は踵、足裏、つま先の支点ごとに、同じ足の固定区間の先頭から駅座標で何 m 動いたかの最大値です。サンダルでは設定の `heel` にあるかかとの高さと足首の傾きを使い、靴底の同じ支点を追います。靴底全体の変形量は含めません。dy は腰の 1 フレームあたりの最大上下動です。samples は時刻（秒）、腰、胸、頭の向き（度）、腰の高さ（m）の順です。
 - `step(秒, "walk", 90)` で途中の姿勢、`feet(秒, 0.43)` でカメラを Z = 0.43 m に固定した足元を表示します。足元は 900 × 400 px を想定しています。床の目盛りは 10 cm 刻みです。
 - `hairLight(-62)`、`hairLight(0)`、`hairLight(62)` の順に実行すると、カメラと姿勢を固定して光源の向きだけを変えられます。生え際の透け方とつやの位置を見比べます。
 - `faceStudy("uv")` は眉と眼球を隠し、肌の色だけを表示します。`faceStudy("clay", 0, -1)` と `faceStudy("clay", 0, 1)` は肌の画像を外した状態で左右から光を当てます。元画像の目元が二重に出ていないか、顔に起伏があるかを分けて確認できます。
-- `twins()` は複製した 2 人の形状の共有と、材質、骨、モーフの独立を検査します。`measure()` は各部の範囲を mm で返します。Shirt は高さ 1.29 m 以上、Skin は 1.48 m 以上に絞っています。
+- `twins()` は同じ人物を 2 人並べて、服の形状を共有し、材質と骨を個別に動かせることを検査します。肘などにモーフがある服ではその独立も調べます。`measure()` は各部の範囲を mm で返します。Shirt は高さ 1.29 m 以上、Skin は 1.48 m 以上に絞っています。
 
 ## 改札前とホームの光で比べる
 
@@ -70,6 +70,8 @@ person.update(x, y, z, yaw, dt, ramp, travel, initialSpeed)
 
 [素材と許諾](../../src/demos/mitaka-station/people/passenger.md) を参照してください。Blender 5.2.2 LTS と付属の Python、NumPy を使いました。作業用のディレクトリには MPFB コア、BVH、変形前の GLB と編集用の blend が残ります。基準体は作業用の passenger.glb と passenger.json に書き出します。配布用ファイルへの変換は後述の「部品を書き出す」で行います。
 
+配布版の顔を作り直す場合は、次の書き出しと「部品を書き出す」の両方で `export MITAKA_PORTRAITS="$PWD/.work"` を指定します。この場所に作者の全身設定画と、[個別モデルに使った中立形状](study/README.md#2-colab-で-3-方向を同時に当てはめる)が必要です。番号とファイルの対応は[顔と手](parts/face/README.md)にあります。環境変数を設定しない場合は、同梱の架空の顔画像を使い、MPFB の形に直接目鼻や顎の変位を加えます。骨格や部品を確認できますが、配布版の顔の輪郭と肌の色は再現できません。
+
 ```sh
 input=.work/passenger
 mkdir -p "$input"
@@ -83,7 +85,7 @@ blender -b --factory-startup --python-exit-code 1 --python scripts/mitaka-passen
 pnpm exec biome format --write src/demos/mitaka-station/people/run.json
 ```
 
-body.py が MPFB の基準体から関節を決めた後、顔と首の表面にだけ体型差を加えます。portrait.py は肌の面を 2 回細分割してから頭皮の密度と毛束を作ります。features.py はまぶた、角膜、まつげと涙の縁を作ります。complexion.py は同梱の架空の顔画像とモデルの正面で、目頭、目尻、鼻先、口角、顎先など 30 点の位置を対応させます。左右の眉と眼球は別に作るため元画像から除き、肌の色、法線、粗さをそれぞれ 3072 × 3072 で焼きます。
+body.py が MPFB の基準体から関節を決めます。portrait.py は肌の面を 2 回細分割し、features.py はまぶた、角膜、まつげと涙の縁を作ります。[parts/face.py](parts/face.py) の `fit_head` で顔を形作り、その頭皮に合わせて毛束を作ります。complexion.py は正面の絵とモデルの目頭、目尻、鼻先、口角、顎先など 30 点を対応させます。左右の眉と眼球は別に作るため元画像から除き、肌の色、法線、粗さをそれぞれ 3072 × 3072 で焼きます。
 
 anatomy.py では細分割した肌に頬骨、眼窩、鼻唇溝と口元の起伏を付けます。首と肩は [AIST/HQL 人体寸法・形状データベース 2003](https://www.airc.aist.go.jp/dhrt/fbodydb/2003_Statistics.pdf) の青年男性群の平均を参考に、首の付け根幅を 142.3 mm、首の側面の付け根から肩峰までの高低差を 68.1 mm としました。[AIST 人体寸法データベース 1997–98](https://www.airc.aist.go.jp/dhrt/97-98_Statistics.pdf) の全頭高も参考にし、顎先から頭頂までの距離を決めています。胸鎖乳突筋と喉を成形した後、台襟の内側を首の表面に沿わせます。
 
@@ -95,7 +97,7 @@ run.py は左足の着地から次の左足の着地までの水平移動の累�
 
 ## 設定画 11 の主人公
 
-現在の主人公は、[11 番の設定](study/profiles/11.json)を使い、[共通手順](study/README.md)で作ります。設定画の 3 方向に合わせた頭に肌色を投影し、ヘアカーブを曲がった板に焼きます。書き出し時に `--finish` で耳、眉、目元と肌の調整を行い、`--hero-cards` で圧縮します。設定画の明暗は肌の法線に使いません。
+現在の主人公は、[11 番の設定](study/profiles/11.json)を使い、[共通手順](study/README.md)で作ります。設定画の 3 方向に合わせた頭に肌色を投影し、ヘアカーブを曲がった板に焼きます。書き出し時に `--finish` で耳、眉、目元と肌の調整を行い、`--portrait 11` で圧縮します。設定画の明暗は肌の法線に使いません。
 
 ### 従来の主人公を再現する場合（R8 まで）
 
@@ -127,8 +129,10 @@ input=.work/passenger
 out=.work/sheet18
 blender -b --factory-startup --python-exit-code 1 --python scripts/mitaka-passenger/export-hero.py -- "$input" "$out" .work/people-sheets/hires/18.jpg --sheet18
 node scripts/mitaka-passenger/compress.mjs "$out" --sheet18
-node --test scripts/mitaka-passenger/outfit.test.mjs
+node --test scripts/mitaka-passenger/{outfit,portrait}.test.mjs
 ```
+
+検査では圧縮したファイルを展開して、左右のまぶたの動き、10 本の指の関節と爪、スマホと指のすき間、33 番の前腕と手首のつなぎ目を調べます。形や色を確認するときは改札前とホームに加え、カメラを 3 m、5 m、7 m、9 m、10 m と離し、縮小画像に切り替わっても顔と首の色が続くかを見ます。
 
 主人公と同じ骨格の単体 GLB を[主改札から歩く一人](../../src/demos/mitaka-station/people/station-passengers.ts)に割り当てます。配役を決めた後でその一人を替えるので、他の人の組み合わせは変わりません。部品テストで骨の名前・階層・初期姿勢・逆バインド行列と動きのトラックを基準体と照合します。
 

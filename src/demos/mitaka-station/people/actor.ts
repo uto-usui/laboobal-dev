@@ -102,6 +102,14 @@ export function actors(
       const mat = mesh.material as T.MeshStandardMaterial
       const sharpen = skinDetail(mat as T.MeshPhysicalMaterial)
       if (sharpen) refine.push(sharpen)
+      // 角膜には天井灯の形を映す。粗い面用の環境マップに変換せず、駅が撮った
+      // 立方体の縮小段を直接使う。初回描画中の環境マップ再描画も避けられる。
+      const name = mesh.name.split('__').at(-1)!
+      const eye =
+        !software && ['Eye', 'Tear', 'Cornea'].includes(name)
+          ? { value: insideMap.value }
+          : undefined
+      if (eye) mat.defines = { ...mat.defines, STATION_EYE: 1 }
       const original = mat.onBeforeCompile.bind(mat)
       const key = mat.customProgramCacheKey()
       const masked = mat.alphaTest > 0
@@ -109,11 +117,15 @@ export function actors(
       // ニットの上に重なる細い毛先は、先に描いた服の色に混ぜる。
       // 全身が透けるときは他の髪型と同じ深度の描画に戻す。
       const tips = coverage && mat.defines?.LONG_HAIR === 1
+      // ボブは地肌に近い束から浮き毛の順に並ぶ。先に描く薄い毛の深度を
+      // 固定すると、その奥の毛が消えて耳の上が縞状に透けてしまう。
+      const bobTips = coverage && bob && name === 'HairCards'
       if (coverage) mat.defines = { ...mat.defines, HAIR_COVERAGE: 1 }
       const nape = bob && mesh.name.split('__').at(-1) === 'Skin'
       mat.customProgramCacheKey = () => `westLight-${masked}-${nape}-${key}`
       mat.onBeforeCompile = (program, context) => {
         original(program, context)
+        if (eye) program.uniforms.eyeHall = eye
         westLight(program, shadows)
         // えり足で長い束の間から見える短い下毛。首を振ってもずれないよう変形前の座標を使う。
         if (nape) {
@@ -162,8 +174,6 @@ export function actors(
             )
         }
       }
-      const name = mesh.name.split('__').at(-1)!
-      const eye = name === 'Eye' || name === 'Tear'
       let source: T.BufferGeometry | undefined
       const last = distant.has(name) ? 3 : middle.has(name) ? 2 : 1
       // 床への映り込みは幅・高さともに42%で、さらに石の粗さに応じてぼかす。
@@ -185,12 +195,9 @@ export function actors(
       let depth: ReturnType<typeof depthOf> | undefined
       return (level: number, alpha: number, outside: boolean) => {
         // 角膜を全身の深度に含めると、虹彩と白目が奥に隠れる。
+        if (eye) eye.value = (outside ? outsideMap : insideMap).value
         if (name === 'Cornea') {
           mesh.visible = level === 0 && alpha === 1
-          if (mesh.visible) {
-            mat.envMap = (outside ? outsideMap : insideMap).value
-            mat.envMapIntensity = 1.1
-          }
           return
         }
         mesh.visible = level <= last
@@ -199,8 +206,6 @@ export function actors(
         mesh.geometry = detail(mesh, source, level)
         if (!software && level < 2 && last >= 2)
           reflected ??= detail(mesh, source, 2)
-        if (eye) mat.envMap = (outside ? outsideMap : insideMap).value
-        if (eye) mat.envMapIntensity = 0.62
         // 耳と鼻にかぶせた薄い面は頂点の透明度を保つ。全身を透かす間は描かない。
         if (name === 'Scatter') {
           mesh.visible = alpha === 1 && level === 0
@@ -209,14 +214,15 @@ export function actors(
           return
         }
         const fading = alpha < 1
-        mat.alphaToCoverage = coverage && !fading && !tips
+        mat.alphaToCoverage = coverage && !fading && !tips && !bobTips
         if (tips) mat.blending = fading ? T.NormalBlending : T.CustomBlending
-        mesh.renderOrder = fading ? 91 : tips ? 4 : 0
-        if (mat.transparent !== fading) {
-          mat.transparent = fading
+        mesh.renderOrder = fading ? 91 : tips || bobTips ? 4 : 0
+        mat.depthFunc = fading ? T.EqualDepth : T.LessEqualDepth
+        const transparent = fading || bobTips
+        if (mat.transparent !== transparent) {
+          mat.transparent = transparent
           mat.forceSinglePass = true
-          mat.depthWrite = !fading
-          mat.depthFunc = fading ? T.EqualDepth : T.LessEqualDepth
+          mat.depthWrite = !transparent
           mat.needsUpdate = true
         }
         if (fading && !depth) depth = depthOf(mesh, mat)
