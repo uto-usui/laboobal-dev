@@ -73,17 +73,30 @@ fn normal(p: vec2f, footprint: f32) -> vec3f {
   return normalize(vec3f(-g.x * f, 1., -g.y * f));
 }
 
-// 浅い角度では空に届く前に別の波に当たる。交点自身を拾わないよう、波の高さに少し余裕を持たせる。
-fn bounce(p: vec3f, r: vec3f) -> f32 {
-  if (r.y > .55 || p.z > 32.) { return 0.; }
+// 反射方向に幅を持たせる。遠くの波ほど同じ角度差で高さが大きく変わる。
+fn bounce(p: vec3f, r: vec3f, sun: vec3f) -> vec4f {
+  let range = 1. - smoothstep(6., 25., length(p));
+  if (r.y >= .15 || range == 0.) { return vec4f(0.); }
   var t = .16;
   var cover = 0.;
+  var sum = vec3f(0.);
   for (var i=0; i<8; i++) {
     let q = p + r * t;
-    cover = max(cover, smoothstep(.008, .027 + .012 * t, height(q.xz) - q.y));
+    let h = height(q.xz);
+    let depth = h - q.y;
+    let width = .035 + .22 * t;
+    let hit = smoothstep(-.18 * width, width, depth) / (1. + .23 * t);
+    // 最初に遮られた分だけを足し、奥の波に視線が移るときの色の飛びを防ぐ。
+    let weight = max(0., hit - cover);
+    let g = slope(phase(q.xz, X, Z), A, X, Z);
+    let n = normalize(vec3f(-g.x, 1., -g.y));
+    let light = sky(reflect(r, n), sun);
+    sum += weight * (vec3f(.012, .08, .1) * (1. + h) + .22 * min(light, vec3f(1.5)));
+    cover += weight;
     t *= 1.78;
   }
-  return cover * (1. - smoothstep(16., 32., p.z));
+  let strength = range * (1. - smoothstep(-.1, .15, r.y));
+  return vec4f(sum, cover) * strength;
 }
 
 fn noise(p: vec2f) -> f32 {
@@ -132,7 +145,10 @@ fn sky(d: vec3f, sun: vec3f) -> vec3f {
     let p = eye + d * t;
     let raw = normal(p.xz, t * v.pixel / max(.22, -d.y));
     // 風波で裏を向いた面を視線とほぼ平行に戻す。水平線では平面のままにする。
-    let n = normalize(raw - d * max(0., dot(raw, d) + .012 * fade(p.xz)));
+    let facingRaw = dot(raw, -d);
+    let spread = .11 * fade(p.xz);
+    let correction = .5 * (sqrt(facingRaw * facingRaw + spread * spread) - facingRaw);
+    let n = normalize(raw - d * correction);
     let r = reflect(d, n);
     let transmitted = refract(d, n, 1. / 1.333);
     let facing = clamp(dot(n, -d), 0., 1.);
@@ -140,9 +156,11 @@ fn sky(d: vec3f, sun: vec3f) -> vec3f {
     let path = max(.25, 1. - p.y) / max(.18, -transmitted.y);
     let water = vec3f(.006, .255, .27) * exp(-vec3f(2., 1.5, 1.16) * path)
       + vec3f(.0, .14, .105) * smoothstep(-.18, .49, p.y) * max(0., dot(-n, sun));
-    let cover = bounce(p, r);
-    let reflected = mix(sky(r, sun), vec3f(.012, .051, .072) + water * .6, cover);
-    let sparkle = 9. * exp(-350. * dot(r - sun, r - sun)) * (1. - cover);
+    let wave = bounce(p, r, sun);
+    // 水平線より下を向いた反射を空の色で一様に塗らず、水中の色に近づける。
+    let horizon = mix(water, sky(r, sun), smoothstep(-.65, .025, r.y));
+    let reflected = horizon * (1. - wave.a) + wave.rgb;
+    let sparkle = 9. * exp(-350. * dot(r - sun, r - sun)) * (1. - wave.a);
     color = mix(water, reflected, fresnel) + sparkle * vec3f(1., .48, .12);
     color = mix(color, sky(d, sun) * .65, 1. - exp(-.005 * t - .00018 * t * t));
   }
