@@ -1,0 +1,32 @@
+<div class="ocean-swell">
+  <canvas aria-label="朝日が映る海を水面近くから眺める"></canvas>
+  <p>このブラウザでは WebGPU を利用できません</p>
+</div>
+
+<script>
+  import './main'
+</script>
+
+<style>
+  .ocean-swell {
+    position: absolute;
+    inset: 0;
+    background: #113549;
+    color: white;
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+  p {
+    display: none;
+    position: absolute;
+    inset: 0;
+    place-items: center;
+    text-align: center;
+  }
+  .is-unsupported p {
+    display: grid;
+  }
+</style>
