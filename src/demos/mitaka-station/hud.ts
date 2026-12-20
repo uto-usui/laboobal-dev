@@ -24,7 +24,7 @@ export function hud(stage: HTMLElement, redraw: () => void) {
   const clock = stage.querySelector<HTMLElement>('time')!
   const floor = stage.querySelector<HTMLElement>('.level')!
   const hint = stage.querySelector<HTMLElement>('.demo-hint')!
-  const sound = stage.querySelector<HTMLButtonElement>('button')!
+  const sound = stage.querySelector<HTMLButtonElement>('.sound')!
   let audio: ReturnType<typeof import('./sound').createSound> | undefined
   let on = false
   sound.addEventListener('click', async () => {
