@@ -45,7 +45,7 @@
 | 駅全体の描画回数   |       2,209 |       2,647 |         +438 |
 | ページの読み込み量 |  594.732 MB |  654.746 MB |   +60.015 MB |
 
-[区画の GLB](../../src/demos/mitaka-station/assets/platform.glb) は 60,008,304 バイトで、単独で 481 回描画する。検査の手順と数え方は[区画の作り方](../mitaka-atrium/places/README.md)にまとめた。
+[この時点の GLB](https://github.com/uto-usui/laboobal-dev/blob/6341bdf5f5cafeade55fc785c33b9ab3036a6456/src/demos/mitaka-station/assets/platform.glb) は 60,008,304 バイトで、単独で 481 回描画する。検査の手順と数え方は[区画の作り方](../mitaka-atrium/places/README.md)にまとめた。
 
 ## 写真と比べた自己採点
 

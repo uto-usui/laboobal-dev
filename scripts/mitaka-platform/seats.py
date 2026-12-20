@@ -51,34 +51,43 @@ def seat():
     material = "Moulding"
     h = 0.0196
 
-    # タグの周囲、前後の縁、曲率の大きい腰の奥で網目を細かくする。
-    def knots(n):
-        u = np.unique(np.r_[np.linspace(-1, 1, n + 1), np.linspace(-0.248, 0.248, 95)])
-        v = np.unique(
-            np.r_[np.linspace(0, 0.9, 2 * n + 1), np.linspace(0.674, 0.764, 79)]
-        )
+    # 水抜き穴の縁を丸く保つため中央に等間隔の点を残し、背もたれの名札や
+    # 腰の曲がりで、縦・横・対角線の中点が曲面から離れる区間だけを二つに割る。
+    def axis(start, end, lo, hi, count):
+        q = np.linspace(start, end, count + 1)
+        return np.r_[q[q < lo - 0.002], np.linspace(lo, hi, 21), q[q > hi + 0.002]]
 
-        def clean(x):
-            return np.r_[x[0], x[1:][np.diff(x) > 0.00036]]
+    u = axis(-1, 1, -0.14, 0.14, 40)
+    s = axis(0, 0.9, 0.259, 0.321, 80)
 
-        return clean(u), clean(v)
+    def mid(q):
+        return (q[1:] + q[:-1]) / 2
 
-    def fine(q):
-        return np.ravel(np.column_stack((q[:-1], (q[1:] + q[:-1]) * 0.5))).tolist() + [
-            q[-1]
-        ]
-
-    for n in (64, 88, 112, 144, 172, 208):
-        u, s = knots(n)
-        detailed = shell(*np.meshgrid(fine(u), fine(s)))
+    limit = 0.000085
+    for _ in range(10):
+        detailed = shell(*np.meshgrid(np.sort(np.r_[u, mid(u)]), np.sort(np.r_[s, mid(s)])))
         error = deviation(detailed)
-        if error < 0.000128:
+        if error < limit:
             break
-    print("Seat, chord", n, error, flush=True)
+        p = detailed[::2, ::2]
+        dx = np.linalg.norm(detailed[::2, 1::2] - (p[:, :-1] + p[:, 1:]) / 2, axis=2)
+        dy = np.linalg.norm(detailed[1::2, ::2] - (p[:-1] + p[1:]) / 2, axis=2)
+        diag = np.linalg.norm(detailed[1::2, 1::2] - (p[1:, :-1] + p[:-1, 1:]) / 2, axis=2)
+        split_u = dx.max(0) >= limit
+        split_s = dy.max(1) >= limit
+        corner = (diag >= limit) & ~split_u[None, :] & ~split_s[:, None]
+        across = dx[1:] + dx[:-1] > dy[:, 1:] + dy[:, :-1]
+        u = np.sort(np.r_[u, mid(u)[split_u | (corner & across).any(axis=0)]])
+        s = np.sort(np.r_[s, mid(s)[split_s | (corner & ~across).any(axis=1)]])
+    assert error < limit
+    print("Seat, chord", len(u), len(s), error, flush=True)
     u, v = np.meshgrid(u, s)
     p = shell(u, v)
     # 背もたれの印の裏はそのままへこませず、外板の厚みを残す。
-    n = normals(p)
+    # 間隔の違う隣の列どうしを結ぶと、名札の際の反射が曲がる。左右同じ幅で接線を取る。
+    du = shell(u + 0.0001, v) - shell(u - 0.0001, v)
+    dv = shell(u, v + 0.0001) - shell(u, v - 0.0001)
+    n = unit(np.cross(du, dv))
     longitudinal = shell(np.zeros_like(v), v + 0.00011) - shell(
         np.zeros_like(v), v - 0.00011
     )

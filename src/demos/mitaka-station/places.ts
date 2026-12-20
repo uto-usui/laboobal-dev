@@ -2,17 +2,17 @@ import { eastLight, eastGlass } from './east-light'
 import { platformLight, platformGlass } from './platform-light'
 import { stairLight } from './stair-light'
 import { gateGlass, gateLight } from './gate-light'
-import gates from './assets/gates.glb?url'
-import platform from './assets/platform.glb?url'
-import east from './assets/east.glb?url'
+import gates from './assets/gates.glb.gzip?url'
+import platform from './assets/platform.glb.gzip?url'
+import east from './assets/east.glb.gzip?url'
 import { counterLight, curvedGlass } from './deli-light'
 import * as T from 'three'
-import deli from './assets/deli.glb?url'
-import cafe from './assets/cafe.glb?url'
-import choux from './assets/choux.glb?url'
-import market from './assets/market.glb?url'
-import stairs from './assets/stairs.glb?url'
-import { passengerDecoder } from './people/decoder'
+import deli from './assets/deli.glb.gzip?url'
+import cafe from './assets/cafe.glb.gzip?url'
+import choux from './assets/choux.glb.gzip?url'
+import market from './assets/market.glb.gzip?url'
+import stairs from './assets/stairs.glb.gzip?url'
+import type { SectionLoader } from './people/decoder'
 import { surfaceGLSL } from './surface'
 import { stationVertex } from './atrium-model'
 
@@ -801,7 +801,9 @@ function shade(
   for (const map of [source.map, source.normalMap, source.roughnessMap])
     map.anisotropy = 8
   const { probes, fieldSize, fieldOrigin, insideMap } = station.uniforms
-  const emission = source.emissive.clone()
+  const emission = source.emissive
+    .clone()
+    .multiplyScalar(source.emissiveIntensity)
   if (source.name === 'Lamp') emission.multiplyScalar(5.7)
   if (source.name === 'MallName') emission.multiplyScalar(2.72)
   if (
@@ -855,40 +857,35 @@ function shade(
   })
 }
 export async function loadPlace(
+  load: SectionLoader,
   site: keyof typeof areas,
   material: T.ShaderMaterial,
 ) {
-  const decoder = passengerDecoder()
   const { url, zone } = areas[site]
-  try {
-    const { scene: root } = await decoder.model(url)
-    let board: T.Texture | null = null
-    root.name = site
-    const light = { value: 1 }
-    let submitted = 0
-    root.traverse((node) => {
-      if (!(node instanceof T.Mesh)) return
-      const base = node.material as T.MeshStandardMaterial
-      if (site === 'stairs' && base.name === 'LocalEast') board = base.map
-      node.material = shade(base, material, light, zone)
-      // 複製を含む売り場をまとめて送ると、1 コマの途中で WebGL が切れる。描画順は変えずに区切る。
-      const triangles =
-        ((node.geometry.index?.count ??
-          node.geometry.attributes.position.count) /
-          3) *
-        (node instanceof T.InstancedMesh ? node.count : 1)
-      node.onAfterRender = (renderer) => {
-        submitted += triangles
-        if (submitted >= 4_000_000) {
-          renderer.getContext().flush()
-          submitted = 0
-        }
+  const { scene: root } = await load(url)
+  let board: T.Texture | null = null
+  root.name = site
+  const light = { value: 1 }
+  let submitted = 0
+  root.traverse((node) => {
+    if (!(node instanceof T.Mesh)) return
+    const base = node.material as T.MeshStandardMaterial
+    if (site === 'stairs' && base.name === 'LocalEast') board = base.map
+    node.material = shade(base, material, light, zone)
+    // 複製を含む売り場をまとめて送ると、1 コマの途中で WebGL が切れる。描画順は変えずに区切る。
+    const triangles =
+      ((node.geometry.index?.count ?? node.geometry.attributes.position.count) /
+        3) *
+      (node instanceof T.InstancedMesh ? node.count : 1)
+    node.onAfterRender = (renderer) => {
+      submitted += triangles
+      if (submitted >= 4_000_000) {
+        renderer.getContext().flush()
+        submitted = 0
       }
-      base.dispose()
-    })
-    if (board) material.uniforms.platformBoard.value = board
-    return root
-  } finally {
-    decoder.dispose()
-  }
+    }
+    base.dispose()
+  })
+  if (board) material.uniforms.platformBoard.value = board
+  return root
 }

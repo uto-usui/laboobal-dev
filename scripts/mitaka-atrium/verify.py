@@ -99,7 +99,13 @@ def geometry():
     groups = defaultdict(list)
     instances = {}
     backwards = flat = total = 0
+    # ホームの部材は離れた位置の複製を別のノードに持つ。辺は形ごとに
+    # 一度だけ照合し、曲面と模様の検査には全ての取り付け位置と倍率を使う。
+    placements = defaultdict(list)
     for node in doc["nodes"]:
+        placements[node["mesh"]].append(node)
+    for nodes in placements.values():
+        node = nodes[0]
         group = node["extras"]["assembly"]
         use = doc["meshes"][node["mesh"]]["primitives"][0]
         mat = doc["materials"][use["material"]]
@@ -113,10 +119,14 @@ def geometry():
         groups[group].append(points)
         scale = 1.0
         if "extensions" in node:
-            att = node["extensions"]["EXT_mesh_gpu_instancing"]["attributes"]
-            position = read(att["TRANSLATION"])
-            scale = read(att["SCALE"]).max()
-            instances[group] = (position, read(att["ROTATION"]), read(att["SCALE"]))
+            parts = [
+                n["extensions"]["EXT_mesh_gpu_instancing"]["attributes"] for n in nodes
+            ]
+            instances[group] = tuple(
+                np.vstack([read(part[channel]) for part in parts])
+                for channel in ("TRANSLATION", "ROTATION", "SCALE")
+            )
+            scale = instances[group][2].max()
         uv = read(attrs["TEXCOORD_0"])[tri]
         densities = {}
         for channel, dim in [
