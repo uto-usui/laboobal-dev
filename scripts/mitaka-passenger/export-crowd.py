@@ -21,7 +21,8 @@ if not (here / "body.py").exists():
 sys.path.insert(0, str(here))
 from body import fit
 from mesh import rig_object
-from portrait import locks, skin
+from parts.face import fit_head
+from portrait import locks
 from tailor import shirt, trousers
 
 MODULE = dict(
@@ -191,7 +192,7 @@ def build_part(folder, catalog, part, face, path, reference, hulls):
     def make_face(name):
         factory = catalog[name][0]
         hull = (
-            skin(points.copy(), faces, weights, arm)
+            fit_head(points.copy(), faces, weights, arm)
             if factory is None
             else factory.build(ctx, name.split("/")[1])
         )

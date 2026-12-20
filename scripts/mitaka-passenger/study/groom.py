@@ -86,7 +86,7 @@ def strands(name, points, material, groups, density, loose=False, *, textured=Fa
     if textured:
         group = 0.35 if loose else 0.79
         if name == "Tips":
-            group = 0.91
+            group = 0.78
         distance = 0.0036 if loose else 0.00252
     if style["style"] in ("waves", "straight"):
         group = 0.58 if loose else 0.87
@@ -234,7 +234,7 @@ def grow(raised=False):
         paths[:, :, 0] = np.where(outside[:, :, None], p[:, 0:1], paths[:, :, 0])
         density = 0.36 + 0.48 * smooth(margin[keep] / 0.094)
         if raised:
-            density *= 0.21 + 0.64 * smooth((first[:, 0, 0] - 1.504) / 0.068)
+            density *= 0.28 + 0.72 * smooth((first[:, 0, 0] - 1.504) / 0.068)
         if style["style"] == "fringe":
             density *= 0.27 + 0.5 * smooth((first[:, 0, 0] - 1.496) / 0.059)
         return strands("Nape", paths, mat, groups, density)
@@ -282,7 +282,7 @@ def grow(raised=False):
         lift *= 1 - 0.59 * nape
         if raised:
             length *= 1 - 0.26 * forehead
-            length *= 1 - 0.67 * nape
+            length *= 1 - 0.58 * nape
             length *= 1 - 0.6 * side * smooth((1.647 - root[:, :, 1:2]) / 0.058)
             lift *= 1 - 0.4 * side
             lift *= 1 - 0.60 * nape
@@ -338,16 +338,19 @@ def grow(raised=False):
         guide[:, :, 2:3] += forehead * top * 0.008 * t * t
         tip = np.clip(noise(), -0.8, 1.8)
         if raised:
-            guide[:, :, 0:1] += forehead * 0.012 * t * t
-        if raised:
+            # 前髪を立ち上げたあと、先端は横へ流して頭頂へ戻す。
+            guide[:, :, 0:1] += forehead * 0.008 * t * t
+            guide[:, :, 1:2] -= forehead * (0.009 + 0.003 * tip) * t**3
+            guide[:, :, 2:3] -= forehead * 0.005 * t**3
             # 隣り合うガイドの頂点を同じ方向へ傾け、束ごとに稜線を崩す。
             ridge = np.sin(
                 214 * root[:, :, :1] + 137 * root[:, :, 2:3] + 0.58 * noise()
             )
             tuft = smooth((b - 0.47) / 0.74) * (1 - side * 0.33)
-            guide[:, :, 1:2] += tuft * (0.004 + 0.008 * ridge + 0.0035 * tip) * t**1.6
-            guide[:, :, 0:1] += tuft * (0.009 * ridge + 0.004 * tip) * t * t
-            guide[:, :, 2:3] += tuft * (0.009 + 0.009 * ridge) * t * t
+            guide[:, :, 1:2] += tuft * (0.003 + 0.005 * ridge + 0.002 * tip) * t**1.6
+            guide[:, :, 0:1] += tuft * (0.006 * ridge + 0.003 * tip) * t * t
+            guide[:, :, 2:3] += tuft * (0.004 + 0.006 * ridge) * t * t
+            crest *= 0.43
         guide[:, :, 1:2] += crest * (0.008 + 0.004 * tip) * t * t
         guide[:, :, 2:3] += crest * (0.008 + 0.005 * noise()) * t * t
         guide[:, :, 0:1] += crest * (0.013 + 0.004 * noise()) * t * t
@@ -483,6 +486,29 @@ def grow(raised=False):
             textured=True,
         )
 
+    def hairline_strands():
+        # 板の根元を一列にそろえず、生え際の内側から額へ細い毛を下ろす。
+        locks, count = 428, 6
+        a = rng.uniform(-0.92, 0.97, (locks, 1, 1))
+        split = np.tanh((a + 0.29) / 0.21)
+        spread = rng.normal(0, 0.011, (locks, count, 1))
+        start = a + spread
+        end = start + split * rng.uniform(0.075, 0.39, (locks, 1, 1))
+        lat = outline(start) + rng.uniform(0.17, 0.39, (locks, 1, 1))
+        drop = rng.uniform(-0.019, 0.098, (locks, 1, 1)) + 0.021 * np.sin(31 * a)
+        tip = outline(end) - drop + rng.normal(0, 0.009, spread.shape)
+        az = start[:, :, None] + (end - start)[:, :, None] * t
+        slope = lat[:, :, None] + (tip - lat)[:, :, None] * t
+        normal = np.concatenate(
+            [np.sin(az) * np.cos(slope), np.sin(slope), np.cos(az) * np.cos(slope)],
+            axis=3,
+        )
+        rise = rng.uniform(0.0028, 0.008, (locks, 1, 1, 1))
+        paths = project(normal) + normal * rise * np.sin(2.55 * t)
+        strands(
+            "Hairline", paths, mat, groups, np.full(locks, 0.72), True, textured=True
+        )
+
     def peaks():
         # 表面をなぞる下毛と別に、頭頂と前髪を大きく分けた束を作る。
         # 分け目寄りは上へ、額寄りでは前に倒れる。先端付近で束を絞る。
@@ -496,12 +522,12 @@ def grow(raised=False):
         x, y, z = np.split(base, 3, axis=2)
         part = np.tanh((x + 0.030) / 0.012)
         front = smooth((z - 0.077) / 0.059)
-        dx = part * rng.uniform(0.018, 0.042, a.shape)
-        dz = rng.uniform(0.016, 0.055, a.shape)
-        dy = rng.uniform(0.009, 0.034, a.shape)
+        dx = part * rng.uniform(0.012, 0.032, a.shape)
+        dz = rng.uniform(0.011, 0.042, a.shape)
+        dy = rng.uniform(0.007, 0.023, a.shape)
         endx = np.clip(x + dx, -0.080, 0.080)
         endz = np.minimum(0.166 - 0.031 * (endx / 0.08) ** 2, z + dz)
-        endy = np.minimum(1.721 - 0.024 * (endx / 0.08) ** 2, y + dy) - 0.019 * front
+        endy = np.minimum(1.713 - 0.024 * (endx / 0.08) ** 2, y + dy) - 0.02 * front
         endy -= 0.021 * smooth((-x - 0.026) / 0.027)
         endy += rng.normal(0, 0.004, a.shape)
         tip = np.concatenate([endx, endy, endz], axis=2)
@@ -543,3 +569,5 @@ def grow(raised=False):
         sweep()
     if raised:
         peaks()
+        if "Hairline" in style["cards"]:
+            hairline_strands()

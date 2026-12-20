@@ -280,6 +280,13 @@ class Garment:
             * ease((a - 0.37) / 0.64)
         )
         r += 2.5 * cos(8 * ax + sin(y * 0.014)) * bell((y - 866) / 180)
+        # 肩甲骨から脇へ向けてシャツの布が引かれる。左右で裾を引く高さを少し変える。
+        back = ease((-cos(a) - 0.21) / 0.63)
+        tension = (y - 1248 + 26 * s) + 109 * (a - 2.4) + 14 * cos(5 * ax)
+        diagonal = 5.8 * roll(tension / 15) + 3.3 * roll((tension + 31) / 9)
+        r += diagonal * bell((a - 2.34) / 0.62) * back
+        hip = y - c.hem - 89 + 18 * sin(5 * ax) + 43 * (a - 2)
+        r += 3.6 * roll(hip / 14) * bell((a - 2) / 0.78)
         # ゴムやリブで止まる丈は裾の上、開いた丈は脇や留めたボタンにしわが集まる。
         if key in ("blouson", "knit", "blouse"):
             line = y - c.hem - (94 if key == "knit" else 78)
@@ -289,9 +296,9 @@ class Garment:
         else:
             # 前開きの服ではボタンから脇に向けて斜めの引きじわを作る。
             pull = y - (c.pit - 152) - 44 * sin(2 * a) + 13 * sin(5 * ax)
-            r += (8 * roll(pull / 17) + 6 * roll((pull - 41 + 24 * sin(a)) / 14)) * bell(
-                (a - 1.26) / 0.87
-            )
+            r += (
+                8 * roll(pull / 17) + 6 * roll((pull - 41 + 24 * sin(a)) / 14)
+            ) * bell((a - 1.26) / 0.87)
             r += 0.65 * waist_folds(ax, y - 1048) * ease((a - 1.56) / 0.68)
             r += (
                 2.5
@@ -342,7 +349,7 @@ class Garment:
         shade = 0.87 - 0.18 * bell((abs(x) - 138) / 26) * bell((y - 1200) / 111)
         shade -= 0.32 * ease((y - 1330) / 103) * bell(x / 93)
         shade -= 0.11 * bell((y - c.hem - 13) / 4) + 0.10 * bell((a - pi / 2) / 0.031)
-        shade += 0.018 * r
+        shade += 0.024 * r
         if self.jacket:
             shade -= 0.16 * bell((pi - a) / 0.038)
         if key in ("blouse", "blouson"):
@@ -386,6 +393,13 @@ class Garment:
             r = 1.8 * cos(7 * a + 0.013 * y)
             if self.key != "tee":
                 r += sleeve_folds(a, y, s)
+                # 上腕の外側と、曲げた肘の内側はしわの向きが違う。
+                bias = cos(a) * s
+                arc = y - 1127 + 31 * bias + 19 * sin(2 * a - 0.33 * s)
+                r += 5.4 * roll(arc / 14) - 3.3 * roll((arc - 23 - 11 * bias) / 10)
+                r += (
+                    3.8 * roll((y - 1220 - 43 * sin(a + s)) / 21) * (0.46 - 0.51 * bias)
+                )
                 # リブの上では布が重なり、袖の外側に向かって山が高くなる。
                 above = h - (85 if self.knit else 69) - 15 * sin(2 * a + s)
                 r += (5.6 + 2 * s * sin(a)) * roll(above / 15)
@@ -782,6 +796,28 @@ class Garment:
                 add(surface, p, 0.9 - 0.12 * bell((v - 0.94) / 0.04), (u * 3, v * 0.34))
 
             surface.grid(120, 18, fold, True)
+            if key != "blazer":
+                # 左右の襟先の奥に台襟の前端を入れる。前立てから喉までをつなぎ、
+                # 見上げたときに首の下の切り口が見えないようにする。
+                def band(u, v):
+                    a = 1.34 * (u - 0.5)
+                    y = 1406 + v * (38 + 4 * (1 - cos(a)))
+                    x, _, z = np.array(neck_section(a, y / 1000, 0.003)) * 1000
+                    front = (
+                        self.front(1 if x >= 0 else -1, y, abs(x))[2]
+                        if key == "blouse"
+                        else self.inside(y, x)
+                    )
+                    z += max(0, front + 1.8 - z) * (1 - ease((v - 0.16) / 0.84))
+                    z += 1.3 * bell((u - 0.54) / 0.055)
+                    value = 0.79 + 0.11 * v - 0.19 * bell((u - 0.59) / 0.018)
+                    value -= 0.19 * bell((v - 0.91) / 0.047)
+                    add(surface, (x, y, z), value, (0.52 * u, 0.234 * v))
+
+                surface.grid(44, 16, band)
+                tip = np.array(neck_section(0, 1.434, 0.003)) * 1000
+                tip[2] += 4.4
+                self.button(tip, 4.8, (0.72, 0.747, 0.76))
 
     def hem(self):
         c = self.cut
