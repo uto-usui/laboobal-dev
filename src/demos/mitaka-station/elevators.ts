@@ -1,8 +1,9 @@
 import * as T from 'three'
+import { onModel } from './equipment'
 import { liftPaper } from './lift-paper'
 import type { Box } from './boxes'
 import type { Sign } from './signs'
-import { blocks, height, lockers, bay, eastLimit } from './layout'
+import { blocks, height, lockers, bays, eastLimit } from './layout'
 import {
   brushedSteel,
   frostedGlass,
@@ -24,11 +25,12 @@ type Part = [
 
 export function elevators(
   scene: T.Scene,
+  base: T.Group,
   room: T.IUniform,
   box: Box,
   sign: Sign,
 ) {
-  liftPaper(scene, room)
+  liftPaper(base, room)
   const zones: T.Box3[] = []
   const steel: Part[] = [],
     seals: Part[] = [],
@@ -53,7 +55,7 @@ export function elevators(
       mesh.setMatrixAt(i, m)
       if (color !== undefined) mesh.setColorAt(i, new T.Color(color))
     })
-    scene.add(mesh)
+    base.add(mesh)
     return mesh
   }
   for (const b of blocks) {
@@ -455,7 +457,7 @@ export function elevators(
   )
   box(21.44, height + 2.86, 1.521, 0.025, 0.345, 0.024, dark)
   // 向かいのロッカーの使用灯もガラス越しに見える。扉の本数と奥行きは推定。
-  const front = lockers.x + lockers.w / 2
+  const front = lockers.x - lockers.w / 2
   box(
     lockers.x,
     height + 1.04,
@@ -466,15 +468,15 @@ export function elevators(
     0x554d46,
   )
   for (let col = -1; col <= 1; col++) {
-    const z = lockers.z + col * 0.51
+    const z = lockers.z + col * 0.465
     for (let row = 0; row < 4; row++) {
       const y = height + 0.35 + 0.486 * row
-      box(front, y, z, 0.024, 0.475, 0.497, 0xd0c6b1)
-      box(front + 0.018, y, z + 0.194, 0.018, 0.155, 0.083, 0x302f30)
+      box(front, y, z, 0.024, 0.475, 0.456, 0xd0c6b1)
+      box(front - 0.018, y, z + 0.182, 0.018, 0.155, 0.083, 0x302f30)
       buttons.push([
-        front + 0.029,
+        front - 0.029,
         y + 0.041,
-        z + 0.194,
+        z + 0.182,
         0.009,
         0.046,
         0.046,
@@ -485,7 +487,8 @@ export function elevators(
   }
   // 東通路の下がり天井。天井裏に隠れる直管には触れない。
   box(22.59, height + 3.77, 0, 6.82, 1.46, 49.96, 0xc7beb2)
-  box(bay.x, height + 3.77, bay.z, bay.w, 1.46, bay.d, 0xc7beb2)
+  for (const bay of bays)
+    box(bay.x, height + 3.77, bay.z, bay.w, 1.46, bay.d, 0xc7beb2)
   for (let i = 0; i < 20; i++) {
     const z = -22.5 + (i - 1) * 2.4
     for (const x of [20.7, 23.1, 25.5, 27.9]) {
@@ -533,7 +536,19 @@ export function elevators(
   batch(steel, solid, brushedSteel(room))
   batch(seals, solid, rubber())
   batch(windows, sheet, wiredGlass(room))
-  registerGlass(scene, batch(panes, sheet, frostedGlass(room, height)), zones)
+  const release = registerGlass(
+    scene,
+    batch(panes, sheet, frostedGlass(room, height)),
+    zones,
+  )
+  onModel(scene, 'east', (root) => {
+    release()
+    // 厚みのあるガラスも、掲示や人物を除いた背景だけをぼかす。
+    root.traverse((node) => {
+      if (node instanceof T.Mesh && node.material.name === 'LiftGlass')
+        registerGlass(scene, node, zones)
+    })
+  })
   batch(
     buttons,
     new T.CylinderGeometry(0.5, 0.5, 1, 24).rotateZ(Math.PI / 2),

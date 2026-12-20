@@ -12,9 +12,11 @@ export function captureBuilding(
   material: T.ShaderMaterial,
   capture: () => void,
 ) {
-  const hidden = scene.children.filter(
-    (node) => node.visible && transient.has(node),
-  )
+  // ホームの仮の形は地下階のグループの下にある。
+  const hidden: T.Object3D[] = []
+  scene.traverseVisible((node) => {
+    if (transient.has(node)) hidden.push(node)
+  })
   const { mirror, cafeVisible } = material.uniforms
   const floor = mirror.value
   const window = cafeVisible.value

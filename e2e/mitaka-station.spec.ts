@@ -14,6 +14,7 @@ import {
 import { board, carry } from '../src/demos/mitaka-station/rider'
 import { expect, test } from '@playwright/test'
 import { controller } from '../src/demos/mitaka-station/control'
+import { gateDoors, onModel } from '../src/demos/mitaka-station/equipment'
 import { gait, stride } from '../src/demos/mitaka-station/gait'
 import { spacing } from '../src/demos/mitaka-station/spacing'
 import { passengers, walk } from '../src/demos/mitaka-station/passengers'
@@ -25,6 +26,9 @@ import {
 } from '../src/demos/mitaka-station/traffic'
 import {
   Box3,
+  BoxGeometry,
+  InstancedMesh,
+  MeshBasicMaterial,
   Euler,
   Matrix4,
   PerspectiveCamera,
@@ -44,12 +48,13 @@ import {
   queue,
   landingRail,
   routeHeight,
-  enclosed,
+  centerRail,
   blocks,
   eastStair,
   westStair,
   eastDrinks,
   halfWidth,
+  gateLane,
   height,
   islands,
   openingLength,
@@ -72,6 +77,38 @@ test('mitaka-station の改札の手前で止まり、改札沿いには歩け�
   expect(south.z).toBeLessThan(24)
 })
 
+test('mitaka-station の主改札で乗客が通る間は差し替えた羽根も開いたままになる', () => {
+  const scene = new Scene()
+  const doors = gateDoors(scene)
+  doors([{ x: -28, y: height, z: -gateLane }], 1)
+  const gates = new Group()
+  gates.name = 'gates'
+  const wings = new InstancedMesh(new BoxGeometry(), new MeshBasicMaterial(), 4)
+  wings.userData.assembly = 'WingIn'
+  const pose = new Matrix4()
+  for (const [i, direction] of [-1, 1].entries())
+    for (const [j, side] of [-1, 1].entries()) {
+      pose.makeRotationY((side * Math.PI) / 2)
+      pose.setPosition(-28, height + 0.57, direction * gateLane + side * 0.3)
+      wings.setMatrixAt(i * 2 + j, pose)
+    }
+  gates.add(wings)
+  scene.add(gates)
+  expect(scene.children).toEqual([gates])
+  const tips = () =>
+    [0, 1, 2, 3].map((i) => {
+      wings.getMatrixAt(i, pose)
+      return new Vector3(0.294, 0, 0).applyMatrix4(pose)
+    })
+  const entering = tips()
+  for (const tip of entering.slice(0, 2)) expect(tip.x).toBeGreaterThan(-27.72)
+  for (const tip of entering.slice(2)) expect(tip.x).toBeCloseTo(-28)
+  doors([{ x: -28, y: height, z: gateLane }], 1)
+  const leaving = tips()
+  for (const tip of leaving.slice(0, 2)) expect(tip.x).toBeCloseTo(-28)
+  for (const tip of leaving.slice(2)) expect(tip.x).toBeLessThan(-28.28)
+})
+
 test('mitaka-station の各ホームへ東の階段から下り、西から戻れる', () => {
   for (const z of islands) {
     const p = { x: -23, y: height, z: -5 }
@@ -87,6 +124,35 @@ test('mitaka-station の各ホームへ東の階段から下り、西から戻�
     move(p, 20, 0)
     expect(p.y).toBe(height)
     expect(p.x).toBeCloseTo(-1)
+  }
+})
+
+test('mitaka-station の3～6番線の西階段で中央手すりを避け、踊り場で反対側に移れる', () => {
+  for (const z of [0, -19]) {
+    const ramp = ramps.find((r) => r.top === westStair && r.z === z)!
+    const rail = centerRail(ramp)!
+    // 下側の手すりは開口の先の床を歩く人には当たらない。
+    const above: Walker = { x: westStair - 10, y: height, z: z - 2.5 }
+    move(above, 0, 5)
+    expect(above.z).toBeCloseTo(z + 2.5)
+    expect(above.ramp).toBeUndefined()
+    const p: Walker = { x: westStair + 1, z: rail, y: height }
+    move(p, -2, 0)
+    expect(p.ramp).toBeUndefined()
+    move(p, 0, -0.72)
+    move(p, westStair - 2 - p.x, 0)
+    expect(p.ramp).toBe(ramp)
+    move(p, 0, 2)
+    expect(p.z).toBeLessThanOrEqual(rail - radius)
+    move(p, -4, 0)
+    expect(p.y).toBeCloseTo(3)
+    move(p, 0, 1.6)
+    expect(p.z).toBeGreaterThan(rail + radius)
+    move(p, -2, 0)
+    move(p, 0, -3)
+    expect(p.z).toBeGreaterThanOrEqual(rail + radius)
+    move(p, -5, 0)
+    expect(p.y).toBe(0)
   }
 })
 
@@ -245,6 +311,35 @@ test('mitaka-station の柱と備品は重ならず、両側に通路が残る',
   }
 })
 
+test('mitaka-station の西のホームで待合室とらせん階段を両側から回れる', () => {
+  for (const z of [-19, 0]) {
+    for (const side of [-1, 1]) {
+      for (const [x, depth, offset = 0] of [
+        [-53.57, 1.37],
+        [-67.86, 2.32],
+        [-73.423, 2.13],
+        [-47.18, 1.68, -0.576],
+      ]) {
+        const p = { x, y: 0, z: z + side * 3 }
+        move(p, 0, -side * 4)
+        expect(side * (p.z - z - offset)).toBeGreaterThanOrEqual(
+          depth / 2 + radius - 0.001,
+        )
+        expect(side * (p.z - z - offset)).toBeLessThanOrEqual(
+          depth / 2 + radius + 0.061,
+        )
+      }
+      const p = { x: -51, y: 0, z: z + side * 3 }
+      move(p, -72, 0)
+      expect(p.x).toBeCloseTo(-123)
+      move(p, 0, -side * 6)
+      expect(p.z).toBeCloseTo(z - side * 3)
+      move(p, 70, 0)
+      expect(p.x).toBeCloseTo(-53)
+    }
+  }
+})
+
 test('mitaka-station の東通路で各エレベーターの扉まで進み、囲いの外を回れる', () => {
   const lifts = blocks.filter((b) => b.kind === 'lift')
   expect(lifts.map((b) => b.z)).toEqual(islands)
@@ -305,6 +400,22 @@ test('mitaka-station は床が映るときだけ反射を描き、通常の描�
   expect(calls).toBe(2)
 })
 
+test('mitaka-station の昇降路で別のシーンにガラスを加えても発車標が同じ区画に付く', () => {
+  const scene = new Scene()
+  const east = new Group()
+  east.name = 'east'
+  const attached: Group[] = []
+  onModel(scene, 'east', () => {
+    new Scene().add(new Group())
+  })
+  onModel(scene, 'east', (model) => {
+    if (model instanceof Group) attached.push(model)
+  })
+  scene.add(east)
+  scene.add(new Group())
+  expect(attached).toEqual([east])
+})
+
 test('mitaka-station の環境マップに仮の部材や前のフレームの反射を残さない', () => {
   const scene = new Scene()
   const base = new Group()
@@ -312,6 +423,9 @@ test('mitaka-station の環境マップに仮の部材や前のフレームの�
   const fixed = new Group()
   hidden.visible = false
   scene.add(base, hidden, fixed)
+  const platform = new Group()
+  fixed.add(platform)
+  transient.add(platform)
   transient.add(base)
   transient.add(hidden)
   const mirror = { value: 'floor' }
@@ -320,6 +434,7 @@ test('mitaka-station の環境マップに仮の部材や前のフレームの�
   expect(() =>
     captureBuilding(scene, material, () => {
       expect(base.visible).toBe(false)
+      expect(platform.visible).toBe(false)
       expect(hidden.visible).toBe(false)
       expect(fixed.visible).toBe(true)
       expect(mirror.value).toBeNull()
@@ -328,6 +443,7 @@ test('mitaka-station の環境マップに仮の部材や前のフレームの�
     }),
   ).toThrow('描画中断')
   expect(base.visible).toBe(true)
+  expect(platform.visible).toBe(true)
   expect(hidden.visible).toBe(false)
   expect(mirror.value).toBe('floor')
   expect(cafeVisible.value).toBe(true)
@@ -382,6 +498,27 @@ test('mitaka-station の5・6番線は囲いの東に乗降スペースがあり
   move(p, 0, 6)
   expect(p.z).toBeLessThan(-13.7)
   expect(p.y).toBe(height)
+})
+
+test('mitaka-station の東の通路で貸し傘と柱をよけ、3・4番線と1・2番線の上り口に回れる', () => {
+  const rack: Walker = { x: 22.64, y: height, z: 15 }
+  move(rack, 0, 4)
+  expect(rack.z).toBeGreaterThan(16.66)
+  expect(rack.z).toBeLessThan(16.76)
+  for (const z of [0, 19]) {
+    const p: Walker = { x: 24.1, y: height, z: z - 3 }
+    move(p, 0, 2)
+    expect(p.z).toBeLessThan(z - 2.34)
+    move(p, 24.98 - p.x, 0)
+    move(p, 0, z - p.z)
+    expect(p.z).toBeCloseTo(z)
+    move(p, 2.1, 0)
+    expect(p.x).toBeCloseTo(27.08)
+    move(p, 0, -1)
+    expect(p.z).toBeGreaterThan(z - 0.47)
+    expect(p.z).toBeLessThan(z - 0.36)
+    expect(p.ramp).toBeUndefined()
+  }
 })
 
 test('mitaka-station の1・2番線で東の自販機と回収箱をよけて上り口に回れる', () => {
@@ -773,17 +910,29 @@ test('mitaka-station の東西の階段で靴底を踏面の中央に置く', ()
           )
           const foot = pose.legs.find((f) => f.planted)!
           const center = x + facing * (foot.z + 0.052) * build.depth
-          // 西階段の17枚、踊り場の7歩、下側の17枚を実装の高さ関数と独立に検査する。
-          const count = enclosed(ramp) ? 41 : 36
-          const i = Math.floor(((center - ramp.top) * ramp.sign * count) / run)
-          const rise = enclosed(ramp)
-            ? Math.min(18, i + 1) + Math.max(0, i - 23)
-            : i + 0.5
+          // 踊り場を挟んだ段数は、実装の高さ関数から独立に検査する。
+          const steps = ramp.top === westStair ? (ramp.z === 19 ? 18 : 16) : 0
+          const depth = steps === 16 ? 1.3 : steps === 18 ? (7 * run) / 41 : 0
+          const pitch = steps ? (run - depth) / (2 * steps - 2) : run / 36
+          const d = (center - ramp.top) * ramp.sign
+          const edge = (run - depth) / 2
+          const flat = steps > 0 && d > edge && d < run - edge
+          const down = steps > 0 && d >= run - edge
+          const begin = flat ? edge : down ? run - edge : 0
+          const length = flat ? depth / (steps === 16 ? 4 : 7) : pitch
+          const i = Math.floor((d - begin) / length)
+          const rise = flat
+            ? steps
+            : steps
+              ? (down ? steps : 0) + i + 1
+              : i + 0.5
           error = Math.max(
             error,
-            Math.abs(center - ramp.top - (ramp.sign * (i + 0.5) * run) / count),
+            Math.abs(d - begin - (i + 0.5) * length),
             Math.abs(
-              y + build.scale * (foot.y - 0.078) - height * (1 - rise / 36),
+              y +
+                build.scale * (foot.y - 0.078) -
+                height * (1 - rise / (steps ? 2 * steps : 36)),
             ),
           )
         }

@@ -1,7 +1,17 @@
 import type { Box } from './boxes'
 import { surface } from './finishes'
 import type { Label } from './lettering'
-import { blocks, enclosed, halfWidth, height, islands, ramps } from './layout'
+import {
+  blocks,
+  hasLanding,
+  halfWidth,
+  height,
+  islands,
+  ramps,
+  westDrinks,
+  westPlatform,
+  platformPart,
+} from './layout'
 
 const steel = surface(0xaeb2ae, 'metal')
 const dark = 0x26292b
@@ -47,7 +57,14 @@ function fireCabinet(box: Box, label: Label, x: number, y: number, z: number) {
 }
 
 // 車体中心から普通車と2階建ての扉の位置を求め、乗車列が戸袋を向かないようにする。
-function boarding(box: Box, label: Label, z: number, s: number) {
+type Ground = { box: Box; label: Label }
+function boarding(
+  box: Box,
+  label: Label,
+  z: number,
+  s: number,
+  platform: Ground,
+) {
   const local = z === 19
   const count = local ? 10 : 12
   const edge = z + s * halfWidth
@@ -59,14 +76,17 @@ function boarding(box: Box, label: Label, z: number, s: number) {
     const doors = deck ? [-7.32, 7.32] : [-6.75, -2.25, 2.25, 6.75]
     for (const offset of doors) {
       const x = centre + orientation * (offset - (cab ? 0.41 : 0))
+      const west = x < -36 && westPlatform(z)
+      const stripe = west ? platform.box : box
+      const arrow = west ? platform.label : label
       const color = deck ? 0x268366 : x < 0 ? 0xab365c : 0x367999
       for (const k of [-1, 1]) {
-        box(x + 0.56 * k, 0.004, edge - 1.89 * s, 0.044, 0.007, 1.83, color)
-        box(x + 0.41 * k, 0.004, edge - 2.795 * s, 0.34, 0.008, 0.047, color)
+        stripe(x + 0.56 * k, 0.004, edge - 1.89 * s, 0.044, 0.007, 1.83, color)
+        stripe(x + 0.41 * k, 0.004, edge - 2.795 * s, 0.34, 0.008, 0.047, color)
       }
       const facing = s > 0 ? 2 : 0
-      box(x, 0.006, edge - 1.265 * s, 1.12, 0.012, 0.36, color)
-      label(
+      stripe(x, 0.006, edge - 1.265 * s, 1.12, 0.012, 0.36, color)
+      arrow(
         'car',
         car + (local ? 100 : 0),
         x,
@@ -77,29 +97,37 @@ function boarding(box: Box, label: Label, z: number, s: number) {
         facing,
         true,
       )
-      label('queue', 0, x, 0.008, edge - 2.43 * s, 0.74, 0.202, facing, true)
+      arrow('queue', 0, x, 0.008, edge - 2.43 * s, 0.74, 0.202, facing, true)
     }
   }
 }
 
-export function fittings(box: Box, label: Label) {
+export function fittings(
+  box: Box,
+  label: Label,
+  ticket: Box,
+  gateLabel: Label,
+  platform: Ground,
+) {
   for (const b of blocks) {
+    const part = platformPart(b) ? platform.box : box
+    const mark = platformPart(b) ? platform.label : label
     const { x, z, bottom: y } = b
     switch (b.kind) {
       case 'bins':
-        recycling(box, label, x, y, z)
+        recycling(part, mark, x, y, z)
         break
       case 'fire':
-        fireCabinet(box, label, x, y, z)
+        fireCabinet(part, mark, x, y, z)
         break
       case 'drinks':
-        label.drinks(b)
+        if (b !== westDrinks) mark.drinks(b)
         break
       case 'column':
         if (y > 0) break
         for (const s of [-1, 1]) {
           const number = y === 0 ? Math.round(x / 8) + 16 : z < 0 ? 1 : 2
-          label(
+          mark(
             'pillar',
             number,
             x + s * (b.w / 2 + 0.022),
@@ -110,7 +138,7 @@ export function fittings(box: Box, label: Label) {
             s,
           )
           if (y === 0)
-            label(
+            mark(
               'name',
               0,
               x,
@@ -127,8 +155,8 @@ export function fittings(box: Box, label: Label) {
       case 'lift':
         for (const s of [-1, 1]) {
           const front = z + s * (b.d / 2 + 0.025)
-          box(x, 1.52, front, 1.56, 0.78, 0.046, dark)
-          label(
+          part(x, 1.52, front, 1.56, 0.78, 0.046, dark)
+          mark(
             'network',
             0,
             x,
@@ -138,7 +166,7 @@ export function fittings(box: Box, label: Label) {
             0.435,
             s > 0 ? 0 : 2,
           )
-          label(
+          mark(
             'notice',
             0,
             x,
@@ -153,22 +181,23 @@ export function fittings(box: Box, label: Label) {
     }
   }
   for (const z of islands) {
-    for (const s of [-1, 1]) boarding(box, label, z, s)
+    for (const s of [-1, 1]) boarding(box, label, z, s, platform)
     for (const x of [-76, -50, -29, 31, 50, 77]) {
+      const grate = x < -36 && westPlatform(z) ? platform.box : box
       for (const side of [-1, 1]) {
         const u = z + side * 3.65
-        box(x, 0.003, u, 0.854, 0.006, 0.42, 0x4b4743)
-        box(x, 0.007, u, 0.808, 0.007, 0.387, steel)
-        box(x, 0.012, u, 0.74, 0.006, 0.318, 0x656764)
+        grate(x, 0.003, u, 0.854, 0.006, 0.42, 0x4b4743)
+        grate(x, 0.007, u, 0.808, 0.007, 0.387, steel)
+        grate(x, 0.012, u, 0.74, 0.006, 0.318, 0x656764)
         for (let i = -3; i < 4; i++)
-          box(x + 0.09 * i, 0.017, u, 0.018, 0.004, 0.22, 0x414246)
+          grate(x + 0.09 * i, 0.017, u, 0.018, 0.004, 0.22, 0x414246)
       }
     }
   }
   for (const r of ramps) {
     const side = r.sign === 1 ? -1 : 1
     if (!r.belt) {
-      if (!enclosed(r))
+      if (!hasLanding(r))
         label(
           'warn',
           0,
@@ -180,17 +209,18 @@ export function fittings(box: Box, label: Label) {
           side,
           true,
         )
-      label(
-        'way',
-        0,
-        r.top + r.sign * 12.77,
-        0.019,
-        r.z,
-        1.15,
-        0.33,
-        -side,
-        true,
-      )
+      if (!hasLanding(r) || r.z === 19)
+        label(
+          'way',
+          0,
+          r.top + r.sign * 12.77,
+          0.019,
+          r.z,
+          1.15,
+          0.33,
+          -side,
+          true,
+        )
       for (const s of [-1, 1]) {
         const front = r.z + s * 2.09
         box(r.top + 5.1 * r.sign, 1.65, front, 2.78, 0.72, 0.1, steel)
@@ -208,12 +238,12 @@ export function fittings(box: Box, label: Label) {
     }
   }
   for (let j = -5; j <= 5; j++)
-    label('ticket', 0, -36.037, height + 1.34, j * 1.24, 0.67, 0.386, 1)
-  label('network', 0, -36.11, height + 2.87, -4.88, 3.72, 0.81, 1)
-  label('network', 0, -36.11, height + 2.87, 4.88, 3.72, 0.81, 1)
+    gateLabel('ticket', 0, -36.037, height + 1.34, j * 1.24, 0.67, 0.386, 1)
+  gateLabel('network', 0, -36.11, height + 2.87, -4.88, 3.72, 0.81, 1)
+  gateLabel('network', 0, -36.11, height + 2.87, 4.88, 3.72, 0.81, 1)
   for (const s of [-1, 1]) {
-    box(-25.34, height + 0.006, 2.55 * s, 1.58, 0.012, 0.92, 0xd6b83f)
-    label('way', 0, -25.34, height + 0.015, 2.55 * s, 1.4, 0.77, 1, true)
+    ticket(-25.34, height + 0.006, 2.55 * s, 1.58, 0.012, 0.92, 0xd6b83f)
+    gateLabel('way', 0, -25.34, height + 0.015, 2.55 * s, 1.4, 0.77, 1, true)
     for (const x of [-21, -8, 4, 18]) {
       box(x, height + 0.003, s * 11.12, 0.924, 0.006, 0.62, 0x57544f)
       box(x, height + 0.007, s * 11.12, 0.887, 0.006, 0.585, 0xa19d97)

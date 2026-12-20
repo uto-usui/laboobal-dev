@@ -673,7 +673,7 @@ function drinkCard(wide: boolean) {
   return card
 }
 
-export function drinkDisplays(scene: T.Scene) {
+export function drinkDisplays(scene: T.Object3D) {
   const machine = display()
   const panels = [cabinet(false), cabinet(true)]
   const bin = binFace()

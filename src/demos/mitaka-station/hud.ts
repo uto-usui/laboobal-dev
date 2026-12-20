@@ -3,7 +3,7 @@ import { isRunning, onRunningChange } from '../../shared/visibility'
 import {
   blocks,
   hall,
-  bay,
+  bays,
   halfWidth,
   halfLength,
   height,
@@ -24,7 +24,7 @@ export function hud(stage: HTMLElement, redraw: () => void) {
   const clock = stage.querySelector<HTMLElement>('time')!
   const floor = stage.querySelector<HTMLElement>('.level')!
   const hint = stage.querySelector<HTMLElement>('.demo-hint')!
-  const sound = stage.querySelector<HTMLButtonElement>('button')!
+  const sound = stage.querySelector<HTMLButtonElement>('.sound')!
   let audio: ReturnType<typeof import('./sound').createSound> | undefined
   let on = false
   sound.addEventListener('click', async () => {
@@ -66,7 +66,7 @@ export function hud(stage: HTMLElement, redraw: () => void) {
       ctx.fillRect(x(a - w / 2), z(b - d / 2), w * scale, d * scale)
     }
     if (upper) {
-      block(bay.x, bay.z, bay.w, bay.d, '#718284')
+      for (const bay of bays) block(bay.x, bay.z, bay.w, bay.d, '#718284')
       block(
         (hall.east + hall.west) / 2,
         0,

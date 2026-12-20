@@ -2,7 +2,7 @@ import * as T from 'three'
 import { cafeShapes } from './cafe-furniture'
 import { bakedShell, choux } from './choux'
 import { deliShapes, lidLight, roastLight } from './deli-shapes'
-import { height, bay } from './layout'
+import { height, bays } from './layout'
 
 // 店の正面から見て右が +x、手前が +z。面取りと曲面ガラスもこの座標で組む。
 export const west = -Math.PI / 2
@@ -419,7 +419,7 @@ export function shopParts(scene: T.Object3D, cube: T.IUniform) {
 export type Face = ReturnType<ReturnType<typeof shopParts>['face']>
 
 // 元の床の映り込みと汚れを残して、売場の石だけ長方形の馬踏み目地にする。
-export function paving(scene: T.Scene) {
+export function paving(scene: T.Scene, cross: T.Object3D) {
   const mat = new T.ShaderMaterial({
     transparent: true,
     depthWrite: false,
@@ -491,6 +491,7 @@ export function paving(scene: T.Scene) {
       gl_FragColor=vec4(c,.644);
     }`,
   })
+  const temporary = mat.clone()
   // 広場の石と誘導ブロックは残し、店先の柱を越えた通路で茶色の石に切り替える。
   // 階段と上階行きエスカレーターの開口をまたがない。
   for (const [left, right, near, far] of [
@@ -502,12 +503,22 @@ export function paving(scene: T.Scene) {
     [16.1, 19.12, -16.84, -2.12],
     [7.15, 19.12, 2.12, 16.84],
     [19.12, 25.8, -24.75, 16.84],
-    [25.8, bay.east - 0.2, -24.75, bay.south - 0.2],
+    ...bays.map(({ east, north, south }) => [
+      25.8,
+      east - 0.2,
+      north + 0.2,
+      south - 0.2,
+    ]),
     [20.6, 25.8, 16.84, 24.75],
   ]) {
-    const floor = new T.Mesh(new T.PlaneGeometry(right - left, far - near), mat)
+    const east = left >= 19.12
+    const floor = new T.Mesh(
+      new T.PlaneGeometry(right - left, far - near),
+      east ? temporary : mat,
+    )
     floor.rotation.x = -Math.PI / 2
     floor.position.set((left + right) / 2, height + 0.005, (near + far) / 2)
-    scene.add(floor)
+    if (east) cross.add(floor)
+    else scene.add(floor)
   }
 }

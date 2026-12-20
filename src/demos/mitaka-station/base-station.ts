@@ -6,9 +6,12 @@ import { inAtrium, stairEntrance, stairFlight } from './base-stairs'
 import { boxes, type stationParts } from './boxes'
 import { cafe } from './cafe'
 import { upperEscalators } from './escalator'
-import { chouxFront, southRow } from './interiors'
+import { chouxFront, southRow, eastCounters } from './interiors'
+import { drinkDisplays } from './drink-display'
+import { vending } from './vending'
 import { ivy } from './ivy'
-import { blocks, height, ramps } from './layout'
+import { blocks, height, ramps, westDrinks } from './layout'
+import { lettering } from './lettering'
 import { northLockers } from './north-lockers'
 import { marketFacade } from './passages'
 import { basePillars, deliFront, stairTrim, upperSign } from './plaza-fronts'
@@ -27,6 +30,9 @@ export function baseStation(
   const room = parts.material.uniforms.insideMap
   const areas = {
     stairs: new T.Group(),
+    gates: new T.Group(),
+    platform: new T.Group(),
+    east: new T.Group(),
     atrium: new T.Group(),
     market: new T.Group(),
     cafe: new T.Group(),
@@ -52,6 +58,37 @@ export function baseStation(
     }
   }
 
+  const aisle = section(areas.east)
+  const directions = createSigns(areas.east, 6)
+  const cards = westPrint(areas.east, paper)
+  eastCounters(aisle.face, cards, aisle.box)
+  const east = {
+    root: areas.east,
+    box: aisle.box,
+    sign: directions.sign,
+    finish() {
+      cards.finish()
+      directions.finish()
+      aisle.finish()
+    },
+  }
+  const ground = section(areas.platform)
+  const lowerLabels = lettering(areas.platform)
+  const lowerSigns = createSigns(areas.platform, 2)
+  const platform = {
+    root: areas.platform,
+    box: ground.box,
+    label: lowerLabels.put,
+    sign: lowerSigns.sign,
+    finish() {
+      ground.finish()
+      lowerLabels.finish()
+      lowerSigns.finish()
+    },
+  }
+  const gates = section(areas.gates)
+  const gateSigns = createSigns(areas.gates, 1)
+  const tickets = lettering(areas.gates, 1)
   const stairs = section(areas.stairs)
   const atrium = section(areas.atrium)
   const signs = createSigns(areas.stairs, 3)
@@ -59,6 +96,8 @@ export function baseStation(
   const poster = posterBatch(areas.stairs)
   const central = posterBatch(areas.atrium)
   const notices = westPrint(areas.stairs, paper)
+  vending(stairs.box, westDrinks)
+  drinkDisplays(areas.stairs)(westDrinks)
   basePillars(stairs.box, stairs.trim)
   for (const b of blocks) {
     if (b.kind !== 'column' || b.bottom !== height) continue
@@ -143,5 +182,22 @@ export function baseStation(
     group.clear()
     if (!root.children.length) root.removeFromParent()
   }
-  return { root, stairs, belts, remove }
+  return {
+    root,
+    platform,
+    east,
+    stairs,
+    belts,
+    remove,
+    gates: {
+      box: gates.box,
+      sign: gateSigns.sign,
+      label: tickets.put,
+      finish() {
+        gates.finish()
+        gateSigns.finish()
+        tickets.finish()
+      },
+    },
+  }
 }

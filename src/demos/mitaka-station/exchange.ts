@@ -45,8 +45,13 @@ export function ride(
     b = last - dir * run
   const pace = ((track * 17 + index * 7) % 13) / 13
   const aisle = center + s * (2.6 + pace * 0.79)
-  const lane = center + s * (0.38 + 0.92 * pace)
-  const other = center + s * (1.36 - pace * 0.91)
+  // 西階段は右側通行。上りは南側、下りは中央手すりの北側を通る。
+  const lane =
+    center +
+    (west && center !== 19 ? 0.37 + 0.91 * pace : s * (0.38 + 0.92 * pace))
+  const other =
+    center +
+    (!west && center !== 19 ? -1.48 + 0.57 * pace : s * (1.36 - pace * 0.91))
   const waitX = door - dir * 0.78
   const waitZ = center + 4.07 * s
   const path: Point[] = [

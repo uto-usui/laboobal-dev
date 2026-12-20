@@ -6,7 +6,9 @@ from random import Random
 sys.path.insert(
     0, str(Path(__file__).resolve().parents[1] / "mitaka-atrium" / "places")
 )
+import drink_art
 from coatings import build, ink, surface, text
+from panels import finishes, posters
 
 paper = "#e3dfce"
 dark = "#343844"
@@ -430,4 +432,8 @@ for k in (
     "Coast",
 ):
     art[k] = (lambda k=k: poster(k), {"range": (62, 205)} if k == "Transit" else {})
-build("stairs", palette, art)
+build(
+    "stairs",
+    {**finishes, **drink_art.finishes, **palette},
+    {**art, **posters, **drink_art.art},
+)

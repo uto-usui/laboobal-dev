@@ -19,6 +19,7 @@ import { actors, type ActorFactory } from './people/actor'
 import { loadStationPassengers as loadPassenger } from './people/station-passengers'
 import { feet, lighting } from './render'
 import { loading } from './loading'
+import { photo } from './photo'
 import { station } from './station'
 
 const stage = document.querySelector<HTMLElement>('.mitaka')!
@@ -118,6 +119,11 @@ async function start(
   const updateHud = hud(stage, () => {
     dirty = true
   })
+  let shoot = false
+  const capture = photo(stage, canvas, () => {
+    shoot = true
+    dirty = true
+  })
   let reduced = false
   const keys = new Set<string>()
   let drag: PointerEvent | undefined
@@ -133,6 +139,19 @@ async function start(
     stage.querySelector('.demo-hint')!.prepend('クリックして操作　')
   onRunningChange(reset)
   window.addEventListener('keydown', (e) => {
+    if (
+      e.code === 'KeyP' &&
+      !e.repeat &&
+      !e.metaKey &&
+      !e.ctrlKey &&
+      !e.altKey &&
+      document.hasFocus() &&
+      !document.querySelector('.info-panel:not([hidden])')
+    ) {
+      shoot = true
+      dirty = true
+      return
+    }
     if (
       !player ||
       !document.hasFocus() ||
@@ -286,6 +305,10 @@ async function start(
     }
     render(reduced, changed)
     changed = false
+    if (shoot) {
+      capture()
+      shoot = false
+    }
     if (queue && !queue.isContextLost()) {
       pending = queue.fenceSync(queue.SYNC_GPU_COMMANDS_COMPLETE, 0)
       queue.flush()

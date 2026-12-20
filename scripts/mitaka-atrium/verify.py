@@ -116,7 +116,7 @@ def geometry():
             att = node["extensions"]["EXT_mesh_gpu_instancing"]["attributes"]
             position = read(att["TRANSLATION"])
             scale = read(att["SCALE"]).max()
-            instances[group] = (position, scale)
+            instances[group] = (position, read(att["ROTATION"]), read(att["SCALE"]))
         uv = read(attrs["TEXCOORD_0"])[tri]
         densities = {}
         for channel, dim in [
@@ -167,13 +167,29 @@ def curves(instances):
         if name == "Treads":
             rows.append([error, 6.4, 5.74, -5.73, 17.33, 10.71, -2.1])
         elif name in instances:
-            pos, scale = instances[name]
-            r = (
-                np.linalg.norm(np.max(np.abs(np.array(bounds).reshape(2, 3)), axis=0))
-                * scale
-            )
+            # 複製の原点が部材の中心とは限らない。個々の回転と寸法で
+            # 8頂点を囲う範囲を求め、目の前の小口と遠い面を混同しない。
+            pos, quaternion, scale = instances[name]
+            x, y, z, w = quaternion.T
+            rotation = np.array(
+                [
+                    [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+                    [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+                    [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
+                ]
+            ).transpose(2, 0, 1)
+            transform = rotation * scale[:, None, :]
+            a, b = np.array(bounds).reshape(2, 3)
+            center = pos + transform @ ((a + b) * 0.5)
+            extent = np.abs(transform) @ ((b - a) * 0.5)
             rows.extend(
-                np.column_stack([np.full(len(pos), error * scale), pos - r, pos + r])
+                np.column_stack(
+                    [
+                        error * np.abs(scale).max(axis=1),
+                        center - extent,
+                        center + extent,
+                    ]
+                )
             )
         else:
             rows.append([error, *bounds])

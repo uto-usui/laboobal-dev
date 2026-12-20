@@ -99,7 +99,7 @@ test.describe('動きを減らす設定', () => {
     test(`${slug} は止まった絵になる`, async ({ page }) => {
       test.skip(skipOnCi(slug), 'CI では飛ばす（e2e/meta.ts の SKIP_ON_CI）')
       if (slug === 'river-boulder') test.setTimeout(45_000)
-      if (slug === 'mitaka-station') test.setTimeout(150_000)
+      if (slug === 'mitaka-station') test.setTimeout(300_000)
       const errors = watchErrors(page)
       await page.goto(`/${slug}/`)
       if (slug === 'river-boulder') {
@@ -110,10 +110,10 @@ test.describe('動きを減らす設定', () => {
         })
       }
       if (slug === 'mitaka-station') {
-        // 歩けるようになってからも6区画が順に切り替わる。ソフトウェア描画では
-        // 最後の区画まで1分以上かかるので、進捗表示が消えてから静止を確かめる。
+        // 歩けるようになってからも9区画が順に切り替わる。ソフトウェア描画では
+        // 最後の区画まで2分以上かかるので、進捗表示が消えてから静止を確かめる。
         await expect(page.locator('.mitaka .loading')).toHaveCount(0, {
-          timeout: 120_000,
+          timeout: 240_000,
         })
         await expect(page.locator('.demo-fallback')).toHaveCount(0)
       }
