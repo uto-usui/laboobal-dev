@@ -217,8 +217,10 @@ def encode(name):
         "-uastc_rdo_l",
         ".58",
         "-uastc_rdo_m",
+        # 複数のスレッドで同じ掲示を圧縮すると、結果が変わることがある。
+        # 画像ごとに 1 スレッドに固定し、別の画像は並行して処理する。
         "-max_threads",
-        "3",
+        "1",
         "-ktx2_zstandard_level",
         "14",
     ]

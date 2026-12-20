@@ -112,6 +112,7 @@ def sweep(
     group=None,
     uv_scale=1,
     path_error=0,
+    end_steps=None,
 ):
     path, directions, across = (np.asarray(v) for v in (path, directions, across))
     across = np.broadcast_to(across, path.shape)
@@ -120,10 +121,11 @@ def sweep(
     shape, normal = (np.vstack((p, p[0])) for p in (shape, normal))
     across_len = lengths(shape)
     edge = 0
+    steps = end_steps or corner_steps
     # 曲がり材の小口も閉じる。環状のときだけ始終端を同じ断面でつなぐ。
     if bevel:
         measurements["end_radius"].append(bevel)
-        a = np.linspace(0, pi / 2, corner_steps + 1)[:-1]
+        a = np.linspace(0, pi / 2, steps + 1)[:-1]
         edge = len(a)
         run = bevel * (1 - np.cos(a))
         path = np.vstack(
@@ -152,7 +154,7 @@ def sweep(
     vertices = path[:, None, :] + offset
     curve_extent(
         vertices,
-        profile_error + bevel * (1 - np.cos(pi / (4 * corner_steps))) + path_error,
+        profile_error + bevel * (1 - np.cos(pi / (4 * steps))) + path_error,
         group,
     )
     normals = side * s[:, None, None] + directions[:, None, :] * d[:, None, None]

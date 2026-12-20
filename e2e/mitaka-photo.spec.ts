@@ -4,7 +4,7 @@ import { skipOnCi } from './meta'
 
 const slug = 'mitaka-station'
 const sites =
-  /\/(stairs|atrium|gates|market|cafe|deli|choux|east|platform)(?:\.[^/]+)?\.glb(?:\?.*)?$/
+  /\/(stairs|atrium|gates|market|cafe|deli|choux|east|platform)\.glb(?:\.[^/]+)?\.gzip(?:\?.*)?$/
 
 test.describe('mitaka-station の写真', () => {
   test.skip(skipOnCi(slug), 'GPU のある手元のブラウザで確かめる')

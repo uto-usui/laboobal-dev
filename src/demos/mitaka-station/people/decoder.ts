@@ -60,6 +60,8 @@ function createTextures() {
 }
 
 let shared: ReturnType<typeof createTextures> | undefined
+export type SectionLoader = ReturnType<typeof passengerDecoder>['section']
+
 export function passengerDecoder() {
   // 主人公と乗客を並行で読む。描画先が同じなら Basis のワーカーを共有し、
   // 一方の読み込みに失敗しても、残る側が使い終わるまでは破棄しない。
@@ -71,7 +73,7 @@ export function passengerDecoder() {
     .setKTX2Loader(pool.textures)
     .setMeshoptDecoder(MeshoptDecoder)
   // GLTFLoader のキャッシュは GLB ごとに独立している。外部の共通バッファと、
-  // 同じ設定で使う画像の展開結果だけを、この乗客ライブラリ内で共有する。
+  // 同じ設定で使う画像の展開結果を、同じローダーで読む区画どうしでも共有する。
   const buffers = pool.buffers
   const images = new Map<string, Promise<Texture>>()
   loader.register((parser) => {
@@ -121,6 +123,28 @@ export function passengerDecoder() {
   return {
     model: (url: string) =>
       loader.loadAsync(new URL(url, document.baseURI).href, progress()),
+    // HTTP の転送圧縮が解かれた後、配布用の gzip を展開する前に進捗を数える。
+    // 受け取った分から展開し、圧縮前後の全データを同時に持たない。
+    async section(url: string) {
+      const href = new URL(url, document.baseURI)
+      const response = await fetch(href)
+      if (!response.ok || !response.body)
+        throw new Error(`HTTP ${response.status}`)
+      const meter = new TransformStream<
+        Uint8Array<ArrayBuffer>,
+        Uint8Array<ArrayBuffer>
+      >({
+        transform(chunk, controller) {
+          receive?.(chunk.byteLength)
+          controller.enqueue(chunk)
+        },
+      })
+      const body = response.body
+        .pipeThrough(meter)
+        .pipeThrough(new DecompressionStream('gzip'))
+      const glb = await new Response(body).arrayBuffer()
+      return loader.parseAsync(glb, new URL('.', href).href)
+    },
     // 駅の掲示にも同じ KTX2 ワーカーを使う。静止中も展開後に一度だけ描き直す。
     async texture(url: string) {
       const map = await pool.textures.loadAsync(url, progress())

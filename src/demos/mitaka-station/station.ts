@@ -3,6 +3,7 @@ import { transient } from './reflection'
 import { stairWall, stairFrames } from './store-layout'
 import { atrium } from './atrium'
 import { loadPlace } from './places'
+import { passengerDecoder } from './people/decoder'
 import { loadAtrium } from './atrium-model'
 import { escalators } from './escalator'
 import { upperLanding } from './amenities'
@@ -207,13 +208,21 @@ export function station(
   async function details() {
     const people = await progressive?.start
     if (people === null) return
+    // 区画を順番に差し替える間は、共通の地肌のバッファと展開した画像を保つ。
+    const decoder = passengerDecoder()
     async function replace(site: Parameters<typeof base.remove>[0]) {
       try {
         if (site === 'atrium') {
-          upperBelts = await loadAtrium(upper, scene, parts.material, renderer)
+          upperBelts = await loadAtrium(
+            decoder.section,
+            upper,
+            scene,
+            parts.material,
+            renderer,
+          )
           upperBelts(elapsed)
         } else {
-          const model = await loadPlace(site, parts.material)
+          const model = await loadPlace(decoder.section, site, parts.material)
           if (site === 'platform') below.add(model)
           else scene.add(model)
         }
@@ -224,19 +233,23 @@ export function station(
       base.remove(site)
       progressive?.changed()
     }
-    // 吹き抜けの方が小さく、同時に読み始めると手前の囲いが後回しになる。
-    await replace('stairs')
-    // 手前の囲いを読む間に乗客の初回転送を進める。重い売り場を同時に
-    // 描き始めると、全ファイルを受け取っても乗客の準備が終わらない。
-    await people?.visible
-    await Promise.all([replace('atrium'), replace('gates')])
-    const remaining = (
-      ['market', 'cafe', 'deli', 'choux', 'east', 'platform'] as const
-    ).values()
-    async function loadNext() {
-      for (const site of remaining) await replace(site)
+    try {
+      // 吹き抜けの方が小さく、同時に読み始めると手前の囲いが後回しになる。
+      await replace('stairs')
+      // 手前の囲いを読む間に乗客の初回転送を進める。重い売り場を同時に
+      // 描き始めると、全ファイルを受け取っても乗客の準備が終わらない。
+      await people?.visible
+      await Promise.all([replace('atrium'), replace('gates')])
+      const remaining = (
+        ['market', 'cafe', 'deli', 'choux', 'east', 'platform'] as const
+      ).values()
+      async function loadNext() {
+        for (const site of remaining) await replace(site)
+      }
+      await Promise.all([loadNext(), loadNext()])
+    } finally {
+      decoder.dispose()
     }
-    await Promise.all([loadNext(), loadNext()])
   }
   return {
     updateBelts,

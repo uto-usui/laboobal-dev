@@ -30,7 +30,9 @@ def stone_patch(index):
             normals = np.column_stack((lines[:, 1], -lines[:, 0]))
             ul = np.arctan2(normals[:, 1], normals[:, 0])
             dif = (ul - np.roll(ul, 1)) % (2 * pi)
-            steps = 4
+            # ホームより約 1 m 低い軌道では、石の角と端を二分割しても
+            # カメラから見た丸みのずれは半画素に収まる。
+            steps = 2
             t = ul[:, None] + dif[:, None] * np.linspace(-1, 0, steps + 1)
             shape = np.stack([np.cos(t), np.sin(t)], axis=-1)
             r = 0.00216
@@ -57,6 +59,7 @@ def stone_patch(index):
                 0.00152,
                 tint=rng.uniform(0.526, 1.07),
                 uv_scale=1.3,
+                end_steps=2,
             )
 
 

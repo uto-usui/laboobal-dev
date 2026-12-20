@@ -1,4 +1,4 @@
-import { statSync } from 'node:fs'
+import { globSync, statSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
 import { skipOnCi } from './meta'
 
@@ -15,7 +15,7 @@ const sites = [
   'platform',
 ]
 const details = new RegExp(
-  `/(${sites.join('|')})(?:\\.[^/]+)?\\.glb(?:\\?.*)?$`,
+  `/(${sites.join('|')})\\.glb(?:\\.[^/]+)?\\.gzip(?:\\?.*)?$`,
 )
 const heroFile = /\/hero(?:\.[^/]+)?\.glb(?:\?.*)?$/
 
@@ -55,13 +55,12 @@ test.describe('mitaka-station の読み込み', () => {
     hero.resolve()
     await expect(panel).toContainText('歩きながら待てます', { timeout: 60_000 })
     await expect.poll(() => requests).toEqual(['stairs'])
-    // 全区画の通信を止めた状態では、残りのバイト数が各 GLB の大きさの和になる。
+    // 全区画の通信を止めた状態では、残りは各区画の gzip と一度だけ取得する共通の地肌。
     const total = Number(await panel.getAttribute('data-bytes'))
-    const remaining = sites.reduce(
-      (sum, site) =>
-        sum + statSync(`src/demos/${slug}/assets/${site}.glb`).size,
-      0,
-    )
+    const remaining = [
+      ...sites.map((site) => `src/demos/${slug}/assets/${site}.glb.gzip`),
+      ...globSync(`public/${slug}/surfaces/*.bin`),
+    ].reduce((sum, path) => sum + statSync(path).size, 0)
     const progress = () =>
       panel
         .locator('.loading-fill')
