@@ -102,6 +102,9 @@ export function skin(
         return exp(-dot(delta,delta));
       }
       float curvature, detailSkin, specularVisibility;
+      #ifdef CROWD_SKIN
+        float film;
+      #endif
     ${light}`,
     )
     .replace(
@@ -146,7 +149,10 @@ export function skin(
           : ''
       }
       diffuseColor.rgb*=responseAtPoint;
-      if(head>.5){
+      #ifdef CROWD_SKIN
+        vec3 distantColor=diffuseColor.rgb;
+      #endif
+      if(head>.5${cavity ? '' : ' && detailSkin>0.'}){
         // くぼみには焼き込んだ陰がある。暗部ほど血色を残し、鼻筋や額の反射を細くする。
         vec2 p=facePoint.xy;
         float front=smoothstep(.067,.128,facePoint.z);
@@ -186,9 +192,18 @@ export function skin(
         ${
           !cavity
             ? `
-          vec3 broad=sqrt(max(vec3(0.),diffuseColor.rgb))*vec3(1.02,.777,.654);
-          diffuseColor.rgb=mix(diffuseColor.rgb,broad,.21*front*(.58+.42*orbit));
-          diffuseColor.rgb*=1.+.27*orbit*front;
+          // こめかみと頬の外側は頭髪から、顎の下は襟から陰を受ける。
+          float side=smoothstep(.042,.074,p.x)*(1.-smoothstep(.065,.129,facePoint.z));
+          float temple=smoothstep(1.557,1.629,p.y);
+          float neck=1.-smoothstep(1.45,1.501,p.y);
+          diffuseColor.rgb*=1.-.31*temple*side-.09*neck*front;
+          diffuseColor.rgb*=1.+.14*orbit*front;
+          diffuseColor.rgb*=mix(vec3(1.),vec3(1.03,.95,.96),ear);
+          #ifdef CROWD_SKIN
+            film=front*(nose+.67*brow+.38*cheek+.79*lips+.37*orbit)
+                *smoothstep(.13,.50,diffuseColor.r);
+            diffuseColor.rgb=mix(distantColor,diffuseColor.rgb,detailSkin);
+          #endif
         `
             : ''
         }
@@ -217,6 +232,16 @@ export function skin(
           float sheen=1.-smoothstep(.30,.71,roughnessFactor);
           float facing=clamp(dot(V,normal),0.,1.);
           float fuzz=pow(1.-facing,3.)*smoothstep(-.12,.65,sky);
+          #ifdef CROWD_SKIN
+            // 天井の広い反射と横長の灯具。頬の側面に光を回し、
+            // 鼻と唇にだけ、きめで途切れる幅の狭いつやを残す。
+            float elevation=dot(reflect(-V,normal),hemisphereLights[0].direction);
+            float lamp=exp(-23.*(elevation-.62)*(elevation-.62));
+            float power=specularVisibility*detailSkin*film;
+            reflectedLight.indirectSpecular+=hemisphereLights[0].skyColor*power*
+              (lamp*(.009+.064*sheen)*facing+.017*smoothstep(.13,.67,elevation));
+            reflectedLight.indirectDiffuse*=.915+.135*facing;
+          #endif
           reflectedLight.indirectSpecular+=hemisphereLights[0].skyColor*detailSkin*
             (specularVisibility*lobe*(.033+.107*sheen)+vec3(1.,.69,.55)*.042*fuzz);
         }

@@ -43,12 +43,27 @@ const distant = new Set([
 ])
 const middle = new Set([...distant, 'Eye', 'Brow', 'Lid', 'Buckle'])
 const bound = new T.Sphere(new T.Vector3(0, 0.9, 0), 1.18)
+// 足だけが画面に入るときは目や髪を描かない。前傾と毛先の揺れの分だけ余裕を取る。
+const headBound = new T.Sphere(new T.Vector3(0, 1.51, 0.04), 0.56)
+const headParts = new Set([
+  'HairCards',
+  'Eye',
+  'Lid',
+  'Brow',
+  'Lash',
+  'Tear',
+  'Cornea',
+  'OralShadow',
+])
 
 // 手前で薄くなる人物だけ、全身で共有する深度を色より先に描く。
 // 服の中の肌や裏側の髪が重なっても、背景との合成は一番手前の面だけ。
 function depthOf(mesh: T.SkinnedMesh, mat: T.MeshStandardMaterial) {
   // 別の頂点シェーダーだと、袖のしわと骨を合成した位置の丸めで深度がずれる。
   const surface = mat.clone()
+  // Standard / Physical の clone は defines を初期化する。半透明の人にも
+  // 色と同じ肌の計算、髪の切り抜き、まぶたの開きを適用する。
+  surface.defines = { ...mat.defines }
   surface.onBeforeCompile = mat.onBeforeCompile
   surface.customProgramCacheKey = mat.customProgramCacheKey
   surface.blending = T.NoBlending
@@ -59,7 +74,7 @@ function depthOf(mesh: T.SkinnedMesh, mat: T.MeshStandardMaterial) {
   depth.material.forceSinglePass = true
   depth.bind(mesh.skeleton, mesh.bindMatrix)
   depth.morphTargetInfluences = mesh.morphTargetInfluences
-  depth.boundingSphere = bound
+  depth.boundingSphere = mesh.boundingSphere
   depth.renderOrder = 90
   mesh.add(depth)
   return depth
@@ -97,7 +112,6 @@ export function actors(
         mesh.skeleton.bones.every((bone, i) => bone === rig.bones[i])
       )
         mesh.skeleton = rig
-      mesh.boundingSphere = bound
       mesh.frustumCulled = true
       const mat = mesh.material as T.MeshStandardMaterial
       const sharpen = skinDetail(mat as T.MeshPhysicalMaterial)
@@ -105,6 +119,7 @@ export function actors(
       // 角膜には天井灯の形を映す。粗い面用の環境マップに変換せず、駅が撮った
       // 立方体の縮小段を直接使う。初回描画中の環境マップ再描画も避けられる。
       const name = mesh.name.split('__').at(-1)!
+      mesh.boundingSphere = headParts.has(name) ? headBound : bound
       const eye =
         !software && ['Eye', 'Tear', 'Cornea'].includes(name)
           ? { value: insideMap.value }
@@ -117,11 +132,18 @@ export function actors(
       // ニットの上に重なる細い毛先は、先に描いた服の色に混ぜる。
       // 全身が透けるときは他の髪型と同じ深度の描画に戻す。
       const tips = coverage && mat.defines?.LONG_HAIR === 1
-      // ボブは地肌に近い束から浮き毛の順に並ぶ。先に描く薄い毛の深度を
+      // ボブとひとつ結びは地肌に近い束から浮き毛の順に並ぶ。先に描く薄い毛の深度を
       // 固定すると、その奥の毛が消えて耳の上が縞状に透けてしまう。
-      const bobTips = coverage && bob && name === 'HairCards'
+      const combed =
+        coverage &&
+        (bob || mesh.name.includes('__ponytail__')) &&
+        name === 'HairCards'
       if (coverage) mat.defines = { ...mat.defines, HAIR_COVERAGE: 1 }
-      const nape = bob && mesh.name.split('__').at(-1) === 'Skin'
+      const nape = bob && name === 'Skin'
+      const sharedSkin = name === 'Skin' && mat.defines?.CROWD_SKIN === 1
+      const sharedHair = name === 'HairCards' && mat.defines?.COMBED_HAIR === 1
+      // 肌の裏は頭と両手の中に隠れる。両面の必要な髪とまぶたはそのまま残す。
+      if (sharedSkin) mat.side = T.FrontSide
       mat.customProgramCacheKey = () => `westLight-${masked}-${nape}-${key}`
       mat.onBeforeCompile = (program, context) => {
         original(program, context)
@@ -193,7 +215,12 @@ export function actors(
         }
       })
       let depth: ReturnType<typeof depthOf> | undefined
-      return (level: number, alpha: number, outside: boolean) => {
+      return (
+        level: number,
+        alpha: number,
+        outside: boolean,
+        simplifyHead: boolean,
+      ) => {
         // 角膜を全身の深度に含めると、虹彩と白目が奥に隠れる。
         if (eye) eye.value = (outside ? outsideMap : insideMap).value
         if (name === 'Cornea') {
@@ -203,9 +230,18 @@ export function actors(
         mesh.visible = level <= last
         if (!mesh.visible) return
         source ??= mesh.geometry
-        mesh.geometry = detail(mesh, source, level)
-        if (!software && level < 2 && last >= 2)
-          reflected ??= detail(mesh, source, 2)
+        mesh.geometry = detail(
+          mesh,
+          source,
+          level,
+          simplifyHead && (sharedSkin || sharedHair),
+        )
+        if (!software && level < 3) {
+          // 遠くの床に映る顔は数画素しかない。輪郭を残し、目と眉は描き直さない。
+          const mirrorLevel = level === 0 ? 2 : 3
+          reflected =
+            last >= mirrorLevel ? detail(mesh, source, mirrorLevel) : undefined
+        }
         // 耳と鼻にかぶせた薄い面は頂点の透明度を保つ。全身を透かす間は描かない。
         if (name === 'Scatter') {
           mesh.visible = alpha === 1 && level === 0
@@ -213,12 +249,15 @@ export function actors(
           mat.depthWrite = false
           return
         }
+        // 遠くでは細い毛先が一画素に収まる。下毛の後ろへ重なる束を毎回混ぜず、
+        // 短髪と同じ被覆率を使って深度を先に確定する。
+        const combedTips = combed && level < 2
         const fading = alpha < 1
-        mat.alphaToCoverage = coverage && !fading && !tips && !bobTips
+        mat.alphaToCoverage = coverage && !fading && !tips && !combedTips
         if (tips) mat.blending = fading ? T.NormalBlending : T.CustomBlending
-        mesh.renderOrder = fading ? 91 : tips || bobTips ? 4 : 0
+        mesh.renderOrder = fading ? 91 : tips || combedTips ? 4 : 0
         mat.depthFunc = fading ? T.EqualDepth : T.LessEqualDepth
-        const transparent = fading || bobTips
+        const transparent = fading || combedTips
         if (mat.transparent !== transparent) {
           mat.transparent = transparent
           mat.forceSinglePass = true
@@ -239,6 +278,7 @@ export function actors(
       for (const part of reflectedParts) part(active)
     }
     let previous = 0
+    let simplifyHead = false
     function show(distance: number, alpha: number) {
       person.root.visible = alpha > 0
       if (!person.root.visible) return
@@ -256,13 +296,15 @@ export function actors(
               ? 1
               : 0
       // 手前で薄れる間は色と深度が同じ頂点を使う必要がある。
-      if (!software && level < 2 && alpha === 1)
+      if (!software && level < 3 && alpha === 1)
         inMirror.set(person.root, reflect)
       else inMirror.delete(person.root)
+      simplifyHead =
+        level === 0 && d > (simplifyHead || previous > 0 ? 0.98 : 1.15)
       previous = level
       person.activity?.show(alpha, level)
       for (const part of parts)
-        part(level, alpha, person.root.position.y < height - 1)
+        part(level, alpha, person.root.position.y < height - 1, simplifyHead)
     }
     return {
       ...person,

@@ -1,0 +1,8 @@
+{
+  "slot": "face",
+  "sex": "m",
+  "age": "adult",
+  "variantOf": "face/broad",
+  "id": "face/angular",
+  "file": "face/angular.glb"
+}

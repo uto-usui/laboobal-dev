@@ -48,8 +48,40 @@
     "slot": "face",
     "sex": "m",
     "age": "adult",
+    "variantOf": "face/broad",
+    "id": "face/angular",
+    "file": "face/angular.glb"
+  },
+  {
+    "slot": "face",
+    "sex": "m",
+    "age": "adult",
     "id": "face/broad",
     "file": "face/broad.glb"
+  },
+  {
+    "slot": "face",
+    "sex": "f",
+    "age": "older",
+    "variantOf": "face/soft-older",
+    "id": "face/fine-older",
+    "file": "face/fine-older.glb"
+  },
+  {
+    "slot": "face",
+    "sex": "m",
+    "age": "older",
+    "variantOf": "face/lean-older",
+    "id": "face/full-older",
+    "file": "face/full-older.glb"
+  },
+  {
+    "slot": "face",
+    "sex": "f",
+    "age": "adult",
+    "variantOf": "face/round",
+    "id": "face/heart",
+    "file": "face/heart.glb"
   },
   {
     "slot": "face",

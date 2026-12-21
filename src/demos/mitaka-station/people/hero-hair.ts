@@ -124,7 +124,9 @@ export function hair(
             float column=floor(vMapUv.x*8.);
             float fine=step(1.5,mod(column,4.));
             if(column!=4.){
-              diffuseColor.a*=mix(.86,1.21,fine)*mix(.65,1.,smoothstep(.059,.24,vMapUv.y));
+              float loose=step(2.5,mod(column,4.));
+              diffuseColor.a*=mix(mix(.86,1.14,fine),.74,loose*nearBlend);
+              diffuseColor.a*=mix(.61,1.,smoothstep(.059,.24,vMapUv.y));
             }
           #endif
         #endif

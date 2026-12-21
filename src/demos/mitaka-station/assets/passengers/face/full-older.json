@@ -1,0 +1,8 @@
+{
+  "slot": "face",
+  "sex": "m",
+  "age": "older",
+  "variantOf": "face/lean-older",
+  "id": "face/full-older",
+  "file": "face/full-older.glb"
+}
