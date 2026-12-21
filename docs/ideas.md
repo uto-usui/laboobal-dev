@@ -78,6 +78,7 @@ GSAP で同じことをするなら、マウスが動くたびに「n 秒かけ�
 
 ## 奥行きの出し方
 
+- 遠くの細かい模様は、画面上で一画素に近づくにつれて薄くする。波のきらめきなら、短い波から順に傾きへの影響を弱めると、手前の光の粒を残したまま水平線のちらつきを抑えられる（[ocean-swell](../src/demos/ocean-swell/README.md)）
 - 要素ではなく座標を回すと、要素は正面を向いたまま、大きさだけで奥行きが読める（[rotate3d-xyz](../src/demos/rotate3d-xyz/README.md)、[rotate3d-x](history/dropped/B1.md#rotate3d-x)、[rotate3d-y](history/dropped/B1.md#rotate3d-y)）
 - `perspective` を親に付けるか要素に付けるかで、どこから見た傾きになるかが変わる（[mouse-tilt](../src/demos/mouse-tilt/README.md)、[parallax-shifting-divided-background-by-mouse](../src/demos/parallax-shifting-divided-background-by-mouse/README.md)）。視点を画面の真ん中に合わせ直すと、画面の中を通り過ぎていく感じが出る（[scroll-reveal-transform](../src/demos/scroll-reveal-transform/README.md)）
 - 奥行きと遠近の強さを別々に揺らすと、近づき方が毎回変わる（[trigonometry-random-floating](../src/demos/trigonometry-random-floating/README.md)、[trigonometry-sine](history/dropped/B1.md#trigonometry-sine)）
