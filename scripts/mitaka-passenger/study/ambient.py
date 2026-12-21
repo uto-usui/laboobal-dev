@@ -6,12 +6,13 @@ from mathutils.bvhtree import BVHTree
 from study.transfer import coordinates, ramp
 
 
-def ambient(mesh, points, tint, strength):
+def ambient(mesh, points, tint, strength, *, include_hair=True):
     # 全方位を均一にサンプルする。カードの透明な余白にも当たるので毛の遮蔽は弱める。
-    hair = bpy.data.objects["HairCards"].data
-    cap = BVHTree.FromPolygons(
-        coordinates(hair), [tuple(p.vertices) for p in hair.polygons]
-    )
+    if include_hair:
+        hair = bpy.data.objects["HairCards"].data
+        cap = BVHTree.FromPolygons(
+            coordinates(hair), [tuple(p.vertices) for p in hair.polygons]
+        )
     face = BVHTree.FromPolygons(points, [tuple(p.vertices) for p in mesh.polygons])
     x, y, z = points.T
     zone = (
@@ -42,9 +43,9 @@ def ambient(mesh, points, tint, strength):
         active = ids[(normal[ids] @ d) > 0]
         origins = start[active]
 
-        cover = np.maximum(
-            blocked(face, 0.042, origins, d), 0.74 * blocked(cap, 0.086, origins, d)
-        )
+        cover = blocked(face, 0.042, origins, d)
+        if include_hair:
+            cover = np.maximum(cover, 0.74 * blocked(cap, 0.086, origins, d))
         values[active] += (normal[active] @ d) * (1 + h * 0.56) * cover * 4 / count
     # 頬骨の下や顎先の、天井を向かない面にまで環境光が回りすぎるのを抑える。
     # 口角と小鼻を境界にしないよう、顔全体でなめらかに重みを移す。

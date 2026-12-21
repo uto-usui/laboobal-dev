@@ -186,9 +186,28 @@ export async function loadWardrobe(
     // 各人の材質が複製されるのは rig.create の中。色を決めるのはその後。
     const tint = new Set(outfit.top.tint)
     const color = new T.Color(outfit.color)
+    const variation = outfit.pigment
+    const skin = new T.Color(
+      1 + 0.073 * variation,
+      1 + 0.1 * variation,
+      1 + 0.12 * variation,
+    )
+    const hair =
+      outfit.face.age === 'older'
+        ? new T.Color(1.91, 2.09, 2.3).multiplyScalar(1 + 0.29 * variation)
+        : new T.Color(
+            1.33 + 0.58 * variation,
+            1.1 + 0.31 * variation,
+            1.04 + 0.21 * variation,
+          )
     person.root.traverse((obj) => {
-      if (obj instanceof T.SkinnedMesh && tint.has(obj.material.name))
-        obj.material.color.multiply(color)
+      if (!(obj instanceof T.SkinnedMesh)) return
+      const mat = obj.material
+      if (tint.has(mat.name)) mat.color.multiply(color)
+      // 首、腕と指も顔と同じ肌色。白髪交じりの髪には画像の色を残す。
+      if (mat.name === 'Skin') mat.color.multiply(skin)
+      if (mat.name === 'HairCards' && outfit.hair.id !== 'hair/salt-pepper')
+        mat.color.multiply(hair)
     })
     return person
   }

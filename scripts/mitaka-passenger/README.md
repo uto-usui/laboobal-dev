@@ -70,7 +70,7 @@ person.update(x, y, z, yaw, dt, ramp, travel, initialSpeed)
 
 [素材と許諾](../../src/demos/mitaka-station/people/passenger.md) を参照してください。Blender 5.2.2 LTS と付属の Python、NumPy を使いました。作業用のディレクトリには MPFB コア、BVH、変形前の GLB と編集用の blend が残ります。基準体は作業用の passenger.glb と passenger.json に書き出します。配布用ファイルへの変換は後述の「部品を書き出す」で行います。
 
-配布版の顔を作り直す場合は、次の書き出しと「部品を書き出す」の両方で `export MITAKA_PORTRAITS="$PWD/.work"` を指定します。この場所に作者の全身設定画と、[個別モデルに使った中立形状](study/README.md#2-colab-で-3-方向を同時に当てはめる)が必要です。番号とファイルの対応は[顔と手](parts/face/README.md)にあります。環境変数を設定しない場合は、同梱の架空の顔画像を使い、MPFB の形に直接目鼻や顎の変位を加えます。骨格や部品を確認できますが、配布版の顔の輪郭と肌の色は再現できません。
+基準体を含む 10 種類の顔は、[顔ごとの寸法と肌色](parts/face/marks.json)から作ります。頭の共通の網目には MPFB を使います。写真、設定画、個別の人物の中立形状は不要です。主人公と専用の乗客 3 人は[個別の人物を作る手順](study/README.md)で用意します。
 
 ```sh
 input=.work/passenger
@@ -85,7 +85,7 @@ blender -b --factory-startup --python-exit-code 1 --python scripts/mitaka-passen
 pnpm exec biome format --write src/demos/mitaka-station/people/run.json
 ```
 
-body.py が MPFB の基準体から関節を決めます。portrait.py は肌の面を 2 回細分割し、features.py はまぶた、角膜、まつげと涙の縁を作ります。[parts/face.py](parts/face.py) の `fit_head` で顔を形作り、その頭皮に合わせて毛束を作ります。complexion.py は正面の絵とモデルの目頭、目尻、鼻先、口角、顎先など 30 点を対応させます。左右の眉と眼球は別に作るため元画像から除き、肌の色、法線、粗さをそれぞれ 3072 × 3072 で焼きます。
+body.py が MPFB の基準体から関節を決めます。portrait.py は肌の面を 2 回細分割し、features.py はまぶた、角膜、まつ毛と涙の縁を作ります。[顔と手](parts/face/README.md)の手順で、頬、顎、目鼻、首を形作り、その頭皮に合わせて毛束を作ります。眉は立体の毛と肌の画像を重ねています。肌の色と法線は 3072 × 3072、粗さは 768 × 768 で焼きます。
 
 anatomy.py では細分割した肌に頬骨、眼窩、鼻唇溝と口元の起伏を付けます。首と肩は [AIST/HQL 人体寸法・形状データベース 2003](https://www.airc.aist.go.jp/dhrt/fbodydb/2003_Statistics.pdf) の青年男性群の平均を参考に、首の付け根幅を 142.3 mm、首の側面の付け根から肩峰までの高低差を 68.1 mm としました。[AIST 人体寸法データベース 1997–98](https://www.airc.aist.go.jp/dhrt/97-98_Statistics.pdf) の全頭高も参考にし、顎先から頭頂までの距離を決めています。胸鎖乳突筋と喉を成形した後、台襟の内側を首の表面に沿わせます。
 

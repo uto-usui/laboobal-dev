@@ -26,6 +26,7 @@ import {
   signature,
   slots,
 } from '../../src/demos/mitaka-station/people/outfit.ts'
+import { detail } from '../../src/demos/mitaka-station/people/detail.ts'
 import { bodyShape } from '../../src/demos/mitaka-station/people/shape.ts'
 
 const directory = new URL(
@@ -36,6 +37,9 @@ const entries = JSON.parse(
   readFileSync(new URL('index.json', directory), 'utf8'),
 )
 const parts = catalog(entries)
+const portraits = JSON.parse(
+  readFileSync(new URL('./parts/face/marks.json', import.meta.url), 'utf8'),
+)
 test('部品の仕様と一覧が一致し、体型の変位が有限値になる', () => {
   for (const part of entries) {
     assert.deepEqual(
@@ -104,6 +108,38 @@ test('100人ごとの割合、半袖と髪型、2回目の配役を確認する'
   }
 })
 
+test('顔を足しても体型と服装は変わらず、同じ髪型に別の顔が現れる', () => {
+  const primary = parts.filter((p) => !p.variantOf)
+  const used = new Set()
+  for (let block = 0; block < 3; block++) {
+    const before = planOutfits(primary, block)
+    const previous = new Map()
+    for (const [i, { face, ...outfit }] of planOutfits(
+      parts,
+      block,
+    ).entries()) {
+      const { face: original, ...rest } = before[i]
+      assert.deepEqual(outfit, rest)
+      assert.equal(face.variantOf ?? face.id, original.id)
+      const key = `${original.id}|${outfit.hair.id}`
+      if (parts.some((p) => p.variantOf === original.id))
+        assert.notEqual(face.id, previous.get(key))
+      previous.set(key, face.id)
+      used.add(face.id)
+    }
+  }
+  assert.deepEqual(
+    used,
+    new Set(Object.keys(portraits).map((id) => `face/${id}`)),
+  )
+  for (const sex of ['f', 'm']) {
+    const ages = Object.values(portraits)
+      .filter((p) => p.sex === sex)
+      .map((p) => Math.floor(p.years / 10))
+    assert.deepEqual(new Set(ages), new Set([2, 3, 4, 5, 6]))
+  }
+})
+
 test('専用の髪を優先し、両側の禁止指定を守る', () => {
   const fit = {
     slot: 'hair',
@@ -162,17 +198,64 @@ test('変形は同じ形状で共有し、元の形状と他の体型に影響�
   g.dispose()
 })
 
+function checkHair(part, attribute, file) {
+  const { indices, attributes: a } = part.primitives[0]
+  const mesh = new T.SkinnedMesh()
+  mesh.name = file.includes('bob') ? 'hair__bob__HairCards' : 'HairCards'
+  const source = mesh.geometry
+  const uv = attribute(a.TEXCOORD_0)
+  source.setAttribute('uv', uv)
+  source.setIndex(attribute(indices))
+  // 1本の帯の各段で、Vの大きい端から小さい端までの頂点に同じ番号を振る。
+  // 間引いた三角形の3点が別の毛束にまたがると、頭の前後を結ぶ板ができる。
+  const strands = new Uint32Array(uv.count)
+  let id = 0
+  const all = source.index.array
+  for (let i = 0; i < all.length; ) {
+    if (Math.floor(uv.getX(all[i]) * 8) === 4) {
+      i += 3
+      continue
+    }
+    const group = all.subarray(i, i + 6)
+    if (group.some((x) => uv.getY(x) > 0.98)) id++
+    for (const x of group) {
+      if (strands[x]) assert.equal(strands[x], id, file)
+      strands[x] = id
+    }
+    i += 6
+  }
+  assert.ok(id > 0)
+  let count = source.index.count
+  assert.equal(detail(mesh, source, 0), source)
+  for (const level of [0, 1, 2, 3]) {
+    const reduced = detail(mesh, source, level, level === 0)
+    const index = reduced.index.array
+    assert.ok(index.length > 0 && index.length < count, file)
+    count = index.length
+    for (let i = 0; i < index.length; i += 3) {
+      const a = index[i],
+        b = index[i + 1],
+        c = index[i + 2]
+      assert.ok(a !== b && b !== c && c !== a, file)
+      assert.equal(strands[a], strands[b], file)
+      assert.equal(strands[a], strands[c], file)
+    }
+    reduced.dispose()
+  }
+  source.dispose()
+}
+
 // 顔の形を替えても、目頭から目尻までの開口と指の関節を実際の配布データから取れること。
-function checkPose(doc, decode, file) {
+function checkPose(doc, decode, file, hands) {
   const part = (key) =>
     doc.meshes.find((m) => m.name.split('__').at(-1) === key)
-  if (!part('Cornea')) return
   function attribute(id) {
     const a = doc.accessors[id]
     const ArrayType = {
       5121: Uint8Array,
       5122: Int16Array,
       5123: Uint16Array,
+      5125: Uint32Array,
       5126: Float32Array,
     }[a.componentType]
     const data = decode(doc.bufferViews[a.bufferView])
@@ -180,7 +263,7 @@ function checkPose(doc, decode, file) {
     const stride = doc.bufferViews[a.bufferView].byteStride
     const width = stride
       ? stride / ArrayType.BYTES_PER_ELEMENT
-      : { VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 }[a.type]
+      : { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 }[a.type]
     return new T.BufferAttribute(
       new ArrayType(
         data.buffer,
@@ -191,6 +274,9 @@ function checkPose(doc, decode, file) {
       a.normalized,
     )
   }
+  if (part('HairCards') && !doc.asset.extras?.portrait)
+    checkHair(part('HairCards'), attribute, file)
+  if (!part('Cornea')) return
   const head = new T.Group()
   for (const k of ['Eye', 'Lid', 'Lash', 'Tear', 'Cornea']) {
     const mesh = new T.SkinnedMesh()
@@ -207,6 +293,42 @@ function checkPose(doc, decode, file) {
     assert.ok(iris.y + iris.z > 0.055 && iris.y + iris.z < 0.071, file)
     const delta = geometry.attributes.lidPose
     assert.ok(delta.array.every(Number.isFinite), file)
+  }
+  const tear = head.getObjectByName(part('Tear').name).geometry.attributes
+    .lidPose
+  for (let i = 0; i < tear.count; i++) {
+    // 目頭の丸い面の上半分だけが上まぶたについて下がると、閉じ目が三角に裂ける。
+    assert.ok(tear.getY(i) >= 0 && tear.getZ(i) < 0, file)
+  }
+  if (!doc.asset.extras?.portrait) {
+    const key = file.startsWith('face/') ? file.slice(5, -4) : 'base'
+    const mark = portraits[key]
+    // 幅のない UV では、下まぶたに沿う反射がどこから見ても消えてしまう。
+    const film = attribute(part('Tear').primitives[0].attributes.TEXCOORD_0)
+    const along = new Set(),
+      across = new Set()
+    for (let i = 0; i < film.count; i++) {
+      along.add(film.getX(i))
+      across.add(film.getY(i))
+    }
+    assert.ok(along.size >= 32 && across.size >= 4, key)
+    const lens = head.getObjectByName(part('Cornea').name).geometry
+    const iris = eyeProfile(lens)
+    assert.ok(Math.abs((iris.y + iris.z) * 1000 - mark.pupil) < 1, key)
+    for (const side of [-1, 1]) {
+      const { position } = lens.attributes
+      const x = [],
+        y = []
+      for (let i = 0; i < position.count; i++) {
+        if (position.getX(i) * side <= 0) continue
+        x.push(Math.abs(position.getX(i)) * 1000)
+        y.push(position.getY(i) * 1000)
+      }
+      const width = Math.max(...x) - Math.min(...x)
+      const opening = Math.max(...y) - Math.min(...y)
+      assert.ok(Math.abs(width - mark.eyeWidth) < 0.65, key)
+      assert.ok(Math.abs(opening - mark.opening) < 0.95, key)
+    }
   }
   const { position, lidPose: lid } = head.getObjectByName(part('Lid').name)
     .geometry.attributes
@@ -237,6 +359,20 @@ function checkPose(doc, decode, file) {
   skin.geometry.setAttribute('skinWeight', attribute(data.WEIGHTS_0))
   skin.geometry.setAttribute('skinIndex', attribute(data.JOINTS_0))
   skin.geometry.setAttribute('normal', attribute(data.NORMAL))
+  if (!doc.asset.extras?.portrait) {
+    // 顔を替えても鞄やスマホを握る手の位置、骨と重みは共通。
+    const { position, skinIndex, skinWeight } = skin.geometry.attributes
+    const points = []
+    for (let i = 0; i < position.count; i++) {
+      if (position.getY(i) > 1) continue
+      for (const attr of [position, skinIndex, skinWeight])
+        for (let j = 0; j < attr.itemSize; j++)
+          points.push(attr.getComponent(i, j))
+    }
+    assert.ok(points.length > 0)
+    hands.add(hash(Buffer.from(new Float32Array(points).buffer)))
+    assert.equal(hands.size, 1, file)
+  }
   const { offset, positions } = fingerCenters(skin)
   fingertips(skin, positions)
   const nail = skin.geometry.attributes.fingertip
@@ -345,6 +481,7 @@ test('配布用の全 GLB を共有バッファと合わせて展開できる', 
   await MeshoptDecoder.ready
   const common = new Map()
   const longTextures = new Map()
+  const hands = new Set()
   let baseRig
   const models = [
     '../../people/passenger.glb',
@@ -356,7 +493,7 @@ test('配布用の全 GLB を共有バッファと合わせて展開できる', 
   ]
   for (const file of models) {
     const bytes = readFileSync(new URL(file, directory))
-    assert.ok(bytes.length < 100_000_000)
+    assert.ok(bytes.length <= 50 * 1024 * 1024, file)
     const end = 20 + bytes.readUInt32LE(12)
     const doc = JSON.parse(bytes.toString('utf8', 20, end))
     const buffers = doc.buffers.map(({ uri, byteLength }, index) => {
@@ -368,6 +505,7 @@ test('配布用の全 GLB を共有バッファと合わせて展開できる', 
           readFileSync(new URL(`../../public${uri}`, import.meta.url)),
         )
       const data = common.get(uri)
+      assert.ok(data.length <= 50 * 1024 * 1024, uri)
       assert.equal(data.length, byteLength)
       return data
     })
@@ -428,7 +566,7 @@ test('配布用の全 GLB を共有バッファと合わせて展開できる', 
     for (const view of doc.bufferViews) {
       if (view.extensions?.[ext]) decode(view)
     }
-    checkPose(doc, decode, file)
+    checkPose(doc, decode, file, hands)
     const marker = doc.asset.extras?.portrait
     if (file === '../../people/hero.glb') assert.equal(marker?.version, 1)
     if (file === '../../people/passenger.glb') assert.equal(marker, undefined)
@@ -511,6 +649,7 @@ test('配布用の全 GLB を共有バッファと合わせて展開できる', 
             const top = readFileSync(
               new URL(`../../public${uri}`, import.meta.url),
             )
+            assert.ok(top.length <= 50 * 1024 * 1024, uri)
             assert.equal(uri, `/mitaka-station/passengers/${hash(top)}.bin`)
             const raw = (b) =>
               b.buffer.slice(b.byteOffset, b.byteOffset + b.length)

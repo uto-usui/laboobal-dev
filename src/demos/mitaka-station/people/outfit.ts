@@ -40,6 +40,7 @@ export interface Part {
   slot: Slot
   file?: string
   fitFace?: string
+  variantOf?: string
   category?: Category
   sex?: 'f' | 'm'
   age?: 'adult' | 'older'
@@ -49,7 +50,7 @@ export interface Part {
   tint?: string[]
   exclude?: string[]
 }
-export type Outfit = Record<Slot, Part> & { color: number }
+export type Outfit = Record<Slot, Part> & { color: number; pigment: number }
 const stock: Part[] = [
   { slot: 'shape', id: 'shape/standard', sex: 'm', age: 'adult', height: 1.7 },
   { slot: 'face', id: 'face/base', sex: 'm', age: 'adult' },
@@ -217,11 +218,17 @@ export function assemble(
       `No compatible parts: ${category ?? ''} ${JSON.stringify(forced)}`,
     )
   current.color = randomize(swatches[current.top.category!])[0]
+  // 服を選んだ後に決めておくと、カメラに近づき直しても肌や髪の色が変わらない。
+  current.pigment = randomize([-1, -0.5, 0, 0.5, 1])[0]
   return current
 }
 
 // ID の並びを 100 人ずつ均等に散らす。位相、カメラ、非表示期間を選択に使わない。
 export function planOutfits(parts: Part[], block = 0) {
+  // 顔を増やしても服、髪、鞄の乱数列を変えない。同じ顔と髪型が続くときに、
+  // 同じ年代・性別の別の顔を順に割り当てる。
+  const variants = parts.filter((p) => p.slot === 'face' && p.variantOf)
+  const primary = parts.filter((p) => !p.variantOf)
   const tops = parts.filter((p) => p.slot === 'top')
   const categories = Object.keys(distribution) as Category[]
   const missing = categories.filter((c) => !tops.some((t) => t.category === c))
@@ -245,13 +252,26 @@ export function planOutfits(parts: Part[], block = 0) {
     }
     result.push(
       assemble(
-        parts,
+        primary,
         Math.imul(block * 100 + i + 1, 0x9e3779b1),
         forced,
         category,
         result.at(-1),
       ),
     )
+  }
+  const visits = new Map<string, number>()
+  for (const outfit of result) {
+    const choices = variants.filter(
+      (face) =>
+        face.variantOf === outfit.face.id &&
+        slots.every((slot) => slot === 'face' || matches(outfit[slot], face)),
+    )
+    if (!choices.length) continue
+    const key = `${outfit.face.id}|${outfit.hair.id}`
+    const count = visits.get(key) ?? block
+    visits.set(key, count + 1)
+    outfit.face = [outfit.face, ...choices][count % (1 + choices.length)]
   }
   return result
 }

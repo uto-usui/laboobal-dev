@@ -29,14 +29,21 @@ def strands(key):
         if i == 4:
             # 下毛の末端は太い黒線が出ないよう、刈り跡の色に寄せていく。
             grain = rng.uniform(0.84, 1.16, (h, w))
-            grain *= 1 + 0.072 * np.sin(170 * u + 4 * v)
+            grain *= 1 + 0.028 * np.sin(170 * u + 4 * v)
             root = 0.19 if key == "salt-pepper" else 0.108
             tone = root * np.array([1, 0.83, 0.75])
-            fade = np.clip((v - 0.59) / 0.37, 0, 1) ** 1.24
+            # 生え際では束ごとに終点をずらす。刈り上げた短い毛は
+            # 濃い根元、地肌が透ける先端の順に細くする。
+            thread = u + 0.027 * np.sin(6 * v + 3 * u) + 0.005 * np.sin(39 * u + 9 * v)
+            tips = rng.normal(0, 1, w)
+            tufts = np.interp(thread, u[0], tips)
+            jitter = 0.008 if key == "fade" else 0.019
+            edge = v + jitter * tufts + 0.17 * (grain - 1)
+            fade = np.clip((edge - 0.55) / 0.45, 0, 1) ** 1.52
             tile[:, :, :3] = grain[:, :, None] * (
-                tone + fade[:, :, None] * (np.array([0.705, 0.534, 0.443]) - tone)
+                tone + fade[:, :, None] * (np.array([0.74, 0.56, 0.47]) - tone)
             )
-            tile[:, :, 3] = np.clip((0.95 - v) * 13 + 1.6 * (grain - 1), 0, 1)
+            tile[:, :, 3] = np.clip((0.913 - edge) * 6, 0, 1)
             continue
         tinted = i >= 4
         level = 0.206 if tinted else 0.146
@@ -118,8 +125,8 @@ def hairline(a, key):
         b -= 0.052 * exp(-(((abs(a) - 1.14) / 0.073) ** 2))
     if key == "ponytail":
         # 分け目から額をななめに回り込み、耳の前を少しだけ下げる。
-        b -= 0.089 * exp(-(((a - 0.35) / 0.44) ** 2))
-        b += 0.068 * exp(-(((a + 0.61) / 0.28) ** 2))
+        b -= 0.018 * exp(-(((a - 0.08) / 0.55) ** 2))
+        b += 0.047 * exp(-(((a + 0.60) / 0.21) ** 2))
     if key == "center-part":
         # 襟足は中央を少し長くし、左右の束の終わりを揃えない。
         b += ease((abs(a) - 2.04) / 0.56) * (
@@ -154,11 +161,11 @@ class Groom:
                 edge = outline(a) if outline else hairline(a, self.key)
                 front = ease((cos(a) - 0.34) / 0.42)
                 # 額では生え際を細く、耳上と襟足では刈り上げの幅を広くする。
-                span = 0.42 if self.key != "fade" else 1.12
-                span += (0.175 - span) * front
-                b = pi / 2 + (edge - pi / 2) * v
+                span = 0.49 if self.key != "fade" else 1.08
+                span += (0.28 - span) * front
+                b = pi / 2 + (edge - pi / 2) * (v * (1.52 - 0.52 * v))
                 depth = (b - edge) / span
-                lift = 0.0016 + 0.002 * ease(depth)
+                lift = 0.00027 + 0.0029 * ease(depth)
                 p, _ = self.scalp(direction(a, b), lift)
                 shade = 0.96 - 0.37 * min(1, depth) - 0.53 * (1 - v)
                 self.cards.add(p, HEAD, ((4.06 + 0.88 * u) / 8, shade))
@@ -195,7 +202,7 @@ class Groom:
     def wisps(self):
         # 輪郭に沿う少数の細い毛は、下の束から浮かせて先をばらす。
         r = self.rng
-        for _ in range(283):
+        for _ in range(226):
             a = r.uniform(-pi, pi)
             b = r.uniform(0.68, 1.53)
             spread = r.normal(0, 0.135)
@@ -214,14 +221,58 @@ class Groom:
                 path.append(self.scalp(n, -0.00031 + height * sin(t * 2.17)))
             self.ribbon(path, r.uniform(0.001, 0.0021), FINE, taper=0.84)
 
+    def hairline(self):
+        # 頭皮から始まる短い毛。耳のそばでは毛先を下へ、額では
+        # 分け目から外へ流す。毛先の位置は束の間でも少しずつ変える。
+        r = self.rng
+        tied = self.key == "ponytail"
+        close = self.key == "fade"
+        for side in (-1, 1):
+            for i in range(221 if not close else 179):
+                temple = i < 116
+                if temple:
+                    a = side * r.uniform(0.84, 1.37)
+                    length = (
+                        r.uniform(0.08, 0.26) if not close else r.uniform(0.03, 0.11)
+                    )
+                    b = hairline(a, self.key) + r.uniform(-0.023, 0.15)
+                    slope = -1
+                    twist = side * r.uniform(-0.033, 0.089)
+                    fall = r.uniform(-0.03, 0.05)
+                else:
+                    a = side * r.uniform(0, 0.94)
+                    slope = 1 if tied or r.random() < 0.54 else -1
+                    length = r.uniform(0.08, 0.23)
+                    b = (
+                        hairline(a, self.key)
+                        + r.uniform(-0.056, 0.094)
+                        + 0.023 * sin(27 * a)
+                    )
+                    if slope < 0:
+                        b += length * 0.65
+                    twist = side * r.uniform(0.036, 0.15) + (0.07 if tied else 0.04)
+                    fall = r.uniform(-0.04, 0.05)
+                lift = r.uniform(0.0016, 0.0039) * (0.76 if close else 1)
+                start = direction(a, b)
+                end = direction(a + twist, b + slope * length)
+                path = []
+                for j in range(6):
+                    t = j / 5
+                    ray = start.slerp(end, t)
+                    ray.x += fall * sin(pi * t)
+                    ray.normalize()
+                    point, normal = self.scalp(ray, lift * sin(2.88 * t) - 0.00033)
+                    path.append((point, normal))
+                self.ribbon(path, r.uniform(0.00049, 0.00123), FINE, taper=0.88)
+
     def fade(self):
         r = self.rng
         # 刈り上げの色の上に、寝た短い束を重ねる。毛先は耳の輪郭に沿って逃がす。
-        for row in range(18):
+        for row in range(15):
             for col in range(190):
                 a = tau * (col + r.random()) / 190 - pi
                 edge = hairline(a, self.key)
-                b = edge + 0.23 + 1.08 * (row + r.random()) / 18
+                b = edge + 0.23 + 1.08 * (row + r.random()) / 15
                 if b > 1.5 or r.random() < ease((b - edge - 0.88) / 0.45):
                     continue
                 thick = ease((b - edge - 0.18) / 0.78)
@@ -230,11 +281,14 @@ class Groom:
                 end = max(b - arc, hairline(a + sweep, self.key))
                 if end >= b:
                     continue
+                # 刈り上げの短い毛は後頭部へ寝かせ、列ごとの光沢の筋を抑える。
+                back = ease((-cos(a) - 0.08) / 0.77)
+                lay = 1 - back * (0.21 + 0.16 * sin(227 * a + 33 * b))
                 path = []
                 for j in range(4):
                     t = j / 3
                     n = direction(a + sweep * t, b + (end - b) * t)
-                    lift = (0.0018 + 0.0037 * thick) * sin(2.1 * t)
+                    lift = (0.0018 + 0.0037 * thick) * sin(2.1 * t) * lay
                     path.append(self.scalp(n, lift))
                 self.ribbon(
                     path,
@@ -258,20 +312,24 @@ class Groom:
             guide.x += r.uniform(-0.085, 0.085)
             tangent = (guide - n * n.dot(guide)).normalized()
             length = (0.14 + 0.29 * top) * r.uniform(0.79, 1.14)
-            length = min(length, b - hairline(a, self.key) + 0.045 + 0.05 * sin(a * 7))
+            length = min(
+                length,
+                b - hairline(a, self.key) + r.uniform(0.04, 0.142) + 0.065 * sin(a * 7),
+            )
             lift = (0.0011 + 0.0095 * top) * r.uniform(0.82, 1.11)
+            lift *= 0.79 + 0.21 * front
             path = []
             for j in range(10):
                 t = j / 9
                 ray = n * cos(length * t) + tangent * sin(length * t)
                 path.append(self.scalp(ray, lift * sin(1.94 * t) - 0.00028))
             tile = r.choice([LOCK, WISP, FINE], p=[0.34, 0.48, 0.18])
-            self.ribbon(path, r.uniform(0.003, 0.006), tile, 0.28, 0.85)
+            self.ribbon(path, r.uniform(0.002, 0.0051), tile, 0.29, 0.91)
 
     def roots(self):
         # 地肌の色を変えず、短い毛の長さと密度で生え際をぼかす。
         r = self.rng
-        for layer, count in enumerate((1800, 1700)):
+        for layer, count in enumerate((1200, 1150)):
             for _ in range(count):
                 a = r.uniform(-pi, pi)
                 edge = hairline(a, self.key)
@@ -305,9 +363,9 @@ class Groom:
                     width *= 0.44
                     tile = FINE
                     b -= r.uniform(0, 0.043)
-                if self.key == "ponytail" and abs(a) < 1.26 and b - edge < 0.24:
+                if self.key == "ponytail" and abs(a) < 1.26 and b - edge < 0.27:
                     # ここは額から結び目へ引き上げる産毛。下毛の端を横一列に出さない。
-                    tile, width = FINE, r.uniform(0.00065, 0.00145)
+                    tile, width = FINE, r.uniform(0.00048, 0.0011)
                     b += 0.043 * front
                     end = b + r.uniform(0.08, 0.27)
                     sweep += 0.105 * sin(a + 0.45)
@@ -329,7 +387,7 @@ class Groom:
     def short(self):
         r = self.rng
         grey = self.key == "salt-pepper"
-        for _ in range(2450):
+        for _ in range(2000):
             a = r.uniform(-pi, pi)
             edge = hairline(a, self.key)
             b = r.uniform(max(-0.77, edge + 0.035), 1.55)
@@ -372,7 +430,7 @@ class Groom:
                 n = direction(angle, max(b + (end - b) * t, limit))
                 path.append(self.scalp(n, -0.00032 + height * sin(2.48 * t)))
             tile = r.choice([LOCK, WISP, FINE], p=[0.46, 0.38, 0.16])
-            self.ribbon(path, r.uniform(0.003, 0.0075), tile, 0.59 - 0.33 * top, 0.76)
+            self.ribbon(path, r.uniform(0.0025, 0.0068), tile, 0.59 - 0.33 * top, 0.91)
 
     def center_part(self):
         r = self.rng
@@ -435,9 +493,9 @@ class Groom:
 
     def bob(self):
         r = self.rng
-        for i in range(615):
+        for i in range(574):
             side = 1 if i % 2 else -1
-            a = 0.705 + (pi - 0.705) * (i + r.random()) / 615
+            a = 0.675 + (pi - 0.675) * (i + r.random()) / 574
             front = ease((1.39 - a) / 0.81)
             back = ease((a - 1.8) / 0.91)
             # 分け目から左右に弧を描き、耳の手前と後ろで毛先の長さを変える。
@@ -465,8 +523,8 @@ class Groom:
             # 襟足を短くし、顎に沿って前下がりにする。
             layer = 0.5 + 0.5 * sin(16 * angle + 0.4 * sin(11 * angle))
             length = 0.15 + 0.014 * front - 0.017 * back
-            length += 0.005 * cos(7 * angle) - 0.009 * layer + r.uniform(-0.006, 0.008)
-            curl = 0.017 + 0.007 * cos(8 * a) + r.uniform(-0.003, 0.004)
+            length += 0.006 * cos(7 * angle) - 0.013 * layer + r.uniform(-0.006, 0.008)
+            curl = 0.021 + 0.009 * cos(8 * a) + r.uniform(-0.003, 0.004)
             if loose:
                 length *= r.uniform(0.75, 1.12)
                 curl *= r.uniform(0.05, 0.87)
@@ -486,14 +544,14 @@ class Groom:
                 path.append((p, n))
             tile = FINE if loose else r.choice([DENSE, LOCK, WISP])
             width = r.uniform(0.003, 0.0068) if loose else r.uniform(0.0065, 0.0125)
-            self.ribbon(path, width, tile, taper=0.80 if loose else 0.54)
+            self.ribbon(path, width, tile, taper=0.86 if loose else 0.61)
 
     def bangs(self):
         # 分け目を眉間からずらし、左右の束をこめかみに向けて流す。
         # 遠景にも残る幅広い内側の束に、少し長い細い毛を重ねる。
         r = self.rng
         for side in (-1, 1):
-            for layer, count in enumerate((62, 70)):
+            for layer, count in enumerate((66, 107)):
                 for i in range(count):
                     f = (i + r.random()) / count
                     part = 0.135
@@ -501,11 +559,11 @@ class Groom:
                     start = direction(part + (a - part) * 0.33, r.uniform(0.94, 1.22))
                     sweep = 0.14 * sin(pi * f) + 0.09 * (1 - f)
                     angle = a + side * sweep + r.normal(0, 0.014)
-                    end = 0.033 - 0.31 * f**1.8 + 0.084 * exp(-((f / 0.18) ** 2))
+                    end = 0.022 - 0.34 * f**1.8 + 0.067 * exp(-((f / 0.18) ** 2))
                     end += 0.038 * sin(16 * a + 0.26) + r.uniform(-0.03, 0.03)
                     # 表面の細い髪は束ごとに長さを変え、内側の縁を崩す。
-                    end -= (0.082 + 0.047 * cos(23 * a) + 0.031 * sin(34 * a)) * layer
-                    height = 0.011 + 0.003 * layer + r.uniform(-0.0015, 0.0015)
+                    end -= (0.13 + 0.049 * cos(23 * a) + 0.038 * sin(34 * a)) * layer
+                    height = 0.012 + 0.006 * layer + r.uniform(-0.0015, 0.0015)
                     dest = direction(angle, end)
                     path = []
                     steps = 13 if layer else 26
@@ -514,7 +572,7 @@ class Groom:
                         n = start.slerp(dest, t)
                         n.x -= side * (0.115 + 0.025 * sin(11 * a)) * sin(pi * t)
                         path.append(self.scalp(n.normalized(), height * sin(2.6 * t)))
-                    tile = r.choice([LOCK, WISP]) if layer else DENSE
+                    tile = r.choice([WISP, FINE]) if layer else r.choice([LOCK, DENSE])
                     width = (
                         r.uniform(0.002, 0.0047) if layer else r.uniform(0.008, 0.013)
                     )
@@ -542,11 +600,11 @@ class Groom:
         r = self.rng
         anchor = direction(pi, -0.42)
         knot = self.scalp(anchor, 0.027)[0]
-        for _ in range(960):
+        for _ in range(847):
             a = r.uniform(-pi, pi)
             front = ease((cos(a) - 0.32) / 0.57)
             start = direction(
-                a, hairline(a, self.key) + 0.12 * front + r.uniform(0.015, 0.17)
+                a, hairline(a, self.key) + 0.071 * front + r.uniform(0.017, 0.15)
             )
             # 頭頂か耳の上を回り、左右の襟足からも結び目へ引き上げる。
             mid = Vector(
@@ -569,48 +627,96 @@ class Groom:
                 path.append((p.lerp(target, gather), n.lerp(fan, gather).normalized()))
             self.ribbon(
                 path,
-                r.uniform(0.007, 0.014),
+                r.uniform(0.005, 0.012),
                 FINE if loose else r.choice([DENSE, LOCK]),
                 taper=0.55,
             )
 
-        # 額から引き上げる毛の根元は幅を絞る。太い束を額まで伸ばすと板の端が見える。
-        for _ in range(684):
-            a = r.uniform(-1.12, 1.12)
-            b = hairline(a, self.key) + r.uniform(-0.062, 0.12)
-            sweep = 0.23 * sin(a) + r.uniform(-0.037, 0.12) + 0.16
-            length = r.uniform(0.18, 0.64)
-            lift = r.uniform(0.003, 0.012)
-            path = []
-            for j in range(9):
-                t = j / 8
-                n = direction(a + sweep * t, b + length * t)
-                path.append(self.scalp(n, -0.00032 + lift * sin(2.4 * t)))
-            self.ribbon(path, r.uniform(0.00065, 0.0016), FINE, taper=-1.13)
-
-        # 額の中心を横切らず、左右の生え際からこめかみに向かって弧を描く。
-        # 根は下毛に埋め、耳の手前で細くする。
+        # 結び目に入り切らない前髪を、分け目から額の斜め下へ一度おろして
+        # こめかみで耳へ流す。長い房のまわりに、少しだけ短い毛を重ねる。
         for side in (-1, 1):
-            for _ in range(156):
-                root = side * r.uniform(0.14, 0.97)
-                sweep = side * r.uniform(0.11, 0.44)
-                start = hairline(root, self.key) + r.uniform(0.06, 0.29)
-                end = hairline(root + sweep, self.key) + r.uniform(-0.098, 0.045)
-                lift = r.uniform(0.0015, 0.006)
+            wide = side > 0
+            for i in range(52 if wide else 25):
+                f = i / (51 if wide else 24)
+                root = direction(-0.48 + side * 0.16 * f, 1.21 - 0.55 * f)
+                low = (0.189 if wide else 0.31) + 0.36 * (1 - f) ** 1.28
+                low += 0.018 * sin(19 * f) + r.normal(0, 0.015)
+                end = side * (1.38 - 0.11 * f) + r.normal(0, 0.033)
+                curl = 0.037 + 0.055 * f + 0.012 * sin(22 * f)
+                lift = 0.021 - 0.014 * f + r.uniform(-0.0029, 0.0029)
+                for j in range(6):
+                    loose = j > 2 or f > 0.81
+                    offset = r.normal(0, 0.038 if loose else 0.013)
+                    start = root + Vector((r.normal(0, 0.032), 0, 0))
+                    center = direction(0.24 if wide else -0.69, low + offset)
+                    tip = direction(
+                        end + r.normal(0, 0.081), low - 0.076 + r.normal(0, 0.068)
+                    )
+                    width = (
+                        r.uniform(0.00062, 0.00173)
+                        if loose
+                        else r.uniform(0.0035, 0.0062)
+                    )
+                    path = []
+                    for k in range(17):
+                        t = k / 16
+                        # 中間点を額の側へ寄せ、直線的に額に載らないようにする。
+                        arc = sin(pi * t)
+                        n = (
+                            start * (1 - t) ** 2
+                            + center * (2.75 * t * (1 - t))
+                            + tip * t * t
+                        )
+                        n.y -= (curl - 0.59 * offset) * arc
+                        n.y += 0.056 * sin(2 * pi * t) * arc
+                        n.x -= side * (0.044 - 0.71 * offset) * sin(2 * pi * t)
+                        rise = lift * sin(2.77 * t) + (0.003 if loose else 0) * arc
+                        path.append(self.scalp(n.normalized(), rise - 0.00052))
+                    tile = (
+                        FINE
+                        if j >= 5 or f > 0.91
+                        else WISP
+                        if loose
+                        else (DENSE if j == 0 else LOCK)
+                    )
+                    self.ribbon(path, width, tile, 0.39, 0.92 if loose else 0.82)
+            # 短い毛はこめかみまで引っ張らず、太い房に沿って途中で額から離す。
+            for _ in range(90 if wide else 40):
+                root = direction(-0.38 + r.normal(0, 0.068), r.uniform(0.48, 0.79))
+                end = r.uniform(0.46, 1.2)
+                low = 0.44 - 0.29 * end + r.uniform(-0.095, 0.087)
+                if not wide:
+                    low += 0.081
+                tip = direction(side * end, low)
+                sag = r.uniform(0.032, 0.179)
+                lift = r.uniform(0.006, 0.013)
                 path = []
-                for j in range(13):
-                    t = j / 12
-                    a = root + sweep * t
-                    b = start + (end - start) * t + 0.024 * sin(pi * t)
-                    path.append(self.scalp(direction(a, b), lift * sin(t * 2.55)))
-                self.ribbon(path, r.uniform(0.0012, 0.0031), FINE, taper=0.83)
+                for k in range(13):
+                    t = k / 12
+                    n = root.slerp(tip, t)
+                    n.y -= sag * sin(pi * t)
+                    path.append(self.scalp(n.normalized(), lift * sin(2.36 * t)))
+                self.ribbon(path, r.uniform(0.001, 0.0032), FINE, 0.63, 0.92)
+        # 分け目の産毛は太い房の下から引き上げる。顔の真ん中を横切らせない。
+        for _ in range(207):
+            a = r.uniform(-1.15, 1.15)
+            b = hairline(a, self.key) + r.uniform(-0.046, 0.065)
+            sweep = 0.26 * sin(a + 0.34) + r.normal(0, 0.018)
+            length = r.uniform(0.17, 0.36)
+            lift = r.uniform(0.002, 0.005)
+            path = []
+            for j in range(7):
+                t = j / 6
+                n = direction(a + sweep * t, b + length * t)
+                path.append(self.scalp(n, -0.00019 + lift * sin(2.4 * t)))
+            self.ribbon(path, r.uniform(0.00046, 0.00118), FINE, taper=-0.8)
 
         # こめかみから耳の手前に細い後れ毛を残す。
         for side in (-1, 1):
-            for _ in range(41):
-                a = side * r.uniform(1.04, 1.23)
+            for _ in range(40):
+                a = side * r.uniform(1.06, 1.23)
                 b = r.uniform(0.17, 0.31)
-                length = r.uniform(0.39, 0.91)
+                length = r.uniform(0.35, 0.74)
                 path = []
                 for j in range(10):
                     t = j / 9
@@ -618,7 +724,7 @@ class Groom:
                         a + side * (0.059 * sin(5 * t) - 0.04 * t), b - length * t
                     )
                     path.append(self.scalp(n, -0.0003 + 0.006 * sin(2.2 * t)))
-                self.ribbon(path, r.uniform(0.0008, 0.0022), FINE, taper=0.81)
+                self.ribbon(path, r.uniform(0.00058, 0.00142), FINE, taper=0.81)
 
         # 髪を巻いた結び目。後ろへ出た毛先が弧を描いて首の後ろに落ちる。
         for _ in range(420):
@@ -669,6 +775,7 @@ def grow(hull, arm, key):
             groom.fringe()
         else:
             groom.short()
+    groom.hairline()
     groom.wisps()
     mat = material("HairCards", (1, 1, 1), 0.515, hair=strands(key))
     groom.cards.build("HairCards", mat, arm)

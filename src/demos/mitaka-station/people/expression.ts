@@ -52,7 +52,9 @@ function aperture(cornea: T.BufferGeometry, sign: number) {
         p.set(Math.min(t / 0.21, (1 - t) / 0.79), 0, 0)
       } else {
         // 上下の縁とまつ毛を一緒に寄せる。眉下と頬に続く側は元の面を保つ。
-        const isUpper = p.y > bottom.y + height * 0.5
+        // 目頭の涙の粒まで上下に分けると、閉じた瞬間に三角に伸びる。
+        // 涙の膜は下まぶたに沿ったまま、閉じるにつれて縁の裏へ収める。
+        const isUpper = part !== 'Tear' && p.y > bottom.y + height * 0.5
         const rim = isUpper ? top : bottom
         const feather =
           part === 'Lid'
@@ -66,7 +68,9 @@ function aperture(cornea: T.BufferGeometry, sign: number) {
         p.set(
           1,
           (seam - rim.y) * feather,
-          (bottom.z - rim.z + height * 0.105) * feather,
+          part === 'Tear'
+            ? -0.002
+            : (bottom.z - rim.z + height * 0.105) * feather,
         )
       }
     },
