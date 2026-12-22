@@ -1,31 +1,14 @@
 @group(0) @binding(0) var<uniform> v: View;
 
-// 水平方向を xz、奥を +z とする。波数ベクトルの長さから角周波数を決める。
-const X = vec4f(.29, -.56, .94, -.25);
-const Z = vec4f(.69, .83, .35, 1.63);
-const A = vec4f(.23, .125, .064, .065);
-const U = vec4f(1.28, -2.4, .8, -3.28);
-const W = vec4f(1.72, 1.1, 3.65, 3.5);
-const B = vec4f(.044, .028, .019, .013);
-
-fn phase(p: vec2f, x: vec4f, z: vec4f) -> vec4f {
-  return p.x * x + p.y * z + v.time * sqrt(9.81 * sqrt(x * x + z * z));
+// 長波、中間、短波の順に、それぞれ4本を同時に評価する。
+fn phase(p: vec2f, x: vec4f, z: vec4f, offset: vec4f) -> vec4f {
+  return p.x * x + p.y * z + offset;
 }
 
-// 風を変えても位相は同じ時間から求め、長い波と短い波の比率を変える。
-const L = vec4f(.17, -.35, .21, -.09);
-const M = vec4f(.42, .25, .33, .48);
 fn storm() -> f32 { return max(0., v.wind * 2. - 1.); }
-fn longWaves() -> vec4f {
-  return vec4f(.32, .15, .12, .08) * (storm() + .12 * max(0., 1. - v.wind * 2.));
-}
-fn swell() -> vec4f {
-  return A * (min(1., .09 + 1.82 * v.wind) + .57 * storm());
-}
-fn steepness() -> f32 { return .05 + .38 * v.wind; }
 
-fn crest(s: vec4f) -> vec4f {
-  return s + steepness() * (s * s - .5);
+fn crest(s: vec4f, c: f32) -> vec4f {
+  return s + c * (s * s - .5);
 }
 
 fn distanceScale() -> f32 { return 1. + .32 * storm(); }
@@ -35,16 +18,18 @@ fn fade(p: vec2f) -> f32 {
 }
 
 fn height(p: vec2f) -> f32 {
-  let a = sin(phase(p, X, Z));
-  let b = sin(phase(p, U, W));
+  let a = sin(phase(p, X, Z, v.phase1));
+  let b = sin(phase(p, U, W, v.phase2));
   let f = fade(p);
-  let c = sin(phase(p, L, M));
-  return f * (dot(longWaves(), crest(c)) + dot(swell(), crest(a)) + f * 2. * v.wind * dot(B, crest(b)));
+  let c = sin(phase(p, L, M, v.phase0));
+  let sharp = v.sharpnessByBand;
+  return f * (dot(v.amplitude0, crest(c, sharp.x)) + dot(v.amplitude1, crest(a, sharp.y))
+    + f * dot(v.amplitude2, crest(b, sharp.z)));
 }
 
 // 全成分の峰が重なる高さを上限にする。目より高い波は上向きの視線でも探す。
 fn trace(eye: vec3f, d: vec3f) -> f32 {
-  let limit = dot(longWaves() + swell() + 2. * v.wind * B, vec4f(1.)) * (1. + .5 * steepness()) + .01;
+  let limit = dot(v.amplitude0 + v.amplitude1 + v.amplitude2, vec4f(1.)) * (1. + .5 * v.sharpnessByBand.x) + .01;
   if (d.y >= 0. && eye.y >= limit) { return -1.; }
   var t = max(0., (eye.y - limit) / max(-d.y, .000001));
   var lo = t;
@@ -61,7 +46,10 @@ fn trace(eye: vec3f, d: vec3f) -> f32 {
     if (gap <= 0.) { break; }
     lo = t;
     let step = gap / (.48 + .8 * storm() + max(0., -d.y));
-    t += max(.008 + min(.85, t * t * .00025), step);
+    // 遠くの峰を越えやすいのは、水面近くを浅い角度で進む区間。
+    let grazing = abs(d.y) < .14 && gap < .42;
+    let stride = select(min(.85, t * t * .00025), min(.18, t * t * .00007), grazing);
+    t += max(.008 + stride, step);
   }
   if (t == lo || eye.y + d.y * t > height(eye.xz + d.xz * t)) { return -1.; }
   for (var i=0; i<4; i++) {
@@ -76,28 +64,42 @@ fn trace(eye: vec3f, d: vec3f) -> f32 {
   return mix(lo, t, clamp(da / max(.00001, da - db), 0., 1.));
 }
 
-fn slope(q: vec4f, a: vec4f, x: vec4f, z: vec4f) -> vec2f {
-  let s = a * cos(q) * (1. + 2. * steepness() * sin(q));
+fn slope(q: vec4f, a: vec4f, x: vec4f, z: vec4f, c: f32) -> vec2f {
+  let s = a * cos(q) * (1. + 2. * c * sin(q));
   return vec2f(dot(s, x), dot(s, z));
 }
 
 fn gradient(p: vec2f) -> vec2f {
-  return slope(phase(p, L, M), longWaves(), L, M) + slope(phase(p, X, Z), swell(), X, Z);
+  return slope(phase(p, L, M, v.phase0), v.amplitude0, L, M, v.sharpnessByBand.x) + slope(phase(p, X, Z, v.phase1), v.amplitude1, X, Z, v.sharpnessByBand.y);
 }
 
-fn normal(p: vec2f, footprint: f32, eyeHeight: f32) -> vec3f {
+fn normal(p: vec2f, footprint: f32, eyeHeight: f32) -> vec4f {
   let f = fade(p);
-  var g = gradient(p) + f * 2. * v.wind * slope(phase(p, U, W), B, U, W);
+  var g = gradient(p) + f * slope(phase(p, U, W, v.phase2), v.amplitude2, U, W, v.sharpnessByBand.z);
   // 画素に収まらない風波は消して、遠くで光が点滅するのを防ぐ。
+  let b = .001 + v.wind * .07;
+  var lost = 0.;
   var k = 5.3;
   for (var i=0; i<36; i++) {
     let angle = sin(f32(i) * 2.41) * 1.24;
     let dir = vec2f(sin(angle), cos(angle));
     let q = k * dot(p, dir) + sqrt(9.81 * k) * v.time + f32(i) * 17.43;
     let weight = (1. - smoothstep(.55, 2.8, k * footprint));
-    g += dir * (weight * (.001 + v.wind * .07) * cos(q) * (1. + .4 * sin(q)));
+    lost += 1. - weight * weight;
+    g += dir * (weight * b * cos(q) * (1. + .4 * sin(q)));
     k *= 1.127;
   }
+  // 風を変えても位相が飛ばないよう、さざ波の向きは固定する。
+  // 低い光だけを横に分け、昼の足元では太陽の鏡像を保つ。
+  let ripple = (1. - smoothstep(0., .18, v.wind)) * smoothstep(2., 6., length(p));
+  let small = ripple * (1. - smoothstep(.2, .65, v.light.y));
+  let waveX = vec4f(.43, -1.46, .86, -3.12);
+  let waveZ = vec4f(4.7, 8.6, 13.2, 19.4);
+  let waveK = sqrt(waveX * waveX + waveZ * waveZ);
+  let weight = 1. - smoothstep(vec4f(.55), vec4f(2.8), waveK * footprint);
+  let ripples = phase(p, waveX, waveZ, v.time * sqrt(9.81 * waveK));
+  g += slope(ripples, small * weight * .011 / waveK, waveX, waveZ, 0.);
+
   // 遠くで一画素に重なる波は、平均面上の一帯を代表する傾きにまとめる。
   let radius = length(p);
   let bearing = p.x / max(.1, p.y);
@@ -109,11 +111,14 @@ fn normal(p: vec2f, footprint: f32, eyeHeight: f32) -> vec3f {
   let attenuation = 1. - .42 * smoothstep(45., 155., radius);
   let average = (rough + detail * (noise(2.4 * cell) - .5)) * (.009 + .155 * v.wind) * attenuation;
   g = mix(average, g, f);
-  return normalize(vec3f(-g.x, 1., -g.y));
+  // 細波の消えた一次調波の分散。沖の代用法線は主波だけを表す。
+  let removed = .5 * b * b * (lost * f * f + 36. * (1. - f * f));
+  let variance = removed + .5 * small * small * .011 * .011 * (4. - dot(weight, weight) * f * f);
+  return vec4f(normalize(vec3f(-g.x, 1., -g.y)), variance);
 }
 
 // 反射方向に幅を持たせる。遠くの波ほど同じ角度差で高さが大きく変わる。
-fn bounce(p: vec3f, r: vec3f, sun: vec3f) -> vec4f {
+fn bounce(p: vec3f, r: vec3f, sun: vec3f, visibility: f32) -> vec4f {
   let range = 1. - smoothstep(6., 25., length(p));
   if (r.y >= .15 || range == 0.) { return vec4f(0.); }
   var t = .16;
@@ -129,7 +134,7 @@ fn bounce(p: vec3f, r: vec3f, sun: vec3f) -> vec4f {
     let weight = max(0., hit - cover);
     let g = gradient(q.xz);
     let n = normalize(vec3f(-g.x, 1., -g.y));
-    let light = sky(reflect(r, n), sun);
+    let light = sky(reflect(r, n), sun, visibility, true);
     sum += weight * (mix(vec3f(.012, .08, .1), v.water * .3, v.light.z) * max(.1, 1. + h) + .22 * min(light, vec3f(1.5)));
     cover += weight;
     t *= 1.78;
@@ -172,14 +177,19 @@ fn stars(d: vec3f) -> vec3f {
   return v.light.z * vec3f(.8, .91, 1.) * intensity * exp(-3. * dist * dist / (width * width)) * smoothstep(.02, .11, d.y);
 }
 
-fn sky(d: vec3f, sun: vec3f) -> vec3f {
+fn sky(d: vec3f, sun: vec3f, visibility: f32, reflected: bool) -> vec3f {
   let a = length(d - sun);
   let h = max(d.y, 0.);
-  let glow = v.glow;
+  let radius = mix(.019, .007, v.light.z);
+  let edge = mix(.001, .8 * v.pixel, v.light.z);
+  let disk = 1. - smoothstep(radius - edge, radius + edge, a);
+  // 水面では別に細波の光沢を足すので、月の円盤の重複分を抑える。
+  let strength = select(1., 1. - .8 * v.light.z, reflected);
+  let glow = v.glow * visibility;
   let horizon = mix(v.horizon, v.haze, exp(-a * 2.8));
   let blue = v.blue;
   return mix(blue, horizon, exp(-h * 13.)) + glow * (.048 / (.015 + a) + 3.5 * exp(-a * 10.))
-    + v.disk * (1. - smoothstep(.018, .020, a));
+    + visibility * strength * v.disk * disk;
 }
 
 @fragment fn sea(in: FullOut) -> @location(0) vec4f {
@@ -187,17 +197,20 @@ fn sky(d: vec3f, sun: vec3f) -> vec3f {
   let d = normalize(vec3f(uv.x, uv.y - .24, 1. + uv.y * .24));
   let sun = normalize(vec3f(clamp(v.light.x, -.155 * v.aspect, .155 * v.aspect), v.light.y, 1.));
   let local = height(vec2f(0.));
-  let ride = .28 * dot(longWaves(), sin(phase(vec2f(0.), L, M)));
+  let ride = .28 * dot(v.amplitude0, sin(v.phase0));
   let eye = vec3f(0., max(local + .26, 1.12 + .16 * storm() + ride * storm() + .035 * sin(v.time * 1.8)), 0.);
-  var color = sky(d, sun);
+  // 同じ光源方向の雲を反射の各歩で引き直さない。
+  let visibility = 1. - .68 * clouds(sun);
+  var color = sky(d, sun, visibility, false);
   if (d.y > 0.) {
     color = mix(color + stars(d), color * .58 + v.cloud, clouds(d));
   }
   let t = trace(eye, d);
   if (t >= 0.) {
     let p = eye + d * t;
-    let raw = normal(p.xz, t * v.pixel / max(.22, -d.y), eye.y);
+    let surface = normal(p.xz, t * v.pixel / max(.22, -d.y), eye.y);
     // 風波で裏を向いた面を視線とほぼ平行に戻す。水平線では平面のままにする。
+    let raw = surface.xyz;
     let facingRaw = dot(raw, -d);
     let spread = mix(.018 + .052 * v.wind, .11, fade(p.xz));
     let correction = .5 * (sqrt(facingRaw * facingRaw + spread * spread) - facingRaw);
@@ -208,28 +221,35 @@ fn sky(d: vec3f, sun: vec3f) -> vec3f {
     let fresnel = .0204 + .9796 * pow(1. - facing, 5.);
     let elevation = p.y / (1. + 1.4 * storm());
     let path = max(.25, 1. - elevation) / max(.18, -transmitted.y);
-    let water = v.water * exp(-vec3f(2., 1.5, 1.16) * path)
+    // さざ波で明滅しないよう、逆光が透ける斜面は長い波の向きで決める。
+    let g = gradient(p.xz);
+    let back = smoothstep(.64, .97, dot(d, sun)) * (1. - smoothstep(.18, .55, sun.y));
+    let thin = smoothstep(.04, .39, elevation) * smoothstep(.03, .34, dot(g, sun.xz));
+    let transmittedLight = vec3f(.002, .14, .095) * back * thin * visibility * (1. - .94 * v.light.z);
+    let water = transmittedLight + v.water * exp(-vec3f(2., 1.5, 1.16) * path)
       + v.scatter * smoothstep(-.18, .49, elevation) * max(0., dot(-n, sun));
-    let wave = bounce(p, r, sun);
+    let wave = bounce(p, r, sun, visibility);
     // 水平線より下を向いた反射を空の色で一様に塗らず、水中の色に近づける。
     let skyWeight = mix(smoothstep(-.65, .025, r.y), smoothstep(-.06, .13, r.y), .7 * fade(p.xz));
-    let horizon = mix(water, sky(r, sun), skyWeight);
+    let horizon = mix(water, sky(r, sun, visibility, true), skyWeight);
     let reflected = horizon * (1. - wave.a) + wave.rgb;
     let noon = smoothstep(.25, .76, v.light.y);
     let nearby = 1. - noon * smoothstep(2., 7., t / distanceScale());
     let distance = t / distanceScale();
     let unresolved = 1. - fade(p.xz);
     // 傾きのばらつきが増えると反射が広がる分、光の中心は弱くなる。
-    let variance = unresolved * (.0004 + .014 * v.wind);
+    let variance = surface.w * mix(.012, .29, unresolved);
     let diff = r - sun;
     // 昼の凪では太陽の円盤がそのまま映るので、周囲のきらめきを絞る。
     let calm = noon * (1. - smoothstep(0., .28, v.wind));
-    let focus = mix(v.sharpness, 4500., calm);
-    let spreadLight = 1. + focus * variance;
+    let quiet = 1. - smoothstep(0., .23, v.wind);
+    let focus = mix(v.sharpness, mix(1600., 3900., v.light.z), quiet * (1. - noon));
+    let sharp = mix(focus, 4500., calm);
+    let spreadLight = 1. + sharp * variance;
     let offset = diff * vec3f(1. + unresolved * 1.4, 1., 1.);
-    let sparkle = nearby * mix(1., .12, calm) * exp(-focus * dot(offset, offset) / spreadLight) / sqrt(spreadLight);
-    color = mix(water, reflected, fresnel) + sparkle * v.glint * (1. - wave.a);
-    let air = sky(d, sun) * v.fog * .92;
+    let sparkle = nearby * mix(1., .12, calm) * exp(-sharp * dot(offset, offset) / spreadLight) / sqrt(spreadLight);
+    color = mix(water, reflected, fresnel) + visibility * sparkle * v.glint * (1. - wave.a);
+    let air = sky(d, sun, visibility, false) * v.fog * .92;
     color = mix(color, air, 1. - exp(-.0035 * distance - .000004 * distance * distance));
   }
   return vec4f(pow(color / (color + .63), vec3f(.55)), 1.);
