@@ -113,33 +113,106 @@
   },
   {
     "slot": "hair",
+    "sex": "f",
     "id": "hair/bob",
     "file": "hair/bob.glb"
   },
   {
     "slot": "hair",
+    "sex": "m",
+    "variantOf": "hair/fade",
+    "age": "adult",
+    "id": "hair/brush-up",
+    "file": "hair/brush-up.glb"
+  },
+  {
+    "slot": "hair",
+    "sex": "m",
     "id": "hair/center-part",
     "file": "hair/center-part.glb"
   },
   {
     "slot": "hair",
+    "sex": "m",
+    "variantOf": "hair/side-part",
+    "id": "hair/comb-over",
+    "file": "hair/comb-over.glb"
+  },
+  {
+    "slot": "hair",
+    "sex": "m",
     "id": "hair/fade",
     "file": "hair/fade.glb"
   },
   {
     "slot": "hair",
+    "sex": "f",
+    "variantOf": "hair/ponytail",
+    "id": "hair/half-up",
+    "file": "hair/half-up.glb"
+  },
+  {
+    "slot": "hair",
+    "sex": "f",
+    "variantOf": "hair/bob",
+    "id": "hair/lob",
+    "file": "hair/lob.glb"
+  },
+  {
+    "slot": "hair",
+    "sex": "f",
+    "variantOf": "hair/bob",
+    "age": "adult",
+    "id": "hair/long",
+    "file": "hair/long.glb"
+  },
+  {
+    "slot": "hair",
+    "sex": "f",
+    "variantOf": "hair/ponytail",
+    "id": "hair/low-bun",
+    "file": "hair/low-bun.glb"
+  },
+  {
+    "slot": "hair",
+    "sex": "f",
+    "variantOf": "hair/bob",
+    "id": "hair/pixie",
+    "file": "hair/pixie.glb"
+  },
+  {
+    "slot": "hair",
+    "sex": "f",
     "id": "hair/ponytail",
     "file": "hair/ponytail.glb"
   },
   {
     "slot": "hair",
+    "sex": "m",
     "id": "hair/salt-pepper",
     "file": "hair/salt-pepper.glb"
   },
   {
     "slot": "hair",
+    "sex": "m",
     "id": "hair/side-part",
     "file": "hair/side-part.glb"
+  },
+  {
+    "slot": "hair",
+    "sex": "m",
+    "variantOf": "hair/salt-pepper",
+    "age": "older",
+    "id": "hair/thinning",
+    "file": "hair/thinning.glb"
+  },
+  {
+    "slot": "hair",
+    "sex": "m",
+    "variantOf": "hair/fade",
+    "age": "adult",
+    "id": "hair/two-block",
+    "file": "hair/two-block.glb"
   },
   {
     "slot": "shape",

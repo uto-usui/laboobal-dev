@@ -9,6 +9,7 @@ import {
 import { relaxedHands } from '../../src/demos/mitaka-station/people/hands.ts'
 import { fabric } from '../../src/demos/mitaka-station/people/fabric.ts'
 import { eyes } from '../../src/demos/mitaka-station/people/hero-eyes.ts'
+import { crowdHair } from '../../src/demos/mitaka-station/people/crowd-hair.ts'
 import { hair } from '../../src/demos/mitaka-station/people/hero-hair.ts'
 import {
   diffusion,
@@ -100,6 +101,20 @@ test('three.js の照明の更新で個別モデルの計算が抜け落ちな�
   assert.match(eye.fragmentShader, /texture2D\(map,uv\)/)
   assert.match(lens.fragmentShader, /getIBLRadiance\(look,/)
   assert.match(lens.vertexShader, /objectNormal=normalize\(mix\(/)
+})
+
+test('乗客の髪は頂点も毛流れも同じ骨で動き、天井の光を二つの帯で返す', () => {
+  const program = { ...T.ShaderLib.physical, uniforms: {} }
+  crowdHair(program, 0.63)
+  assert.equal(program.uniforms.silver.value, 0.63)
+  assert.match(program.vertexShader, /objectTangent=mat3\(hairPose\)/)
+  assert.match(program.vertexShader, /transformed=\(hairPose\*/)
+  assert.match(program.fragmentShader, /hemisphereLights\[0\].skyColor/)
+  assert.match(program.fragmentShader, /bands\.x.*bands\.y/)
+  assert.doesNotMatch(
+    program.fragmentShader,
+    /#include <lights_fragment_begin>/,
+  )
 })
 
 test('虹彩の倍率と角膜の反射の中心を同じ設定から読む', () => {

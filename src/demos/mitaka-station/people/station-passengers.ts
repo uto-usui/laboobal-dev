@@ -1,5 +1,6 @@
 import manifest from '../assets/passengers/index.json'
 import { passengers } from '../passengers'
+import { passengerPaths } from './passenger-paths'
 import { planOutfits, type Part } from './outfit'
 import { loadPassenger, loadPassengerRig } from './passenger'
 import blue from './sheet18.glb?url'
@@ -16,6 +17,7 @@ const urls = import.meta.glob<string>('../assets/passengers/*/*.{glb,bin}', {
 
 // 番号を保ったまま通常の配役を先に決め、選ばれた経路だけ専用モデルにする。
 const order = passengers().map((p) => p.sheet)
+
 const cast = {
   18: { url: blue, scale: 1 },
   33: { url: dress, scale: 0.96 },
@@ -62,11 +64,7 @@ export async function loadStationPassengers(count = order.length) {
     return library.dispose()
   }
   try {
-    const outfits = Array.from({ length: Math.ceil(count / 100) }, (_, block) =>
-      planOutfits(library.parts, block),
-    )
-      .flat()
-      .slice(0, count)
+    const outfits = planOutfits(library.parts, 0, passengerPaths(count))
     await library.prepare(outfits.filter((_, i) => !rigs.has(order[i] ?? -1)))
     return {
       outfits,

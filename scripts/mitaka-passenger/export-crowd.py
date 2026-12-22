@@ -37,7 +37,7 @@ MODULE = dict(
 CATEGORIES = {"light", "shirt", "suit", "knit", "coat", "blazer"}
 STOCK = {
     "face/base": {"sex": "m", "age": "adult"},
-    "hair/base": {},
+    "hair/base": {"sex": "m"},
     "top/base": {"category": "shirt", "tint": ["Poplin", "Cotton"]},
     "bottom/base": {"tint": ["Wool"]},
     "shoes/base": {},

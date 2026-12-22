@@ -26,7 +26,10 @@ import {
   signature,
   slots,
 } from '../../src/demos/mitaka-station/people/outfit.ts'
-import { detail } from '../../src/demos/mitaka-station/people/detail.ts'
+import {
+  detail,
+  hairLayers,
+} from '../../src/demos/mitaka-station/people/detail.ts'
 import { bodyShape } from '../../src/demos/mitaka-station/people/shape.ts'
 
 const directory = new URL(
@@ -96,10 +99,8 @@ test('100人ごとの割合、半袖と髪型、2回目の配役を確認する'
     people.forEach((p, i) => {
       assert.equal(p.face.sex, p.shape.sex)
       assert.equal(p.face.age, p.shape.age)
-      assert.equal(
-        p.face.sex === 'f',
-        ['hair/bob', 'hair/ponytail'].includes(p.hair.id),
-      )
+      assert.equal(p.face.sex, p.hair.sex)
+      if (p.hair.age) assert.equal(p.hair.age, p.face.age)
       if (p.shape.sex === 'm')
         assert.ok(!p.bottom.id.startsWith('bottom/skirt'))
       if (i) assert.notEqual(signature(people[i - 1]), signature(p))
@@ -115,7 +116,7 @@ test('顔を足しても体型と服装は変わらず、同じ髪型に別の�
     const before = planOutfits(primary, block)
     const previous = new Map()
     for (const [i, { face, ...outfit }] of planOutfits(
-      parts,
+      parts.filter((p) => p.slot !== 'hair' || !p.variantOf),
       block,
     ).entries()) {
       const { face: original, ...rest } = before[i]
@@ -138,6 +139,40 @@ test('顔を足しても体型と服装は変わらず、同じ髪型に別の�
       .map((p) => Math.floor(p.years / 10))
     assert.deepEqual(new Set(ages), new Set([2, 3, 4, 5, 6]))
   }
+})
+
+test('髪を選び直しても223人の顔・体型・服・色・持ち物と専用モデルの代役は変わらない', () => {
+  const places = Array.from({ length: 223 }, (_, i) => ({
+    path: new Float32Array([i, 0, 0]),
+    sheet: i === 0 ? 18 : i === 221 ? 35 : i === 222 ? 33 : undefined,
+  }))
+  const before = parts.filter((p) => p.slot !== 'hair' || !p.variantOf)
+  const original = [0, 1, 2].flatMap((block) => planOutfits(before, block))
+  const current = planOutfits(parts, 0, places)
+  assert.equal(current.length, places.length)
+  assert.deepEqual(current, planOutfits(parts, 0, places))
+  const used = new Set()
+  for (const [i, { hair, ...rest }] of current.entries()) {
+    const { hair: old, ...previous } = original[i]
+    assert.deepEqual(rest, previous)
+    if (places[i].sheet) {
+      assert.deepEqual(hair, old)
+      continue
+    }
+    assert.equal(hair.sex, rest.face.sex)
+    if (hair.age) assert.equal(hair.age, rest.face.age)
+    if (rest.bag.id === 'bag/backpack')
+      assert.ok(
+        !['hair/long', 'hair/lob', 'hair/ponytail', 'hair/half-up'].includes(
+          hair.id,
+        ),
+      )
+    used.add(hair.id)
+  }
+  assert.deepEqual(
+    used,
+    new Set(parts.filter((p) => p.slot === 'hair').map((p) => p.id)),
+  )
 })
 
 test('専用の髪を優先し、両側の禁止指定を守る', () => {
@@ -201,10 +236,13 @@ test('変形は同じ形状で共有し、元の形状と他の体型に影響�
 function checkHair(part, attribute, file) {
   const { indices, attributes: a } = part.primitives[0]
   const mesh = new T.SkinnedMesh()
-  mesh.name = file.includes('bob') ? 'hair__bob__HairCards' : 'HairCards'
+  mesh.name = 'HairCards'
   const source = mesh.geometry
   const uv = attribute(a.TEXCOORD_0)
   source.setAttribute('uv', uv)
+  source.setAttribute('position', attribute(a.POSITION))
+  const weights = attribute(a.WEIGHTS_0)
+  for (let i = 0; i < weights.count; i++) assert.equal(weights.getW(i), 0, file)
   source.setIndex(attribute(indices))
   // 1本の帯の各段で、Vの大きい端から小さい端までの頂点に同じ番号を振る。
   // 間引いた三角形の3点が別の毛束にまたがると、頭の前後を結ぶ板ができる。
@@ -223,6 +261,22 @@ function checkHair(part, attribute, file) {
       strands[x] = id
     }
     i += 6
+  }
+  // 透明にする毛束が下毛の中に混ざると、耳の上に奥の毛が透けて見える。
+  for (const geometry of [source, detail(mesh, source, 0, true)]) {
+    const [inner, outer] = hairLayers(geometry)
+    assert.equal(inner.index, geometry.index)
+    assert.equal(outer.index, geometry.index)
+    assert.equal(outer.drawRange.start, inner.drawRange.count)
+    assert.equal(
+      outer.drawRange.start + outer.drawRange.count,
+      geometry.index.count,
+    )
+    assert.ok(inner.drawRange.count > 0 && outer.drawRange.count > 0)
+    for (let i = 0; i < geometry.index.count; i += 3) {
+      const tile = Math.floor(uv.getX(geometry.index.getX(i)) * 8)
+      assert.equal(tile % 4 === 0, i < outer.drawRange.start, file)
+    }
   }
   assert.ok(id > 0)
   let count = source.index.count

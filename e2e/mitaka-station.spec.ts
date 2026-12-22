@@ -17,6 +17,15 @@ import { controller } from '../src/demos/mitaka-station/control'
 import { gateDoors, onModel } from '../src/demos/mitaka-station/equipment'
 import { gait, stride } from '../src/demos/mitaka-station/gait'
 import { spacing } from '../src/demos/mitaka-station/spacing'
+import {
+  catalog,
+  planOutfits,
+  type Part,
+} from '../src/demos/mitaka-station/people/outfit'
+import { passengerPaths } from '../src/demos/mitaka-station/people/passenger-paths'
+import wardrobe from '../src/demos/mitaka-station/assets/passengers/index.json' with {
+  type: 'json',
+}
 import { passengers, walk } from '../src/demos/mitaka-station/passengers'
 import { boardingDoors, ride } from '../src/demos/mitaka-station/exchange'
 import {
@@ -697,6 +706,37 @@ test('mitaka-station で広場の誘導線を横切る乗客同士が重なら�
     expect(nearest).toBeGreaterThan(0.62)
     expect(fastest).toBeLessThanOrEqual(1.151)
   }
+})
+
+test('mitaka-station で同じ顔と髪型の人が改札やホームに並ばない', () => {
+  const routes = passengerPaths()
+  const outfits = planOutfits(catalog(wardrobe as Part[]), 0, routes)
+  expect(outfits).toHaveLength(223)
+  const pairs: [number, number][] = []
+  for (const [i, a] of outfits.entries()) {
+    if (routes[i].sheet) continue
+    for (let j = 0; j < i; j++) {
+      const b = outfits[j]
+      if (routes[j].sheet || a.face.id !== b.face.id || a.hair.id !== b.hair.id)
+        continue
+      expect(i - j).toBeGreaterThanOrEqual(7)
+      pairs.push([i, j])
+    }
+  }
+  // 配役の判定に使った1秒の間も含め、別に作った乗客を動かす。
+  const actors = passengers()
+  let nearest = Infinity
+  for (let frame = 0; frame < period * 4; frame++) {
+    const time = frame / 2
+    const trains = Array.from({ length: 6 }, (_, i) => service(i + 1, time))
+    for (const actor of actors) walk(actor, frame ? 0.5 : 0, trains, time)
+    for (const [i, j] of pairs) {
+      const a = actors[i],
+        b = actors[j]
+      nearest = Math.min(nearest, Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z))
+    }
+  }
+  expect(nearest).toBeGreaterThan(3)
 })
 
 test('mitaka-station の35番は既存の入場列を変えずに先頭から5m先を歩く', () => {

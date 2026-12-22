@@ -1,7 +1,7 @@
 import { skinDetail } from './skin-detail'
 import * as T from 'three'
 import type { loadPassenger } from './passenger'
-import { detail } from './detail'
+import { detail, hairLayers } from './detail'
 import { westLight } from './light'
 import { inMirror, transient } from '../reflection'
 import { height } from '../layout'
@@ -56,9 +56,13 @@ const headParts = new Set([
   'OralShadow',
 ])
 
-// 手前で薄くなる人物だけ、全身で共有する深度を色より先に描く。
-// 服の中の肌や裏側の髪が重なっても、背景との合成は一番手前の面だけ。
-function depthOf(mesh: T.SkinnedMesh, mat: T.MeshStandardMaterial) {
+// 毛束を別に描くときも、手前で全身が薄くなる人の深度を先に描くときも、
+// 同じ骨と同じ頂点シェーダーを使う。
+function layerOf(
+  mesh: T.SkinnedMesh,
+  mat: T.MeshStandardMaterial,
+  depthOnly: boolean,
+) {
   // 別の頂点シェーダーだと、袖のしわと骨を合成した位置の丸めで深度がずれる。
   const surface = mat.clone()
   // Standard / Physical の clone は defines を初期化する。半透明の人にも
@@ -66,18 +70,21 @@ function depthOf(mesh: T.SkinnedMesh, mat: T.MeshStandardMaterial) {
   surface.defines = { ...mat.defines }
   surface.onBeforeCompile = mat.onBeforeCompile
   surface.customProgramCacheKey = mat.customProgramCacheKey
-  surface.blending = T.NoBlending
-  surface.colorWrite = false
-  surface.depthWrite = true
+  surface.blending = depthOnly ? T.NoBlending : T.NormalBlending
+  surface.colorWrite = !depthOnly
+  surface.transparent = !depthOnly
+  surface.depthWrite = depthOnly
+  surface.alphaToCoverage = false
+  surface.opacity = 1
   surface.depthFunc = T.LessEqualDepth
-  const depth = new T.SkinnedMesh(mesh.geometry, surface)
-  depth.material.forceSinglePass = true
-  depth.bind(mesh.skeleton, mesh.bindMatrix)
-  depth.morphTargetInfluences = mesh.morphTargetInfluences
-  depth.boundingSphere = mesh.boundingSphere
-  depth.renderOrder = 90
-  mesh.add(depth)
-  return depth
+  const layer = new T.SkinnedMesh(mesh.geometry, surface)
+  layer.material.forceSinglePass = true
+  layer.bind(mesh.skeleton, mesh.bindMatrix)
+  layer.morphTargetInfluences = mesh.morphTargetInfluences
+  layer.boundingSphere = mesh.boundingSphere
+  layer.renderOrder = depthOnly ? 90 : 4
+  mesh.add(layer)
+  return layer
 }
 
 export function actors(
@@ -103,7 +110,6 @@ export function actors(
     })
     // 同じスキンの服・肌・髪には、1人分の骨行列を送ればよい。
     const rig = meshes[0].skeleton
-    const bob = meshes.some((mesh) => mesh.name.includes('__bob__'))
     const refine: ((d: number) => void)[] = []
     const reflectedParts: ((active: boolean) => void)[] = []
     const parts = meshes.map((mesh) => {
@@ -132,45 +138,22 @@ export function actors(
       // ニットの上に重なる細い毛先は、先に描いた服の色に混ぜる。
       // 全身が透けるときは他の髪型と同じ深度の描画に戻す。
       const tips = coverage && mat.defines?.LONG_HAIR === 1
-      // ボブとひとつ結びは地肌に近い束から浮き毛の順に並ぶ。先に描く薄い毛の深度を
-      // 固定すると、その奥の毛が消えて耳の上が縞状に透けてしまう。
-      const combed =
-        coverage &&
-        (bob || mesh.name.includes('__ponytail__')) &&
-        name === 'HairCards'
       if (coverage) mat.defines = { ...mat.defines, HAIR_COVERAGE: 1 }
-      const nape = bob && name === 'Skin'
       const sharedSkin = name === 'Skin' && mat.defines?.CROWD_SKIN === 1
       const sharedHair = name === 'HairCards' && mat.defines?.COMBED_HAIR === 1
+      // 混雑する改札では乗客が駅のかなりの部分を隠す。体と髪の芯を駅より先に
+      // 描いて深度を決め、隠れる床や案内板の画素には照明を計算しない。
+      const solidOrder = id === undefined ? 0 : sharedHair ? -2 : -3
+      const flowing = /__(bob|lob|long|ponytail|low-bun|half-up)__/.test(
+        mesh.name,
+      )
       // 肌の裏は頭と両手の中に隠れる。両面の必要な髪とまぶたはそのまま残す。
       if (sharedSkin) mat.side = T.FrontSide
-      mat.customProgramCacheKey = () => `westLight-${masked}-${nape}-${key}`
+      mat.customProgramCacheKey = () => `westLight-${masked}-${key}`
       mat.onBeforeCompile = (program, context) => {
         original(program, context)
         if (eye) program.uniforms.eyeHall = eye
         westLight(program, shadows)
-        // えり足で長い束の間から見える短い下毛。首を振ってもずれないよう変形前の座標を使う。
-        if (nape) {
-          program.vertexShader =
-            'varying float underHair;\n' +
-            program.vertexShader.replace(
-              '#include <begin_vertex>',
-              `
-            #include <begin_vertex>
-            float side=smoothstep(.049,.084,abs(position.x));
-            underHair=smoothstep(1.477,1.504,position.y-side*.043)*(1.-smoothstep(.006,.04,position.z));
-          `,
-            )
-          program.fragmentShader =
-            'varying float underHair;\n' +
-            program.fragmentShader.replace(
-              '#include <color_fragment>',
-              `
-            #include <color_fragment>
-            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.008,.005,.004),underHair);
-          `,
-            )
-        }
         // 毛束の切り抜きには元のテクスチャだけを使う。残った画素を肌や服と同じ濃さで合成する。
         if (masked) {
           program.fragmentShader = program.fragmentShader
@@ -198,23 +181,26 @@ export function actors(
       }
       let source: T.BufferGeometry | undefined
       const last = distant.has(name) ? 3 : middle.has(name) ? 2 : 1
-      // 床への映り込みは幅・高さともに42%で、さらに石の粗さに応じてぼかす。
-      // 通常の索引はそのまま残し、反射にだけ遠景用の索引を使う。
+      let fine: ReturnType<typeof layerOf> | undefined
+      let layered = false
+      // 床への映り込みは縦横ともに 42% に縮めてぼかす。反射には遠景の索引だけを使う。
       let reflected: T.BufferGeometry | undefined
       let direct: T.BufferGeometry | undefined
       reflectedParts.push((active) => {
         if (active) {
           if (!mesh.visible) return
           direct = mesh.geometry
+          if (fine) fine.visible = false
           if (reflected) mesh.geometry = reflected
           else mesh.visible = false
         } else if (direct) {
           mesh.geometry = direct
+          if (fine) fine.visible = layered
           mesh.visible = true
           direct = undefined
         }
       })
-      let depth: ReturnType<typeof depthOf> | undefined
+      let depth: ReturnType<typeof layerOf> | undefined
       return (
         level: number,
         alpha: number,
@@ -238,7 +224,7 @@ export function actors(
         )
         if (!software && level < 3) {
           // 遠くの床に映る顔は数画素しかない。輪郭を残し、目と眉は描き直さない。
-          const mirrorLevel = level === 0 ? 2 : 3
+          const mirrorLevel = level === 0 && !sharedHair ? 2 : 3
           reflected =
             last >= mirrorLevel ? detail(mesh, source, mirrorLevel) : undefined
         }
@@ -249,22 +235,32 @@ export function actors(
           mat.depthWrite = false
           return
         }
-        // 遠くでは細い毛先が一画素に収まる。下毛の後ろへ重なる束を毎回混ぜず、
-        // 短髪と同じ被覆率を使って深度を先に確定する。
-        const combedTips = combed && level < 2
         const fading = alpha < 1
-        mat.alphaToCoverage = coverage && !fading && !tips && !combedTips
+        // 内側を先に描いて奥を隠し、細い毛だけを順に重ねる。短髪は接写のときだけ分ける。
+        layered =
+          sharedHair &&
+          coverage &&
+          (flowing || !simplifyHead) &&
+          !fading &&
+          level === 0
+        if (layered) {
+          const [core, ends] = hairLayers(mesh.geometry)
+          fine ??= layerOf(mesh, mat, false)
+          mesh.geometry = core
+          fine.geometry = ends
+        }
+        if (fine) fine.visible = layered
+        mat.alphaToCoverage = coverage && !fading && !tips
         if (tips) mat.blending = fading ? T.NormalBlending : T.CustomBlending
-        mesh.renderOrder = fading ? 91 : tips || combedTips ? 4 : 0
+        mesh.renderOrder = fading ? 91 : tips ? 4 : solidOrder
         mat.depthFunc = fading ? T.EqualDepth : T.LessEqualDepth
-        const transparent = fading || combedTips
-        if (mat.transparent !== transparent) {
-          mat.transparent = transparent
+        if (mat.transparent !== fading) {
+          mat.transparent = fading
           mat.forceSinglePass = true
-          mat.depthWrite = !transparent
+          mat.depthWrite = !fading
           mat.needsUpdate = true
         }
-        if (fading && !depth) depth = depthOf(mesh, mat)
+        if (fading && !depth) depth = layerOf(mesh, mat, true)
         if (depth) {
           depth.visible = fading
           depth.material.alphaToCoverage = coverage
