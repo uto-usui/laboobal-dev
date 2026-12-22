@@ -14,18 +14,18 @@ function combedHair(
   // 0 列目は輪郭を支える芯。2・6 列目の細い房と 3・7 列目の
   // 浮き毛を先に減らし、髪型や毛束を作った順番に依存させない。
   const step = [
-    [1, 1, 2, 3],
-    [1, 5, 10, 17],
-    [2, 9, 19, 33],
-    [4, 17, 31, 61],
+    [1, 1, 3, 6],
+    [1, 7, 13, 23],
+    [2, 11, 21, 39],
+    [4, 21, 43, 71],
   ][level]
-  const stride = [2, 3, 5, 7][level] * 6
+  const stride = [3, 4, 6, 8][level]
   const strands = [0, 0, 0, 0]
   // 4.4 m から先では、頭に沿って敷いた下毛も一画素程度の格子にまとめる。
   const scalp = new Map<number, number>()
   function base(id: number) {
     if (!level) return id
-    const scale = level === 1 ? 106 : level === 2 ? 65 : 38
+    const scale = level === 1 ? 91 : level === 2 ? 57 : 35
     const cell =
       Math.round(position.getX(id) * scale) +
       64 * Math.round(position.getY(id) * scale) +
@@ -63,12 +63,16 @@ function combedHair(
     } while (i < index.length && root(i) < 0.98)
     const kind = tile % 4
     if (strands[kind]++ % step[kind]) continue
-    // 画面上で一画素より小さくなる段は、束の幅と両端を残してつなぐ。
+    // 束の密度と両端を保ち、細い房では途中の段をまとめる。
+    // 近くで輪郭を支える芯、短い産毛、長く巻く房には曲がり方を残す。
+    const segments = (i - first) / 6
+    const curved = kind === 0 || segments <= 6 || (kind === 1 && segments > 17)
+    const stepSize = (!level && curved ? 2 : stride) * 6
     edge(first, true)
-    for (let j = first; j < i; j += stride) {
+    for (let j = first; j < i; j += stepSize) {
       const a = left,
         b = right
-      edge(Math.min(i, j + stride) - 6, false)
+      edge(Math.min(i, j + stepSize) - 6, false)
       triangles.push(a, left, right, a, right, b)
     }
   }
@@ -83,8 +87,8 @@ export function detail(
   level: number,
   simplifyHead = false,
 ) {
-  // 近景と中景の間では、細分割の密な肌を約 1 mm の格子にまとめ、
-  // 髪は輪郭とたわみを残し、細い毛の本数を減らす。
+  // 近景と中景の間では、肌の細分割を 1.8 mm の格子にまとめる。
+  // 髪は芯と表面の束を全て残し、細い毛から減らす。
   const useGrid = !level && simplifyHead
   if ((!level && !useGrid) || !source.index) return source
   const key = useGrid ? 4 : level
@@ -117,11 +121,15 @@ export function detail(
   } else {
     // 顔の細い面は服と同じ格子でまとめると、目や眉の三角形が全てつぶれる。
     const facial = name === 'Eye' || name === 'Brow' || name === 'Lid'
+    // 専用モデルは頬やまぶたの分割が違うため、元の格子を保つ。
+    const crowd =
+      (mesh.material as T.MeshStandardMaterial).defines?.CROWD_SKIN === 1
     const cell = useGrid
-      ? 0.00108
+      ? 0.0018
       : facial
         ? [0, 0.002, 0.0035, 0.006][level]
-        : [0, 0.005, 0.016, 0.033][level] * (name === 'Skin' ? 0.7 : 1)
+        : [0, 0.005, 0.016, 0.033][level] *
+          (name === 'Skin' ? (crowd ? 0.82 : 0.7) : 1)
     const groups = new Map<number, number>()
     const ids = new Uint32Array(position.count)
     for (let i = 0; i < position.count; i++) {

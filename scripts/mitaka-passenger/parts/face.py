@@ -285,12 +285,17 @@ def coloring(mesh, co, x, y, z, p):
     # 耳上の地肌に陰を入れる。下毛は髪型の違う生え際より内側に収める。
     head = (y > 1516) & (a < 81)
     angle = np.arctan2(x[head], z[head] - 36)
-    edge = np.fromiter((hairline(v, "base") for v in angle), np.float32)
+    # 着せ替えた後も同じ影を使えるよう、もみあげの長さは肌に焼かない。
+    edge = np.fromiter((hairline(v) for v in angle), np.float32)
     latitude = np.arctan2(y[head] - 1606, np.hypot(x[head], z[head] - 36))
     depth = latitude - edge
     temple = ramp((abs(angle) - 0.76) / 0.36)
     scalp = ramp((depth + 0.13) / 0.33) * (1 - ramp((a[head] - 73) / 8))
     shade = scalp * (0.54 + 0.36 * temple)
+    if p.sex == "m":
+        # 耳と襟足まで黒く焼くと、刈り上げて下毛を薄くしても地肌が戻らない。
+        cropped = 0.14 * ramp((depth + 0.06) / 0.36) + 0.68 * ramp((depth - 0.23) / 0.82)
+        shade += temple * (cropped * scalp - shade)
     tint[head, :3] *= 1 - shade[:, None]
     tint[y < 1000, :3] *= [0.96, 0.925, 0.909]
     source = co[:, [0, 2, 1]] * [1, 1, -1]

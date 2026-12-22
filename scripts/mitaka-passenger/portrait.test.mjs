@@ -10,6 +10,7 @@ import { relaxedHands } from '../../src/demos/mitaka-station/people/hands.ts'
 import { fabric } from '../../src/demos/mitaka-station/people/fabric.ts'
 import { eyes } from '../../src/demos/mitaka-station/people/hero-eyes.ts'
 import { crowdHair } from '../../src/demos/mitaka-station/people/crowd-hair.ts'
+import { hairMotion } from '../../src/demos/mitaka-station/people/hair-motion.ts'
 import { hair } from '../../src/demos/mitaka-station/people/hero-hair.ts'
 import {
   diffusion,
@@ -115,6 +116,39 @@ test('乗客の髪は頂点も毛流れも同じ骨で動き、天井の光を�
     program.fragmentShader,
     /#include <lights_fragment_begin>/,
   )
+})
+
+test('ロングの毛先は束によって逆向きに動く時刻があり、止まると振れが収まる', () => {
+  const mesh = new T.SkinnedMesh()
+  mesh.name = 'hair__long__HairCards'
+  mesh.geometry.setAttribute(
+    '_swing',
+    new T.Float32BufferAttribute([0, 1, 1, 1], 2),
+  )
+  const mat = new T.MeshStandardMaterial()
+  const update = hairMotion(mesh, mat)
+  const program = { ...T.ShaderLib.physical, uniforms: {} }
+  mat.onBeforeCompile(program)
+  assert.match(program.vertexShader, /mix\(tail,lag,_swing.x\)\*_swing.y/)
+  const { tail, lag } = program.uniforms
+  let previousTail = 0
+  let previousLag = 0
+  let reversed = false
+  for (let i = 0; i < 120; i++) {
+    update(1 / 60, (i % 60) / 60, 1, 0, 0)
+    // 振れ幅だけが異なる場合は、同じコマで左右の向きが逆になることはない。
+    const dx = tail.value.x - previousTail
+    const delayed = lag.value.x - previousLag
+    if (dx < -0.0001 && delayed > 0.0001) reversed = true
+    previousTail = tail.value.x
+    previousLag = lag.value.x
+  }
+  assert.ok(reversed)
+  for (let i = 0; i < 90; i++) update(1 / 60, 0, 0, 0, 0)
+  for (const tip of [tail, lag]) assert.ok(tip.value.length() < 0.0001)
+  mesh.geometry.dispose()
+  mesh.material.dispose()
+  mat.dispose()
 })
 
 test('虹彩の倍率と角膜の反射の中心を同じ設定から読む', () => {
