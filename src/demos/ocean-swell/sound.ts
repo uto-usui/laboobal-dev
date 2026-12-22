@@ -1,13 +1,51 @@
 import { prefersReducedMotion } from '../../shared/dom'
 import { isRunning, onRunningChange } from '../../shared/visibility'
+import { sampleWaves } from './waves'
 
 type Sea = { time: number; wind: number; light: number[] }
 
-// ocean.wgsl の phase をカメラ位置で評価する。波数を変えるときは両方を合わせる。
-const omega = (x: number, z: number) => Math.sqrt(9.81 * Math.hypot(x, z))
-const long = omega(0.17, 0.42)
-const swell = omega(0.29, 0.69)
-const cross = omega(-0.56, 0.83)
+// 各帯域の山を越えたときだけ、波群の急さを使って崩れを選ぶ。
+// 砕波の物理判定ではなく、短い波が頻繁に通る分を抑えた試聴用の重み。
+function wavePoint(x: number) {
+  // 最初の観測だけでは、上り坂かどうかは分からない。
+  const previous = [NaN, NaN, NaN]
+  const rising = [false, false, false]
+  let start = -Infinity
+  let strength = 0
+  let duration = 1
+  return (t: number, w: number, at: number, ready: boolean) => {
+    const { bands } = sampleWaves(t, w, x, 3)
+    const long = bands[0]
+    let steep = 0
+    for (const [i, { height, k, envelope }] of bands.entries()) {
+      if (rising[i] && previous[i] > 0 && height < previous[i]) {
+        steep = Math.max(steep, k * envelope * [1.2, 1, 0.7][i])
+      }
+      if (height !== previous[i]) rising[i] = height > previous[i]
+      previous[i] = height
+    }
+    // 長いうねりに乗った波は、続けて崩れやすくする。
+    const weight = steep + 0.25 * long.k * long.envelope
+    const hit =
+      ready &&
+      steep > 0 &&
+      weight > 0.12 &&
+      Math.random() < 1.55 * Math.sqrt(w) * (weight - 0.12)
+    if (hit) {
+      start = at
+      strength = Math.min(1, 0.43 + 1.5 * weight)
+      duration = 0.65 + 1.1 * strength
+    }
+    const age = at - start
+    function pulse(delay: number) {
+      const s = Math.max(0, age - delay)
+      return (
+        strength * Math.min(1, s / 0.11) * Math.max(0, 1 - s / duration) ** 2
+      )
+    }
+    return { hit, mid: pulse(0), spray: pulse(0.18), swell: long.height }
+  }
+}
 
 export function createSea(ctx: BaseAudioContext) {
   const output = ctx.createGain()
@@ -41,14 +79,21 @@ export function createSea(ctx: BaseAudioContext) {
     stereo.pan.value = pan
     source.connect(filter).connect(volume).connect(stereo).connect(output)
     source.start(0, rate * 3)
-    return (at: number, level: number, frequency: number, tau: number) => {
+    return (
+      at: number,
+      level: number,
+      frequency: number,
+      tau: number,
+      position?: number,
+    ) => {
+      if (position !== undefined) stereo.pan.setTargetAtTime(position, at, 0.04)
       volume.gain.setTargetAtTime(level, at, tau)
       filter.frequency.setTargetAtTime(frequency, at, 0.15)
     }
   }
 
   const deep = layer(0.73, 125, 0)
-  const foam = layer(0.87, 680, -0.12)
+  const foam = layer(0.87, 680, 0)
   const air = layer(0.64, 350, 0.18)
   const left = layer(0.96, 3100, -0.72)
   const right = layer(1.03, 3100, 0.72)
@@ -93,44 +138,65 @@ export function createSea(ctx: BaseAudioContext) {
       side.disconnect()
     }
     source.start(at)
-    nextLap = at + 1.35 + random() * 2.7
   }
-  let previous = 0
+  const leftPoint = wavePoint(-1.5)
+  const rightPoint = wavePoint(1.5)
+  let nextBreak = 0
+  let nextGust = 0
+  let gust = 0.7
   function update({ time: t, wind: w, light }: Sea, at: number) {
     const day = Math.max(0, (light[1] - 0.097) / 0.663)
     const night = light[2]
-    const bright = 1 + 0.23 * day - 0.52 * night
-    if (at >= nextLap)
-      lap(at, (0.007 + 0.006 * Math.random()) * (1 + 2 * w) * bright)
-    const storm = Math.max(0, 2 * w - 1)
-    const ride = Math.sin(long * t)
-    const crest =
-      0.58 * Math.sin(swell * t) + 0.25 * Math.sin(cross * t) + 0.17 * ride
-    const breakage = Math.max(0, 0.35 + 0.83 * crest) ** 2
-    const gust = 0.7 + 0.19 * Math.sin(0.53 * t) + 0.11 * Math.sin(1.27 * t)
+    const bright = 1 + 0.16 * day - 0.33 * night
+    const leftWave = leftPoint(t, w, at, at >= nextBreak)
+    const rightWave = rightPoint(t, w, at, !leftWave.hit && at >= nextBreak)
+    if (leftWave.hit || rightWave.hit) nextBreak = at + 0.4
+    const ride = Math.tanh(
+      (leftWave.swell + rightWave.swell) / (0.1 + 0.7 * w * w),
+    )
+    // 中域は両側で一つの音源を使い、余韻が重なるときは大きい方へ寄せる。
+    const crash = Math.hypot(leftWave.mid, rightWave.mid)
+    const pan =
+      (rightWave.mid - leftWave.mid) / (0.1 + rightWave.mid + leftWave.mid)
+    if (at >= nextGust) {
+      gust = 0.54 + 0.42 * Math.random()
+      nextGust = at + 1.2 + 3.1 * Math.random()
+    }
+    if (at >= nextLap) {
+      if (crash < 0.1 && Math.random() >= 0.88 * w * w)
+        lap(at, (0.007 + 0.006 * Math.random()) * bright)
+      nextLap = at + 1.35 + Math.random() * 2.7
+    }
     deep(
       at,
-      (0.09 + 0.29 * w) * (0.84 + 0.16 * ride) * (1 - 0.13 * night),
+      (0.09 + 0.23 * w) * (0.84 + 0.16 * ride) * (1 - 0.12 * night),
       105 + 55 * w,
       0.23,
     )
-    // 小さなスピーカーでも凪が聞こえるよう、中高音の水音を残す。
-    foam(
-      at,
-      (0.046 + 0.116 * w) * (0.22 + breakage) * bright,
-      650 + 170 * w + 230 * crest,
-      breakage > previous ? 0.08 : 0.42,
-    )
-    previous = breakage
     air(
       at,
-      (0.013 + 0.096 * w * w) * gust * bright,
-      260 + 320 * gust + 120 * storm,
-      0.32,
+      (0.013 + 0.137 * w * w) * gust * (1 - 0.12 * night),
+      260 + 320 * gust + 50 * w * w,
+      0.85,
     )
-    const fizz = (0.021 + 0.012 * w) * bright * (0.6 + breakage)
-    left(at, fizz * (1 + 0.29 * Math.sin(7.4 * t)), 2700 + 620 * gust, 0.25)
-    right(at, fizz * (1 + 0.32 * Math.cos(5.7 * t)), 3400 - 530 * gust, 0.29)
+    // 波群の間は風を残し、しけほど飛沫のない時間の高音を引く。
+    const wash = (0.025 + 0.023 * w) * (0.92 + 0.29 * ride)
+    foam(
+      at,
+      wash * bright + 0.16 * Math.sqrt(w) * crash * (1 - 0.15 * night),
+      660 + 170 * ride + 430 * crash,
+      0.05,
+      0.72 * pan,
+    )
+    const fizz = (0.018 - 0.007 * w * w) * (0.95 + 0.24 * ride) * bright
+    const spray = 0.072 * Math.sqrt(w) * bright
+    left(at, fizz + spray * leftWave.spray, 2700 + 700 * leftWave.spray, 0.065)
+    right(
+      at,
+      fizz + spray * rightWave.spray,
+      2900 + 700 * rightWave.spray,
+      0.065,
+    )
   }
   function mix(on: boolean, at: number) {
     output.gain.setTargetAtTime(on ? 4.3 : 0, at, on ? 0.14 : 0.018)
