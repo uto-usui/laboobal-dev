@@ -254,11 +254,13 @@ function checkHair(part, attribute, file) {
   // 1本の帯の各段で、Vの大きい端から小さい端までの頂点に同じ番号を振る。
   // 間引いた三角形の3点が別の毛束にまたがると、頭の前後を結ぶ板ができる。
   const strands = new Uint32Array(uv.count)
+  const mainStrands = new Set()
   let id = 0
   let root
   const all = source.index.array
   for (let i = 0; i < all.length; ) {
-    if (Math.floor(uv.getX(all[i]) * 8) === 4) {
+    const tile = Math.floor(uv.getX(all[i]) * 8)
+    if (tile === 4) {
       i += 3
       continue
     }
@@ -266,8 +268,11 @@ function checkHair(part, attribute, file) {
     if (group.some((x) => uv.getY(x) > 0.98)) {
       id++
       root = group[0]
+      if (tile % 4 < 2) mainStrands.add(id)
     }
     for (const x of group) {
+      // 細い三角形の途中で別の列の下毛を拾うと、地肌に点が出る。
+      assert.equal(Math.floor(uv.getX(x) * 8), tile, file)
       if (strands[x]) assert.equal(strands[x], id, file)
       strands[x] = id
       // 同じ帯の左右や途中で位相が変わると、振り向いたときに毛束がねじれる。
@@ -320,7 +325,10 @@ function checkHair(part, attribute, file) {
       assert.ok(a !== b && b !== c && c !== a, file)
       assert.equal(strands[a], strands[b], file)
       assert.equal(strands[a], strands[c], file)
+      if (level === 0) mainStrands.delete(strands[a])
     }
+    // 近景で曲線の段をまとめても、芯と表面の毛束は一本も落とさない。
+    if (level === 0) assert.equal(mainStrands.size, 0, file)
     reduced.dispose()
   }
   source.dispose()

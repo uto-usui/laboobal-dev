@@ -19,7 +19,7 @@ function combedHair(
     [2, 11, 21, 39],
     [4, 21, 43, 71],
   ][level]
-  const stride = [2, 3, 5, 7][level] * 6
+  const stride = [3, 4, 6, 8][level]
   const strands = [0, 0, 0, 0]
   // 4.4 m から先では、頭に沿って敷いた下毛も一画素程度の格子にまとめる。
   const scalp = new Map<number, number>()
@@ -63,12 +63,16 @@ function combedHair(
     } while (i < index.length && root(i) < 0.98)
     const kind = tile % 4
     if (strands[kind]++ % step[kind]) continue
-    // 画面上で一画素より小さくなる段は、束の幅と両端を残してつなぐ。
+    // 束の密度と両端を保ち、細い房では途中の段をまとめる。
+    // 近くで輪郭を支える芯、短い産毛、長く巻く房には曲がり方を残す。
+    const segments = (i - first) / 6
+    const curved = kind === 0 || segments <= 6 || (kind === 1 && segments > 17)
+    const stepSize = (!level && curved ? 2 : stride) * 6
     edge(first, true)
-    for (let j = first; j < i; j += stride) {
+    for (let j = first; j < i; j += stepSize) {
       const a = left,
         b = right
-      edge(Math.min(i, j + stride) - 6, false)
+      edge(Math.min(i, j + stepSize) - 6, false)
       triangles.push(a, left, right, a, right, b)
     }
   }

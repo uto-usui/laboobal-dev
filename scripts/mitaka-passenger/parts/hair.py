@@ -361,11 +361,18 @@ class PassengerHair(Groom):
         self.gray = key in ("thinning", "salt-pepper")
 
     def scalp(self, n, lift):
+        # 頭皮に沿う根元から、頭頂と後頭部で長い毛の弧を持ち上げる。
+        # 襟足と耳の脇では元の高さに戻し、薄い型ではつむじを覆わない。
+        rear = ease((-n.z - 0.18) / 0.54)
+        crown = ease((n.y - 0.12 + 0.42 * rear) / 0.77)
+        volume = 0.38 + 0.11 * rear
+        if self.key == "thinning":
+            volume *= 1 - 0.77 * ease((n.y - 0.50) / 0.35)
+        lift *= 1 + volume * crown
         if self.trim:
             # 額の立ち上がりを保ち、こめかみと後頭部の下半分は頭皮の近くに巻く。
             # 先の細い浮き毛にも同じ制約をかける。
             flank = 1 - ease((n.z - 0.36) / 0.36)
-            rear = ease((-n.z - 0.18) / 0.54)
             tall = ease((n.y - 0.16 + 0.19 * rear) / 0.78)
             cut = (0.25 + 0.47 * rear) * tall + (0.65 - 0.47 * rear) * tall**2
             if self.key == "two-block":
@@ -394,7 +401,7 @@ class PassengerHair(Groom):
                 # 耳の上は幅を狭く、もみあげは広くぼかす。下端だけを一様に
                 # 延ばすと耳の前が濃い三角形になり、刈った毛の長さが出ない。
                 ear = ease((abs(a) - 1.26) / 0.18) * ease((2.31 - abs(a)) / 0.63)
-                span = self.trim.blend * (0.88 - 0.30 * ear)
+                span = self.trim.blend * (1.06 - 0.39 * ear)
                 span += 0.24 * exp(-(((abs(a) - 1.18) / 0.142) ** 2))
             span += (0.19 - span) * front
             b = pi / 2 + (edge - pi / 2) * (v * (1.38 - 0.38 * v))
@@ -408,7 +415,8 @@ class PassengerHair(Groom):
             shade = 0.947 - 0.54 * depth
             if self.trim:
                 side = ease((abs(a) - 0.87) / 0.17)
-                fade = 0.914 - 0.462 * depth
+                # 末端から長い束の下まで、刈り跡の濃さを連続的に増やす。
+                fade = 0.924 - 0.472 * min(1, max(0, (b - edge) / span))
                 fade -= (
                     0.09
                     * ease((b + 0.22) / 0.42)
@@ -741,7 +749,7 @@ class PassengerHair(Groom):
         # 分け目から左右に倒れる短い毛で、地肌を細く切れ切れに見せる。
         r = self.rng
         part = PARTS[self.key][0]
-        for i in range(216):
+        for i in range(302):
             side = -1 if i % 2 else 1
             angle = r.uniform(-0.36, 1.10)
             x = part * ease((sin(angle) + 0.62) / 0.78) + r.normal(0, 0.022)
@@ -1008,9 +1016,14 @@ class PassengerHair(Groom):
         part, volume = PARTS[key]
         loose = key in LOOSE
         close = key == "two-block"
-        # 層を重ねるが、各層のうねりは方位でそろえる。遠くで残るのは内側の層。
+        # 遠景にも残る芯より表面の房を密にする。横へ流す髪は前髪の
+        # 枝分かれが少ないため、流す側に多く植える。
         for side in (-1, 1):
-            for layer, count in enumerate((91, 74, 47)):
+            swept = key in ("comb-over", "long") or (
+                key in ("side-part", "pixie", "lob") and side * part > 0
+            )
+            counts = (125, 144, 106) if swept else (117, 137, 94)
+            for layer, count in enumerate(counts):
                 for i in range(count):
                     f = (i + r.random()) / count
                     a = f * pi
@@ -1019,9 +1032,6 @@ class PassengerHair(Groom):
                     sideburn = 1 - ease((a - 1.1) / 0.7)
                     wave = sin(15 * a + 0.72 * side + 0.46 * sin(29 * a))
                     curl = cos(9 * a + side)
-                    swept = key in ("comb-over", "long") or (
-                        key in ("side-part", "pixie", "lob") and side * part > 0
-                    )
                     if fringe and swept:
                         self.sweep(side, a / 1.16, layer, wave)
                         continue
@@ -1046,12 +1056,16 @@ class PassengerHair(Groom):
                                 * (0.13 * sin(a) + 0.043 * curl)
                                 * ease((a - 1.19) / 0.58)
                             )
-                            end += (0.023, -0.066, -0.107)[layer]
+                            # 長い束を同じ高さで止めると、襟足に黒い縁が出る。
+                            # 芯は早めに切り、外の細い房を刈り跡に重ねる。
+                            end += (0.084, -0.047, -0.146)[layer]
                         elif key == "pixie":
                             end = -0.22 + (hairline(angle, key) + 0.081) * back
                         else:
                             end = 0.096
                         end += 0.054 * wave + r.uniform(-0.085, 0.071)
+                        if self.trim:
+                            end += back * (0.075 * curl + r.uniform(-0.056, 0.076))
                         bow = 0.11 * sin(a) + 0.085 * curl
                         if self.trim:
                             bow += 0.13 * sin(a) * back - 0.101 * (1 - back)
@@ -1142,7 +1156,7 @@ class PassengerHair(Groom):
                     tile = (DENSE, LOCK, WISP)[layer]
                     width = (0.0144, 0.0073, 0.0036)[layer] * r.uniform(0.75, 1.21)
                     if self.trim and not fringe:
-                        width *= 0.82
+                        width *= 0.71
                     self.group(
                         path,
                         width
@@ -1195,8 +1209,8 @@ class PassengerHair(Groom):
         self.layers[DENSE] = []
         r = self.rng
         edge = 1.43 if self.key == "half-up" else 1.01 if self.key == "long" else 0.934
-        for i in range(119):
-            angle = edge + (tau - 2 * edge) * (i + r.uniform(0.14, 0.86)) / 119
+        for i in range(154):
+            angle = edge + (tau - 2 * edge) * (i + r.uniform(0.14, 0.86)) / 154
             a = angle - tau if angle > pi else angle
             path = []
             for j in range(6):
@@ -1300,8 +1314,8 @@ class PassengerHair(Groom):
         anchor = direction(pi, -0.40 if bun else -0.28)
         knot = self.scalp(anchor, 0.021 if bun else 0.029)[0]
         # こめかみから耳の上へ、襟足からは上向きにすくい、後頭部で束ねる。
-        for i in range(326):
-            a = tau * (i + r.random()) / 326 - pi
+        for i in range(466):
+            a = tau * (i + r.random()) / 466 - pi
             front = ease((cos(a) - 0.28) / 0.62)
             start = direction(a, hairline(a, self.key) + r.uniform(-0.018, 0.086))
             mid = Vector(
@@ -1338,7 +1352,7 @@ class PassengerHair(Groom):
         part = 0.16 if bun else -0.36
         for side in (-1, 1):
             wide = part * side < 0
-            count = 65 if wide else 34
+            count = 88 if wide else 46
             for i in range(count):
                 f = (i + r.random()) / count
                 root = direction(part + r.uniform(-0.17, 0.17), 0.97 - 0.49 * f)
@@ -1375,7 +1389,7 @@ class PassengerHair(Groom):
                     0.24,
                     0.88,
                 )
-            for i in range(38):
+            for i in range(52):
                 a = side * r.uniform(0.98, 1.23)
                 b = r.uniform(0.17, 0.43)
                 length = r.uniform(0.39, 0.88) + (0.16 if bun else 0)
@@ -1390,8 +1404,9 @@ class PassengerHair(Groom):
                     path, r.uniform(0.00084, 0.0028), WISP if i % 4 == 0 else FINE
                 )
 
-        for i in range(143 if bun else 123):
-            angle = tau * (i + r.random()) / (143 if bun else 123)
+        count = 193 if bun else 166
+        for i in range(count):
+            angle = tau * (i + r.random()) / count
             path = []
             radius = r.uniform(0.014, 0.022)
             if bun:
@@ -1537,7 +1552,7 @@ class PassengerHair(Groom):
     def brush(self):
         r = self.rng
         # 額の根元を立ち上げ、上に来てから斜め後ろへ寝かせる。
-        for i in range(411):
+        for i in range(615):
             a = r.uniform(-1.22, 1.22)
             f = r.random()
             start = direction(
@@ -1546,7 +1561,7 @@ class PassengerHair(Groom):
             )
             side = sin(a)
             end = Vector(
-                (0.80 * side + 0.38, 1 - 0.25 * abs(side), -0.14 - 0.38 * f)
+                (0.80 * side + 0.38, 1 - 0.25 * abs(side), -0.14 - 0.64 * f)
             ).normalized()
             top = ease((1.31 - abs(a)) / 0.63)
             height = (0.006 + 0.023 * top + 0.004 * sin(10 * a - 6 * f)) * r.uniform(
@@ -1558,20 +1573,23 @@ class PassengerHair(Groom):
                 n = start.slerp(end, t)
                 n.z += 0.192 * sin(tau * t) * top * (1 - f)
                 n.x += (0.12 * side - 0.082 * sin(9 * a)) * sin(pi * t)
-                lift = height * sin(2.64 * t)
+                # 頂点を越えた毛先をつむじ側へ寝かせ、後ろの毛とのすき間を閉じる。
+                lift = height * sin(2.64 * t) * (1 - 0.81 * ease((t - 0.485) / 0.515))
                 path.append(self.scalp(n.normalized(), lift + 0.00041))
             # 生え際の真上に太い帯の根元を置かず、細い毛から徐々に起こす。
             width = r.uniform(0.0048, 0.0093) * (0.38 + 0.62 * ease(f / 0.35))
             kind = WISP if f < 0.085 else DENSE if i % 5 == 0 else LOCK
             self.group(path, width, kind, 0.28, 0.86)
-        for i in range(306):
+        for i in range(465):
             a = r.uniform(1.21, tau - 1.21)
-            start = direction(a, r.uniform(0.51, 1.35))
+            b = r.uniform(0.51, 1.35)
+            overlap = ease((b - 0.76) / 0.52) * ease((-cos(a) + 0.23) / 0.93)
+            start = direction(a, b + 0.24 * overlap)
             end = direction(
                 a + 0.25 * sin(a), self.trim.ledge(a) + r.uniform(-0.12, 0.29)
             )
             path = []
-            height = r.uniform(0.006, 0.014)
+            height = r.uniform(0.006, 0.014) + 0.006 * overlap
             for j in range(9):
                 t = j / 8
                 path.append(
@@ -1583,8 +1601,8 @@ class PassengerHair(Groom):
         # 耳より上の髪だけを後ろで束ね、下の髪に短い尾を重ねる。
         r = self.rng
         knot = Vector((0, 1.607, -0.087))
-        for i in range(202):
-            a = 2.82 * (i + r.random()) / 202 - 1.41
+        for i in range(278):
+            a = 2.82 * (i + r.random()) / 278 - 1.41
             f = cos(1.085 * a)
             start = direction(
                 a - 0.09 * sin(a), 0.055 + 0.62 * f + r.uniform(-0.064, 0.093)
@@ -1623,7 +1641,7 @@ class PassengerHair(Groom):
             )
         # 耳の前から後ろへ、結び切れない細い毛を重ねる。
         for side in (-1, 1):
-            for i in range(66):
+            for i in range(88):
                 f = r.uniform(0, 1)
                 start = direction(side * r.uniform(0.64, 1.11), 0.16 + 0.33 * f)
                 sideway = direction(
@@ -1661,7 +1679,7 @@ class PassengerHair(Groom):
                     (knot + n * 0.013 + Vector((0, 0.004 - 0.015 * t, -0.004)), n)
                 )
             self.group(path, 0.006, DENSE, 0.07, 0.48)
-        for i in range(72):
+        for i in range(93):
             phase = r.uniform(-pi, pi)
             length = r.uniform(0.147, 0.193)
             path = []
@@ -1682,8 +1700,8 @@ class PassengerHair(Groom):
         # 額から束ねた毛は後頭部で左右に広がる。その下には、つむじから結び目に
         # 向かって寝かせた短い毛を渡し、房のすき間から黒い下毛だけがのぞくのを防ぐ。
         r = self.rng
-        for i in range(68):
-            x = (i + r.random()) / 68 - 0.5
+        for i in range(92):
+            x = (i + r.random()) / 92 - 0.5
             height = r.uniform(0.007, 0.010)
             path = []
             for j in range(16):
@@ -1727,8 +1745,9 @@ class PassengerHair(Groom):
         # つむじの下は短い房だけだと下毛が島状に残る。後ろへ寝る毛の下に
         # 流れの通った束を敷き、耳の上から襟足まで明るさをつなぐ。
         r = self.rng
-        for i in range(267):
-            a = 1.14 + (tau - 2.28) * (i + r.random()) / 267
+        count = 425 if self.key == "thinning" else 334
+        for i in range(count):
+            a = 1.14 + (tau - 2.28) * (i + r.random()) / count
             edge = hairline(a, self.key)
             top = (0.71 if self.key == "thinning" else 1.12) + r.uniform(-0.088, 0.12)
             if i % 5 == 0:
@@ -1764,7 +1783,7 @@ class PassengerHair(Groom):
         fade = self.key == "fade"
         # つむじから斜めに寝かせる。薄い型は上だけ本数を減らし、短い白髪を残す。
         crown = Vector((-0.13, 0.93, -0.31)).normalized()
-        for i in range(1044):
+        for i in range(1540):
             a = r.uniform(-pi, pi)
             edge = hairline(a, self.key)
             if fade:

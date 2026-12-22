@@ -16,14 +16,14 @@ const pose = `
 const color = `
   float distanceToHair=isOrthographic?0.:length(vViewPosition);
   float closeUp=1.-smoothstep(1.3,3.85,distanceToHair);
-  float column=floor(vMapUv.x*8.);
-  float u=fract(vMapUv.x*8.);
-  float t=1.-vMapUv.y;
+  float column=floor(hairUv.x*8.);
+  float u=fract(hairUv.x*8.);
+  float t=1.-hairUv.y;
   float width=fwidth(u);
   float bright=step(4.5,column);
   float grain=0.;
   float fine=smoothstep(.13,.64,width);
-  vec4 texel=texture2D(map,vMapUv,closeUp*mix(-.87,.19,fine));
+  vec4 texel=texture2D(map,hairUv,closeUp*mix(-.87,.19,fine));
   diffuseColor.a=texel.a;
   if(column!=4.){
     float kind=mod(column,4.);
@@ -33,7 +33,7 @@ const color = `
     diffuseColor.a*=mix(.65,1.,smoothstep(.05,.23,t));
     float fringe=1.-smoothstep(.23-.09*smoothstep(.35,.95,t),.476,edge);
     diffuseColor.a*=mix(fringe,.82,smoothstep(.18,.91,width));
-    diffuseColor.a*=mix(.18,1.,smoothstep(.088,.33,vMapUv.y));
+    diffuseColor.a*=mix(.18,1.,smoothstep(.088,.33,hairUv.y));
     if(closeUp>0.){
       // 近くの毛は束の中でも何本かずつうねる。一画素に数本入る距離で筋を消す。
       float curve=u+.027*sin(3.1*t+column)+.015*sin(27.*u-2.8*t);
@@ -48,19 +48,42 @@ const color = `
       diffuseColor.a=max(diffuseColor.a,thread*wispy*closeUp*.63);
     }
   }
-  #ifdef ALPHA_TO_COVERAGE
-    float span=clamp(fwidth(diffuseColor.a),.27,.58);
-    // 刈った下毛の濃さは地肌の見える割合を表す。細い房と同じ閾値で
-    // 切り抜くと、耳の上から襟足まで黒い帯になってしまう。
-    diffuseColor.a=smoothstep(.021,column==4.?.91:alphaTest+span*.72,diffuseColor.a);
-    if(diffuseColor.a<=0.)discard;
-  #elif defined(HAIR_COVERAGE)
-    // 手前で全身が透けるときは直前の深度描画で毛を抜いている。
-    if(opacity<1.)diffuseColor.a=opacity;
-    else {
-      if(diffuseColor.a<.025)discard;
+  #ifdef HAIR_COVERAGE
+    if(column==4.){
+      // 下毛の V は生え際からの深さ。地肌の細かな濃淡は近くでだけ残す。
+      float density=1.-smoothstep(.565,.94,t);
+      diffuseColor.a=mix(density,texel.a,.33*closeUp);
+    }else{
       diffuseColor.a=smoothstep(.019,.84,diffuseColor.a);
+      float middle=smoothstep(1.02,2.,distanceToHair);
+      float fringeFade=forehead*middle;
+      #ifdef TAPERED_HAIR
+        // 耳の上と襟足では、画素より細い房の先を下毛になじませる。
+        float nape=clamp(.58*temples+2.65*sqrt(max(0.,lowerHair)),0.,1.);
+        diffuseColor.a*=1.-mix(.57,.93,middle)*nape;
+      #else
+        // 結び目や背中に下ろした束の芯は、透けた端で奥の髪を隠さない。
+        if(column==0.){
+          if(diffuseColor.a<.13)discard;
+          diffuseColor.a=mix(1.,diffuseColor.a,fringeFade);
+        }else if(mod(column,4.)>=2.){
+          diffuseColor.a*=1.-.92*temples*middle;
+        }
+      #endif
+      // 額に落ちる毛は、細い先端が孤立した黒い点になる前に肌の陰へつなぐ。
+      diffuseColor.a*=1.-.94*fringeFade*smoothstep(.19,.76,t);
     }
+    // 全身が薄れるとき、芯だけで奥を隠し、刈り跡の下には肌を残す。
+    #ifdef HAIR_DEPTH
+      if(diffuseColor.a<.9)discard;
+    #else
+      if(diffuseColor.a<.013)discard;
+      if(opacity<1.){
+        // 上に重なる毛を地肌と同じ割合で混ぜ続けると、全身を薄くしても髪だけが残る。
+        float veil=column==4.?opacity:opacity*opacity*opacity;
+        diffuseColor.a=diffuseColor.a>=.9?opacity:diffuseColor.a*veil;
+      }
+    #endif
   #else
     if(diffuseColor.a < alphaTest)discard;
     diffuseColor.a=opacity;
@@ -74,7 +97,7 @@ const color = `
     // 細く刈り込んだ地肌が毛の間に見える。急に黒くならないよう、
     // 下毛の中ほどから明るさを足し、毛根の濃淡を残す。
     float clipped=smoothstep(.445,.94,t);
-    shade+=vec3(.197,.126,.089)*clipped*(.39+.61*clipped+.26*ash);
+    shade+=vec3(.115,.078,.056)*clipped*(.39+.61*clipped+.26*ash);
   }
   float depth=column==4.?.79:mix(.84,1.32,smoothstep(.04,.63,t));
   vec3 warmth=mix(vec3(.92,.89,.86),vec3(1.14,1.05,1.),t);
@@ -94,6 +117,9 @@ const lights = `
     sheen*=(.46+.62*smoothstep(.055,.41,t))*(1.-.64*smoothstep(.66,.89,t));
     // 肩で曲がる毛と短いもみあげは、反射で束が白くつぶれないようにする。
     sheen*=1.-.54*lowerHair-.24*temples;
+    #ifdef TAPERED_HAIR
+      sheen*=.72-.12*fine;
+    #endif
   }
   #if NUM_HEMI_LIGHTS > 0
     vec3 top=hemisphereLights[0].direction;
@@ -102,7 +128,7 @@ const lights = `
     reflectedLight.indirectDiffuse=diffuseColor.rgb*mix(hemisphereLights[0].groundColor,sky,up)*RECIPROCAL_PI;
     if(sheen>0.){
       // キューティクルで返る白い帯と毛の内側で返る暖色の帯を、毛流れに直交させる。
-      float h=dot(strand,normalize(top+1.27*V+vec3(-.23,0.,0.)))+.032*fibers;
+      float h=dot(strand,normalize(top+1.27*V+vec3(-.23,0.,0.)))+.074*fibers;
       vec2 delta=vec2(h-.094,h+.161);
       vec2 bands=exp(-delta*delta*vec2(141.,69.));
       float facing=smoothstep(.06,.73,abs(dot(normal,V)));
@@ -133,7 +159,11 @@ const lights = `
 `
 
 export function crowdHair(program: Shader, silver = 0) {
-  const varying = 'varying float fibers, temples, lowerHair;\n'
+  // MSAA で画素の中心が細い三角形の外に出ても、別の列の下毛を拾わない。
+  const varying = `
+    centroid varying vec2 hairUv;
+    varying float fibers, temples, lowerHair, forehead;
+  `
   program.uniforms.silver = { value: silver }
   program.vertexShader =
     varying +
@@ -148,9 +178,12 @@ export function crowdHair(program: Shader, silver = 0) {
         '#include <begin_vertex>',
         `
       #include <begin_vertex>
+      hairUv=vMapUv;
       fibers=sin(dot(position,vec3(142.,24.,181.))+.63*sin(position.y*78.));
       lowerHair=1.-smoothstep(1.432,1.602,position.y);
-      temples=smoothstep(.045,.078,abs(position.x))*(1.-smoothstep(1.605,1.682,position.y));
+      temples=smoothstep(.045,.078,abs(position.x))*(1.-smoothstep(1.605,1.682,position.y))
+        *smoothstep(1.476,1.536,position.y);
+      forehead=smoothstep(.058,.102,position.z)*(1.-smoothstep(1.603,1.693,position.y));
     `,
       )
   program.fragmentShader =

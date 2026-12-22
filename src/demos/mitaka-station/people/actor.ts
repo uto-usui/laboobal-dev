@@ -68,6 +68,8 @@ function layerOf(
   // Standard / Physical の clone は defines を初期化する。半透明の人にも
   // 色と同じ肌の計算、髪の切り抜き、まぶたの開きを適用する。
   surface.defines = { ...mat.defines }
+  if (depthOnly && surface.defines.COMBED_HAIR === 1)
+    surface.defines.HAIR_DEPTH = 1
   surface.onBeforeCompile = mat.onBeforeCompile
   surface.customProgramCacheKey = mat.customProgramCacheKey
   surface.blending = depthOnly ? T.NoBlending : T.NormalBlending
@@ -138,17 +140,24 @@ export function actors(
       // ニットの上に重なる細い毛先は、先に描いた服の色に混ぜる。
       // 全身が透けるときは他の髪型と同じ深度の描画に戻す。
       const tips = coverage && mat.defines?.LONG_HAIR === 1
-      if (coverage) mat.defines = { ...mat.defines, HAIR_COVERAGE: 1 }
       const sharedSkin = name === 'Skin' && mat.defines?.CROWD_SKIN === 1
       const sharedHair = name === 'HairCards' && mat.defines?.COMBED_HAIR === 1
+      if (coverage || sharedHair)
+        mat.defines = { ...mat.defines, HAIR_COVERAGE: 1 }
       // 混雑する改札では乗客が駅のかなりの部分を隠す。体と髪の芯を駅より先に
       // 描いて深度を決め、隠れる床や案内板の画素には照明を計算しない。
       const solidOrder = id === undefined ? 0 : sharedHair ? -2 : -3
-      const flowing = /__(bob|lob|long|ponytail|low-bun|half-up)__/.test(
-        mesh.name,
+      const fadeOrder = sharedHair ? 92 : 91
+      if (
+        sharedHair &&
+        !/__(bob|lob|long|ponytail|low-bun|half-up|pixie)__/.test(mesh.name)
       )
-      // 肌の裏は頭と両手の中に隠れる。両面の必要な髪とまぶたはそのまま残す。
-      if (sharedSkin) mat.side = T.FrontSide
+        mat.defines = { ...mat.defines, TAPERED_HAIR: 1 }
+      // 頭皮に沿って短く刈った毛は、裏側を頭が隠す。
+      // 額から浮く毛や結び目には裏側も見えるので、両面を残す。
+      const cropped =
+        sharedHair && /__(fade|salt-pepper|thinning)__/.test(mesh.name)
+      if (sharedSkin || cropped) mat.side = T.FrontSide
       mat.customProgramCacheKey = () => `westLight-${masked}-${key}`
       mat.onBeforeCompile = (program, context) => {
         original(program, context)
@@ -236,13 +245,8 @@ export function actors(
           return
         }
         const fading = alpha < 1
-        // 内側を先に描いて奥を隠し、細い毛だけを順に重ねる。短髪は接写のときだけ分ける。
-        layered =
-          sharedHair &&
-          coverage &&
-          (flowing || !simplifyHead) &&
-          !fading &&
-          level === 0
+        // 肌に沿う下毛と芯で奥を隠し、輪郭から飛び出す細い毛は背景にも重ねる。
+        layered = sharedHair && coverage && !fading && level === 0
         if (layered) {
           const [core, ends] = hairLayers(mesh.geometry)
           fine ??= layerOf(mesh, mat, false)
@@ -250,10 +254,14 @@ export function actors(
           fine.geometry = ends
         }
         if (fine) fine.visible = layered
-        mat.alphaToCoverage = coverage && !fading && !tips
-        if (tips) mat.blending = fading ? T.NormalBlending : T.CustomBlending
-        mesh.renderOrder = fading ? 91 : tips ? 4 : solidOrder
-        mat.depthFunc = fading ? T.EqualDepth : T.LessEqualDepth
+        // 生え際をサンプルごとに抜くと中距離で規則的な点が並ぶため、
+        // 先に描いた肌に髪の色を直接混ぜる。芯の深度と描画順は保つ。
+        mat.alphaToCoverage = coverage && !fading && !tips && !sharedHair
+        if (tips || sharedHair)
+          mat.blending = fading ? T.NormalBlending : T.CustomBlending
+        // 横切る人にも肌を先に描き、深度を残さなかった薄い部分を上に重ねる。
+        mesh.renderOrder = fading ? fadeOrder : tips ? 4 : solidOrder
+        mat.depthFunc = fading && !sharedHair ? T.EqualDepth : T.LessEqualDepth
         if (mat.transparent !== fading) {
           mat.transparent = fading
           mat.forceSinglePass = true
@@ -263,7 +271,7 @@ export function actors(
         if (fading && !depth) depth = layerOf(mesh, mat, true)
         if (depth) {
           depth.visible = fading
-          depth.material.alphaToCoverage = coverage
+          depth.material.alphaToCoverage = coverage && !sharedHair
           depth.material.opacity = alpha
           depth.geometry = mesh.geometry
         }
