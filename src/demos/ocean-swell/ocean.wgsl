@@ -1,31 +1,14 @@
 @group(0) @binding(0) var<uniform> v: View;
 
-// 水平方向を xz、奥を +z とする。波数ベクトルの長さから角周波数を決める。
-const X = vec4f(.29, -.56, .94, -.25);
-const Z = vec4f(.69, .83, .35, 1.63);
-const A = vec4f(.23, .125, .064, .065);
-const U = vec4f(1.28, -2.4, .8, -3.28);
-const W = vec4f(1.72, 1.1, 3.65, 3.5);
-const B = vec4f(.044, .028, .019, .013);
-
-fn phase(p: vec2f, x: vec4f, z: vec4f) -> vec4f {
-  return p.x * x + p.y * z + v.time * sqrt(9.81 * sqrt(x * x + z * z));
+// 長波、中間、短波の順に、それぞれ4本を同時に評価する。
+fn phase(p: vec2f, x: vec4f, z: vec4f, offset: vec4f) -> vec4f {
+  return p.x * x + p.y * z + offset;
 }
 
-// 風を変えても位相は同じ時間から求め、長い波と短い波の比率を変える。
-const L = vec4f(.17, -.35, .21, -.09);
-const M = vec4f(.42, .25, .33, .48);
 fn storm() -> f32 { return max(0., v.wind * 2. - 1.); }
-fn longWaves() -> vec4f {
-  return vec4f(.32, .15, .12, .08) * (storm() + .12 * max(0., 1. - v.wind * 2.));
-}
-fn swell() -> vec4f {
-  return A * (min(1., .09 + 1.82 * v.wind) + .57 * storm());
-}
-fn steepness() -> f32 { return .05 + .38 * v.wind; }
 
-fn crest(s: vec4f) -> vec4f {
-  return s + steepness() * (s * s - .5);
+fn crest(s: vec4f, c: f32) -> vec4f {
+  return s + c * (s * s - .5);
 }
 
 fn distanceScale() -> f32 { return 1. + .32 * storm(); }
@@ -35,16 +18,18 @@ fn fade(p: vec2f) -> f32 {
 }
 
 fn height(p: vec2f) -> f32 {
-  let a = sin(phase(p, X, Z));
-  let b = sin(phase(p, U, W));
+  let a = sin(phase(p, X, Z, v.phase1));
+  let b = sin(phase(p, U, W, v.phase2));
   let f = fade(p);
-  let c = sin(phase(p, L, M));
-  return f * (dot(longWaves(), crest(c)) + dot(swell(), crest(a)) + f * 2. * v.wind * dot(B, crest(b)));
+  let c = sin(phase(p, L, M, v.phase0));
+  let sharp = v.sharpnessByBand;
+  return f * (dot(v.amplitude0, crest(c, sharp.x)) + dot(v.amplitude1, crest(a, sharp.y))
+    + f * dot(v.amplitude2, crest(b, sharp.z)));
 }
 
 // 全成分の峰が重なる高さを上限にする。目より高い波は上向きの視線でも探す。
 fn trace(eye: vec3f, d: vec3f) -> f32 {
-  let limit = dot(longWaves() + swell() + 2. * v.wind * B, vec4f(1.)) * (1. + .5 * steepness()) + .01;
+  let limit = dot(v.amplitude0 + v.amplitude1 + v.amplitude2, vec4f(1.)) * (1. + .5 * v.sharpnessByBand.x) + .01;
   if (d.y >= 0. && eye.y >= limit) { return -1.; }
   var t = max(0., (eye.y - limit) / max(-d.y, .000001));
   var lo = t;
@@ -76,18 +61,18 @@ fn trace(eye: vec3f, d: vec3f) -> f32 {
   return mix(lo, t, clamp(da / max(.00001, da - db), 0., 1.));
 }
 
-fn slope(q: vec4f, a: vec4f, x: vec4f, z: vec4f) -> vec2f {
-  let s = a * cos(q) * (1. + 2. * steepness() * sin(q));
+fn slope(q: vec4f, a: vec4f, x: vec4f, z: vec4f, c: f32) -> vec2f {
+  let s = a * cos(q) * (1. + 2. * c * sin(q));
   return vec2f(dot(s, x), dot(s, z));
 }
 
 fn gradient(p: vec2f) -> vec2f {
-  return slope(phase(p, L, M), longWaves(), L, M) + slope(phase(p, X, Z), swell(), X, Z);
+  return slope(phase(p, L, M, v.phase0), v.amplitude0, L, M, v.sharpnessByBand.x) + slope(phase(p, X, Z, v.phase1), v.amplitude1, X, Z, v.sharpnessByBand.y);
 }
 
 fn normal(p: vec2f, footprint: f32, eyeHeight: f32) -> vec3f {
   let f = fade(p);
-  var g = gradient(p) + f * 2. * v.wind * slope(phase(p, U, W), B, U, W);
+  var g = gradient(p) + f * slope(phase(p, U, W, v.phase2), v.amplitude2, U, W, v.sharpnessByBand.z);
   // 画素に収まらない風波は消して、遠くで光が点滅するのを防ぐ。
   var k = 5.3;
   for (var i=0; i<36; i++) {
@@ -187,7 +172,7 @@ fn sky(d: vec3f, sun: vec3f) -> vec3f {
   let d = normalize(vec3f(uv.x, uv.y - .24, 1. + uv.y * .24));
   let sun = normalize(vec3f(clamp(v.light.x, -.155 * v.aspect, .155 * v.aspect), v.light.y, 1.));
   let local = height(vec2f(0.));
-  let ride = .28 * dot(longWaves(), sin(phase(vec2f(0.), L, M)));
+  let ride = .28 * dot(v.amplitude0, sin(v.phase0));
   let eye = vec3f(0., max(local + .26, 1.12 + .16 * storm() + ride * storm() + .035 * sin(v.time * 1.8)), 0.);
   var color = sky(d, sun);
   if (d.y > 0.) {

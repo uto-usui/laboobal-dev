@@ -4,6 +4,7 @@ import { createUniform } from '../../shared/gpu/uniform'
 import { FULLSCREEN } from '../../shared/gpu/wgsl'
 import { autoplayLoop } from '../../shared/motion'
 import ocean from './ocean.wgsl?raw'
+import { waves, waveState } from './waves'
 
 // light は光源の方向（x、y、奥行きは 1）と、月と星の光を混ぜる割合。
 const skies = {
@@ -79,6 +80,13 @@ async function start() {
     aspect: 'f32',
     pixel: 'f32',
     wind: 'f32',
+    amplitude0: 'vec4f',
+    amplitude1: 'vec4f',
+    amplitude2: 'vec4f',
+    phase0: 'vec4f',
+    phase1: 'vec4f',
+    phase2: 'vec4f',
+    sharpnessByBand: 'vec3f',
     light: 'vec3f',
     blue: 'vec3f',
     horizon: 'vec3f',
@@ -92,7 +100,20 @@ async function start() {
     fog: 'vec3f',
     sharpness: 'f32',
   })
-  const module = await compile(view.wgsl + FULLSCREEN + ocean, 'ocean')
+  // 風で変わらない波数ベクトルはシェーダーの定数にしておく。
+  const vectors = ['L', 'M', 'X', 'Z', 'U', 'W']
+    .map((name, i) => {
+      const start = Math.floor(i / 2) * 4
+      const values = waves
+        .slice(start, start + 4)
+        .map((w) => (i % 2 ? w.z : w.x))
+      return `const ${name} = vec4f(${values.join(',')});`
+    })
+    .join('\n')
+  const module = await compile(
+    view.wgsl + FULLSCREEN + vectors + ocean,
+    'ocean',
+  )
   const pipeline = await device.createRenderPipelineAsync({
     layout: 'auto',
     vertex: { module, entryPoint: 'vsFull' },
@@ -153,7 +174,15 @@ async function start() {
     if (prefersReducedMotion()) still()
   })
   function draw() {
+    const { amplitude, phase, sharpness } = waveState(time, wind)
     view.set({
+      amplitude0: amplitude.slice(0, 4),
+      amplitude1: amplitude.slice(4, 8),
+      amplitude2: amplitude.slice(8),
+      phase0: phase.slice(0, 4),
+      phase1: phase.slice(4, 8),
+      phase2: phase.slice(8),
+      sharpnessByBand: sharpness,
       ...current,
       wind,
       time,
