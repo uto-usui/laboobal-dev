@@ -7,6 +7,7 @@ import numpy as np
 from mathutils import Vector
 from mesh import Surface, blend, ease, material, texture
 from parts.hair_texture import fibers
+from parts.hair_volume import HairVolume
 
 # variantOf を付けた部品は元の 7 型で顔と衣服を決めた後に割り当てる。
 VARIANTS = {
@@ -359,6 +360,7 @@ class PassengerHair(Groom):
         self.swing_rng = np.random.default_rng(317)
         self.trim = TRIMS.get(key)
         self.gray = key in ("thinning", "salt-pepper")
+        self.volume = HairVolume(key, ORIGIN)
 
     def scalp(self, n, lift):
         # 頭皮に沿う根元から、頭頂と後頭部で長い毛の弧を持ち上げる。
@@ -438,9 +440,8 @@ class PassengerHair(Groom):
                 spot = ((n.x + 0.1) / 0.51) ** 2 + ((n.z + 0.28) / 0.57) ** 2
                 spot += 0.061 * sin(15 * n.x + 8 * n.z) + 0.063 * cos(13 * n.z)
                 shade += 0.57 * ease((1.53 - spot) / 1.41) * ease((n.y - 0.42) / 0.31)
-            self.cards.add(
-                p, self.weights(p), ((4.04 + 0.92 * u) / 8, min(0.96, shade))
-            )
+            raised, shade = self.volume.undercoat(p, min(0.96, shade))
+            self.cards.add(raised, self.weights(p), ((4.04 + 0.92 * u) / 8, shade))
 
         for sector in range(sectors):
             first = len(self.cards.f)
@@ -700,12 +701,12 @@ class PassengerHair(Groom):
                 if swing is not None:
                     swing.extend([response] * (2 * len(points)))
                 for i, (p, radius, weights, v) in enumerate(points):
-                    self.cards.add(
-                        self.clear(p - radius, v), weights, ((tile + 0.012) / 8, v)
-                    )
-                    k = self.cards.add(
-                        self.clear(p + radius, v), weights, ((tile + 0.988) / 8, v)
-                    )
+                    # 帯の両端を一緒に広げて毛束の間が開かないようにする。
+                    # 同じ芯から分かれた毛は、もとの骨の重みと揺れを共有する。
+                    left = self.volume.shape(self.clear(p - radius, v), v)
+                    right = self.volume.shape(self.clear(p + radius, v), v)
+                    self.cards.add(left, weights, ((tile + 0.012) / 8, v))
+                    k = self.cards.add(right, weights, ((tile + 0.988) / 8, v))
                     if i:
                         self.cards.f.append((k - 3, k - 1, k, k - 2))
         return swing
@@ -1156,7 +1157,8 @@ class PassengerHair(Groom):
                     tile = (DENSE, LOCK, WISP)[layer]
                     width = (0.0144, 0.0073, 0.0036)[layer] * r.uniform(0.75, 1.21)
                     if self.trim and not fringe:
-                        width *= 0.71
+                        # 外側へ広げたときも太い芯の間から向こうの景色を見せない。
+                        width *= 0.83 if not layer else 0.71
                     self.group(
                         path,
                         width
@@ -1195,12 +1197,32 @@ class PassengerHair(Groom):
                     )
                 self.group(
                     path,
-                    r.uniform(0.005, 0.009),
+                    r.uniform(0.005, 0.009) * (1.5 if i % 2 else 1),
                     DENSE if i % 2 else LOCK,
                     0.18,
                     0.89,
                     inner=True,
                 )
+
+    def sweep_lining(self):
+        # 額を横切る前髪と耳へ下ろす毛の間は、上から背景が見えやすい。
+        # 分け目の脇から斜めに芯を渡し、七三分けでは毛先を額の上で止める。
+        part, height = PARTS[self.key]
+        high = self.key == "comb-over"
+        for i in range(24):
+            u = (i + 0.5) / 24
+            s = 0.47 + (0.45 if high else 0.64) * u
+            root = Vector((part + 0.055, cos(s), sin(s))).normalized()
+            end = direction(1.28, 0.58 - (0.23 if high else 0.49) * u)
+            peak = height * (0.61 + 0.14 * u + 0.051 * sin(24 * u))
+            path = []
+            for j in range(13):
+                t = j / 12
+                n = root.slerp(end, t)
+                n.z += (0.22 * u + 0.061) * sin(t * pi)
+                lift = 0.0004 + peak * sin(2.68 * t)
+                path.append(self.scalp(n.normalized(), lift))
+            self.group(path, 0.013, DENSE, taper=0.61, inner=True)
 
     def inner_layer(self):
         # 耳から下は地肌に沿う下毛がない。表面と少し異なる向きに重ね、
@@ -1218,7 +1240,7 @@ class PassengerHair(Groom):
                 n = direction(a - 0.14 * sin(a) * (1 - t), 0.606 - 0.51 * t)
                 path.append(self.scalp(n, 0.002 + 0.008 * ease(t)))
             self.cascade(path, a, 1.25, 0.43 * sin(8 * a + 1.8))
-            self.group(path, r.uniform(0.013, 0.019), DENSE, taper=0.51, inner=True)
+            self.group(path, r.uniform(0.016, 0.022), DENSE, taper=0.51, inner=True)
         self.layers[DENSE].extend(outer)
 
     def cascade(self, path, a, layer, wave):
@@ -1455,6 +1477,22 @@ class PassengerHair(Groom):
                 0.22,
                 0.51,
             )
+        # 上から集めた毛の先は透けるので、結び目の芯を後頭部まで差し込む。
+        # 横を向いたときも、髪を結わえたところから背景が抜けないようにする。
+        for i in range(32):
+            path = []
+            for j in range(11):
+                t = j / 10
+                phase = tau * i / 32 + t
+                n = Vector((sin(phase), cos(phase), 0))
+                radius = 0.012 + 0.003 * cos(tau * t)
+                if bun:
+                    radius *= 1 - 0.94 * ease((t - 0.49) / 0.34)
+                span = 0.071 if bun else 0.053
+                axis = Vector((0, 0.006 - 0.012 * t, 0.026 - span * t))
+                path.append((knot + axis + radius * n, n))
+            self.group(path, 0.01, DENSE, taper=0.37, inner=True)
+
         # 髪でゴムの上を巻く。
         for i in range(39):
             phase = tau * i / 39
@@ -1864,6 +1902,8 @@ def grow(hull, arm, key):
         groom.thinning()
     if key in LOOSE:
         groom.inner_layer()
+    if key in ("lob", "pixie", "comb-over"):
+        groom.sweep_lining()
     swing = groom.finish()
     mat = material("HairCards", (1, 1, 1), 0.515, hair=fibers())
     obj = groom.cards.build("HairCards", mat, arm)
