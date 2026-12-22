@@ -123,7 +123,36 @@ async function start() {
     view.buffer,
   ])
   let time = 2.4
-  const buttons = root.querySelectorAll('button')
+  const buttons = root.querySelectorAll<HTMLButtonElement>('button[value]')
+  const sound = root.querySelector<HTMLButtonElement>('.sound')!
+  let disposeSound: (() => void) | undefined
+  sound.disabled = !window.AudioContext
+  sound.onclick = async () => {
+    sound.disabled = true
+    let ctx: AudioContext | undefined
+    try {
+      ctx = new AudioContext()
+      // iOS では非同期の読み込みを待つ前に、操作の中で再生を始める。
+      const unlock = ctx.createBufferSource()
+      unlock.buffer = ctx.createBuffer(1, 1, ctx.sampleRate)
+      unlock.connect(ctx.destination)
+      unlock.start()
+      const [, { mountSound }] = await Promise.all([
+        ctx.resume(),
+        import('./sound'),
+      ])
+      if (root.classList.contains('is-unsupported')) return void ctx.close()
+      disposeSound = mountSound(ctx, sound, () => ({
+        time,
+        wind,
+        light: current.light,
+      }))
+    } catch {
+      void ctx?.close()
+      sound.ariaPressed = 'false'
+      sound.disabled = true
+    }
+  }
   const slider = root.querySelector('input')!
   slider.value = String(level)
   let from = skies[initial]
@@ -226,6 +255,7 @@ async function start() {
   stop = () => {
     resize()
     animate()
+    disposeSound?.()
   }
 }
 start().catch(fail)
