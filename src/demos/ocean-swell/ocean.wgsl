@@ -98,7 +98,7 @@ fn normal(p: vec2f, footprint: f32, eyeHeight: f32) -> vec3f {
 }
 
 // 反射方向に幅を持たせる。遠くの波ほど同じ角度差で高さが大きく変わる。
-fn bounce(p: vec3f, r: vec3f, sun: vec3f) -> vec4f {
+fn bounce(p: vec3f, r: vec3f, sun: vec3f, visibility: f32) -> vec4f {
   let range = 1. - smoothstep(6., 25., length(p));
   if (r.y >= .15 || range == 0.) { return vec4f(0.); }
   var t = .16;
@@ -114,7 +114,7 @@ fn bounce(p: vec3f, r: vec3f, sun: vec3f) -> vec4f {
     let weight = max(0., hit - cover);
     let g = gradient(q.xz);
     let n = normalize(vec3f(-g.x, 1., -g.y));
-    let light = sky(reflect(r, n), sun);
+    let light = sky(reflect(r, n), sun, visibility, true);
     sum += weight * (mix(vec3f(.012, .08, .1), v.water * .3, v.light.z) * max(.1, 1. + h) + .22 * min(light, vec3f(1.5)));
     cover += weight;
     t *= 1.78;
@@ -157,14 +157,19 @@ fn stars(d: vec3f) -> vec3f {
   return v.light.z * vec3f(.8, .91, 1.) * intensity * exp(-3. * dist * dist / (width * width)) * smoothstep(.02, .11, d.y);
 }
 
-fn sky(d: vec3f, sun: vec3f) -> vec3f {
+fn sky(d: vec3f, sun: vec3f, visibility: f32, reflected: bool) -> vec3f {
   let a = length(d - sun);
   let h = max(d.y, 0.);
-  let glow = v.glow;
+  let radius = mix(.019, .007, v.light.z);
+  let edge = mix(.001, .8 * v.pixel, v.light.z);
+  let disk = 1. - smoothstep(radius - edge, radius + edge, a);
+  // 水面では別に細波の光沢を足すので、月の円盤の重複分を抑える。
+  let strength = select(1., 1. - .8 * v.light.z, reflected);
+  let glow = v.glow * visibility;
   let horizon = mix(v.horizon, v.haze, exp(-a * 2.8));
   let blue = v.blue;
   return mix(blue, horizon, exp(-h * 13.)) + glow * (.048 / (.015 + a) + 3.5 * exp(-a * 10.))
-    + v.disk * (1. - smoothstep(.018, .020, a));
+    + visibility * strength * v.disk * disk;
 }
 
 @fragment fn sea(in: FullOut) -> @location(0) vec4f {
@@ -174,7 +179,9 @@ fn sky(d: vec3f, sun: vec3f) -> vec3f {
   let local = height(vec2f(0.));
   let ride = .28 * dot(v.amplitude0, sin(v.phase0));
   let eye = vec3f(0., max(local + .26, 1.12 + .16 * storm() + ride * storm() + .035 * sin(v.time * 1.8)), 0.);
-  var color = sky(d, sun);
+  // 同じ光源方向の雲を反射の各歩で引き直さない。
+  let visibility = 1. - .68 * clouds(sun);
+  var color = sky(d, sun, visibility, false);
   if (d.y > 0.) {
     color = mix(color + stars(d), color * .58 + v.cloud, clouds(d));
   }
@@ -193,12 +200,17 @@ fn sky(d: vec3f, sun: vec3f) -> vec3f {
     let fresnel = .0204 + .9796 * pow(1. - facing, 5.);
     let elevation = p.y / (1. + 1.4 * storm());
     let path = max(.25, 1. - elevation) / max(.18, -transmitted.y);
-    let water = v.water * exp(-vec3f(2., 1.5, 1.16) * path)
+    // さざ波で明滅しないよう、逆光が透ける斜面は長い波の向きで決める。
+    let g = gradient(p.xz);
+    let back = smoothstep(.64, .97, dot(d, sun)) * (1. - smoothstep(.18, .55, sun.y));
+    let thin = smoothstep(.04, .39, elevation) * smoothstep(.03, .34, dot(g, sun.xz));
+    let transmittedLight = vec3f(.002, .14, .095) * back * thin * visibility * (1. - .94 * v.light.z);
+    let water = transmittedLight + v.water * exp(-vec3f(2., 1.5, 1.16) * path)
       + v.scatter * smoothstep(-.18, .49, elevation) * max(0., dot(-n, sun));
-    let wave = bounce(p, r, sun);
+    let wave = bounce(p, r, sun, visibility);
     // 水平線より下を向いた反射を空の色で一様に塗らず、水中の色に近づける。
     let skyWeight = mix(smoothstep(-.65, .025, r.y), smoothstep(-.06, .13, r.y), .7 * fade(p.xz));
-    let horizon = mix(water, sky(r, sun), skyWeight);
+    let horizon = mix(water, sky(r, sun, visibility, true), skyWeight);
     let reflected = horizon * (1. - wave.a) + wave.rgb;
     let noon = smoothstep(.25, .76, v.light.y);
     let nearby = 1. - noon * smoothstep(2., 7., t / distanceScale());
@@ -213,8 +225,8 @@ fn sky(d: vec3f, sun: vec3f) -> vec3f {
     let spreadLight = 1. + focus * variance;
     let offset = diff * vec3f(1. + unresolved * 1.4, 1., 1.);
     let sparkle = nearby * mix(1., .12, calm) * exp(-focus * dot(offset, offset) / spreadLight) / sqrt(spreadLight);
-    color = mix(water, reflected, fresnel) + sparkle * v.glint * (1. - wave.a);
-    let air = sky(d, sun) * v.fog * .92;
+    color = mix(water, reflected, fresnel) + visibility * sparkle * v.glint * (1. - wave.a);
+    let air = sky(d, sun, visibility, false) * v.fog * .92;
     color = mix(color, air, 1. - exp(-.0035 * distance - .000004 * distance * distance));
   }
   return vec4f(pow(color / (color + .63), vec3f(.55)), 1.);
