@@ -4,9 +4,7 @@ import type { Shader } from './hero-material'
 // Karis の近似に沿って、毛の長さ方向の分布と周方向の分布を分ける。
 // 光が表面で返る R、透過する TT、内部で一度反射する TRT を別々にずらす。
 const fiber = `
-#ifndef COMBED_HAIR
 uniform sampler2D bundleFlow;
-#endif
 vec3 strand;
 vec2 section;
 float closeHair, filament;
@@ -43,14 +41,10 @@ vec3 scatterHair(vec3 L, vec3 V, vec3 N, vec3 pigment) {
     TRT*=1.85*fiberTint;
   #endif
   // 同じ束の光源側を探す。板より手前に出た毛が奥の毛を隠す。
-  #ifdef COMBED_HAIR
-    float visibility = (.56+.44*section.y)*filament;
-  #else
   vec2 offset = vec2(dot(L,vTangent),dot(L,vBitangent))*2.6;
   vec4 edge = texture2D(bundleFlow,vMapUv+offset/vec2(textureSize(bundleFlow,0)));
   float cover = max(0.,edge.b-section.x)*24.;
   float visibility = exp(-.39*cover-.60*(1.-section.y));
-  #endif
   // 逆光が頭を通り抜けないように、頭皮の裏を向いた束ほど透過光を弱める。
   float front = smoothstep(-.58,.73,dot(L,N));
   return visibility*((.21+.79*front)*(1.48*R+TRT)+TT*(.019+.30*front));
@@ -119,16 +113,6 @@ export function hair(
           vec4 texel=texture2D(map,vMapUv,-.72*nearBlend);
           diffuseColor.rgb*=texel.rgb;
           diffuseColor.a=texel.a;
-          #ifdef COMBED_HAIR
-            // 同じ細い板でも、毛の間に穴の多い毛先と下毛で不透明度を変える。
-            float column=floor(vMapUv.x*8.);
-            float fine=step(1.5,mod(column,4.));
-            if(column!=4.){
-              float loose=step(2.5,mod(column,4.));
-              diffuseColor.a*=mix(mix(.86,1.14,fine),.74,loose*nearBlend);
-              diffuseColor.a*=mix(.61,1.,smoothstep(.059,.24,vMapUv.y));
-            }
-          #endif
         #endif
         `,
       )
@@ -144,14 +128,6 @@ export function hair(
           if(area<mix(.145,.075,ends))discard;
           // 濃い下毛は不透明のまま残す。肩より下の毛先でだけ被覆率を連続にする。
           diffuseColor.a=mix(smoothstep(.055,mix(.26,.47,nearBlend*outer),area),min(1.,area*1.12),ends);
-        }
-      #elif defined(COMBED_HAIR) && defined(HAIR_COVERAGE) && !defined(ALPHA_TO_COVERAGE)
-        // ボブの細い先端は被覆率を連続にする。全身を薄くするときは、
-        // 先に深度を描く段階でアルファ値から残す画素を決める。
-        if(opacity<1.)diffuseColor.a=opacity;
-        else {
-          if(diffuseColor.a<.05)discard;
-          diffuseColor.a=smoothstep(.044,.662,diffuseColor.a);
         }
       #elif defined(ALPHA_TO_COVERAGE)
         float filterWidth=clamp(fwidth(diffuseColor.a),.25,.57);
@@ -200,23 +176,12 @@ export function hair(
       normal=normalize(vNormal);
       closeHair=isOrthographic?1.:1.-smoothstep(4.5,8.25,length(vViewPosition));
       if(closeHair>0.){
-        #ifdef COMBED_HAIR
-          // 共通の髪は V 軸に沿って根から先へ曲げた帯。下毛だけが第5列にある。
-          float thread=sin(vMapUv.x*960.+8.*sin(4.*vMapUv.y));
-          float depth=clamp(.5+1.66*(texel.r-.013)+.09*fibers,0.,1.);
-          strand=normalize(-vBitangent+(.042*thread+.067*fibers)*vTangent);
-          section=vec2(depth,clamp(1.-vMapUv.y,0.,1.));
-          filament=clamp(.46+5.7*texel.r+.17*fibers+.11*thread*nearBlend,.27,1.37);
-          if(column==4.)filament*=.12;
-          diffuseColor.rgb*=mix(1.,1.12+.36*section.y+.17*fibers,closeHair);
-        #else
-          vec4 strandInfo=texture2D(bundleFlow,vMapUv);
-          vec2 flow=strandInfo.xy*2.-1.;
-          strand=normalize(vTangent*flow.x-vBitangent*max(.08,flow.y));
-          section=strandInfo.ba;
-          filament=clamp(.44+.75*section.x+.24*fibers,.22,1.16);
-          diffuseColor.rgb*=mix(1.,1.16+.34*section.y+.12*fibers,closeHair);
-        #endif
+        vec4 strandInfo=texture2D(bundleFlow,vMapUv);
+        vec2 flow=strandInfo.xy*2.-1.;
+        strand=normalize(vTangent*flow.x-vBitangent*max(.08,flow.y));
+        section=strandInfo.ba;
+        filament=clamp(.44+.75*section.x+.24*fibers,.22,1.16);
+        diffuseColor.rgb*=mix(1.,1.16+.34*section.y+.12*fibers,closeHair);
         #ifdef LONG_HAIR
           // 細い明暗と光沢はアトラスの毛に追従させ、色の差を板単位で付けない。
           float contrast=mix(1.,max(.15,1.+.44*strandMix),nearBlend);

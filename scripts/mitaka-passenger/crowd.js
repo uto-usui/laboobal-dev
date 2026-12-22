@@ -8,6 +8,7 @@ import {
   signature,
   slots,
 } from '../../src/demos/mitaka-station/people/outfit'
+import { passengerPaths } from '../../src/demos/mitaka-station/people/passenger-paths'
 import { loadWardrobe } from '../../src/demos/mitaka-station/people/wardrobe-loader'
 
 const query = new URLSearchParams(location.search)
@@ -45,7 +46,7 @@ const available = library.parts
 const complete = Object.keys(distribution).every((category) =>
   available.some((p) => p.category === category),
 )
-const plan = complete ? planOutfits(available) : []
+const plan = complete ? planOutfits(available, 0, passengerPaths()) : []
 let people = []
 function select(value) {
   if (typeof value === 'number') {

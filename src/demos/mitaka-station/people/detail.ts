@@ -3,16 +3,38 @@ import * as T from 'three'
 // 下毛は頭皮を覆う一枚の面。ほかの束は二つの三角形で一段を作り、
 // V が根元の 0.996 から毛先の 0.09 へ下がる。頂点番号は圧縮のたびに変わりうる。
 function combedHair(
+  position: T.BufferAttribute | T.InterleavedBufferAttribute,
   uv: T.BufferAttribute | T.InterleavedBufferAttribute,
   index: T.TypedArray,
-  bob: boolean,
   level: number,
   triangles: number[],
 ) {
   const root = (i: number) =>
     Math.max(uv.getY(index[i]), uv.getY(index[i + 1]), uv.getY(index[i + 2]))
-  const stride = [2, 2, 3, 5][level] * 6
-  let strand = 0
+  // 0 列目は輪郭を支える芯。2・6 列目の細い房と 3・7 列目の
+  // 浮き毛を先に減らし、髪型や毛束を作った順番に依存させない。
+  const step = [
+    [1, 1, 2, 3],
+    [1, 5, 10, 17],
+    [2, 9, 19, 33],
+    [4, 17, 31, 61],
+  ][level]
+  const stride = [2, 3, 5, 7][level] * 6
+  const strands = [0, 0, 0, 0]
+  // 4.4 m から先では、頭に沿って敷いた下毛も一画素程度の格子にまとめる。
+  const scalp = new Map<number, number>()
+  function base(id: number) {
+    if (!level) return id
+    const scale = level === 1 ? 106 : level === 2 ? 65 : 38
+    const cell =
+      Math.round(position.getX(id) * scale) +
+      64 * Math.round(position.getY(id) * scale) +
+      4096 * Math.round(position.getZ(id) * scale)
+    const prev = scalp.get(cell)
+    if (prev !== undefined) return prev
+    scalp.set(cell, id)
+    return id
+  }
   let left = 0,
     right = 0
   function edge(i: number, top: boolean) {
@@ -28,7 +50,10 @@ function combedHair(
   while (i < index.length) {
     const tile = Math.floor(8 * uv.getX(index[i]))
     if (tile === 4) {
-      triangles.push(index[i], index[i + 1], index[i + 2])
+      const a = base(index[i]),
+        b = base(index[i + 1]),
+        c = base(index[i + 2])
+      if (a !== b && a !== c && b !== c) triangles.push(a, b, c)
       i += 3
       continue
     }
@@ -36,13 +61,8 @@ function combedHair(
     do {
       i += 6
     } while (i < index.length && root(i) < 0.98)
-    // ボブの内側は26段で、各4列の末尾だけが浮き毛。地肌を覆う束は減らさない。
-    const inner = bob && i - first === 26 * 6 && tile % 4 !== 3
-    if (++strand % [1, 4, 7, 14][level] && !inner) continue
-    if (level < 2 && i - first < 8 * 6) {
-      for (let j = first; j < i; j++) triangles.push(index[j])
-      continue
-    }
+    const kind = tile % 4
+    if (strands[kind]++ % step[kind]) continue
     // 画面上で一画素より小さくなる段は、束の幅と両端を残してつなぐ。
     edge(first, true)
     for (let j = first; j < i; j += stride) {
@@ -64,12 +84,20 @@ export function detail(
   simplifyHead = false,
 ) {
   // 近景と中景の間では、細分割の密な肌を約 1 mm の格子にまとめ、
-  // 長い髪は束を減らさずにたわみを表す段を減らす。
+  // 髪は輪郭とたわみを残し、細い毛の本数を減らす。
   const useGrid = !level && simplifyHead
   if ((!level && !useGrid) || !source.index) return source
   const key = useGrid ? 4 : level
   let cache = levels.get(source)
-  if (!cache) levels.set(source, (cache = []))
+  if (!cache) {
+    const shapes: T.BufferGeometry[] = []
+    levels.set(source, shapes)
+    source.addEventListener('dispose', () => {
+      for (const item of shapes) item?.dispose()
+      levels.delete(source)
+    })
+    cache = shapes
+  }
   if (cache[key]) return cache[key]
   const position = source.attributes.position
   const index = source.index.array
@@ -78,13 +106,7 @@ export function detail(
   if (name === 'HairCards') {
     const bundle = source.getAttribute('_bundle')
     if (!bundle) {
-      combedHair(
-        source.attributes.uv,
-        index,
-        mesh.name.includes('__bob__'),
-        level,
-        triangles,
-      )
+      combedHair(position, source.attributes.uv, index, level, triangles)
     } else {
       // 専用モデルは根の V がタイルごとに異なる。番号で束を選ぶ。
       for (let i = 0; i < index.length; i += 3) {
@@ -126,4 +148,41 @@ export function detail(
   geometry.setIndex(triangles)
   cache[key] = geometry
   return geometry
+}
+
+// 下毛と太い芯を先に描いて深度を決め、外側の毛だけを服や地肌に重ねる。
+// 書き出し時も距離を変えたときも、この順番は保つ。
+const layers = new WeakMap<
+  T.BufferGeometry,
+  [T.BufferGeometry, T.BufferGeometry]
+>()
+export function hairLayers(source: T.BufferGeometry) {
+  const saved = layers.get(source)
+  if (saved) return saved
+  const index = source.index!
+  const uv = source.attributes.uv
+  let offset = 0
+  while (
+    offset < index.count &&
+    Math.floor(uv.getX(index.getX(offset)) * 8) % 4 === 0
+  )
+    offset += 3
+  function part(start: number, count: number) {
+    const group = new T.BufferGeometry()
+    group.attributes = source.attributes
+    group.setIndex(index)
+    group.setDrawRange(start, count)
+    return group
+  }
+  const pair: [T.BufferGeometry, T.BufferGeometry] = [
+    part(0, offset),
+    part(offset, index.count - offset),
+  ]
+  source.addEventListener('dispose', () => {
+    pair[0].dispose()
+    pair[1].dispose()
+    layers.delete(source)
+  })
+  layers.set(source, pair)
+  return pair
 }

@@ -6,9 +6,9 @@
 
 [passenger.glb](passenger.glb) は白い長袖シャツを着た乗客の基準体です。[passenger.json](passenger.json) には元の区間、水平移動の累積距離（m）、接地の目安、旋回時の上体の角度、何も持たないときの手首の位置を入れました。[入力ファイルと SHA-256](../../../../scripts/mitaka-passenger/SHA256SUMS) は書き出し手順と一緒に管理しています。
 
-駅の乗客は白いシャツの人物と同じ骨格とモーションを使います。[部品一覧](../assets/passengers/index.json)には、基準体に加えて使う顔 9 種類と髪型 6 種類を収めました。基準体の顔と短髪は `passenger.glb` に含まれます。各部品の素材と加工については、[顔と手](../../../../scripts/mitaka-passenger/parts/face/README.md)、[髪](../../../../scripts/mitaka-passenger/parts/hair/README.md)、[体型](../../../../scripts/mitaka-passenger/parts/shape/README.md)、[上着](../../../../scripts/mitaka-passenger/parts/top/README.md)、[下半身と靴](../../../../scripts/mitaka-passenger/parts/lower/README.md)、[鞄](../../../../scripts/mitaka-passenger/parts/bag/README.md)にまとめています。
+駅の乗客は白いシャツの人物と同じ骨格とモーションを使います。[部品一覧](../assets/passengers/index.json)には、基準体に加えて使う顔 9 種類と髪型 15 種類を収めました。基準体の顔と短髪は `passenger.glb` に含まれます。各部品の素材と加工については、[顔と手](../../../../scripts/mitaka-passenger/parts/face/README.md)、[髪](../../../../scripts/mitaka-passenger/parts/hair/README.md)、[体型](../../../../scripts/mitaka-passenger/parts/shape/README.md)、[上着](../../../../scripts/mitaka-passenger/parts/top/README.md)、[下半身と靴](../../../../scripts/mitaka-passenger/parts/lower/README.md)、[鞄](../../../../scripts/mitaka-passenger/parts/bag/README.md)にまとめています。
 
-基準体と顔の部品では、[架空の成人 10 人の寸法と肌色](../../../../scripts/mitaka-passenger/parts/face/marks.json)をもとに、共通の頭の頬骨、顎、鼻筋、目の開き、首の太さを変えています。肌の色、毛穴、しわや眉の毛流れは数式で描きます。目、眉、髪は立体で重ね、駅では視線と瞬きに合わせてまぶたや涙の膜を動かします。[顔の作り方](../../../../scripts/mitaka-passenger/parts/face/README.md)と[駅での比較](../progress/r47-faces/README.md)を記録しています。
+基準体と顔の部品では、[架空の成人 10 人の寸法と肌色](../../../../scripts/mitaka-passenger/parts/face/marks.json)をもとに、共通の頭の頬骨、顎、鼻筋、目の開き、首の太さを変えています。肌の色、毛穴、しわや眉の毛流れは数式で描きます。目、眉、髪は立体で重ね、駅では視線と瞬きに合わせてまぶたや涙の膜を動かします。[顔の作り方](../../../../scripts/mitaka-passenger/parts/face/README.md)と[駅での比較](../progress/r47-faces/README.md)を記録しています。[髪型の一覧と歩行中の比較](../progress/r48-hair/README.md)では、分け目や毛先、照明の反射を見比べられます。
 
 ## 素材と変更点
 
