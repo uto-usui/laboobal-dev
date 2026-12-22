@@ -242,6 +242,7 @@ def build_part(folder, catalog, part, face, path, reference, hulls):
         export_animations=False,
         export_skins=True,
         export_morph=True,
+        export_attributes=slot == "hair",
         export_vertex_color="ACTIVE",
         export_tangents=True,
         export_image_format="AUTO",

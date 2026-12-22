@@ -19,20 +19,21 @@ const color = `
   float column=floor(vMapUv.x*8.);
   float u=fract(vMapUv.x*8.);
   float t=1.-vMapUv.y;
-  vec4 texel=texture2D(map,vMapUv,-1.05*closeUp);
+  float width=fwidth(u);
   float bright=step(4.5,column);
   float grain=0.;
-  float width=fwidth(u);
+  float fine=smoothstep(.13,.64,width);
+  vec4 texel=texture2D(map,vMapUv,closeUp*mix(-.87,.19,fine));
   diffuseColor.a=texel.a;
   if(column!=4.){
     float kind=mod(column,4.);
     float edge=abs(u-.5);
     float wispy=step(1.5,kind);
-    diffuseColor.a*=mix(1.16,1.58,wispy);
+    diffuseColor.a*=mix(1.12,1.42,wispy);
     diffuseColor.a*=mix(.65,1.,smoothstep(.05,.23,t));
     float fringe=1.-smoothstep(.23-.09*smoothstep(.35,.95,t),.476,edge);
     diffuseColor.a*=mix(fringe,.82,smoothstep(.18,.91,width));
-    diffuseColor.a*=mix(.45,1.,smoothstep(.067,.28,vMapUv.y));
+    diffuseColor.a*=mix(.18,1.,smoothstep(.088,.33,vMapUv.y));
     if(closeUp>0.){
       // 近くの毛は束の中でも何本かずつうねる。一画素に数本入る距離で筋を消す。
       float curve=u+.027*sin(3.1*t+column)+.015*sin(27.*u-2.8*t);
@@ -40,14 +41,18 @@ const color = `
       float threads=sin(curve*78.+.7*sin(8.*t));
       grain=(.68*line+.32*threads)*(1.-smoothstep(.032,.14,width))*closeUp;
       // 細い毛が縮小で消えるところだけ中心線の被覆率を補う。
-      float center=1.-smoothstep(.024,.22,abs(curve-.5));
-      float veil=smoothstep(.025,.19,t)*(1.-smoothstep(.69,.907,t));
-      diffuseColor.a=max(diffuseColor.a,closeUp*step(2.5,kind)*center*veil*.54);
+      float center=1.-smoothstep(.017,.19+.24*fine,abs(curve-.5));
+      float veil=smoothstep(.031,.19,t)*(1.-smoothstep(.615,.896,t));
+      float thread=center*veil*mix(.36,.53,step(2.5,kind));
+      diffuseColor.a=mix(diffuseColor.a,thread,fine*wispy*closeUp*.84);
+      diffuseColor.a=max(diffuseColor.a,thread*wispy*closeUp*.63);
     }
   }
   #ifdef ALPHA_TO_COVERAGE
     float span=clamp(fwidth(diffuseColor.a),.27,.58);
-    diffuseColor.a=smoothstep(.033,alphaTest+span*.72,diffuseColor.a);
+    // 刈った下毛の濃さは地肌の見える割合を表す。細い房と同じ閾値で
+    // 切り抜くと、耳の上から襟足まで黒い帯になってしまう。
+    diffuseColor.a=smoothstep(.021,column==4.?.91:alphaTest+span*.72,diffuseColor.a);
     if(diffuseColor.a<=0.)discard;
   #elif defined(HAIR_COVERAGE)
     // 手前で全身が透けるときは直前の深度描画で毛を抜いている。
@@ -65,6 +70,12 @@ const color = `
   float gray=clamp(silver*(1.03+.66*temples)*(.17+.47*ash+bright*.16),0.,1.);
   vec3 natural=texel.rgb*min(1.28,.043/max(texel.r,.0001)+.26);
   vec3 shade=mix(natural,vec3(.132+.77*texel.g),gray);
+  if(column==4.){
+    // 細く刈り込んだ地肌が毛の間に見える。急に黒くならないよう、
+    // 下毛の中ほどから明るさを足し、毛根の濃淡を残す。
+    float clipped=smoothstep(.445,.94,t);
+    shade+=vec3(.197,.126,.089)*clipped*(.39+.61*clipped+.26*ash);
+  }
   float depth=column==4.?.79:mix(.84,1.32,smoothstep(.04,.63,t));
   vec3 warmth=mix(vec3(.92,.89,.86),vec3(1.14,1.05,1.),t);
   diffuseColor.rgb*=shade*depth*warmth*(1.+.14*fibers+.29*grain);
@@ -81,8 +92,8 @@ const lights = `
     strand=normalize(-vBitangent+(.031*grain+.054*fibers)*vTangent);
     sheen=nearby*clamp(.41+2.61*texel.r+.139*fibers+.28*grain,.21,1.2);
     sheen*=(.46+.62*smoothstep(.055,.41,t))*(1.-.64*smoothstep(.66,.89,t));
-    // 肩のカーブで同じ光が二度当たる。内側を暗くし、反射で束が白くつぶれないようにする。
-    sheen*=1.-.57*lowerHair;
+    // 肩で曲がる毛と短いもみあげは、反射で束が白くつぶれないようにする。
+    sheen*=1.-.54*lowerHair-.24*temples;
   }
   #if NUM_HEMI_LIGHTS > 0
     vec3 top=hemisphereLights[0].direction;

@@ -244,10 +244,18 @@ function checkHair(part, attribute, file) {
   const weights = attribute(a.WEIGHTS_0)
   for (let i = 0; i < weights.count; i++) assert.equal(weights.getW(i), 0, file)
   source.setIndex(attribute(indices))
+  const flowing = /^hair\/(bob|lob|half-up|long|ponytail)(@[^/]+)?\.glb$/.test(
+    file,
+  )
+  assert.equal(a._SWING !== undefined, flowing, file)
+  const swing = flowing ? attribute(a._SWING) : undefined
+  const delays = new Set()
+  const gains = new Set()
   // 1本の帯の各段で、Vの大きい端から小さい端までの頂点に同じ番号を振る。
   // 間引いた三角形の3点が別の毛束にまたがると、頭の前後を結ぶ板ができる。
   const strands = new Uint32Array(uv.count)
   let id = 0
+  let root
   const all = source.index.array
   for (let i = 0; i < all.length; ) {
     if (Math.floor(uv.getX(all[i]) * 8) === 4) {
@@ -255,12 +263,31 @@ function checkHair(part, attribute, file) {
       continue
     }
     const group = all.subarray(i, i + 6)
-    if (group.some((x) => uv.getY(x) > 0.98)) id++
+    if (group.some((x) => uv.getY(x) > 0.98)) {
+      id++
+      root = group[0]
+    }
     for (const x of group) {
       if (strands[x]) assert.equal(strands[x], id, file)
       strands[x] = id
+      // 同じ帯の左右や途中で位相が変わると、振り向いたときに毛束がねじれる。
+      if (swing) {
+        const lag = swing.getX(x)
+        const gain = swing.getY(x)
+        assert.equal(lag, swing.getX(root), file)
+        assert.equal(gain, swing.getY(root), file)
+        assert.ok(lag >= 0 && lag <= 1 && gain >= 0 && gain <= 1.31, file)
+        if (gain && uv.getY(x) < 0.15) {
+          delays.add(Math.round(lag * 10))
+          gains.add(Math.round(gain * 10))
+        }
+      }
     }
     i += 6
+  }
+  if (flowing) {
+    assert.ok(delays.size >= 6, file)
+    assert.ok(gains.size >= 4, file)
   }
   // 透明にする毛束が下毛の中に混ざると、耳の上に奥の毛が透けて見える。
   for (const geometry of [source, detail(mesh, source, 0, true)]) {

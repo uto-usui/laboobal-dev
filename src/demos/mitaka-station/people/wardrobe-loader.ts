@@ -138,6 +138,15 @@ export async function loadWardrobe(
             ? 'r'
             : undefined,
       attach(root) {
+        // 顎を下げた分だけ襟に近づかないよう、首を伸ばす。頭の骨を動かすと、
+        // 顔と着せ替えた髪が一緒に上がり、肩から下は元の位置に残る。
+        const rise =
+          outfit.face.id === 'face/round'
+            ? 0.016
+            : outfit.face.id === 'face/base'
+              ? 0.008
+              : 0
+        if (rise) root.getObjectByName('head')!.position.y += rise
         const remove: T.SkinnedMesh[] = []
         root.traverse((obj) => {
           if (obj instanceof T.SkinnedMesh && outfit[baseSlot(obj.name)].file)
