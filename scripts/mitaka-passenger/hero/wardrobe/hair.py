@@ -116,7 +116,7 @@ def flow(p, n):
     low = ease((0.35 - b) / 0.5) * ease((abs(a) - 0.8) / 0.4)
     f = f / np.linalg.norm(f) * (1 - 0.75 * low) + down * 0.75 * low
     front = ease((math.cos(a) - 0.35) / 0.45) * ease((b - 0.2) / 0.3)
-    f = f + front * np.array([1.05 + 0.5 * ease((p[0] + 0.04) / 0.07), 0.10, 0.05])
+    f = f + front * np.array([1.15 + 0.5 * ease((p[0] + 0.04) / 0.07), 0.05, 0.12])
     f -= (f @ n) * n
     return f / max(np.linalg.norm(f), 1e-6)
 
@@ -128,11 +128,14 @@ def region(a, b):
     front = ease((0.95 - aa) / 0.35) * ease((b - 0.10) / 0.25)
     side = ease((1 - abs(aa - 1.45) / 0.85) * 1.6) * (1 - ease((b - 0.22) / 0.50))
     nape = ease((aa - 1.8) / 0.3) * ease((-0.12 - b) / 0.65)
-    length = 0.034 + 0.013 * top + 0.014 * front - 0.0235 * side - 0.025 * nape
-    rise = 0.36 + 0.24 * top + 0.12 * front - 0.30 * side - 0.33 * nape
-    volume = 0.0120 + 0.0055 * top + 0.0045 * front - 0.0092 * side - 0.0108 * nape
+    length = 0.034 + 0.009 * top - 0.002 * front - 0.0235 * side - 0.025 * nape
+    rise = 0.36 + 0.17 * top + 0.24 * front - 0.30 * side - 0.33 * nape
+    volume = 0.0120 + 0.0045 * top + 0.0060 * front - 0.0092 * side - 0.0108 * nape
     # 刈り上げ: 縁に近いほど短く寝かせ、襟足ともみあげを地肌へ溶かす
     back = ease((aa - 1.55) / 0.35)
+    # 額の角の毛は短く。長いと眉の横へ垂れる
+    corner = ease((1 - abs(aa - 0.80) / 0.42) * 1.6) * (1 - ease((b - edge(a) - 0.1) / 0.5))
+    length, volume = length * (1 - 0.22 * corner), volume * (1 - 0.62 * corner)
     near = 1 - ease((b - edge(a)) / (0.42 + 0.40 * back))
     fade = near * ease((aa - 0.95) / 0.3)
     length, rise, volume = length * (1 - 0.62 * fade), rise * (1 - 0.9 * fade), volume * (1 - 0.92 * fade)
@@ -155,7 +158,7 @@ def card(path, up, width, tile, bundle, arch=0.18, u0=0, u1=1, v0=0.004, v1=0.98
     t = np.linspace(0, 1, n)
     # 短い毛が幅の広い板になると、根元がうろこのように並んで見える
     reach = np.linalg.norm(np.diff(path, axis=0), axis=1).sum()
-    width = min(width, 0.42 * reach)
+    width = min(width, 0.26 * reach)
     taper = taper * (0.12 + 0.88 * ease((reach - 0.012) / 0.02))
     w = width * (1 - (1 - taper) * t**1.5) * (0.3 + 0.7 * ease(t / 0.3)) / 2
     base = len(np.concatenate(pts_)) if pts_ else 0
@@ -184,7 +187,7 @@ def card(path, up, width, tile, bundle, arch=0.18, u0=0, u1=1, v0=0.004, v1=0.98
     wroot.append(np.repeat(path[:1], n * 4, 0))
 
 
-def grow(p, n, length, rise, volume, jitter, droop=1.15, steps=SEG + 1):
+def grow(p, n, length, rise, volume, jitter, droop=1.15, steps=SEG + 1, lift=0.6):
     f = flow(p, n)
     s = np.cross(n, f)
     ang = rng.normal(0, jitter)
@@ -201,6 +204,10 @@ def grow(p, n, length, rise, volume, jitter, droop=1.15, steps=SEG + 1):
         h = (q - co) @ m
         g_ = flow(co, m)
         want = g_ + m * np.clip((volume - h) / volume, -1.2, 0.8) * 0.55
+        # 前髪は額へ垂らさず、生え際の手前で前と横へ逃がす
+        qa, qb = angles(q)
+        hold = ease((edge(qa) + 0.10 - qb) / 0.16) * ease((0.80 - abs(qa)) / 0.35)
+        d_ = d_ + lift * hold * (0.42 * m + np.array([0.22, 0.34, 0.10]))
         d_ = d_ + want * 0.30 * droop + np.array([0, -0.10, 0]) * droop + s * swing * 0.25
         d_ /= np.linalg.norm(d_)
         if h < 0.0010:
@@ -318,48 +325,71 @@ for a, b, p, n in roots(820, inside(0.03), 0.0050):
     cards.append((path, up, width, tile, 0.15))
 # 頭頂から前にかけて立つ房。輪郭に短い毛先の段を作る
 crown = lambda a, b: b > 0.62 and b > edge(a) + 0.2
-for a, b, p, n in roots(170, crown, 0.0085):
+for a, b, p, n in roots(150, crown, 0.0085):
     length, rise, volume = region(a, b)
     path, up = grow(
         p,
         n,
         length * rng.uniform(0.75, 1.10),
-        rng.uniform(0.70, 1.0),
-        volume * rng.uniform(1.15, 1.6),
+        rng.uniform(0.50, 0.78),
+        volume * rng.uniform(1.0, 1.35),
         0.34,
-        droop=0.85,
+        droop=1.0,
     )
-    cards.append((path, up, rng.uniform(0.0050, 0.0080), int(rng.integers(2, 6)), 0.25))
+    cards.append((path, up, rng.uniform(0.0040, 0.0064), int(rng.integers(4, 7)), 0.25))
 # 前髪: 額の上から斜めに下りる
 fringe = lambda a, b: abs(a) < 0.78 and edge(a) + 0.02 < b < edge(a) + 0.36
 for a, b, p, n in roots(260, fringe, 0.0036):
     path, up = grow(
-        p, n, rng.uniform(0.026, 0.044), rng.uniform(0.85, 1.25), rng.uniform(0.013, 0.022), 0.34, droop=0.85
+        p,
+        n,
+        rng.uniform(0.022, 0.040) * (1 - 0.35 * ease((abs(a) - 0.45) / 0.25)),
+        rng.uniform(0.95, 1.30),
+        rng.uniform(0.013, 0.021),
+        0.34,
+        droop=0.7,
+        lift=rng.uniform(-0.05, 0.40),
     )
-    cards.append((path, up, rng.uniform(0.0048, 0.0082), int(rng.integers(2, 6)), 0.22))
+    cards.append((path, up, rng.uniform(0.0048, 0.0082), int(rng.integers(4, 7)) if b < edge(a) + 0.10 else int(rng.integers(2, 6)), 0.22))
+# 額の縁がまっすぐ切りそろって見えないよう、長さの違う細い束を斜めに下ろす
+wisp = lambda a, b: abs(a) < 0.66 and edge(a) - 0.01 < b < edge(a) + 0.14
+for a, b, p, n in roots(300, wisp, 0.0026):
+    # 本人の左へ行くほど長い
+    reach = 0.011 + 0.013 * ease((a + 0.35) / 0.8)
+    path, up = grow(
+        p,
+        n,
+        reach * rng.uniform(0.7, 1.45),
+        rng.uniform(0.55, 0.95),
+        rng.uniform(0.007, 0.013),
+        0.30,
+        droop=1.0,
+        lift=rng.uniform(-0.30, 0.0),
+    )
+    cards.append((path, up, rng.uniform(0.0030, 0.0050), int(rng.integers(5, 7)), 0.22))
 # 生え際の短い毛と、輪郭の浮き毛
 rim = lambda a, b: (
-    edge(a) - (0.03 if abs(a) < 1.2 else -0.02) < b < edge(a) + (0.30 if abs(a) > 0.9 else 0.10)
+    abs(a) > 0.75 and edge(a) - (0.03 if abs(a) < 1.2 else -0.02) < b < edge(a) + (0.30 if abs(a) > 0.9 else 0.10)
     and not ear(a, b)
 )
-for a, b, p, n in roots(520, rim, 0.0045):
+for a, b, p, n in roots(620, rim, 0.0040):
     length, rise, volume = region(a, b)
     path, up = grow(p, n, np.clip(length, 0.0085, 0.016) * rng.uniform(0.7, 1.35), 0.12, 0.0016, 0.22)
     tile = int(rng.integers(5, 7)) if abs(a) > 1.2 else int(rng.integers(4, 6))
-    cards.append((path, up, rng.uniform(0.0050, 0.0085), tile, 0.10))
+    cards.append((path, up, rng.uniform(0.0036, 0.0060), tile, 0.10))
 # こめかみ: 前髪と横の刈り込みの間を、後ろ下がりの短い毛でつなぐ
 temple = lambda a, b: 0.50 < abs(a) < 1.25 and edge(a) + 0.01 < b < edge(a) + 0.42
-for a, b, p, n in roots(260, temple, 0.0048):
+for a, b, p, n in roots(420, temple, 0.0034):
     length, rise, volume = region(a, b)
     path, up = grow(
         p,
         n,
-        max(length, 0.017) * rng.uniform(0.85, 1.25),
-        0.28,
-        max(volume, 0.0045) * rng.uniform(0.8, 1.3),
+        max(length * 0.8, 0.017) * rng.uniform(0.75, 1.25),
+        0.16,
+        max(volume, 0.0030) * rng.uniform(0.8, 1.3),
         0.26,
     )
-    cards.append((path, up, rng.uniform(0.0060, 0.0100), int(rng.integers(2, 6)), 0.15))
+    cards.append((path, up, rng.uniform(0.0040, 0.0066), int(rng.integers(4, 7)), 0.15))
 for a, b, p, n in roots(110, inside(0.12), 0.0090):
     length, rise, volume = region(a, b)
     path, up = grow(

@@ -1,16 +1,16 @@
 import type { Shader } from './hero-material'
 
-// 順に、画像 1 枚が覆う幅 (mm)、糸の間隔 (mm)、綾の強さ、毛羽の反射。
-const cloths: Record<string, [number, number, number, number]> = {
-  HeroShell: [1437, 1.05, 0.85, 0.05],
-  HeroTrouser: [1222, 1.2, 1, 0.045],
-  HeroTee: [844, 1.3, 0.35, 0.06],
+// 順に、画像 1 枚が覆う幅 (mm)、糸の間隔 (mm)、綾の強さ、毛羽の反射、直射のつや。
+const cloths: Record<string, [number, number, number, number, number]> = {
+  HeroShell: [1437, 0.7, 0.3, 0.012, 0.75],
+  HeroTrouser: [1222, 1.2, 1, 0.045, 0.35],
+  HeroTee: [844, 1.3, 0.35, 0.06, 0.35],
 }
 
 export const isHeroCloth = (name: string) => name in cloths
 
 export function cloth(program: Shader, name: string) {
-  const [span, pitch, twill, fuzz] = cloths[name]
+  const [span, pitch, twill, fuzz, gloss] = cloths[name]
   program.fragmentShader = program.fragmentShader
     .replace(
       '#include <normal_fragment_maps>',
@@ -39,7 +39,10 @@ export function cloth(program: Shader, name: string) {
       #ifdef USE_AOMAP
         // 影の画像は布の重なりほど細かくない。しわの谷とフードの下は直射も弱める。
         reflectedLight.directDiffuse*=mix(.15,1.,smoothstep(.3,.92,ambientOcclusion));
-        reflectedLight.directSpecular*=.35*ambientOcclusion;
+        reflectedLight.directSpecular*=${gloss.toFixed(2)}*ambientOcclusion;
+        // 鋭い折れ線が灯りの向きにそろうと、布ではなく濡れた線に見える。
+        reflectedLight.directSpecular=min(reflectedLight.directSpecular,diffuseColor.rgb*.2);
+        reflectedLight.indirectSpecular=min(reflectedLight.indirectSpecular,diffuseColor.rgb*.2);
       #endif
       // 灯りの色がそのまま乗ると、墨色やオリーブが茶や紺に見える。明るさは変えずに半分戻す。
       vec3 lit=reflectedLight.directDiffuse+reflectedLight.indirectDiffuse;

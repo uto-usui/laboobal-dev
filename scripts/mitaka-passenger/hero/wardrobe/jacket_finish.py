@@ -152,36 +152,59 @@ S.seam(y * 0.42 - 0.27, x * 0.28, hood & (ax < 0.34), puck=0.0008)
 
 P = np.where(hood[..., None], np.stack([x * 0.28, y * 0.42, z * 0 + 9], -1), r)
 Q = np.stack([un * 0.55, al * 1.5, (z - zax) * 0.55], -1)
-bend = np.exp(-(((al - 0.285) / 0.075) ** 2)) + 0.9 * np.exp(-(((cuffd - 0.085) / 0.045) ** 2))
-crease = (
-    tor * (0.0011 * crumple(r * [1, 0.55, 1], 0.062, 21) + 0.0004 * crumple(r * [0.8, 1, 0.8], 0.026, 22))
-    + arm * ((0.0008 + 0.0013 * bend) * crumple(Q, 0.052, 23) + 0.0004 * crumple(Q, 0.022, 24))
-    + hood * 0.0007 * crumple(P * [1, 0.8, 1], 0.05, 25)
+elbow = np.exp(-(((al - 0.285) / 0.085) ** 2))
+wrist = np.exp(-(((cuffd - 0.085) / 0.040) ** 2))
+bend = elbow + 0.9 * wrist
+# 肘は内側へ集まる斜め、脇は付け根からの放射、腰はしぼりから上下へ短く伸びる向き
+slant = al + 0.45 * (z - zax) * np.sign(un + 1e-6) + 0.25 * un
+E = np.stack([slant / 0.034, un / 0.10, (z - zax) / 0.10], -1)
+C = np.stack([(al + 0.3 * un) / 0.021, un / 0.07, (z - zax) / 0.07], -1)
+px, py = ax - 0.185, y - 1.235
+pit = np.maximum(np.hypot(px, py), 1e-4)
+fan = np.stack([px / pit / 0.36, py / pit / 0.36, np.log(pit + 0.03) / 1.1 + np.sign(z) * 4], -1)
+gather = np.stack([x / 0.024, (y - 1.065) / 0.075 + np.sign(y - 1.065) * 3, z / 0.024], -1)
+long = np.stack([(x + 0.022 + 0.40 * (y - 1.1) * np.tanh((x + 0.022) / 0.06)) / 0.060, y / 0.40, z / 0.080], -1)
+hoodq = np.stack([x * 0.28 / 0.09, y * 0.42 / 0.045, z * 0 + 9], -1)
+sharp = (
+    arm * (0.0046 * elbow + 0.0020) * ridge(E, texel, 31, 0.0095)
+    + arm * (0.0031 * wrist + 0.0004) * ridge(C, texel, 32, 0.0065)
+    + jac * 0.0030 * np.exp(-((pit / 0.115) ** 2)) * ease((pit - 0.012) / 0.03) * ridge(fan, texel, 33, 0.0075)
+    + tor * 0.0030 * np.exp(-abs(y - 1.065) / 0.045) * ridge(gather, texel, 34, 0.0052, 0.8)
+    + tor * 0.0022 * ridge(long, texel, 41, 0.0095, 0.10)
+    + hood * 0.0015 * ridge(hoodq, texel, 36, 0.0080, 0.35)
 )
+crease = (
+    tor * 0.0006 * crumple(r * [1, 0.55, 1], 0.062, 21)
+    + arm * (0.0005 + 0.0007 * bend) * crumple(Q, 0.052, 23)
+    + hood * 0.0005 * crumple(P * [1, 0.8, 1], 0.05, 25)
+)
+crease += sharp
 crease *= 1 - np.clip(ca + fm * (fd < 0.047) + hem * (y < 0.82), 0, 1)
 S.h += crease
-S.h += 0.00018 * noise3(P, 0.013, 1) + 0.0004 * noise3(P, 0.030, 2)
+S.h += 0.00010 * noise3(P, 0.013, 1) + 0.0003 * noise3(P, 0.030, 2)
 n = calm(flatten(B['nrm'].astype(float)), B['hit'])
 conv = convexity(n)
 crest = np.clip((S.h - gaussian_filter(S.h, 3)) / 0.0004, -1, 1)
-N = height_normal(n * [1.7, 1.7, 1] * 0.5 + 0.5, S.h, texel)
-base = np.array([0.150, 0.144, 0.104])
+N = height_normal(n * [1.35, 1.35, 1] * 0.5 + 0.5, S.h, texel)
+base = np.array([0.272, 0.258, 0.176])
 tone = (
     1
-    + 0.07 * noise3(P, 0.055, 3)
-    + 0.05 * noise3(P, 0.018, 5)
-    + 0.09 * conv
+    + 0.04 * noise3(P, 0.055, 3)
+    + 0.02 * noise3(P, 0.018, 5)
+    + 0.04 * conv
     + 0.07 * crest
-    + 0.07 * np.clip(crease / 0.0008, -1, 1.2)
+    + 0.06 * np.clip(crease / 0.0015, -0.5, 1.2)
 )
 col = base * tone[..., None] * (1 - 0.52 * S.dark[..., None])
 col = mix(col, base * 1.45, S.thread * 0.45)
 col = mix(col, [0.020, 0.020, 0.018], np.maximum(tape, np.maximum(black, velcro * 0.85)))
 metal = np.maximum(teeth, stud)
 col = mix(col, [0.09, 0.085, 0.07], metal)
-ao = (0.34 + 0.66 * gaussian_filter(B['ao'].astype(float), 4.0)) * (1 - 0.4 * S.dark)
+ao = (0.48 + 0.52 * gaussian_filter(B['ao'].astype(float), 4.0)) * (1 - 0.4 * S.dark)
+# 折れ線のすぐ脇の谷だけを浅く落とす。広い濃淡にすると暗い筋の模様に戻る
+ao = ao * (1 - 0.22 * np.clip((gaussian_filter(sharp, 5) - sharp) / 0.0006, 0, 1))
 ao = np.where(hood & (ax > 0.5), np.maximum(ao, 0.80), ao)
-rough = 0.78 + 0.05 * noise3(P, 0.02, 6) - 0.03 * conv
+rough = 0.56 + 0.05 * noise3(P, 0.02, 6) - 0.03 * conv
 rough = rough * (1 - metal) + 0.36 * metal
 save(OUT + '/HeroShellColor.png', col, True)
 save(OUT + '/HeroShellNormal.png', N)
@@ -200,6 +223,13 @@ onarm = ow[of].mean(1)[:, limb].sum(1) > 0.5
 w = carry(op, of, ow, v)
 warm, wtor = carry(op, of[onarm], ow, v), carry(op, of[~onarm], ow, v)
 isj = src < 0.5
+# 裾と袖口の縁だけをならす。前端まで含めるとファスナーの歯が崩れる
+cd = (abs(R[:, 0]) - c0[0]) * d0[0] + (R[:, 1] - c0[1]) * d0[1] + (R[:, 2] - c0[2]) * d0[2]
+sleeve = abs(R[:, 0]) > 0.225
+rim = isj & np.where(sleeve, cd < 0.012, R[:, 1] < HEM + 0.012)
+rim &= sleeve | (R[:, 2] < 0.02) | (abs(R[:, 0]) > 0.075)
+raw = v
+v = smooth_edges(v, f, iters=30, reach=2, mask=rim.astype(float))
 s = np.where(R[:, 1] > 1.17, abs(R[:, 0]) - (0.181 + (1.40 - R[:, 1]) * 0.035), abs(R[:, 0]) - 0.215)
 k = np.where(R[:, 1] > 1.17, ease((s + 0.035) / 0.05), ease((s + 0.008) / 0.010))
 k[~isj] = 0
@@ -246,9 +276,15 @@ es = np.array([e for e in boundary(len(v), f) if fold(e)])
 ring = np.unique(es)
 at = -np.ones(len(v), int)
 at[ring] = np.arange(len(ring))
-inn = (A @ v)[ring] - v[ring]
-inn -= (inn * n[ring]).sum(1, keepdims=True) * n[ring]
-inn /= np.maximum(np.linalg.norm(inn, axis=1, keepdims=True), 1e-9)
+unit = lambda a: a / np.maximum(np.linalg.norm(a, axis=1, keepdims=True), 1e-9)
+# 向きを頂点ごとに決めると、細長い三角形のところで裏返り、縁からとげが出る。縁に沿ってならす
+pair = np.concatenate([at[es], at[es][:, ::-1]])
+along = norm_rows(coo_matrix((np.ones(len(pair)), (pair[:, 0], pair[:, 1])), shape=(len(ring),) * 2).tocsr())
+inn = unit((A @ raw)[ring] - raw[ring])
+nr = n[ring]
+for _ in range(12):
+    inn, nr = unit(inn + along @ inn), unit(nr + along @ nr)
+inn = unit(inn - (inn * nr).sum(1, keepdims=True) * nr)
 vuv = np.zeros((len(v), 2))
 vuv[f.ravel()] = uv.reshape(-1, 2)
 auv, cnt = np.zeros((len(v), 2)), np.zeros(len(v))
@@ -259,9 +295,9 @@ duv = auv / np.maximum(cnt, 1)[:, None] - vuv
 duv /= np.maximum(np.linalg.norm(duv, axis=1, keepdims=True), 1e-9)
 scale = 1 / (texel * 2048)
 N0, M = len(v), len(ring)
-v1 = v[ring] - n[ring] * 0.0034 - inn * 0.0008
+v1 = v[ring] - nr * 0.0034 - inn * 0.0008
 deep = np.where((src[ring] > 0.5) & (abs(R[ring][:, 0]) > 0.80), 0.004, 0.018)[:, None]
-v2 = v[ring] - n[ring] * np.where(src[ring] > 0.5, 0.0085, 0.0040)[:, None] + inn * deep
+v2 = v[ring] - nr * np.where(src[ring] > 0.5, 0.0085, 0.0040)[:, None] + inn * deep
 U1, U2 = vuv[ring] + duv[ring] * 0.0016 * scale, vuv[ring] + duv[ring] * 0.016 * scale
 rf, ru = [], []
 for a, b in es:

@@ -58,6 +58,18 @@ def crumple(q, scale, seed):
     return np.sqrt(np.clip(1 - 2.1 * abs(a), 0, 1) + 0.02) - 0.35
 
 
+def ridge(q, texel, seed, width, density=0.5):
+    """薄い布の折れ線。乱数の零点までの距離から、鋭い峰と平らな面を作る。q は折れ線の間隔を 1 とした座標"""
+    a = noise3(q, 1.0, seed) + 0.25 * noise3(q, 0.43, seed + 50)
+    gy, gx = np.gradient(a)
+    d = a * texel / np.maximum(np.hypot(gx, gy), 1e-4)
+    # 折れ線は途中で消える。全部つなげると格子や網目に見える
+    live = ease((noise3(q * [0.9, 0.9, 0.9], 1.7, seed + 90) + density) / 0.5)
+    # 片側を急に、反対側をなだらかに落とす
+    side = np.where(d > 0, width * 0.55, width * 1.7)
+    return np.exp(-abs(d) / side) * live
+
+
 def convexity(n):
     c = -(np.gradient(n[..., 0], axis=1) + np.gradient(n[..., 1], axis=0))
     c = gaussian_filter(c, 8) / (gaussian_filter(abs(c), 40) + 1e-4)

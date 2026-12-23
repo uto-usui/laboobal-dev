@@ -13,7 +13,7 @@ export const drop = [
 export const extras = { hands: { turn: 0.2, curl: 1.15 } }
 export const portrait = {
   trim: [0.62, 0.8],
-  sheen: [0.8, 0.95],
+  sheen: [0.6, 0.95],
   complexion: { body: [1.1, 1.24, 1.52], flush: [0.45, 0.9] },
 }
 
