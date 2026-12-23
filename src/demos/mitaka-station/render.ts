@@ -2,7 +2,7 @@ import { windowReflection } from './cafe-glass'
 import { entrance, lantern } from './atrium-layout'
 import * as T from 'three'
 import { drawStation } from './architectural-materials'
-import { createFullscreenScene, FULLSCREEN_VERTEX } from '../../shared/gl'
+import { FULLSCREEN_VERTEX } from '../../shared/gl'
 import { closeShadow } from './people/light'
 import { patinaGLSL, residue, trafficWear } from './patina'
 import {
@@ -11,6 +11,13 @@ import {
   reflection,
   sunDepth,
 } from './reflection'
+import {
+  depthGLSL,
+  depthType,
+  fullscreen,
+  prepareCamera,
+  reversedDepth,
+} from './depth'
 import { probeOrigin, probeSize } from './irradiance'
 import { scuffs, surface, surfaceGLSL } from './surface'
 import { shadeGLSL } from './bridge'
@@ -703,7 +710,9 @@ function frameSamples(renderer: T.WebGLRenderer, hdr: boolean) {
   const supported = (format: number): Int32Array =>
     gl.getInternalformatParameter(gl.RENDERBUFFER, format, gl.SAMPLES) ?? []
   const color = supported(hdr ? gl.RGBA16F : gl.RGBA8)
-  const depth = supported(gl.DEPTH_COMPONENT24)
+  const depth = supported(
+    reversedDepth(renderer) ? gl.DEPTH_COMPONENT32F : gl.DEPTH_COMPONENT24,
+  )
   return [4, 2].filter((n) => color.includes(n) && depth.includes(n))
 }
 
@@ -714,6 +723,7 @@ export function lighting(
   material: T.ShaderMaterial,
   software: boolean,
 ) {
+  prepareCamera(renderer, camera)
   const depth = sunDepth(renderer, scene, software)
   const common = material.uniforms
   const near = software ? undefined : closeShadow(renderer, scene)
@@ -757,7 +767,7 @@ export function lighting(
   common.coverage = { value: samples.length > 0 }
   const frame = new T.WebGLRenderTarget(1, 1, {
     type,
-    depthTexture: new T.DepthTexture(1, 1),
+    depthTexture: new T.DepthTexture(1, 1, depthType(renderer)),
   })
   const bloom = new T.WebGLRenderTarget(1, 1, {
     type,
@@ -779,7 +789,7 @@ export function lighting(
   const sunPosition = new T.Vector3()
   let first = true
   const pass = (code: string) =>
-    createFullscreenScene(
+    fullscreen(
       new T.ShaderMaterial({
         uniforms: {
           picture: { value: frame.texture },
@@ -818,8 +828,9 @@ export function lighting(
     }`)
   const finish = pass(`
     ${hash}
+    ${depthGLSL}
     float depthAt(vec2 uv){
-      return .045/(1.-texture2D(depthMap,uv).r*(1.-.045/365.));
+      return eyeDistance(texture2D(depthMap,uv).r);
     }
     ${lensGLSL}
     uniform mat4 inverseView;
@@ -841,7 +852,7 @@ export function lighting(
       }
       float dist=depthAt(vUv);
       // 前の視点に投影した位置の差を使う。文字を追えるように、にじみは数画素に留める。
-      vec4 prev=previousFrame*vec4(vUv*2.-1.,texture2D(depthMap,vUv).r*2.-1.,1.);
+      vec4 prev=previousFrame*vec4(vUv*2.-1.,clipDepth(texture2D(depthMap,vUv).r),1.);
       vec2 shift=clamp(.15*(prev.xy/max(.01,prev.w)+1.-vUv*2.),-4.*texel,4.*texel);
       c=focus(dist,shift,c);
       if(sunPosition.z>0.){
@@ -858,8 +869,8 @@ export function lighting(
           ? ''
           : `
       float raw=texture2D(depthMap,vUv).r;
-      if(raw<1.){
-        vec4 at=inverseView*vec4(vUv*2.-1.,raw*2.-1.,1.);
+      if(!isEmpty(raw)){
+        vec4 at=inverseView*vec4(vUv*2.-1.,clipDepth(raw),1.);
         float open=openness(dist);
         open=mix(1.,open*open*.35+open*.65,1.-smoothstep(22.,60.,dist));
         float people=underPeople(at.xyz/at.w);

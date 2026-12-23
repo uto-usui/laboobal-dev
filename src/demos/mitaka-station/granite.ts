@@ -1,7 +1,10 @@
+import { depthGLSL } from './depth'
+
 // 改札の内側から店先の手前まで続く、60 cm 角の御影石。
 // つやを抑えた明るい暖灰色の地に、数 mm の黒雲母が一面に散る。
 // 場所ごとに別の色を混ぜると境目が汚れに見えるので、石は一種類とし、明るさの差は光だけで付ける。
 export const graniteGLSL = /* glsl */ `
+  ${depthGLSL}
   uniform sampler2D mirrorDepth;
   uniform mat4 mirrorInverse;
 
@@ -15,7 +18,7 @@ export const graniteGLSL = /* glsl */ `
     float closeness=0.;
     for(int i=0;i<3;i++){
       vec2 s=clamp(uv+vec2(0.,(float(i)-1.+scatter)*.012),.001,.999);
-      vec4 hit=mirrorInverse*vec4(vec3(s,textureLod(mirrorDepth,s,0.).r)*2.-1.,1.);
+      vec4 hit=mirrorInverse*vec4(s*2.-1.,clipDepth(textureLod(mirrorDepth,s,0.).r),1.);
       closeness+=.333/clamp(length(hit.xyz/hit.w-p),.04,24.);
     }
     float gap=1./closeness;

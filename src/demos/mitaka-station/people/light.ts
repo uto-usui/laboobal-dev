@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { withPlainDepth } from '../depth'
 // 駅全体の深度は 1 画素が約 4 cm。乗客を中心に 3 m 四方を別に描き、
 // 服と首を照らすときは約 2 mm 単位で前後関係を調べる。
 export function closeShadow(renderer: T.WebGLRenderer, scene: T.Scene) {
@@ -25,7 +26,7 @@ export function closeShadow(renderer: T.WebGLRenderer, scene: T.Scene) {
     try {
       scene.overrideMaterial = depth
       renderer.setRenderTarget(map)
-      renderer.render(scene, light)
+      withPlainDepth(renderer, () => renderer.render(scene, light))
     } finally {
       scene.overrideMaterial = original
       renderer.setRenderTarget(target)

@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { clipAtMirror, depthType, prepareCamera, withPlainDepth } from './depth'
 import { height } from './layout'
 
 // シーン直下の人物と列車に、床の反射を描く間だけ使う表示を登録する。
@@ -69,14 +70,13 @@ export function reflection(
 ) {
   const target = new T.WebGLRenderTarget(1, 1, {
     type,
-    depthTexture: new T.DepthTexture(1, 1),
+    depthTexture: new T.DepthTexture(1, 1, depthType(renderer)),
     generateMipmaps: true,
     minFilter: T.LinearMipmapLinearFilter,
   })
   const reflected = new T.PerspectiveCamera()
+  prepareCamera(renderer, reflected)
   const plane = new T.Plane()
-  const clip = new T.Vector4(),
-    far = new T.Vector4()
   const eye = new T.Vector3()
   const corner = new T.Vector3()
   const changed: ((active: boolean) => void)[] = []
@@ -86,12 +86,13 @@ export function reflection(
     if (camera.position.y <= height + 0.05) return null
     // 見上げて画面の四隅の遠端がすべて床より上なら、床の反射を読む画素はない。
     camera.getWorldDirection(eye)
+    const end = camera.reversedDepth ? 0 : 1
     if (
       eye.y > 0 &&
-      corner.set(-1, -1, 1).unproject(camera).y > height + 0.01 &&
-      corner.set(1, -1, 1).unproject(camera).y > height + 0.01 &&
-      corner.set(-1, 1, 1).unproject(camera).y > height + 0.01 &&
-      corner.set(1, 1, 1).unproject(camera).y > height + 0.01
+      corner.set(-1, -1, end).unproject(camera).y > height + 0.01 &&
+      corner.set(1, -1, end).unproject(camera).y > height + 0.01 &&
+      corner.set(-1, 1, end).unproject(camera).y > height + 0.01 &&
+      corner.set(1, 1, end).unproject(camera).y > height + 0.01
     )
       return null
     const { width, height: h } = renderer.domElement
@@ -104,18 +105,7 @@ export function reflection(
     plane.normal.set(0, 1, 0)
     plane.constant = -height - 0.009
     plane.applyMatrix4(reflected.matrixWorldInverse)
-    const { x, y, z } = plane.normal
-    clip.set(x, y, z, plane.constant)
-    far
-      .set(Math.sign(x), Math.sign(y), 1, 1)
-      .applyMatrix4(camera.projectionMatrixInverse)
-    clip.multiplyScalar(2 / clip.dot(far))
-    const m = reflected.projectionMatrix.copy(camera.projectionMatrix).elements
-    m[2] = clip.x
-    m[6] = clip.y
-    m[10] = clip.z + 1
-    m[14] = clip.w
-    reflected.projectionMatrixInverse.copy(reflected.projectionMatrix).invert()
+    clipAtMirror(reflected, camera, plane)
     if (uniforms) {
       // 書き込み先の奥行きを読んだまま描くと、その描画は WebGL に捨てられる。
       uniforms.mirrorDepth.value = null
@@ -183,7 +173,7 @@ export function sunDepth(
     try {
       scene.overrideMaterial = depth
       renderer.setRenderTarget(target)
-      renderer.render(scene, light)
+      withPlainDepth(renderer, () => renderer.render(scene, light))
     } finally {
       renderer.setRenderTarget(previous)
       scene.overrideMaterial = material

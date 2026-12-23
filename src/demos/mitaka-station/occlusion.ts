@@ -1,5 +1,6 @@
 import * as T from 'three'
-import { createFullscreenScene, FULLSCREEN_VERTEX } from '../../shared/gl'
+import { depthGLSL, fullscreen } from './depth'
+import { FULLSCREEN_VERTEX } from '../../shared/gl'
 
 // 描き終えた奥行きから、天井や周りの面の光がどれだけ遮られるかを求める。
 // 部材ごとに焼いた遮蔽には人物や隣の区画が入っていないので、画面上でまとめて補う。
@@ -26,7 +27,7 @@ export function occlusion(
     up: { value: new T.Vector3() },
   }
   const pass = (code: string) =>
-    createFullscreenScene(
+    fullscreen(
       new T.ShaderMaterial({
         uniforms,
         vertexShader: FULLSCREEN_VERTEX,
@@ -34,6 +35,7 @@ export function occlusion(
       varying vec2 vUv;
       uniform sampler2D depthMap,source;
       uniform vec2 span,size;
+      ${depthGLSL}
       ${code}`,
       }),
     )
@@ -46,7 +48,7 @@ export function occlusion(
       return length(q)<.7||(t<1.-.5/length(a)&&length(q-a*max(t,0.))<.85);
     }
     float depthAt(vec2 uv){
-      return .045/(1.-texture2D(depthMap,uv).r*(1.-.045/365.));
+      return eyeDistance(texture2D(depthMap,uv).r);
     }
     vec3 pointAt(vec2 uv){
       // 半分の大きさの画素の中心は、深度の画素の境目に当たる。中心にそろえないと

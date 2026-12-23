@@ -1,5 +1,6 @@
 import * as T from 'three'
-import { createFullscreenScene, FULLSCREEN_VERTEX } from '../../shared/gl'
+import { FULLSCREEN_VERTEX } from '../../shared/gl'
+import { fullscreen } from './depth'
 
 // 画面中央を重めに測光し、発光する看板や黒い柱が入っても一瞬で明るさが変わらないようにする。
 // テクスチャを読み戻さず、1画素のバッファを交互に使って前の露出を保持する。
@@ -16,7 +17,7 @@ export function meter(
     last: { value: previous.texture },
     fraction: { value: 1 },
   }
-  const pass = createFullscreenScene(
+  const pass = fullscreen(
     new T.ShaderMaterial({
       uniforms,
       vertexShader: FULLSCREEN_VERTEX,
