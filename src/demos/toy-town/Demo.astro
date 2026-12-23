@@ -1,7 +1,7 @@
 <div class="walk-area">
   <canvas
     class="stage"
-    aria-label="おもちゃの街。ドラッグか矢印キー、WASDで歩きます。スペースキーでジャンプします。相手のそばで E キーで話します。"
+    aria-label="おもちゃの街。ドラッグか矢印キー、WASDで歩きます。スペースキーでジャンプします。E キーで話したり、立ち話を聞いたりします。"
     tabindex="0"
   ></canvas>
   <button class="talk-prompt" hidden type="button" data-capture-hide>
@@ -163,7 +163,8 @@
     border-bottom: 0;
     filter: drop-shadow(0 2px #214b4d) drop-shadow(0 -1px #fffae8);
   }
-  :global(body:has(.conversation[open]:not(.contents))) .speaker-mark {
+  :global(body:has(.conversation[open]:not(.contents)))
+    .speaker-mark:not([hidden]) {
     display: block;
   }
   .talk-prompt kbd {

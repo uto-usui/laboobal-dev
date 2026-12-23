@@ -145,3 +145,18 @@ body:has(.story-guide:not([hidden])) .demo-hint-touch {
 body:has(.conversation[open], .info-panel:not([hidden])) .demo-hint-touch {
   visibility: hidden;
 }
+
+.options.history {
+  display: grid;
+}
+.options.history button {
+  margin-top: 5px;
+  padding: 8px 12px;
+  font-size: 14px;
+}
+.conversation.contents p {
+  min-height: 0;
+}
+body:has(.story-guide:not([hidden])) .demo-hint:not(.demo-hint-touch) {
+  top: 60px;
+}

@@ -1,8 +1,10 @@
 import { Vector3, type OrthographicCamera, type Vector2 } from 'three'
 import { clamp } from '../../shared/math'
 import { names, type Target } from './encounters'
+import type { Listening, startStory } from './story-view'
 import type { createPanel } from './dialog'
 import type { Play } from './sound'
+import { bicycle } from './storefront'
 import type { Town } from './town'
 import type { Passage } from './rooms'
 
@@ -13,6 +15,7 @@ export function conversation(
   resume: () => void,
   town: Town,
   passage: Passage,
+  redraw: () => void,
 ) {
   const prompt = document.querySelector<HTMLButtonElement>('.talk-prompt')!
   const marker = document.querySelector<HTMLElement>('.speaker-mark')!
@@ -26,12 +29,20 @@ export function conversation(
   const pocket = document.querySelector<HTMLButtonElement>('.pocket')!
   let panel: ReturnType<typeof createPanel> | undefined
   const point = new Vector3()
-  let current: Target | undefined
+  let current: Target | Listening | undefined
+  let route: ReturnType<typeof startStory> | undefined
+  let requested = false
   let request = 0
   let reduced = false
   function pointAtSpeaker(camera: OrthographicCamera, view: Vector2) {
     if (!current) return
-    point.set(current.x, current.height, current.z).project(camera)
+    const speaker =
+      dialog.open && current.topic === 'story'
+        ? route?.speaker(panel?.who)
+        : current
+    marker.hidden = !speaker
+    if (!speaker) return
+    point.set(speaker.x, speaker.height, speaker.z).project(camera)
     point.x = ((1 + point.x) * view.x) / 2
     point.y = ((1 - point.y) * view.y) / 2
     marker.style.left = `${clamp(point.x, 12, view.x - 12)}px`
@@ -40,21 +51,34 @@ export function conversation(
   let side = 1
   let flat = 0
   function mark(
-    target: Target | undefined,
+    target: Target | Listening | undefined,
     camera: OrthographicCamera,
     view: Vector2,
     actor: Vector2,
     hat: number,
   ) {
-    if (panel)
-      target = panel.route.guide(camera, view, actor, hat - 1.93, target)
+    // 初回の街を描いたあとに読む。失敗しても住人との会話は独立して開ける。
+    if (!requested) {
+      requested = true
+      import('./story-view')
+        .then(({ startStory }) => {
+          route = startStory(town, passage, point.clone(), bicycle)
+          redraw()
+        })
+        .catch(() => {})
+    }
+    route?.guide(camera, view, actor, hat - 1.93)
     if (!target) {
       current = undefined
       prompt.hidden = true
       return
     }
-    const renamed = current?.topic !== target.topic || current?.guest !== target.guest
-    if (renamed) {
+    const renamed = current?.topic !== target.topic
+    const marked = target.topic === 'story'
+    if (renamed && marked) {
+      action.textContent = '聞く'
+      prompt.setAttribute('aria-label', '会話を聞く')
+    } else if (renamed && !marked) {
       const inspect = [
         'sign',
         'post',
@@ -66,11 +90,9 @@ export function conversation(
       action.textContent = inspect ? '調べる' : '話す'
       prompt.setAttribute(
         'aria-label',
-        (target.guest ?? names[target.topic]) +
-          (inspect ? 'を調べる' : 'と話す'),
+        names[target.topic] + (inspect ? 'を調べる' : 'と話す'),
       )
     }
-    const marked = !!target.guest || !!panel?.route.story.marked(target)
     prompt.classList.toggle('guest', marked)
     current = target
     pointAtSpeaker(camera, view)
@@ -111,7 +133,7 @@ export function conversation(
     canvas.focus({ preventScroll: true })
     resume()
   }
-  async function show(target?: Target) {
+  async function show(target?: Target | Listening) {
     if (dialog.open) return
     const id = ++request
     const active = () => id === request
@@ -119,8 +141,11 @@ export function conversation(
     if (target) play('talk')
     dialog.classList.toggle('contents', !target)
     label.textContent = target
-      ? (target.guest ?? names[target.topic])
+      ? target.topic === 'story'
+        ? ''
+        : names[target.topic]
       : 'ポケット'
+    label.hidden = marker.hidden = target?.topic === 'story'
     line.removeAttribute('aria-label')
     line.textContent = '…'
     next.hidden = true
@@ -130,9 +155,11 @@ export function conversation(
       if (!panel) {
         const { createPanel } = await import('./dialog')
         if (!active()) return
-        panel = createPanel(dialog, town, passage, play, close)
+        panel = createPanel(dialog, play, close, (page) => {
+          if (route?.turn(page)) redraw()
+        })
       }
-      await panel.show(target, active, reduced)
+      await panel.show(target, active, reduced, route?.story)
     } catch {
       if (active())
         line.textContent = '読み込めませんでした。もう一度お試しください。'
@@ -163,7 +190,7 @@ export function conversation(
   })
   return {
     get route() {
-      return panel?.route
+      return route
     },
     prompt,
     open,

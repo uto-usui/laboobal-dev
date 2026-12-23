@@ -1,11 +1,9 @@
 import './dialog.css'
 import { storybook } from './storybook'
 import type { Target, Pages, Topic } from './encounters'
-import { startStory } from './story-view'
-import type { Scene } from './story'
+import type { Listening } from './story-view'
+import type { Scene, Line, Story } from './story'
 import type { Play } from './sound'
-import type { Town } from './town'
-import type { Passage } from './rooms'
 
 // 本文は初めてその種類の相手と話すときにだけ取得する。
 const files = import.meta.glob<string>('./assets/talk/*.json', {
@@ -29,10 +27,9 @@ function load(topic: Topic) {
 
 export function createPanel(
   dialog: HTMLDialogElement,
-  town: Town,
-  passage: Passage,
   play: Play,
   close: () => void,
+  turn: (page: number) => void,
 ) {
   const label = dialog.querySelector('strong')!
   const line = dialog.querySelector('p')!
@@ -42,67 +39,124 @@ export function createPanel(
   const options = dialog.querySelector<HTMLElement>('.options')!
   const title = dialog.querySelector<HTMLElement>('.chapter')!
   const receipt = dialog.querySelector<HTMLElement>('.received')!
-  const route = startStory(town, passage)
-  let scene: Scene | undefined
   const choose = storybook()
+  let story: Story | undefined
+  let scene: Scene | undefined
   let page = 0,
     shown = 0
-  let pages: string[] = []
+  let pages: Line[] = []
   let letters: string[] = []
   let reduced = false
+  let inPocket = false
+
+  function button(text: string, click: () => void) {
+    const b = document.createElement('button')
+    b.type = 'button'
+    b.textContent = text
+    b.onclick = click
+    options.append(b)
+  }
+
+  function clear() {
+    scene = undefined
+    pages = []
+    options.replaceChildren()
+    options.classList.remove('history')
+    title.hidden = receipt.hidden = true
+    label.hidden = false
+    next.hidden = true
+    line.removeAttribute('aria-label')
+    dialog.scrollTop = 0
+  }
+
+  function contents() {
+    clear()
+    label.textContent = 'ポケット'
+    const item = story?.item
+    line.textContent = item
+      ? `${item.from}からもらった${item.name}　${item.quantity}本`
+      : story?.history.length
+        ? '聞いた話を読み返す'
+        : 'まだ何も入っていない。'
+    options.classList.add('history')
+    story?.history.forEach((s, i) => {
+      button(`${i + 1}　${s.when}`, () => read(s))
+    })
+    dialog.focus({ preventScroll: true })
+  }
+
   function write(count: number) {
-    const text = letters
     const before = Math.floor(shown)
-    shown = Math.min(count, text.length)
+    shown = Math.min(count, letters.length)
     if (before === Math.floor(shown)) return
-    line.textContent = text.slice(0, Math.floor(shown)).join('')
+    line.textContent = letters.slice(0, Math.floor(shown)).join('')
     if (!reduced) play('talk')
-    if (shown === text.length) {
-      if (page < pages.length - 1) next.textContent = '次へ ▸'
-      else {
-        // 最後のページでもキー操作は会話の箱で受け取る。
-        if (document.activeElement === next)
+    if (shown !== letters.length) return
+    line.setAttribute('aria-label', pages[page].text)
+    if (page < pages.length - 1) {
+      next.textContent = '次へ ▸'
+      return
+    }
+    if (document.activeElement === next) dialog.focus({ preventScroll: true })
+    next.hidden = true
+    if (!scene || !story) return
+    const reading = scene
+    const book = story
+    const choices = book.options(reading)
+    if (choices) {
+      for (const choice of choices)
+        button(choice.label, () => {
+          book.choose(reading, choice)
+          options.replaceChildren()
+          pages = book.read(reading)
+          page++
           dialog.focus({ preventScroll: true })
-        next.hidden = true
-        const reading = scene
-        if (reading?.choices) {
-          for (const choice of reading.choices) {
-            const button = document.createElement('button')
-            button.textContent = choice.label
-            button.onclick = () => {
-              reading.finish(choice)
-              close()
-            }
-            options.append(button)
-          }
-        } else if (reading) {
-          reading.finish()
-          const item = route.story.item
-          if (item) {
-            pocket.classList.add('filled')
-            receipt.textContent = `${item.name}をポケットに入れた`
-            receipt.hidden = false
-          }
-        }
+          start()
+        })
+    } else if (inPocket) {
+      next.textContent = '一覧へ'
+      next.hidden = false
+    } else {
+      const item = book.complete(reading)
+      if (item) {
+        pocket.classList.add('filled')
+        receipt.textContent = `${item.name}を${item.quantity}本、ポケットに入れた`
+        receipt.hidden = false
       }
-      line.setAttribute('aria-label', pages[page])
     }
   }
   function start() {
     shown = 0
-    letters = Array.from(pages[page])
+    if (scene && !inPocket) turn(page)
+    const { who, text } = pages[page]
+    label.hidden = !who
+    label.textContent = who ?? ''
+    title.hidden = !scene || page !== 0
+    letters = Array.from(text)
     next.hidden = false
     next.textContent = '全文を表示'
     line.removeAttribute('aria-label')
     write(reduced ? Infinity : 1)
   }
+
+  function read(s: Scene) {
+    clear()
+    scene = s
+    title.textContent = s.when
+    page = 0
+    pages = story!.read(s)
+    dialog.focus({ preventScroll: true })
+    start()
+  }
+
   function advance(byKey = false) {
     if (!pages.length) return
     if (shown < letters.length) write(Infinity)
     else if (page < pages.length - 1) {
       page++
       start()
-    } else if (byKey && !scene?.choices) close()
+    } else if (inPocket) contents()
+    else if (byKey && !options.childElementCount) close()
   }
   next.addEventListener('click', () => advance())
   line.addEventListener('click', () => advance())
@@ -119,41 +173,32 @@ export function createPanel(
     if (!e.repeat) advance(true)
   })
   return {
-    route,
-    clear() {
-      scene = undefined
-      pages = []
-      options.replaceChildren()
-      title.hidden = receipt.hidden = true
+    clear,
+    get who() {
+      return pages[page]?.who
     },
     tick(dt: number, reduce: boolean) {
       reduced = reduce
       if (pages.length) write(reduced ? Infinity : shown + dt * 27)
     },
     async show(
-      target: Target | undefined,
+      target: Target | Listening | undefined,
       active: () => boolean,
       reduce: boolean,
+      book?: Story,
     ) {
       reduced = reduce
+      story = book
+      inPocket = !target
+      if (!target) return contents()
+      if (target.topic === 'story') return read(target.scene)
+      const data = await load(target.topic)
+      if (!active()) return
       page = 0
-      if (!target) {
-        const item = route.story.item
-        label.textContent = item?.name ?? 'ポケット'
-        line.textContent = item?.desc ?? 'まだ何も入っていない。'
-        next.hidden = true
-        return
-      }
-      scene = route.story.scene(target)
-      if (scene) {
-        pages = scene.pages
-        title.textContent = route.story.title
-        title.hidden = false
-      } else {
-        const data = await load(target.topic)
-        if (!active()) return
-        pages = choose(target, data)
-      }
+      pages = choose(target, data).map((text) => ({
+        who: label.textContent,
+        text,
+      }))
       start()
     },
   }

@@ -59,9 +59,14 @@ export function scenery(
   const opening = (passage: Passage) =>
     passage.progress > 0 ? passage.room?.door.seed : undefined
 
-  function settle(town: Town, view: View, passage: Passage) {
+  function settle(
+    town: Town,
+    view: View,
+    passage: Passage,
+    build?: (m: Models, view: View) => void,
+  ) {
     const open = opening(passage)
-    let key = `${town.origin.x},${town.origin.y},${view.key},${open}`
+    let key = `${town.origin.x},${town.origin.y},${view.key},${open},${!!build}`
     for (const b of town.blocks)
       for (const t of b.trees) if (t.shake > 0) key += `,${b.x + t.x}`
     if (key === last) return
@@ -76,6 +81,7 @@ export function scenery(
       m.stamp(cast, b.x, b.z)
     }
     m.settle(() => {
+      build?.(m, view)
       flood(groundPlane(m, town.origin.x, town.origin.y))
       for (const b of town.blocks) {
         if (!view.sees(b.x, b.z, 29)) continue

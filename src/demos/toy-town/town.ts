@@ -22,10 +22,6 @@ export class Town {
   origin = new Vector2()
 
   readonly size = size
-  districtAt(i: number, j: number) {
-    return this.blocks.find((b) => b.i === i && b.j === j) ?? plan(i, j)
-  }
-
   // 端を越えた列だけを反対側へ送る。斜めに越えたときも角を二重に作らない。
   rebase(p: Vector2, focus: Vector2) {
     const dx = Math.round(p.x / size)

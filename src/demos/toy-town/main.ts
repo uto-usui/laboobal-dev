@@ -7,7 +7,7 @@ import { controls } from './input'
 import { models } from './models'
 import { Passage } from './rooms'
 import { doorway } from './doorway'
-import { drawRoom, lightRoom, visitor } from './interior'
+import { drawRoom, lightRoom } from './interior'
 import { blink, Walker } from './walker'
 import { drawLife, elevation, heading, scenery, View } from './street'
 import { waterfront, size } from './lanes'
@@ -84,6 +84,9 @@ function run(renderer: T.WebGLRenderer) {
     },
     town,
     passage,
+    () => {
+      dirty = true
+    },
   )
   const input = controls(
     canvas,
@@ -193,7 +196,7 @@ function run(renderer: T.WebGLRenderer) {
   function drawOutside() {
     frame(exterior, false)
     view.center.copy(exterior)
-    town3d.settle(town, view, passage)
+    town3d.settle(town, view, passage, talk.route?.build)
     if (air.uNight.value > 0) {
       town3d.kindle(air.uLamps.value, exterior)
       air.uLamps.value[0].set(actor.x, 2.4, actor.y, 0.3)
@@ -210,7 +213,7 @@ function run(renderer: T.WebGLRenderer) {
         input.pull.length(),
       )
 
-    talk.route?.draw(art, false, visitor)
+    talk.route?.draw(art, view)
     actorBase = passage.inside ? 0 : town.level(p)
     hero.lift(actorBase)
     actor.copy(p)
@@ -226,7 +229,6 @@ function run(renderer: T.WebGLRenderer) {
     frame(interior, true)
     lightRoom(room, air.uLamps.value)
     drawRoom(art, room)
-    talk.route?.draw(art, true, visitor)
     actorBase = passage.inside && room.seat ? 0.2 : 0
     hero.lift(0)
     actor.copy(p)
@@ -243,8 +245,8 @@ function run(renderer: T.WebGLRenderer) {
         dirty = false
         if (passage.inside) drawInside()
         else drawOutside()
-        talk.pointAtSpeaker(camera, viewport)
       }
+      talk.pointAtSpeaker(camera, viewport)
       return
     }
     const goal = input.read()
@@ -279,7 +281,6 @@ function run(renderer: T.WebGLRenderer) {
     for (let i = 0; i < steps; i++) {
       p.addScaledVector(velocity, dt / steps)
       const tick = dt / steps
-      talk.route?.avoid(p)
       if (passage.inside) {
         const room = passage.room!
         player.fall(tick, room.floor(p, player.height))
@@ -288,6 +289,7 @@ function run(renderer: T.WebGLRenderer) {
       }
       player.fall(tick, town.floor(p, player.height))
       town.update(p, player.height, tick, reduced)
+      talk.route?.avoid(p)
       if (town.launch) {
         town.launch = false
         player.jump(true)
@@ -321,7 +323,7 @@ function run(renderer: T.WebGLRenderer) {
       settling = 1
     }
     passage.advance(dt, reduced)
-    talk.route?.update()
+    talk.route?.update(p)
     // 窓の縁が人を横切る間も、両方の絵で同じ画素に人を描く。
     exterior.copy(outsideFocus)
     interior.copy(insideFocus)
@@ -339,7 +341,7 @@ function run(renderer: T.WebGLRenderer) {
     else drawOutside()
     talk.mark(
       player.landed
-        ? nearest(town, passage, p, talk.route?.story.marked)
+        ? (talk.route?.nearby ?? nearest(town, passage, p))
         : undefined,
       camera,
       viewport,
