@@ -51,6 +51,7 @@ function rehearsal(
   let home = town.origin.x
   const log = { step: 0, turn: 0, slip: 0, people: 9, wall: 9, bike: 9 }
   const player: Point = { x: -15, z: -0.9 }
+  const depot = locationsFor({ place: '駅' })
 
   function step(talking = false) {
     const before = troupe.people.map(({ x, z, angle, stride, swing }) => ({
@@ -96,16 +97,15 @@ function rehearsal(
         ...passers,
       ])
         log.people = Math.min(log.people, gap(a, o))
-      const c = troupe.cycle
-      if (c)
-        for (const u of [-0.95, -0.5, 0, 0.5, 0.95])
-          log.bike = Math.min(
-            log.bike,
-            gap(a, {
-              x: c.x + Math.cos(c.angle) * u,
-              z: c.z - Math.sin(c.angle) * u,
-            }),
-          )
+      // 駅の駐輪場にある自転車の前後輪とフレーム。
+      for (const u of [-0.95, -0.5, 0, 0.5, 0.95])
+        log.bike = Math.min(
+          log.bike,
+          gap(a, {
+            x: depot.x + 1.72 + Math.cos(-0.12) * u,
+            z: depot.z - 1.08 - Math.sin(-0.12) * u,
+          }),
+        )
     }
     if (talking) return
     local.set(player.x - town.origin.x * size, player.z - town.origin.y * size)
@@ -220,30 +220,30 @@ for (const option of [0, 1])
 test('toy-town の祭を途中で閉じても、改札から来た人は歩いて戻り、また歩いて来る', () => {
   const { scenes } = new Story()
   const r = rehearsal(scenes)
-  const index = scenes.findIndex((s) => s.id === 'festival')
-  const festival = scenes[index]
+  const index = scenes.findIndex((s) => s.id === 'welcome')
+  const welcome = scenes[index]
   for (let i = 1; i <= index; i++) {
     r.troupe.aim(scenes[i], scenes[i - 1])
     r.arrive(follows.ついて行く(r))
   }
-  const late = r.troupe.person('クリーニング屋さん')!
+  const late = r.troupe.person('ネリダ')!
   expect(late.hidden).toBe(true)
   const read = (page: number, seconds: number) => {
-    r.troupe.turn(page, festival.lines)
+    r.troupe.turn(page, welcome.lines)
     r.wait(seconds, true)
   }
-  read(2, 1)
+  read(1, 1)
   expect(late.hidden).toBe(true)
   // 出て来る途中で閉じて、すぐ開き直す。
-  read(3, 0.7)
+  read(2, 0.7)
   expect(late.hidden).toBe(false)
-  r.troupe.aim(festival, scenes[index - 1])
+  r.troupe.aim(welcome, scenes[index - 1])
   r.wait(0.2)
   read(0, 2.5)
   expect(late.hidden).toBe(true)
-  read(3, 3)
-  expect(gap(late, spot(festival, late.who))).toBeLessThan(0.03)
-  r.troupe.aim(festival, scenes[index - 1])
+  read(2, 3)
+  expect(gap(late, spot(welcome, late.who))).toBeLessThan(0.03)
+  r.troupe.aim(welcome, scenes[index - 1])
   r.wait(4)
   expect(late.hidden).toBe(true)
   r.check()
@@ -323,11 +323,13 @@ test('toy-town の物語の人は、車道を斜めに歩かずまっすぐ渡�
   const { cost } = rehearsal(scenes)
   const press = locationsFor(scenes[1]),
     laundry = locationsFor(scenes[2]),
-    station = locationsFor(scenes[0])
+    station = locationsFor(scenes[4]),
+    studio = locationsFor(scenes[0])
   for (const [from, to, across] of [
     [press, laundry, true],
     [station, laundry, true],
     [station, press, false],
+    [studio, press, false],
   ] as const) {
     const path = route(from, to, cost)
     let along = 0,
@@ -352,7 +354,7 @@ test('toy-town の物語の人は、車道を斜めに歩かずまっすぐ渡�
 
 test('toy-town の物語の人は、遊ぶ人が通り道に立っていても裏通りへ大回りしない', () => {
   const { scenes } = new Story()
-  const index = scenes.findIndex((s) => s.id === 'festival')
+  const index = scenes.findIndex((s) => s.id === 'welcome')
   for (const z of [-1.8, -1.6, -1.46, -1.4, -1.2, -0.9]) {
     const r = rehearsal(scenes)
     for (let i = 1; i < index; i++) {
@@ -406,4 +408,57 @@ test('toy-town の物語の人は、遊ぶ人が家の中にいる間に次の�
       troupe.step(tick, undefined, [], () => false)
     expect(time, scenes[i].id).toBeLessThan(6)
   }
+})
+
+test('toy-town では窓の写真を見た主人が店に戻り、ネリダは二つの建物の奥でだけ移動する', () => {
+  const { scenes } = new Story()
+  const r = rehearsal(scenes)
+  const studio = locationsFor(scenes[0])
+  const owner = r.troupe.person('写真館の主人')!
+  const nerida = r.troupe.person('ネリダ')!
+  const expectInside = (a: typeof owner, site: typeof studio) => {
+    expect(a.hidden).toBe(true)
+    expect(
+      gap(a, {
+        x: site.x + site.inside!.hide.x,
+        z: site.z + site.inside!.hide.z,
+      }),
+    ).toBeLessThan(0.03)
+  }
+  r.wait(1)
+  for (const who of scenes[0].cast) {
+    const a = r.troupe.person(who)!
+    expect(a.angle).toBeCloseTo(
+      Math.atan2(
+        studio.x + studio.display!.x - a.x,
+        studio.z + studio.display!.z - a.z,
+      ),
+    )
+  }
+  expect(scenes[1].sameDay).toBe(true)
+  for (let i = 1; i < scenes.length; i++) {
+    const before = r.troupe.people.map(({ x, z, hidden }) => ({ x, z, hidden }))
+    r.troupe.aim(scenes[i], scenes[i - 1])
+    for (const [j, a] of r.troupe.people.entries()) {
+      if (gap(a, before[j]) > 0) {
+        expect(a).toBe(nerida)
+        expect(a.hidden && before[j].hidden).toBe(true)
+      }
+    }
+    r.arrive(follows.ついて行く(r))
+    expectInside(owner, studio)
+    if (i === 3) expectInside(nerida, locationsFor(scenes[2]))
+    if (i === 4) expectInside(nerida, locationsFor(scenes[4]))
+  }
+  const scene = scenes[4]
+  r.troupe.turn(2, scene.lines)
+  expect(r.troupe.entering).toBe(true)
+  for (let n = 0; n < 180 && r.troupe.entering; n++) r.step(true)
+  expect(nerida.hidden).toBe(false)
+  expect(nerida.z).toBeGreaterThan(-4)
+  r.troupe.turn(3, scene.lines)
+  expect(r.troupe.entering).toBe(true)
+  for (let n = 0; n < 180 && r.troupe.entering; n++) r.step(true)
+  expect(gap(nerida, spot(scene, nerida.who))).toBeLessThan(0.03)
+  r.check()
 })

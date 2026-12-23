@@ -1,6 +1,6 @@
 import { expect, type Page, type Locator } from '@playwright/test'
 import type { Scene, Line } from '../src/demos/toy-town/story'
-import script from '../src/demos/toy-town/assets/kawazoe-v2.json' with {
+import script from '../src/demos/toy-town/assets/kawazoe-v3.json' with {
   type: 'json',
 }
 
@@ -40,7 +40,7 @@ async function follow(page: Page, listen: Locator) {
 
 export async function readStory(page: Page, mobile: boolean) {
   const touch = (button: Locator) => (mobile ? button.tap() : button.click())
-  const choice = scenes[5].choice![mobile ? 1 : 0]
+  const choice = scenes[3].choice![mobile ? 1 : 0]
   const dialog = page.locator('.conversation')
   const listen = page.getByRole('button', { name: '会話を聞く' })
   const outside = () =>
@@ -53,7 +53,7 @@ export async function readStory(page: Page, mobile: boolean) {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   await page.goto('/toy-town/')
-  await expect(guide).toContainText('1/8', { timeout: 20000 })
+  await expect(guide).toContainText('1/5', { timeout: 20000 })
   await pocket()
   await expect(dialog).toContainText('まだ何も入っていない')
   await next()
@@ -62,12 +62,10 @@ export async function readStory(page: Page, mobile: boolean) {
   await expect(dialog).toBeHidden()
   let count = 0
   for (const [index, scene] of scenes.entries()) {
-    await expect(guide).toContainText(`${index + 1}/8`)
+    await expect(guide).toContainText(`${index + 1}/5`)
     await expect(guide).toContainText(scene.place)
-    if (scenes[index - 1]?.place.slice(0, 3) !== scene.place.slice(0, 3)) {
-      await expect(page.locator('.story-arrow')).toBeVisible()
-      await follow(page, listen)
-    }
+    await expect(page.locator('.story-arrow')).toBeVisible()
+    await follow(page, listen)
     await expect(page.locator('.story-pin')).toBeVisible()
     if (!index) {
       await touch(listen)
@@ -90,7 +88,7 @@ export async function readStory(page: Page, mobile: boolean) {
         .poll(async () => (await marker.boundingBox())?.x)
         .toBeGreaterThan(first.x + 20)
       await page.keyboard.press('Escape')
-      await expect(guide).toContainText('1/8')
+      await expect(guide).toContainText('1/5')
       await pocket()
       await expect(dialog.locator('.options button')).toHaveCount(0)
       await outside()
@@ -99,7 +97,10 @@ export async function readStory(page: Page, mobile: boolean) {
     await touch(listen)
     await expect(dialog.locator('.chapter')).toHaveText(scene.when)
     const check = async (line: Line) => {
-      expect(await dialog.locator('p').textContent()).toBe(line.text)
+      await expect(dialog.locator('p')).toHaveJSProperty(
+        'textContent',
+        line.text,
+      )
       expect(await dialog.locator('strong').textContent()).toBe(line.who ?? '')
       await expect(marker).toBeVisible({ visible: !!line.who })
       await expect(dialog.locator('strong')).toBeVisible({
@@ -114,6 +115,15 @@ export async function readStory(page: Page, mobile: boolean) {
         else await next()
       }
       await check(line)
+      if (line.text.length === 58) {
+        expect(
+          await dialog.evaluate(
+            (d) =>
+              d.scrollHeight <= d.clientHeight &&
+              d.scrollWidth <= d.clientWidth,
+          ),
+        ).toBe(true)
+      }
       await expect(cue).toBeVisible({ visible: i < lines.length - 1 })
     }
     if (scene.choice) {
@@ -144,26 +154,26 @@ export async function readStory(page: Page, mobile: boolean) {
     await expect(dialog).toBeHidden()
     // 話し終えた人は次の場所へ向かうので、その場では「聞く」が出ない。
     if (!index) {
-      await expect(guide).toContainText('2/8')
+      await expect(guide).toContainText('2/5')
       await expect(listen).toBeHidden()
     }
   }
-  expect(count).toBe(64)
+  expect(count).toBe(70)
   await expect(guide).toBeHidden()
   await pocket()
   await expect(dialog.locator('p')).toHaveText(
-    '越してきた人からもらった百日草　1本',
+    'ラクランからもらった百日草　1本',
   )
-  await expect(dialog.locator('.history button')).toHaveCount(8)
-  await touch(dialog.locator('.history button').nth(5))
-  for (const [i, line] of [...scenes[5].lines, ...choice.lines].entries()) {
+  await expect(dialog.locator('.history button')).toHaveCount(5)
+  await touch(dialog.locator('.history button').nth(3))
+  for (const [i, line] of [...scenes[3].lines, ...choice.lines].entries()) {
     if (i) await next()
     expect(await dialog.locator('p').textContent()).toBe(line.text)
     await expect(marker).toBeHidden()
   }
   await expect(cue).toBeHidden()
   await outside()
-  await expect(dialog.locator('.history button')).toHaveCount(8)
+  await expect(dialog.locator('.history button')).toHaveCount(5)
   await pocket()
   await expect(dialog).toBeHidden()
   expect(errors).toEqual([])

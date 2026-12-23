@@ -1,4 +1,4 @@
-import script from './assets/kawazoe-v2.json' with { type: 'json' }
+import script from './assets/kawazoe-v3.json' with { type: 'json' }
 
 export type Line = { who: string | null; text: string; if?: string }
 type Choice = { id: string; label: string; lines: Line[] }
@@ -14,6 +14,9 @@ export type Scene = {
   enter?: Record<string, number>
   /** 前の場面と同じ日の続きか。書かなければ when の日付から決める。 */
   sameDay?: boolean
+  exit?: string[]
+  ticket?: number
+  flower?: { give: number; return: number }
 }
 
 const scenes: Scene[] = script

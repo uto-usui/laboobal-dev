@@ -7,7 +7,14 @@ import type { View } from './street'
 import { damp } from '../../shared/math'
 import { Story, type Scene } from './story'
 import { footpaths, locationsFor, streets, type Tools } from './story-places'
-import { drawPerson, drawProp, tall } from './story-people'
+import {
+  drawPerson,
+  redFlower,
+  cleaner,
+  newcomer,
+  ticket,
+  tall,
+} from './story-people'
 import { passing, Troupe, type Phases } from './story-walk'
 
 export type Listening = {
@@ -42,6 +49,7 @@ export function startStory(
   let stage: Listening | undefined
   let nearby: Listening | undefined
   let reading = -1
+  let flower = 0
   let still = false
   // 「！」は相手が替わるときだけ、前の位置から滑らせて移す。
   const flag = { x: 0, z: 0, height: 0, on: undefined as unknown }
@@ -70,14 +78,24 @@ export function startStory(
       (o) => outdoors && !!view && view.sees(localX(o.x), localZ(o.z), 4, 2, 4),
     )
     for (const a of troupe.people) settle(a, a, dt)
-    if (troupe.cycle) settle(troupe.cycle, troupe.cycle, dt)
     const x = slip.x,
       z = slip.z
     for (const key of ['x', 'z', 'height'] as const) {
       slip[key] = damp(slip[key], 0, 7, dt)
       if (Math.abs(slip[key]) < 0.005) slip[key] = 0
     }
-    still = !moved && x === slip.x && z === slip.z
+    const before = flower
+    const handoff = troupe.scene.flower
+    if (handoff) {
+      const page =
+        !story.next && reading < 0 ? troupe.scene.lines.length - 1 : reading
+      const target = page >= handoff.return ? 2 : page >= handoff.give ? 1 : 0
+      flower =
+        target === 0 || troupe.reduced
+          ? target
+          : Math.min(target, flower + dt * 3.4)
+    }
+    still = before === flower && !moved && x === slip.x && z === slip.z
     return !still
   }
 
@@ -154,8 +172,6 @@ export function startStory(
       for (const a of troupe.people)
         if (!a.hidden)
           town.push(p, p.x - localX(a.x), p.y - localZ(a.z), 0.39 + 0.3)
-      const bike = troupe.cycle
-      if (bike) town.push(p, p.x - localX(bike.x), p.y - localZ(bike.z), 0.8)
       if (!stage || !troupe.ready) return
       // 店と話し手の隙間には入れず、横から来た人も通りへ逃がす。
       const front = -Math.sign(locationsFor(stage.scene).z)
@@ -171,8 +187,7 @@ export function startStory(
     },
     draw(m: Models, shown: View, reduced: boolean) {
       view = shown
-      const { scene } =
-        troupe.stage === troupe.scene ? troupe : { scene: troupe.stage }
+      const scene = troupe.stage
       const site = locationsFor(scene)
       for (const a of troupe.people) {
         const x = localX(a.x),
@@ -183,37 +198,21 @@ export function startStory(
           a,
           { x, y: heights.get(a) ?? level(a), z },
           {
-            flowers: scene.cast.length === 3 ? troupe.ready : 0,
-            page: Math.max(0, reading),
-            welcome: scene.id === 'welcome',
+            flowers: scene.flower ? troupe.ready : 0,
             reduced,
           },
         )
       }
-      const bike = troupe.cycle
-      if (bike) {
-        const x = localX(bike.x),
-          z = localZ(bike.z)
-        if (view.sees(x, z, 3, 2, 2)) {
-          m.detailLayer(true)
-          m.at(x, heights.get(bike) ?? level(bike), z, bike.angle)
-          m.stretch(0.86, 0.86, 0.86)
-          tools.bicycle(m, 0, 0, 0xbf472c)
-          m.detailLayer(false)
+      if (!troupe.ready || !view.sees(localX(site.x), localZ(site.z), 4)) return
+      if (scene.ticket !== undefined && reading >= scene.ticket)
+        ticket(m, localX(site.x), localZ(site.z))
+      if (scene.flower) {
+        const actor = (who: string) => {
+          const a = troupe.person(who)!
+          return { x: localX(a.x), z: localZ(a.z), angle: a.angle }
         }
+        redFlower(m, actor(newcomer), actor(cleaner), flower, troupe.ready)
       }
-      if (troupe.ready && view.sees(localX(site.x), localZ(site.z), 4))
-        drawProp(
-          m,
-          {
-            topic: 'story',
-            scene,
-            x: localX(site.x),
-            z: localZ(site.z),
-            height: 0,
-          },
-          troupe.ready,
-        )
     },
     guide(
       camera: OrthographicCamera,

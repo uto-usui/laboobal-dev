@@ -174,9 +174,15 @@ export function conversation(
       if (!panel) {
         const { createPanel } = await import('./dialog')
         if (!active()) return
-        panel = createPanel(dialog, play, close, (page) => {
-          if (route?.turn(page)) redraw()
-        })
+        panel = createPanel(
+          dialog,
+          play,
+          close,
+          (page) => {
+            if (route?.turn(page)) redraw()
+          },
+          () => !!route?.troupe.entering,
+        )
       }
       await panel.show(target, active, reduced, route?.story)
     } catch {

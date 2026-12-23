@@ -1,11 +1,11 @@
 import type { Models } from './models'
-import type { Listening } from './story-view'
+import type { Point } from './lanes'
 import { step, type Person } from './story-walk'
 
-const newcomer = '越してきた人'
-const attendant = '駐輪場のおじさん'
-const printer = '印刷屋さん'
-const cleaner = 'クリーニング屋さん'
+export const newcomer = 'ラクラン'
+const photographer = '写真館の主人'
+const printer = 'タムシン'
+export const cleaner = 'ネリダ'
 const ink = 0x29364a,
   white = 0xfff4dc,
   blue = 0x2364ba
@@ -52,7 +52,7 @@ function bird({ place }: Models, y: number, z: number, scale: number) {
 }
 
 function bouquet({ place }: Models, k: number) {
-  for (let i = -1; i <= 1; i++) {
+  for (const i of [-1, 1]) {
     const x = 0.31 + i * 0.13,
       y = 1.14 - Math.abs(i) * 0.08
     // 持った手もとから広がるように出す。
@@ -72,7 +72,7 @@ function bouquet({ place }: Models, k: number) {
     const h = 0.7 + (y - 0.7) * k
     place(
       'egg',
-      i === 1 ? 0xff9528 : 0xe92b37,
+      i === 1 ? 0xff9528 : 0xffecaa,
       0.31 + (x - 0.31) * k,
       h,
       0.37,
@@ -97,29 +97,27 @@ function person(
   m: Models,
   who: string,
   flowers: number,
-  page: number,
-  welcome: boolean,
   { side, reach, lift }: Gait,
   tuck: number,
   stand: (bounce: boolean) => void,
 ) {
   const { place } = m
   const moving = who === newcomer
-  const guard = who === attendant
+  const owner = who === photographer
   const press = who === printer
-  const skin = guard ? 0xe69c63 : 0xffc390
-  const shirt = moving ? white : guard ? 0x5c88a1 : press ? 0xf4a323 : 0x36b6b3
+  const skin = owner ? 0xe69c63 : 0xffc390
+  const shirt = moving ? white : owner ? 0x7b4057 : press ? 0xf4a323 : 0x36b6b3
   const hair = moving
     ? 0x322934
-    : guard
-      ? 0x908782
+    : owner
+      ? 0xada8a1
       : press
         ? 0x873928
         : 0x554453
   const root = (bounce: boolean) => {
     stand(bounce)
     m.stretch(
-      (guard ? 1.1 : 1) * (1 - 0.24 * tuck),
+      (owner ? 1.1 : 1) * (1 - 0.24 * tuck),
       moving ? 1.08 : press ? 0.94 : 1,
       1,
     )
@@ -189,11 +187,26 @@ function person(
       place('tube', 0x386793, s * 0.26, 1.1, 0.19, 0.066, 0.38, 0.077, -0.45)
     bird(m, 0.99, 0.337, 1)
     if (flowers) bouquet(m, flowers)
-    if (welcome && page >= 4) {
-      place('tube', 0x4a9746, 0, 0.93, 0.36, 0.032, 0.32, 0.032, 0, 0, -0.3)
-      place('egg', 0xe6273a, 0.044, 1.09, 0.35, 0.2, 0.18, 0.17)
-    }
-  } else if (!guard) {
+  } else if (owner) {
+    for (const side of [-1, 1])
+      place(
+        'tube',
+        ink,
+        side * 0.17,
+        1.09,
+        0.29,
+        0.041,
+        0.54,
+        0.041,
+        -0.48,
+        0,
+        -side * 0.24,
+      )
+    place('bevel', ink, 0, 0.88, 0.39, 0.51, 0.37, 0.23)
+    place('box', white, 0, 1.005, 0.39, 0.49, 0.08, 0.23)
+    place('tube', 0xe6bc65, 0, 0.87, 0.52, 0.26, 0.12, 0.26, Math.PI / 2)
+    place('tube', ink, 0, 0.87, 0.59, 0.2, 0.07, 0.2, Math.PI / 2)
+  } else {
     place('bevel', press ? 0x493c69 : white, 0, 0.88, 0.28, 0.56, 0.65, 0.14)
     place('box', press ? 0xffb234 : 0x208d90, 0, 0.88, 0.36, 0.34, 0.14, 0.035)
   }
@@ -202,20 +215,15 @@ function person(
   for (const s of [-1, 1]) {
     place('egg', 0x312435, 0.13 * s, 1.5, 0.49, 0.07, 0.17, 0.054)
     place('egg', skin, 0.438 * s, 1.48, 0.05, 0.12, 0.18, 0.15)
-    if (guard || who === cleaner)
+    if (owner || who === cleaner)
       place('spoke', ink, 0.147 * s, 1.51, 0.513, 0.266, 0.244, 0.4)
   }
-  if (welcome && (!moving || page < 3)) {
-    place('bevel', 0x2d914a, -0.37, 0.85, 0.29, 0.34, 0.07, 0.11)
-    place('gable', 0xff4c3f, -0.37, 0.974, 0.29, 0.34, 0.2, 0.11)
-    for (const x of [-0.43, -0.33])
-      place('egg', ink, x, 0.953, 0.35, 0.03, 0.043, 0.02)
-  }
-  if (guard) {
-    place('egg', ink, 0, 1.93, 0, 1.08, 0.48, 1.04)
-    place('tube', ink, 0, 1.83, 0.36, 0.89, 0.084, 0.62)
-    place('box', 0xffc14a, 0, 1.96, 0.513, 0.2, 0.084, 0.043)
-    place('egg', hair, 0, 1.315, 0.47, 0.335, 0.125, 0.103)
+  if (owner) {
+    place('egg', 0x514054, -0.05, 1.97, -0.04, 1.2, 0.45, 1.12, 0, 0, 0.16)
+    place('tube', 0x392d40, 0, 1.85, 0, 0.99, 0.11, 0.99)
+    place('egg', 0xe0aa50, -0.17, 2.19, -0.12, 0.13, 0.11, 0.13)
+    for (const side of [-1, 1])
+      place('egg', 0xada8a1, side * 0.42, 1.64, -0.12, 0.28, 0.53, 0.58)
   } else if (press) {
     place('egg', hair, 0, 1.88, -0.36, 0.66, 0.65, 0.64)
     place('tube', 0xf7ac25, 0, 1.86, -0.08, 1.01, 0.11, 0.98)
@@ -236,7 +244,7 @@ export function drawPerson(
   m: Models,
   p: Person,
   { x, y, z }: { x: number; y: number; z: number },
-  look: { flowers: number; page: number; welcome: boolean; reduced: boolean },
+  look: { flowers: number; reduced: boolean },
 ) {
   const phase = p.stride % 1
   const arc = Math.sin(phase * Math.PI) * p.swing
@@ -247,8 +255,6 @@ export function drawPerson(
     m,
     p.who,
     look.flowers,
-    look.page,
-    look.welcome,
     {
       side: Math.floor(p.stride) % 2 ? 1 : -1,
       reach: (1 - 2 * phase) * p.swing * (Math.floor(p.stride) % 2 ? 1 : -1),
@@ -261,53 +267,69 @@ export function drawPerson(
   m.detailLayer(false)
 }
 
-/** 二人で見ている写真や券。k は出てくる度合い。 */
-export function drawProp(m: Models, stage: Listening, k: number) {
+export function ticket(m: Models, x: number, z: number) {
   m.detailLayer(true)
-  if (
-    stage.scene.id === 'payment' ||
-    stage.scene.id === 'photo' ||
-    stage.scene.id === 'seventeen'
-  ) {
-    m.at(stage.x, 1 - k, stage.z, 0.41)
-    m.stretch(k, k, k)
-    for (const side of [-1, 1]) {
-      m.place(
-        'egg',
-        side > 0 && stage.scene.id === 'photo' ? 0xe69c63 : 0xffc390,
-        side * 0.57,
-        0.99,
-        0.11,
-        0.57,
-        0.19,
-        0.2,
-        0,
-        0,
-        -side * 0.22,
-      )
-    }
-    const ticket = stage.scene.id === 'payment'
-    m.place('bevel', white, 0, 1.02, 0, 0.79, 0.44, 0.048, -0.57)
-    if (ticket) {
-      m.place('box', 0x69b7d6, 0, 1.02, 0.024, 0.71, 0.34, 0.025, -0.57)
-      m.place('box', white, 0, 1.04, 0.044, 0.67, 0.3, 0.02, -0.57)
-      bird(m, 1.05, 0.09, 1.36)
-    } else {
-      m.place('box', 0x957760, 0, 1.04, 0.03, 0.69, 0.33, 0.018, -0.57)
-      for (let i = -2; i <= 2; i++) {
-        m.place('egg', 0xffce91, i * 0.108, 1.09, 0.065, 0.073, 0.094, 0.075)
-        m.place(
-          'egg',
-          i % 2 ? 0x744439 : 0x544649,
-          i * 0.108,
-          1,
-          0.1,
-          0.11,
-          0.116,
-          0.06,
-        )
-      }
-    }
+  m.at(x, 0, z, 0.41)
+  for (const side of [-1, 1]) {
+    m.place(
+      'egg',
+      0xffc390,
+      side * 0.57,
+      0.99,
+      0.11,
+      0.57,
+      0.19,
+      0.2,
+      0,
+      0,
+      -side * 0.22,
+    )
   }
+  m.place('bevel', white, 0, 1.02, 0, 0.89, 0.49, 0.048, -0.57)
+  m.place('box', 0x69b7d6, 0, 1.02, 0.024, 0.81, 0.4, 0.025, -0.57)
+  m.place('box', white, 0, 1.04, 0.044, 0.75, 0.35, 0.02, -0.57)
+  bird(m, 1.05, 0.09, 1.5)
+  m.detailLayer(false)
+}
+
+type Actor = Point & { angle: number }
+
+export function redFlower(
+  m: Models,
+  lachlan: Actor,
+  nerida: Actor,
+  progress: number,
+  k: number,
+) {
+  const at = (a: Actor, x: number, z: number) => ({
+    x: a.x + Math.cos(a.angle) * x + Math.sin(a.angle) * z,
+    z: a.z - Math.sin(a.angle) * x + Math.cos(a.angle) * z,
+  })
+  const bunch = at(lachlan, 0.31, 0.4)
+  const hand = at(nerida, -0.38, 0.4)
+  const chest = at(lachlan, -0.12, 0.4)
+  const from = progress < 1 ? bunch : hand
+  const to = progress < 1 ? hand : chest
+  const t = progress < 1 ? progress : progress - 1
+  const y =
+    1.21 - 0.13 * (1 - Math.abs(progress - 1)) + 0.13 * Math.sin(t * Math.PI)
+  m.detailLayer(true)
+  m.at(from.x + (to.x - from.x) * t, y, from.z + (to.z - from.z) * t, 0.46)
+  m.stretch(k, k, k)
+  m.place('tube', 0x337849, -0.04, -0.2, 0, 0.043, 0.48, 0.043, 0, 0, -0.21)
+  for (let i = 0; i < 7; i++) {
+    const a = (i * 2 * Math.PI) / 7
+    m.place(
+      'egg',
+      0xee2838,
+      0.086 * Math.cos(a),
+      0.08 * Math.sin(a),
+      0,
+      0.145,
+      0.15,
+      0.16,
+    )
+  }
+  m.place('egg', 0xffc52d, 0, 0.031, 0.077, 0.13, 0.13, 0.09)
   m.detailLayer(false)
 }

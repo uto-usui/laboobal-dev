@@ -1,3 +1,4 @@
+import { studio } from './story-studio'
 import type { bicycle } from './storefront'
 import type { Town } from './town'
 import type { Models } from './models'
@@ -10,6 +11,8 @@ import { room, terrain, type Obstacle } from './story-route'
 export type Site = Point & {
   /** 台本の place の書き出し。 */
   name: string
+  spots?: [number, number][]
+  display?: Point
   /** 建物の中に隠れるところと、そこへまっすぐ入れる外側の点。x と z からの差で書く。 */
   inside?: { mouth: Point; hide: Point }
   /** 街の家並みを空けて建てる店。街に元からある店の前で話すなら要らない。 */
@@ -17,7 +20,8 @@ export type Site = Point & {
     /** 立ち位置から建物の中心まで。 */
     z: number
     /** ぶつかる壁の中心と、奥行きの半分。 */
-    wall: { z: number; d: number }
+    wall: { z: number; d: number; x?: number; w?: number }
+    extension?: boolean
     draw: (m: Models, x: number, z: number, bike: typeof bicycle) => void
   }
   /** 店の前に描く物のうち、歩く人がよけるもの。 */
@@ -47,7 +51,25 @@ const station: Site = {
     },
   },
 }
+const photographer: Site = {
+  name: '写真館',
+  x: -10.42,
+  z: -3.06,
+  display: { x: -0.28, z: -1.65 },
+  spots: [
+    [-1.18, 0.12],
+    [1.02, -0.08],
+  ],
+  inside: { mouth: { x: 1.84, z: -0.76 }, hide: { x: 1.84, z: -3.49 } },
+  shop: {
+    z: -2.05,
+    wall: { x: 0.36, z: -2.05, w: 2.08, d: 0.54 },
+    extension: true,
+    draw: studio,
+  },
+}
 const locations: Site[] = [
+  photographer,
   station,
   {
     name: '印刷屋',
@@ -64,6 +86,7 @@ const locations: Site[] = [
   },
   {
     name: 'クリーニング',
+    inside: { mouth: { x: 1.84, z: 0.68 }, hide: { x: 1.84, z: 6 } },
     x: -26.72,
     z: 2.96,
     shop: {
@@ -92,23 +115,27 @@ export function streets(
   const seen = new WeakSet<object>()
   /** 土地に店の間口を空け、店の壁を足す。 */
   function clear(b: Pick<Block, 'i' | 'j' | 'trees' | 'items' | 'fixtures'>) {
-    for (const { shop, ...site } of locations) {
+    for (const site of locations) {
+      const { shop } = site
       if (!shop) continue
       const x = site.x - b.i * town.size
       const top = site.z - b.j * town.size
       const z = top + shop.z
       const reach = town.size / 2 + 5
       if (Math.abs(x) > reach || Math.abs(z) > reach) continue
-      const vacant = (point: { x: number; z: number }) =>
-        Math.abs(point.x - x) > 2.77 || Math.abs(point.z - z) > 4.35
-      b.trees = b.trees.filter(vacant)
-      b.items = b.items.filter((o) => vacant(o.p))
-      b.fixtures = b.fixtures.filter(vacant)
+      // 写真館はカフェ隣の家に増築するので、左の玄関と元の壁を残す。
+      if (!shop.extension) {
+        const vacant = (point: Point) =>
+          Math.abs(point.x - x) > 2.77 || Math.abs(point.z - z) > 4.35
+        b.trees = b.trees.filter(vacant)
+        b.items = b.items.filter((o) => vacant(o.p))
+        b.fixtures = b.fixtures.filter(vacant)
+      }
       if (Math.abs(x) < town.size / 2 && Math.abs(z) < town.size / 2)
         b.fixtures.push({
-          x,
+          x: x + (shop.wall.x ?? 0),
           z: top + shop.wall.z,
-          w: 2.48,
+          w: shop.wall.w ?? 2.48,
           d: shop.wall.d,
           r: 0,
           angle: 0,
@@ -125,7 +152,8 @@ export function streets(
     }
   }
   function build(m: Models, view: View) {
-    for (const { shop, ...site } of locations) {
+    for (const site of locations) {
+      const { shop } = site
       if (!shop) continue
       const x = site.x - town.origin.x * town.size
       const z = site.z - town.origin.y * town.size + shop.z
@@ -331,13 +359,17 @@ function cleaners({ place }: Models) {
 }
 
 function counter({ place }: Models) {
-  place('bevel', 0x37a5aa, 0, 0.51, -1.35, 4.74, 1.02, 1.52)
-  place('plank', cream, 0, 1.04, -1.35, 4.96, 0.15, 1.64)
+  place('bevel', 0x37a5aa, -0.65, 0.51, -1.35, 3.44, 1.02, 1.52)
+  place('plank', cream, -0.65, 1.04, -1.35, 3.66, 0.15, 1.64)
+  place('box', 0x204354, 1.84, 1.31, 1.05, 1.21, 2.62, 0.13)
+  for (const x of [1.2, 2.48])
+    place('plank', trim, x, 1.33, 0.94, 0.1, 2.65, 0.19)
+  place('slab', cream, 1.84, 0.023, -0.42, 1.28, 0.04, 3.13)
   for (let i = 0; i < 3; i++) {
     place(
       'bevel',
       i % 2 ? 0x8fc4e8 : cream,
-      1.41,
+      0.54,
       1.19 + i * 0.14,
       -1.29,
       0.91,

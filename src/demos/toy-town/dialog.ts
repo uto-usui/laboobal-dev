@@ -30,6 +30,7 @@ export function createPanel(
   play: Play,
   close: () => void,
   turn: (page: number) => void,
+  entering: () => boolean,
 ) {
   const label = dialog.querySelector('strong')!
   const controls = dialog.querySelector<HTMLElement>('#controls')!
@@ -49,6 +50,7 @@ export function createPanel(
   let letters: string[] = []
   let reduced = false
   let inPocket = false
+  let queued = false
   let canCloseAt = 0
 
   function button(text: string, click: () => void) {
@@ -63,6 +65,7 @@ export function createPanel(
   }
 
   function clear() {
+    queued = false
     scene = undefined
     pages = []
     options.replaceChildren()
@@ -173,7 +176,9 @@ export function createPanel(
     if (!pages.length || options.childElementCount || turnButton.disabled)
       return
     if (shown < letters.length) write(Infinity)
+    else if (scene && !inPocket && entering()) queued = true
     else if (page < pages.length - 1) {
+      queued = false
       page++
       start()
     } else if (inPocket) contents()
@@ -204,7 +209,8 @@ export function createPanel(
       reduced = reduce
       if (turnButton.disabled && performance.now() >= canCloseAt)
         turnButton.disabled = false
-      if (pages.length) write(reduced ? Infinity : shown + dt * 27)
+      if (queued && !entering()) advance()
+      else if (pages.length) write(reduced ? Infinity : shown + dt * 27)
     },
     async show(
       target: Target | Listening | undefined,

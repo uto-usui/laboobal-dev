@@ -118,7 +118,7 @@ export class Person {
     // 着く場所に立たれていたら、待っても空かないので、足を緩めて入る。
     const taken = !!player && gap(player, this.path.at(-1)!) < 1.25
     if ((taken || this.force) && player && gap(player, this) < 1.3)
-      top = Math.min(top, 1.2)
+      top = Math.min(top, taken ? 1.2 : 1.85)
     const patient = !this.force && !taken
     if (patient || this.jammed < 4)
       for (const o of patient && player ? [...others, player] : others) {
@@ -239,13 +239,11 @@ export class Person {
   }
 }
 
-/** 押して歩く自転車。持ち主が着く前に停める。 */
-export type Cycle = { x: number; z: number; angle: number; owner: Person }
-
 const sites = (scene: Scene) => {
   const at = locationsFor(scene)
   const spots =
-    scene.cast.length === 3
+    at.spots ??
+    (scene.cast.length === 3
       ? [
           [-0.31, -0.52],
           [1.28, -0.09],
@@ -254,7 +252,7 @@ const sites = (scene: Scene) => {
       : [
           [-0.88, 0.38],
           [0.88, -0.38],
-        ]
+        ])
   return { at, spots }
 }
 export function spot(scene: Scene, who: string): Point {
@@ -290,7 +288,6 @@ const add = (a: Point, b: Point) => ({ x: a.x + b.x, z: a.z + b.z })
 
 export class Troupe {
   readonly people: Person[] = []
-  readonly cycle?: Cycle
   /** 今の場面。会話を閉じるまでは変えない。 */
   scene: Scene
   /** そろって向き合っている度合い。小物を出し、間に人を入れない。 */
@@ -303,7 +300,6 @@ export class Troupe {
   private readonly sites: Site[]
   private last?: Scene
   private page = -1
-  private readonly ride?: Scene
   private readonly cost: Cost
   private readonly scenes: readonly Scene[]
 
@@ -327,32 +323,11 @@ export class Troupe {
         this.people.push(person)
       }
     this.aim(scenes[0], undefined, true)
-    // 自転車を停める人は、その日まで自分の店の脇に置いておく。
-    const ride = scenes.find((s) =>
-      s.lines.some((l) => !l.who && l.text.includes('自転車を停める')),
-    )
-    const rider = ride?.lines.find((l) => l.text.includes('自転車を停める'))
-    const owner = this.people
-      .filter((p) => rider?.text.includes(`${p.who}が自転車`))
-      .at(0)
-    if (ride && owner) {
-      this.ride = ride
-      const home = scenes.find((s) => s.cast.includes(owner.who))!
-      const p =
-        home === ride
-          ? this.rack(ride)
-          : { x: owner.x + 1.25, z: owner.z + 0.62, angle: 0 }
-      this.cycle = { ...p, owner }
-    }
+    for (const p of this.people) if (!p.moving) p.angle = this.face(p)
   }
 
   person(who: string | null | undefined) {
     return this.people.find((p) => p.who === who)
-  }
-
-  private rack(scene: Scene) {
-    const { x, z } = locationsFor(scene)
-    return { x: x + 2.25, z: z + 0.62, angle: 0 }
   }
 
   /** 店を背にして通りを向く角度。 */
@@ -400,6 +375,10 @@ export class Troupe {
         ? { site, goal: `${index}`, to: spot(scene, p.who) }
         : { site, goal: `${site.name}の中` }
     }
+    if (this.last?.exit?.includes(p.who)) {
+      const home = locationsFor(this.last)
+      if (home.inside) return { site: home, goal: `${home.name}の中` }
+    }
     // 途中から来る人と、立ち位置を空ける人は、一つ前の場面のうちに中へ入っておく。
     const next = this.scenes[index + 1]
     if (next) {
@@ -429,24 +408,17 @@ export class Troupe {
       p.goal = goal
       // 同じ場所で続くときは、立ち位置が変わらなければ動かない。
       if (to && !p.moving && gap(p, to) < 0.05) continue
+      // いったん店の奥に入った人は、次の場面の建物から出てくる。
+      if (!to && site.inside && p.hidden) {
+        Object.assign(p, add(site, site.inside.hide))
+        p.angle = this.front(site)
+        continue
+      }
       const den = this.den(p)
-      if (!to && den === site && p.hidden) continue
       const legs: Leg[] = []
       if (den?.inside && (to || den !== site))
         legs.push({ to: add(den, den.inside.mouth), straight: true })
       if (to) {
-        if (
-          this.scene === this.ride &&
-          this.cycle?.owner === p &&
-          !this.parked
-        ) {
-          // 自転車の横に立って手をかけ、停める場所まで押してから離れる。
-          const c = this.cycle,
-            r = this.rack(this.scene)
-          if (!this.held)
-            legs.push({ to: { x: c.x - 0.1, z: c.z - 0.62 }, pause: 0.2 })
-          legs.push({ to: { x: r.x - 0.1, z: r.z - 0.62 }, pause: 0.25 })
-        }
         legs.push({ to })
       } else {
         const { mouth, hide } = site.inside!
@@ -465,7 +437,7 @@ export class Troupe {
     const who = this.scene.cast.reduce((a, b) => (count(b) > count(a) ? b : a))
     const p = this.person(who)!
     const to = spot(this.scene, who)
-    // 相手の前を横切らず、遊ぶ人と自転車のいない歩道へ。
+    // 相手の前を横切らず、遊ぶ人のいない歩道へ。
     const away = [4.2, 3.5, 2.8]
       .flatMap((d) =>
         [-0.6, 0, 0.6].flatMap((z) => [
@@ -484,7 +456,6 @@ export class Troupe {
 
   private toll(p: Person, q: Point) {
     const crowd: Point[] = this.people.filter((o) => o !== p)
-    if (this.cycle) crowd.push(this.cycle)
     if (this.player) crowd.push(this.player)
     let sum = this.cost(q.x, q.z)
     for (let k = 1; k <= 8; k++) {
@@ -503,14 +474,6 @@ export class Troupe {
     p.walk([])
   }
 
-  private get parked() {
-    return (
-      !!this.ride &&
-      !!this.cycle &&
-      gap(this.cycle, this.rack(this.ride)) < 0.05
-    )
-  }
-
   private start(p: Person, passers: Passer[]) {
     const [leg] = p.legs
     const crowd: Obstacle[] = []
@@ -522,12 +485,6 @@ export class Troupe {
       const last = o.legs.at(-1)
       if (last && !last.straight) crowd.push({ ...last.to, r: 0.95, weight: 8 })
     }
-    if (this.cycle && this.cycle.owner !== p)
-      crowd.push({ x: this.cycle.x, z: this.cycle.z, r: 1.1 })
-    // 自転車を押す人は、改札の前を空けて通りの側を行く。
-    if (this.cycle?.owner === p && this.held)
-      for (const { inside, ...site } of this.sites)
-        if (inside) crowd.push({ ...add(site, inside.mouth), r: 1.5 })
     for (const site of this.sites)
       for (const o of site.props ?? []) crowd.push({ ...add(o, site), r: o.r })
     for (const o of passers)
@@ -589,19 +546,6 @@ export class Troupe {
                 vz: o.vz,
                 waits: o.moving && o.speed >= 0.3 && o.order > p.order,
               })
-          if (this.cycle && this.cycle.owner !== p) {
-            // 長いので、前輪と後輪の二つに分けてよける。
-            const { x, z, angle, owner } = this.cycle
-            const pushed = this.held && !this.parked
-            for (const u of [-0.6, 0.6])
-              others.push({
-                x: x + Math.cos(angle) * u,
-                z: z - Math.sin(angle) * u,
-                r: 0.42,
-                vx: pushed ? owner.vx : 0,
-                vz: pushed ? owner.vz : 0,
-              })
-          }
           if (
             p.advance(
               dt,
@@ -624,12 +568,11 @@ export class Troupe {
       if (!p.moving || p.wait > 0) p.speed = 0
       const moved = Math.hypot(p.x - x, p.z - z)
       p.gait(moved, dt)
-      p.vx = (p.x - x) / dt
-      p.vz = (p.z - z) / dt
+      p.vx = dt ? (p.x - x) / dt : 0
+      p.vz = dt ? (p.z - z) / dt : 0
       if (moved > 1e-5 || p.swing || Math.abs(wrap(p.angle - angle)) > 0.0005)
         active = true
     }
-    if (this.push(dt)) active = true
     const all = this.settled
     if (all) this.returning = false
     const before = this.ready
@@ -645,12 +588,22 @@ export class Troupe {
     return this.sites.find((site) => {
       if (!site.inside) return false
       const hide = add(site, site.inside.hide)
-      return gap(p, hide) < 2.86 && Math.abs(p.x - hide.x) < 0.1
+      return (
+        gap(p, hide) < gap(site.inside.mouth, site.inside.hide) - 0.02 &&
+        Math.abs(p.x - hide.x) < 0.1
+      )
     })
   }
 
   /** 途中から来る人は隠れ、ほかは全員が着いた。 */
   private get settled() {
+    // 次の会話を急いで開いても、退場中の人を路上から次の建物へ移さない。
+    if (
+      this.last?.exit?.some(
+        (who) => !this.scene.cast.includes(who) && !this.person(who)!.hidden,
+      )
+    )
+      return false
     return this.scene.cast.every((who) => {
       const p = this.person(who)!
       return p.hidden || (!p.moving && !this.leaving(p))
@@ -672,6 +625,17 @@ export class Troupe {
     )
   }
 
+  get entering() {
+    const arrivals = this.scene.enter
+    if (!arrivals) return false
+    return this.people.some((p) => {
+      const cue = arrivals[p.who]
+      if (cue === undefined || !p.moving) return false
+      // 登場を告げる台詞は改札を抜けてから、本人の台詞は立ち止まってから出す。
+      return this.page === cue ? p.legs.length > 1 : this.page === cue + 1
+    })
+  }
+
   /** 移動中の先頭の人。いなければ、みんな場所に着いている。 */
   get leader() {
     if (this.returning) return undefined
@@ -682,11 +646,18 @@ export class Troupe {
 
   private face(p: Person) {
     const talking = this.scene.cast.includes(p.who) && !this.leaving(p)
+    const site = locationsFor(this.scene)
+    if (talking && site.display && !p.moving && this.page <= 0)
+      return Math.atan2(
+        site.x + site.display.x - p.x,
+        site.z + site.display.z - p.z,
+      )
     const partners = this.people.filter(
       (o) =>
         o !== p &&
         talking &&
         !o.hidden &&
+        !o.moving &&
         this.scene.cast.includes(o.who) &&
         gap(o, p) < 4.5,
     )
@@ -699,45 +670,6 @@ export class Troupe {
       return Math.atan2(this.player.x - p.x, this.player.z - p.z)
     return p.z < 0 ? 0 : Math.PI
   }
-
-  /** 自転車は持ち主の車道側に付いて行き、停める場所で手を離れる。 */
-  private push(dt: number) {
-    const c = this.cycle
-    if (
-      !c ||
-      !this.ride ||
-      this.scenes.indexOf(this.scene) < this.scenes.indexOf(this.ride)
-    )
-      return false
-    if (this.parked) return false
-    const { owner } = c
-    const rack = this.rack(this.ride)
-    let to = rack
-    if (owner.legs.length === 2 && !owner.wait) this.held = true
-    if (!this.held) return false
-    if (owner.legs.length > 1) {
-      if (owner.wait > 0) return false
-      to = {
-        x: owner.x + Math.sin(owner.angle) * 0.1 - Math.cos(owner.angle) * 0.62,
-        z: owner.z + Math.cos(owner.angle) * 0.1 + Math.sin(owner.angle) * 0.62,
-        angle: owner.angle - Math.PI / 2,
-      }
-    }
-    const d = gap(c, to)
-    const by = Math.min(d, (owner.speed * 1.25 + 0.7) * dt)
-    if (d > 0) {
-      c.x += ((to.x - c.x) * by) / d
-      c.z += ((to.z - c.z) * by) / d
-    }
-    const spin = wrap(to.angle - c.angle)
-    c.angle += clamp(damp(0, spin, 8, dt), -2.5 * dt, 2.5 * dt)
-    if (d < 0.05 && to === rack) {
-      c.x = rack.x
-      c.z = rack.z
-    }
-    return true
-  }
-  private held = false
 }
 
 /** 住人ごとの前のコマの歩みと、待たせた長さ。 */
