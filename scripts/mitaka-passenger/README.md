@@ -63,7 +63,7 @@ person.update(x, y, z, yaw, dt, ramp, travel, initialSpeed)
 - create の引数は最初の歩行周期の位置（0 以上 1 未満）です。update の引数は足元の駅座標（m）、向き（ラジアン）、経過秒数、既存の Ramp、フレーム中の移動距離（m）、初回の速度（m/s）の順です。最後の 3 つは省略できます。経路と進行方向は呼び出し側で決めます。
 - 1 単位は 1 m、Y 上、正面 +Z、本人の左が +X です。静止時の靴底は Y = 0 です。feet は右、左の順で足首の Bone を返します。足首から見た踵の支点は (0, −0.078, −0.064)、蹴り出す支点は (0, −0.078, 0.12) です。移動後の位置は localToWorld で変換します。
 - 骨はバインド時に全てモデルと同じ軸にそろえました。骨盤から上は pelvis、spine_01〜03、neck_01、head です。左右は末尾の _l と _r で分けます。腕は clavicle、upperarm、lowerarm、hand、指です。upperarm_twist と lowerarm_twist は袖のねじれを分けます。脚は thigh、calf、foot、ball の順です。関節間の長さは子の原点までの距離です。
-- gait.ts の歩行周期、踵とつま先の支点、階段の計算を使います。歩行姿勢を再生した後、靴が届く高さまで腰を下げて膝を解きます。左右の肘と膝のしわは曲げ角に応じて動かします。速くなると run.json の全身の走りに切り替わります。
+- gait.ts が足を置く場所と歩行の位相を決め、motion.ts が同じ位相の姿勢を収録の表から混ぜます。その後、靴が届く高さまで腰を下げて膝を解きます。左右の肘と膝のしわは曲げ角に応じて動かします。歩き方の癖は manner.ts が体型と荷物から選びます。
 - 退場時には person.dispose() を呼びます。全員を消してから library.dispose() で共有の形状、画像、材質を解放します。
 
 ## GLB を作り直す
@@ -81,8 +81,6 @@ curl -fL https://zenodo.org/api/records/8127870/files/100STYLE.zip/content -o "$
 unzip -j "$input/100STYLE.zip" '100STYLE/Neutral/Neutral_FW.bvh' '100STYLE/Neutral/Neutral_FR.bvh' '100STYLE/Neutral/Neutral_ID.bvh' '100STYLE/Neutral/Neutral_TR1.bvh' -d "$input"
 (cd "$input" && shasum -a 256 -c ../../scripts/mitaka-passenger/SHA256SUMS)
 blender -b --factory-startup --python-exit-code 1 --python scripts/mitaka-passenger/export.py -- "$input"
-blender -b --factory-startup --python-exit-code 1 --python scripts/mitaka-passenger/run.py -- "$input"
-pnpm exec biome format --write src/demos/mitaka-station/people/run.json
 ```
 
 body.py が MPFB の基準体から関節を決めます。portrait.py は肌の面を 2 回細分割し、features.py はまぶた、角膜、まつ毛と涙の縁を作ります。[顔と手](parts/face/README.md)の手順で、頬、顎、目鼻、首を形作り、その頭皮に合わせて毛束を作ります。眉は立体の毛と肌の画像を重ねています。肌の色と法線は 3072 × 3072、粗さは 768 × 768 で焼きます。
@@ -93,7 +91,7 @@ tailor.py では身頃と袖を縫い、体と衝突させて 14 フレーム布
 
 motion.py で各頂点の重みが 4 骨以内で合計 1 になることを検査し、静止と歩行のクリップを追加します。JSON の contact は歩行周期内の開始と終了フレームの目安です。右足は周期をまたぎます。実際の支持時間は gait.ts が速度から決めます。
 
-run.py は左足の着地から次の左足の着地までの水平移動の累積距離、腰の高さ、全身の回転を 30 fps で取り出します。四元数だけを 1 万倍した整数にして run.json に保存します。歩きも走りも、収録時の速さと移動速度の比から一周期の長さを決め、移動した距離からクリップの時刻を求めます。収録の出典と区間は[素材と変更点](../../src/demos/mitaka-station/people/passenger.md)にあります。
+駅で再生する歩行・走行・静止は、GLB のクリップとは別に[収録から表を書き出しています](locomotion/README.md)。
 
 ## 設定画 11 の主人公
 

@@ -137,7 +137,7 @@ export function relaxedHands(
   seed: number,
   scale: number,
   grip?: 'l' | 'r',
-  settle: Rest = { turn: -0.671, curl: 1 },
+  settle: Rest = { turn: -0.16, curl: 1 },
 ) {
   const bones: T.Bone[] = []
   const shifted = new Map<T.Bone, T.Vector3>()
