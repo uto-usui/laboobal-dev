@@ -5,6 +5,7 @@ import { detail, hairLayers } from './detail'
 import { westLight } from './light'
 import { inMirror, transient } from '../reflection'
 import { height } from '../layout'
+import { skipHistory } from '../temporal'
 
 type Library = {
   create(
@@ -72,7 +73,8 @@ function layerOf(
     surface.defines.HAIR_DEPTH = 1
   surface.onBeforeCompile = mat.onBeforeCompile
   surface.customProgramCacheKey = mat.customProgramCacheKey
-  surface.blending = depthOnly ? T.NoBlending : T.NormalBlending
+  if (depthOnly) surface.blending = T.NoBlending
+  else skipHistory(surface, true)
   surface.colorWrite = !depthOnly
   surface.transparent = !depthOnly
   surface.depthWrite = depthOnly
@@ -242,6 +244,7 @@ export function actors(
           mesh.visible = alpha === 1 && level === 0
           mat.transparent = true
           mat.depthWrite = false
+          if (!software) skipHistory(mat, true)
           return
         }
         const fading = alpha < 1
@@ -257,7 +260,8 @@ export function actors(
         // 生え際をサンプルごとに抜くと中距離で規則的な点が並ぶため、
         // 先に描いた肌に髪の色を直接混ぜる。芯の深度と描画順は保つ。
         mat.alphaToCoverage = coverage && !fading && !tips && !sharedHair
-        if (tips || sharedHair)
+        if (!software) skipHistory(mat, fading || Boolean(tips) || sharedHair)
+        else if (tips || sharedHair)
           mat.blending = fading ? T.NormalBlending : T.CustomBlending
         // 横切る人にも肌を先に描き、深度を残さなかった薄い部分を上に重ねる。
         mesh.renderOrder = fading ? fadeOrder : tips ? 4 : solidOrder

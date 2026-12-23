@@ -1,9 +1,10 @@
-import type * as T from 'three'
+import * as T from 'three'
 import { headlights, trainModel, slideDoors } from './train-model'
 import { clamp } from '../../shared/math'
 import { inMirror, transient } from './reflection'
 import { liftDisplays } from './lift-displays'
 import { departures } from './departures'
+import { trains } from './temporal'
 import { halfWidth, islands, height } from './layout'
 import type { Walker } from './movement'
 
@@ -75,6 +76,7 @@ export function traffic(scene: T.Scene, env: T.IUniform) {
       train.visible = !active
     })
     transient.add(train)
+    trains[i].half = new T.Box3().setFromObject(train).max.x
     scene.add(train)
     return {
       train,
@@ -96,6 +98,7 @@ export function traffic(scene: T.Scene, env: T.IUniform) {
       )
       until[i] = phase > 0 ? period - phase : -phase
       item.train.position.set(x, 0, z)
+      Object.assign(trains[i], { x, z })
       item.train.visible = lower && Math.abs(x - p.x) < 335
       const east = track < 3 ? phase > -dwell * 0.5 : track >= 5
       if (item.east !== east) {

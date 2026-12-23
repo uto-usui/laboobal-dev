@@ -24,7 +24,8 @@ import { shadeGLSL } from './bridge'
 import { graniteGLSL } from './granite'
 import { groundShade, groundShadeGLSL } from './ground-shade'
 import { meter, lensGLSL } from './lens'
-import { occlusion, occlusionGLSL } from './occlusion'
+import { occlusion } from './occlusion'
+import { temporal } from './temporal'
 import {
   bays,
   blocks,
@@ -779,6 +780,8 @@ export function lighting(
   const cavity = software
     ? undefined
     : occlusion(renderer, camera, { value: frame.depthTexture })
+  const history = cavity && temporal(renderer, camera, frame, cavity.texture)
+  const picture: T.IUniform<T.Texture> = { value: frame.texture }
   const ground = software ? undefined : groundShade(renderer, scene)
   const inverseView = { value: new T.Matrix4() }
   const exposure: { value: T.Texture | null } = { value: null }
@@ -792,14 +795,13 @@ export function lighting(
     fullscreen(
       new T.ShaderMaterial({
         uniforms: {
-          picture: { value: frame.texture },
+          picture,
           exposure,
           glow: { value: bloom.texture },
           depthMap: { value: frame.depthTexture },
           texel: { value: texel },
           previousFrame: { value: reprojection },
           sunPosition: { value: sunPosition },
-          shadeMap: { value: cavity?.texture ?? null },
           groundMap: { value: ground?.texture ?? null },
           groundArea: ground?.area ?? { value: null },
           inverseView,
@@ -834,7 +836,7 @@ export function lighting(
     }
     ${lensGLSL}
     uniform mat4 inverseView;
-    ${software ? '' : occlusionGLSL + groundShadeGLSL}
+    ${software ? '' : groundShadeGLSL}
     void main(){
       vec3 c=texture2D(picture,vUv).rgb;
       vec3 a=texture2D(picture,vUv+vec2(.55,.55)*texel).rgb;
@@ -871,12 +873,9 @@ export function lighting(
       float raw=texture2D(depthMap,vUv).r;
       if(!isEmpty(raw)){
         vec4 at=inverseView*vec4(vUv*2.-1.,clipDepth(raw),1.);
-        float open=openness(dist);
-        open=mix(1.,open*open*.35+open*.65,1.-smoothstep(22.,60.,dist));
         float people=underPeople(at.xyz/at.w);
-        // 照明や内照の看板は自分で光るので、周りに遮られても暗くならない。
         float glowing=smoothstep(1.05,1.7,max(c.r,max(c.g,c.b)));
-        c*=mix(open*people,1.,glowing);
+        c*=mix(people,1.,glowing);
       }`
       }
       c+=bloom*vec3(.015,.013,.012);
@@ -918,6 +917,7 @@ export function lighting(
     // 反射を描いた直後は、駅と乗客のワールド行列をそのまま使える。
     const auto = scene.matrixWorldAutoUpdate
     if (common.mirror.value) scene.matrixWorldAutoUpdate = false
+    history?.aim(width, height, !reduced)
     try {
       drawStation(scene, renderer, camera, frame, software)
       // 本体を描き終えた後なら、駅全体の行列を計算し直さずに人の影を描ける。
@@ -925,6 +925,7 @@ export function lighting(
       center.lerpVectors(feet[0], feet[1], 0.5)
       ground?.draw(center)
     } finally {
+      history?.restore()
       scene.matrixWorldAutoUpdate = auto
     }
     current.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
@@ -940,6 +941,7 @@ export function lighting(
         : 0
     sunPosition.set(0.5 + sunPosition.x * 0.5, 0.5 + sunPosition.y * 0.5, light)
     cavity?.draw(width, height, center)
+    if (history) picture.value = history.draw(width, height, !reduced)
     exposure.value = measure(reduced || software)
     renderer.setRenderTarget(bloom)
     renderer.render(extract.scene, extract.camera)

@@ -3,6 +3,7 @@ import { clamp, damp, lerp } from '../../../shared/math'
 import { strapGrip, toteClearance } from './luggage'
 import { attachPhone, handsetSize, rightFingers } from './hands'
 import { height, nearestIsland } from '../layout'
+import { skipHistory } from '../temporal'
 import type { Passenger } from '../passengers'
 import type { gait } from '../gait'
 
@@ -24,6 +25,7 @@ function phone(hand: T.Bone) {
   )
   const glass = new T.Mesh(screen, new T.MeshBasicMaterial({ color: 0x7d9caf }))
   glass.position.z = 0.005
+  for (const { material } of [shell, glass]) skipHistory(material, false)
   shell.add(glass)
   attachPhone(hand, shell)
   return {
