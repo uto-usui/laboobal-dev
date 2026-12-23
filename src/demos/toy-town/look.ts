@@ -30,7 +30,7 @@ export const scene = {
 }
 
 export const noise = `
-float hash(vec2 p){ return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453); }
+float hash(vec2 p){ vec3 q=fract(p.xyx*0.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
 float noise(vec2 p,float wrap){
   vec2 i=floor(p),f=fract(p); f*=f*(3.0-2.0*f);
   vec4 c=vec4(i,i+1.0); c=mod(c,wrap);
@@ -47,11 +47,9 @@ varying vec4 vShade;
 float lit(){
   vec3 c=vShade.xyz/vShade.w; c.z-=0.0011;
   if(any(lessThan(c,vec3(0.0)))||any(greaterThan(c,vec3(1.0)))) return 1.0;
-  // 格子に並べた 9 点で縁をぼかす。画素ごとに向きを変えると、細い影に網目が出る。
-  float s=0.0;
-  for(int x=-1;x<2;x++) for(int y=-1;y<2;y++)
-    s+=texture(uShadowMap,vec3(c.xy+vec2(x,y)*0.00068,c.z))*(x==0?2.0:1.0)*(y==0?2.0:1.0);
-  return s/16.0;
+  // 格子に並べた 4 点で縁をぼかす。1 点ごとに隣の画素とならして読む。画素ごとに向きを変えると、細い影に網目が出る。
+  vec3 d=vec3(0.0006,-0.0006,0.0);
+  return (texture(uShadowMap,c+d.xxz)+texture(uShadowMap,c+d.xyz)+texture(uShadowMap,c+d.yxz)+texture(uShadowMap,c+d.yyz))*0.25;
 }
 vec3 lamps(vec3 n){
   vec3 sum=vec3(0.0);
@@ -62,8 +60,8 @@ vec3 lamps(vec3 n){
   return sum*uNight*vec3(1.55,0.88,0.36);
 }
 vec3 shine(vec3 albedo,vec3 n,float ao){
-  float s=lit();
-  float cloud=1.0-uClouds*0.42*smoothstep(0.5,0.74,noise(vPos.xz/9.0-uTime*vec2(0.05,0.027),4.0));
+  float s=dot(n,uSun)>-0.065?lit():0.0;
+  float cloud=s==0.0?1.0:1.0-uClouds*0.42*smoothstep(0.5,0.74,noise(vPos.xz/9.0-uTime*vec2(0.05,0.027),4.0));
   float sun=clamp(dot(n,uSun)*0.94+0.06,0.0,1.0)*s*cloud;
   // 影の縁だけ赤みを残し、日なたと影を違う色でつなぐ。
   vec3 direct=uSunColor*sun*mix(vec3(1.0,0.72,0.6),vec3(1.0),s);
@@ -262,7 +260,8 @@ void main(){
 #endif
 #ifndef GROUND
   vec3 v=normalize(cameraPosition-vPos);
-  c+=uSky*a*0.5*pow(1.0-max(0.0,dot(n,v)),3.0);
+  float rim=1.0-max(0.0,dot(n,v));
+  c+=uSky*a*0.5*rim*rim*rim;
 #endif
   gl_FragColor=vec4(grade(c),1.0);
   #include <colorspace_fragment>

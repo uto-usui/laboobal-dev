@@ -270,6 +270,8 @@ export function models(scene: T.Scene, hero = false) {
   const ground = new T.BufferGeometry()
   let buffer = new T.InterleavedBuffer(new Float32Array(0), 10)
   const floorMesh = new T.Mesh(ground, matter('ground').surface)
+  // 家に隠れるところを塗らずに済むよう、街のあとに描く。
+  floorMesh.renderOrder = 0.5
   floorMesh.frustumCulled = false
   if (!hero) scene.add(floorMesh)
   /** 部屋の中を描く間は、街を隠す。 */

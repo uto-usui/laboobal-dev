@@ -37,7 +37,7 @@ function run(renderer: T.WebGLRenderer) {
   const light = new T.DirectionalLight()
   const span = 19
   light.castShadow = true
-  light.shadow.mapSize.set(2048, 2048)
+  light.shadow.mapSize.set(1536, 1536)
   Object.assign(light.shadow.camera, {
     left: -span,
     right: span,
@@ -148,7 +148,7 @@ function run(renderer: T.WebGLRenderer) {
     // 影の絵の画素の幅に合わせて動かし、歩いても影の縁を震わせない。
     side.set(sun.z, 0, -sun.x).normalize()
     up.crossVectors(sun, side)
-    const texel = (2 * span) / 2048
+    const texel = (2 * span) / light.shadow.mapSize.x
     const target = light.target.position.set(position.x, 0, position.y)
     const u = target.dot(side),
       v = target.dot(up)
