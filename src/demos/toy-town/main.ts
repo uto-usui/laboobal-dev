@@ -9,8 +9,11 @@ import { Passage } from './rooms'
 import { doorway } from './doorway'
 import { drawRoom } from './interior'
 import { Walker } from './walker'
-import { drawBlock, elevation, heading } from './street'
-import { groundPlane } from './pavement'
+import { drawLife, elevation, heading, scenery } from './street'
+import { waterfront, size } from './lanes'
+import { scene as air, shadeWith } from './look'
+import { daylight, later, lamplight } from './daylight'
+import { canal } from './water'
 import { Town } from './town'
 import { nearest } from './encounters'
 import { conversation } from './talk'
@@ -27,32 +30,32 @@ if (renderer) run(renderer)
 
 function run(renderer: T.WebGLRenderer) {
   const scene = new T.Scene()
-  scene.background = new T.Color(0x93a6b9)
-  const camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 110)
-  const light = new T.DirectionalLight(0xffefd9, 2.12)
-  const sun = new T.Vector3(-7, 12, 5)
+  const camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 130)
+  camera.layers.enable(1)
+  // 影の絵だけを借りる灯り。色と向きは look.ts の材質が受け取る。
+  const light = new T.DirectionalLight()
+  const span = 19
   light.castShadow = true
-  light.shadow.mapSize.set(1024, 1024)
+  light.shadow.mapSize.set(2048, 2048)
   Object.assign(light.shadow.camera, {
-    left: -14,
-    right: 14,
-    top: 14,
-    bottom: -14,
-    near: 0.1,
-    far: 40,
+    left: -span,
+    right: span,
+    top: span,
+    bottom: -span,
+    near: 1,
+    far: 80,
   })
-  light.shadow.normalBias = 0.025
-  light.shadow.bias = -0.00055
-  light.shadow.radius = 4
+  air.uShadowMatrix.value = light.shadow.matrix
+  shadeWith(light)
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = T.PCFShadowMap
-  scene.add(
-    new T.HemisphereLight(0xe0eaff, 0xffddbd, 1.84),
-    light,
-    light.target,
-  )
+  scene.add(light, light.target)
   const art = models(scene)
   const hero = models(scene, true)
+  const water = canal(scene)
+  const town3d = scenery(art, water.span)
+  let hour = 15.4
+  let wind = 8
   const player = new Walker()
   const passage = new Passage()
   const composite = doorway(renderer)
@@ -77,6 +80,7 @@ function run(renderer: T.WebGLRenderer) {
   const p = player.position
   if (import.meta.env.DEV && location.search.includes('walk-inspect')) {
     const q = new URLSearchParams(location.search)
+    if (q.has('hour')) hour = Number(q.get('hour')) % 24
     if (q.has('x') && q.has('z')) {
       const x = Number(q.get('x')),
         z = Number(q.get('z'))
@@ -121,41 +125,55 @@ function run(renderer: T.WebGLRenderer) {
   const pull = new T.Vector2()
   const frame = (position: T.Vector2, inside: boolean) => {
     scene.background = inside ? interiorColor : exteriorColor
+    art.outdoors(!inside)
     look.set(position.x, 1.24, position.y)
     camera.position
       .setFromSphericalCoords(55, Math.PI / 2 - elevation, heading)
       .add(look)
     camera.lookAt(look)
-    light.target.position.set(Math.round(position.x), 0, Math.round(position.y))
-    light.position.copy(light.target.position).add(sun)
+    const sun = inside ? lamplight(hour) : daylight(hour)
+    // 影の絵の画素の幅に合わせて動かし、歩いても影の縁を震わせない。
+    side.set(sun.z, 0, -sun.x).normalize()
+    up.crossVectors(sun, side)
+    const texel = (2 * span) / 2048
+    const target = light.target.position.set(position.x, 0, position.y)
+    const u = target.dot(side),
+      v = target.dot(up)
+    target
+      .addScaledVector(side, Math.round(u / texel) * texel - u)
+      .addScaledVector(up, Math.round(v / texel) * texel - v)
+    light.position.copy(target).addScaledVector(sun, 40)
     art.start()
     hero.start()
   }
+  const side = new T.Vector3()
+  const up = new T.Vector3()
   const interiorColor = new T.Color(0x304c54)
   const exteriorColor = new T.Color(0x93a6b9)
-  const finish = () => {
+  const finish = (inside: boolean) => {
+    air.uHero.value.set(actor.x, player.height, actor.y, 0)
     hero.finish()
     art.finish()
+    if (inside) water.hide()
+    else if (canalNear()) water.reflect(renderer, camera, look)
     renderer.render(scene, camera)
+    renderer.shadowMap.autoUpdate = true
   }
+  const canalNear = () =>
+    Math.abs(
+      waterfront(
+        town.origin.x * size + exterior.x,
+        town.origin.y * size + exterior.y,
+      ).offset,
+    ) < 30
   function drawOutside() {
     frame(exterior, false)
-    groundPlane(art, town.origin.x, town.origin.y)
-    for (const block of town.blocks) {
-      // 画面外の街区も、屋根と影が見える距離までは残す。
-      const x = block.x - exterior.x,
-        z = block.z - exterior.y
-      const across = x * Math.cos(heading) - z * Math.sin(heading)
-      const depth =
-        (x * Math.sin(heading) + z * Math.cos(heading)) * Math.sin(elevation)
-      if (
-        Math.abs(across) > camera.right + 28 ||
-        depth > camera.top + 28 ||
-        depth < camera.bottom - 23
-      )
-        continue
-      drawBlock(art, block, exterior, reduced, town.time, passage)
+    town3d.settle(town, exterior, passage)
+    if (air.uNight.value > 0) {
+      town3d.kindle(air.uLamps.value, exterior)
+      air.uLamps.value[0].set(actor.x, 2.4, actor.y, 0.3)
     }
+    drawLife(art, town, exterior, reduced, passage)
     for (const ball of town.balls) ball.draw(art)
 
     actorBase = passage.inside ? 0 : town.level(p)
@@ -163,7 +181,7 @@ function run(renderer: T.WebGLRenderer) {
     actor.copy(p)
     if (passage.inside) actor.sub(interior).add(exterior)
     player.draw(hero, actor)
-    finish()
+    finish(false)
     return center
       .set(passage.boundary.x, 1.15, passage.boundary.y)
       .project(camera)
@@ -178,7 +196,7 @@ function run(renderer: T.WebGLRenderer) {
     if (!passage.inside) actor.sub(exterior).add(interior)
     else if (room.seat) room.toWorld(actor.set(room.seat.x, room.seat.z))
     player.draw(hero, actor, passage.inside && !!room.seat)
-    finish()
+    finish(true)
   }
   loop((dt) => {
     if (!ready) return
@@ -205,9 +223,12 @@ function run(renderer: T.WebGLRenderer) {
       settling <= 0 &&
       !passage.transitioning &&
       !(passage.inside ? passage.room?.wobble : town.moving) &&
-      (!alive || elapsedIdle < 1 / 24)
+      // 風と水は止めない。動きを減らす設定のときだけ、描き直しを休む。
+      (reduced ? !alive : elapsedIdle < 1 / 30)
     )
       return
+    if (!reduced) wind += elapsedIdle
+    air.uTime.value = wind
     elapsedIdle = 0
     dirty = false
     settling -= dt
@@ -233,6 +254,7 @@ function run(renderer: T.WebGLRenderer) {
     }
     motion.subVectors(p, motion)
     player.pose(dt, motion, reduced)
+    if (!passage.inside) hour = later(hour, motion.length())
     if (!passage.inside) {
       // 出てすぐ原点をまたぐときは、再入室を判定する戸口も同じ距離だけ移す。
       passage.boundary.sub(p)

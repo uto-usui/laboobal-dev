@@ -14,19 +14,18 @@ import {
   type Plan,
 } from './lanes'
 
-type Surface = { poly: Polygon; color: number; y: number; edge: boolean }
+type Surface = {
+  poly: Polygon
+  color: number
+  y: number
+  edge: boolean
+  /** 地面の模様。0 車道、1 歩道、2 芝、3 広場、4 石積みの岸、5 無地 */
+  kind: number
+}
 type Detail = {
   p: Point
   a: number
-  kind:
-    | 'coping'
-    | 'seam'
-    | 'grate'
-    | 'manhole'
-    | 'crossing'
-    | 'bridge'
-    | 'wave'
-    | 'stone'
+  kind: 'coping' | 'seam' | 'grate' | 'manhole' | 'crossing' | 'bridge'
   w: number
   d: number
 }
@@ -61,15 +60,25 @@ export function groundFor(areas: Plan[], originX: number, originZ: number) {
   const local = (p: Point) => pt(p.x - originX, p.z - originZ)
   const owns = ({ x, z }: Point) =>
     x >= -half && x < half && z >= -half && z < half
-  const patch = (poly: Polygon, color: number, y: number, edge = false) =>
-    surfaces.push({ poly, color, y, edge })
+  const patch = (
+    poly: Polygon,
+    color: number,
+    y: number,
+    kind: number,
+    edge = false,
+  ) => surfaces.push({ poly, color, y, edge, kind })
   const mark = (kind: Detail['kind'], p: Point, a: number, w = 0, d = 0) => {
     if (owns(p)) details.push({ kind, p, a, w, d })
   }
   function sidewalk(poly: Polygon) {
     if (!owns(mix(poly[0], poly[2], 0.5))) return
-    patch(round(poly, 1.04), curb, 0, true)
-    patch(round(inset(poly, [0.26, 0.26, 0.26, 0.26]), 0.81), 0xf4d6aa, 0.009)
+    patch(round(poly, 1.04), curb, 0, 5, true)
+    patch(
+      round(inset(poly, [0.26, 0.26, 0.26, 0.26]), 0.81),
+      0xefcfa2,
+      0.009,
+      1,
+    )
     for (let k = 0; k < 4; k++) {
       const f = basis(poly[k], poly[(k + 1) % 4])
       const n = Math.floor((f.len - 2) / 1.49)
@@ -105,27 +114,12 @@ export function groundFor(areas: Plan[], originX: number, originZ: number) {
                 contains(other.poly, p),
             ),
         )
-        patch(round(poly, 0.55, square), 0xafd377, 0.017)
+        patch(round(poly, 0.55, square), 0xafd377, 0.017, 2)
       } else if (site.use === 'park' || site.use === 'play') {
-        patch(round(poly, 0.87), 0xb5d581, 0.017)
+        patch(round(poly, 0.87), 0xb5d581, 0.017, 2)
       }
       if (plaza) {
-        patch(round(poly, 0.51), 0xe0b98f, 0.016)
-        const a = basis(poly[0], poly[1])
-        const cols = Math.floor(a.len / 1.15),
-          rows = Math.floor(length(poly[0], poly[3]) / 0.91)
-        for (let i = 0; i < cols; i++)
-          for (let j = 0; j < rows; j++)
-            details.push({
-              kind: 'stone',
-              p: a.at(
-                ((i + 0.5) * a.len) / cols,
-                ((j + 0.5) * length(poly[0], poly[3])) / rows,
-              ),
-              a: a.angle,
-              w: a.len / cols - 0.016,
-              d: length(poly[0], poly[3]) / rows - 0.014,
-            })
+        patch(round(poly, 0.51), 0xe8bd92, 0.016, 3)
       }
     }
     for (const road of area.roads) {
@@ -166,15 +160,6 @@ export function groundFor(areas: Plan[], originX: number, originZ: number) {
           0.22,
         )
       }
-      for (let k = 0; k < 13; k++) {
-        const v = (k + 0.5) / 13
-        const p = mix(
-          mix(a, b, v),
-          mix(d, c, v),
-          0.51 + 0.42 * Math.sin(37 * area.j + k * 79.5),
-        )
-        mark('wave', p, 0, 0.059, 0.49 + (k % 4) * 0.24)
-      }
     }
   }
   return { surfaces, details }
@@ -192,7 +177,6 @@ export function groundPlane(m: Models, ox: number, oz: number) {
   }
   zs.sort((a, b) => a - b)
   m.at(0, 0, 0)
-  m.place('box', 0x59c2ba, 0, -2.51, 0, 130, 0.52, 130)
   const near = shoreX(0)
   if (Math.abs(near) > 58) {
     m.patch(
@@ -202,7 +186,7 @@ export function groundPlane(m: Models, ox: number, oz: number) {
       roadY,
       0xcbb9ac,
     )
-    return
+    return []
   }
   for (let i = 1; i < zs.length; i++) {
     const a = zs[i - 1],
@@ -213,12 +197,10 @@ export function groundPlane(m: Models, ox: number, oz: number) {
       const poly = [p, pt(s * 65, a), pt(s * 65, b), q]
       if (s < 0) poly.reverse()
       m.patch(poly, 0, 0, roadY, 0xcbb9ac)
-      m.skirt(poly, 0, 0, roadY, -2.29, 0xbc946c)
-      const f = basis(p, q)
-      m.at((p.x + q.x) / 2, 0, (a + b) / 2, f.angle)
-      m.place('box', 0xc3926d, 0, -1.24, 0, f.len + 0.012, 2.115, 0.13)
+      m.skirt(poly, 0, 0, roadY, -2.6, 0xd2ad84, 4)
     }
   }
+  return zs.map((z) => pt(shoreX(z), z))
 }
 
 function bridge(m: Models, w: number, d: number) {
@@ -226,8 +208,8 @@ function bridge(m: Models, w: number, d: number) {
   m.place('box', 0x985e42, 0, -0.42, 0, w + 1.48, 0.42, d)
   for (let n = 0; n < 24; n++)
     m.place(
-      'box',
-      n % 3 ? 0xe0ac79 : 0xd99c6e,
+      'plank',
+      n % 3 ? 0xe0ac79 : 0xd08f62,
       ((n - 11.5) * (w + 1.48)) / 24,
       -0.232,
       0,
@@ -271,23 +253,47 @@ function bridge(m: Models, w: number, d: number) {
   }
 }
 
-export function drawGround(
-  m: Models,
-  ground: Ground,
-  x: number,
-  z: number,
-  px: number,
-  pz: number,
-) {
+// 芝の葉は、同じ場所にいつも同じ並びで生える。
+function lawn(m: Models, poly: Polygon) {
+  const xs = poly.map((p) => p.x),
+    zs = poly.map((p) => p.z)
+  const step = 0.62
+  m.at(0, 0, 0)
+  for (let x = Math.min(...xs); x < Math.max(...xs); x += step)
+    for (let z = Math.min(...zs); z < Math.max(...zs); z += step) {
+      const a = Math.abs(Math.sin(x * 12.99 + z * 78.23) * 437.5) % 1,
+        b = (a * 97.3) % 1
+      const u = x + a * step,
+        v = z + b * step
+      const thick = Math.sin(u * 0.9) * Math.cos(v * 1.1) + a
+      if (thick < 0.1 || !contains(poly, pt(u, v), 0.18)) continue
+      const bloom = b > 0.88
+      const s = bloom ? 0.19 + 0.08 * a : 0.42 + 0.3 * b
+      m.place(
+        bloom ? 'bloom' : 'tuft',
+        bloom
+          ? [0xffd35c, 0xf58f86, 0xfff4e4, 0xb7a2ea][Math.floor(a * 40) % 4]
+          : 0x8fbe62,
+        u,
+        0.017,
+        v,
+        s,
+        0.2 + 0.17 * a,
+        s,
+        0,
+        a * 6,
+      )
+    }
+}
+
+export function drawGround(m: Models, ground: Ground) {
   for (const s of ground.surfaces) {
-    m.patch(s.poly, x, z, s.y, s.color)
-    if (s.edge) m.skirt(s.poly, x, z, 0, roadY - 0.01, 0xc3a185)
+    m.patch(s.poly, 0, 0, s.y, s.color, s.kind)
+    if (s.edge) m.skirt(s.poly, 0, 0, 0, roadY - 0.01, 0xc9a68a)
+    if (s.kind === 2) lawn(m, s.poly)
   }
   for (const d of ground.details) {
-    const a = d.p.x + x,
-      b = d.p.z + z
-    if (Math.abs(a - px) > 23 || Math.abs(b - pz) > 24) continue
-    m.at(a, 0, b, d.a)
+    m.at(d.p.x, 0, d.p.z, d.a)
     switch (d.kind) {
       case 'bridge':
         bridge(m, d.w, d.d)
@@ -295,11 +301,8 @@ export function drawGround(
       case 'coping':
         m.place('box', curb, 0, -0.05, 0, d.w, 0.106, d.d)
         break
-      case 'wave':
-        m.place('box', 0xa8eada, 0, -2.23, 0, d.w, 0.012, d.d)
-        break
       case 'seam':
-        m.place('box', 0xdec2a1, 0, 0.002, 0, d.w, 0.008, d.d)
+        m.place('mark', 0xcfae8e, 0, 0.002, 0, d.w, 0.008, d.d)
         break
       case 'manhole':
         m.place('tube', 0x98877b, 0, -0.162, 0, 0.76, 0.016, 0.76)
@@ -309,24 +312,12 @@ export function drawGround(
         break
       case 'crossing':
         for (let i = -2; i <= 2; i++)
-          m.place('box', 0xffedd4, 0, -0.164, (d.w * i) / 6, 1.58, 0.007, 0.36)
+          m.place('mark', 0xffedd4, 0, -0.164, (d.w * i) / 6, 1.58, 0.007, 0.36)
         break
       case 'grate':
         m.place('box', 0x928585, 0, -0.16, 0, 0.79, 0.012, 0.32)
         for (let i = -2; i <= 2; i++)
           m.place('box', 0x625861, i * 0.126, -0.152, 0, 0.055, 0.009, 0.22)
-        break
-      case 'stone':
-        m.place(
-          'box',
-          Math.sin(d.p.x * 31 + d.p.z * 55) > 0.45 ? 0xf3d1a6 : 0xf0c99f,
-          0,
-          0.02,
-          0,
-          d.w,
-          0.012,
-          d.d,
-        )
         break
     }
   }
