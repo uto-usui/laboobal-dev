@@ -63,7 +63,7 @@ void main(){
   vec2 q=abs(vAt)-vHalf+r;
   float d=length(max(q,0.0))+min(max(q.x,q.y),0.0)-r;
   float a=1.0-smoothstep(-soft*0.7,soft,d);
-  gl_FragColor=vec4(vec3(0.1,0.05,0.14)+uSky*0.02,a*a*0.5*vAlpha);
+  gl_FragColor=vec4(vec3(0.05,0.065,0.13)+uSky*0.02,a*a*0.5*vAlpha);
   #include <colorspace_fragment>
 }`,
   })

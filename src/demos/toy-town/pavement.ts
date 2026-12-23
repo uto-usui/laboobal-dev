@@ -200,7 +200,7 @@ export function groundPlane(m: Models, ox: number, oz: number) {
       0,
       0,
       roadY,
-      0xcbb9ac,
+      0xbdbdb4,
     )
     return []
   }
@@ -212,7 +212,7 @@ export function groundPlane(m: Models, ox: number, oz: number) {
         q = pt(shoreX(b) + s * 5, b)
       const poly = [p, pt(s * 65, a), pt(s * 65, b), q]
       if (s < 0) poly.reverse()
-      m.patch(poly, 0, 0, roadY, 0xcbb9ac)
+      m.patch(poly, 0, 0, roadY, 0xbdbdb4)
       m.skirt(poly, 0, 0, roadY, -2.6, 0xd2ad84, 4)
     }
   }
