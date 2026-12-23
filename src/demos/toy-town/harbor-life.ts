@@ -1,6 +1,6 @@
 import type { Block, House } from './district'
 import type { Models } from './models'
-import { chimney } from './shops'
+import { chimney, stack } from './shops'
 import { size } from './lanes'
 
 const mod = (n: number, d: number) => ((n % d) + d) % d
@@ -36,7 +36,7 @@ export function drawSmoke(m: Models, b: Block, home: House, time: number) {
   const x =
       b.x + home.p.x + u * Math.cos(home.angle) + v * Math.sin(home.angle),
     z = b.z + home.p.z - u * Math.sin(home.angle) + v * Math.cos(home.angle)
-  m.at(x, home.height + 1.55, z)
+  m.at(x, home.height + stack(home) + 0.05, z)
   for (let k = 0; k < 4; k++) {
     const t = mod(time * 0.24 + k / 4 + home.n * 0.13, 1)
     const s = 0.62 * Math.sin(Math.PI * Math.min(1, t * 1.05)) ** 0.7

@@ -90,6 +90,13 @@ function tiles({ place, slope }: Models, b: House, c: number) {
 
 /** 煙突のある家。煙は street.ts が毎フレーム足す。 */
 export const chimney = (b: House) => b.n % 3 === 0 || b.roof === 0
+/** 軒から煙突の先までの高さ。大きな屋根でも棟の近くまで出す。 */
+export function stack(b: House) {
+  if (b.roof > 1) return 1.5
+  const run = (b.roof ? b.width : b.depth) + 0.28
+  const down = b.roof ? b.width * 0.58 : 0.79
+  return Math.max(1.5, (run - down) * 0.47 + 0.8)
+}
 
 function roof(m: Models, b: House, c: number) {
   const { place } = m
@@ -128,9 +135,19 @@ function roof(m: Models, b: House, c: number) {
     }
   }
   if (chimney(b)) {
-    place('box', 0xc67850, -w * 0.58, h + 0.61, -0.79, 0.61, 1.46, 0.58)
-    place('box', cream, -w * 0.58, h + 1.37, -0.79, 0.8, 0.17, 0.76)
-    place('box', glass, -w * 0.58, h + 1.47, -0.79, 0.47, 0.05, 0.44)
+    const top = h + stack(b)
+    place(
+      'box',
+      0xc67850,
+      -w * 0.58,
+      (h + top) / 2 - 0.1,
+      -0.79,
+      0.61,
+      top - h,
+      0.58,
+    )
+    place('box', cream, -w * 0.58, top - 0.13, -0.79, 0.8, 0.17, 0.76)
+    place('box', glass, -w * 0.58, top - 0.03, -0.79, 0.47, 0.05, 0.44)
   }
 }
 

@@ -51,7 +51,7 @@ export class Traces {
         ? [0x8cc152, 0xb4d468, 0xffd76a][Math.floor(n * 3)]
         : ground === 'wood'
           ? 0xf1c48f
-          : 0xfbeedb,
+          : 0xf3dcc8,
       blade,
     })
   }
@@ -120,6 +120,8 @@ export class Traces {
 
   draw(m: Models) {
     m.at(0, 0, 0)
+    // 人のあとに描く。先に描くと、隠れた人を示す網点が土ぼこりに出る。
+    m.detailLayer(true)
     for (const q of this.puffs) {
       const t = q.age / q.life
       const s =
@@ -138,7 +140,7 @@ export class Traces {
           q.vx,
           t * 5,
         )
-      else m.place('puff', q.color, q.x, q.y, q.z, s, s * 0.8, s, t, q.vx)
+      else m.place('puff', q.color, q.x, q.y, q.z, s, s * 0.66, s, 0, t)
     }
     if (this.ring < 1) {
       const { x, y, z } = this.ringAt
@@ -155,6 +157,7 @@ export class Traces {
         Math.PI / 2,
       )
     }
+    m.detailLayer(false)
   }
 }
 

@@ -171,7 +171,7 @@ export function groundFor(areas: Plan[], originX: number, originZ: number) {
         if (coping.len > 12 && seed % 1 > 0.3)
           mark(
             'mooring',
-            coping.at(coping.len * (0.36 + 0.28 * (seed % 1)), s * -1.42),
+            coping.at(coping.len * (0.36 + 0.28 * (seed % 1)), s * 1.42),
             coping.angle,
             Math.floor(seed),
           )
@@ -315,7 +315,8 @@ export function drawGround(m: Models, ground: Ground) {
         bridge(m, d.w, d.d)
         break
       case 'mooring':
-        m.place('tube', 0x6d4a3c, 0, -1.2, 0, 0.2, 2.5, 0.2)
+        m.place('tube', 0x7a5140, 0, -0.95, -0.9, 0.24, 3.1, 0.24)
+        m.place('tube', 0xf0e2c8, 0, 0.6, -0.9, 0.26, 0.1, 0.26)
         break
       case 'coping':
         m.place('box', curb, 0, -0.05, 0, d.w, 0.106, d.d)

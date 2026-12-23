@@ -191,7 +191,7 @@ function run(renderer: T.WebGLRenderer) {
       drawPull(
         art,
         actor.copy(p),
-        town.level(p) + 0.02,
+        0.03,
         Math.atan2(input.pull.x, input.pull.y),
         input.pull.length(),
       )
