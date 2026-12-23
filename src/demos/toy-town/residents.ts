@@ -32,7 +32,6 @@ export function residents(plan: Plan) {
     z: number
     phase: number
     yielding: number
-    greet: number
     face: number
   }[] = []
   function add(role: Role, p: Point, angle: number, range = 0) {
@@ -48,7 +47,6 @@ export function residents(plan: Plan) {
       z: p.z,
       phase: (k % 61) / 9,
       yielding: 0,
-      greet: 0,
       face: angle,
     })
   }
@@ -164,8 +162,6 @@ export function animateResidents(
       7,
       dt,
     )
-    // 近くに来た人へ手を振る。荷物を抱えた人は顔だけを向ける。
-    a.greet = damp(a.greet, close && a.role !== 'porter' ? 1 : 0, 9, dt)
     const dist = Math.sin(a.phase) * a.range
     a.x = a.base.x + Math.cos(a.angle) * dist + Math.sin(a.angle) * a.yielding
     a.z = a.base.z - Math.sin(a.angle) * dist + Math.cos(a.angle) * a.yielding
@@ -189,7 +185,7 @@ export function drawResidents(
     const step = walking ? Math.sin(Math.sin(a.phase) * a.range * 6.2) : 0
     const c = [0x468a89, 0xde8647, 0x4d6895, 0xac6177][a.seed % 4]
     const hair = [0x5c3432, 0x4c4043, 0xba6c32, 0x716966][(a.seed >>> 4) % 4]
-    const skin = 0xffbc8a
+    const skin = 0xf6c08e
     m.at(
       x,
       a.role === 'boat' ? -2.24 : a.role === 'cart' ? -0.17 : 0,
@@ -261,19 +257,15 @@ export function drawResidents(
         0.21,
         0.36,
       )
-      const wave = side > 0 ? a.greet : 0
       place(
         'egg',
         skin,
-        side * (0.385 + 0.13 * wave),
-        0.84 + bounce + 0.36 * wave,
-        a.role === 'porter' ? 0.35 : -side * step * 0.21 * (1 - wave),
+        side * 0.385,
+        0.84 + bounce,
+        a.role === 'porter' ? 0.35 : -side * step * 0.21,
         0.21,
         0.4,
         0.23,
-        0,
-        0,
-        -wave * (0.5 + 0.38 * Math.sin(time * 11)),
       )
     }
     place('egg', c, 0, 0.92 + bounce, 0, 0.77, 0.89, 0.66)
@@ -283,24 +275,12 @@ export function drawResidents(
       place(
         'egg',
         0x312435,
-        0.16 * s,
-        1.49 + bounce,
+        0.13 * s,
+        1.5 + bounce,
         0.49,
-        0.072,
-        0.112 * blink(time, a.seed % 11),
-        0.054,
-      )
-      place(
-        'egg',
-        0xf0907a,
-        0.27 * s,
-        1.38 + bounce,
-        0.44,
-        0.15,
-        0.09,
         0.07,
-        0,
-        s * 0.5,
+        0.17 * blink(time, a.seed % 11),
+        0.054,
       )
     }
     if (a.role === 'porter')
