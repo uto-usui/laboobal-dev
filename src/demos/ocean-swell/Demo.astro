@@ -1,0 +1,141 @@
+<div class="ocean-swell">
+  <canvas aria-label="空が映る海を水面近くから眺める"></canvas>
+  <div class="controls" data-capture-hide>
+    <fieldset aria-label="時間帯">
+      <button type="button" value="morning">朝</button>
+      <button type="button" value="noon">昼</button>
+      <button type="button" value="night">夜</button>
+    </fieldset>
+    <label
+      >凪<input
+        type="range"
+        min="0"
+        max="1"
+        step="0.01"
+        value="0.5"
+        aria-label="海の荒れ方"
+      >しけ</label
+    >
+  </div>
+  <button
+    type="button"
+    class="sound"
+    aria-label="波音"
+    aria-pressed="false"
+    data-capture-hide
+    disabled
+  >
+    <svg
+      viewBox="0 0 18 18"
+      width="20"
+      height="20"
+      aria-hidden="true"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.5"
+      stroke-linecap="round"
+    >
+      <path d="M2 7h3l4-4v12l-4-4H2Z" />
+      <path class="waves" d="M12 6q2 3 0 6 M14 3q5 6 0 12" />
+      <path class="mute" d="m12 7 4 4m0-4-4 4" />
+    </svg>
+  </button>
+  <p>このブラウザでは WebGPU を利用できません</p>
+</div>
+
+<script>
+  import './main'
+</script>
+
+<style>
+  .ocean-swell {
+    position: absolute;
+    inset: 0;
+    background: #113549;
+    color: white;
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+  p {
+    display: none;
+    position: absolute;
+    inset: 0;
+    place-items: center;
+    text-align: center;
+  }
+  .is-unsupported p {
+    display: grid;
+  }
+  .controls {
+    position: absolute;
+    inset: 14px auto auto 14px;
+    padding: 4px 8px;
+    background: rgb(4 18 32 / 56%);
+    border-radius: 12px;
+    font-size: 11px;
+  }
+  fieldset {
+    border: 0;
+    padding: 0;
+    margin: 0;
+  }
+  fieldset,
+  label {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  button {
+    flex: 1;
+    font: inherit;
+    font-size: 12px;
+    color: inherit;
+    background: transparent;
+    border: 0;
+    border-radius: 8px;
+    height: 32px;
+    cursor: pointer;
+  }
+  fieldset button[aria-pressed="true"] {
+    color: #13283a;
+    background: rgb(255 255 255 / 90%);
+  }
+  .sound {
+    position: absolute;
+    top: 14px;
+    right: 14px;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border-radius: 50%;
+    background: rgb(4 18 32 / 64%);
+  }
+  .sound[aria-pressed="true"] {
+    color: #a4f9e4;
+  }
+  .sound[aria-pressed="false"] .waves,
+  .sound[aria-pressed="true"] .mute,
+  .is-unsupported .sound {
+    display: none;
+  }
+  button:focus-visible,
+  input:focus-visible {
+    outline: 2px solid white;
+    outline-offset: 1px;
+  }
+  input {
+    margin: 0;
+    width: 92px;
+    height: 32px;
+    accent-color: white;
+    touch-action: pan-y;
+  }
+  .is-unsupported .controls {
+    display: none;
+  }
+</style>
