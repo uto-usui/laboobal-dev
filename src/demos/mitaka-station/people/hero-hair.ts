@@ -5,6 +5,8 @@ import type { Shader } from './hero-material'
 // 光が表面で返る R、透過する TT、内部で一度反射する TRT を別々にずらす。
 const fiber = `
 uniform sampler2D bundleFlow;
+// 人物ごとのつやの強さと、根元のつやを落とす割合。
+uniform vec2 hairSheen;
 vec3 strand;
 vec2 section;
 float closeHair, filament;
@@ -14,6 +16,9 @@ float fiberTint;
 varying float tuft;
 #endif
 
+float gloss() {
+  return hairSheen.x*mix(1.,smoothstep(.16,.62,section.y),hairSheen.y);
+}
 vec3 scatterHair(vec3 L, vec3 V, vec3 N, vec3 pigment) {
   float l = clamp(dot(strand,L),-.999,.999);
   float v = clamp(dot(strand,V),-.999,.999);
@@ -47,7 +52,7 @@ vec3 scatterHair(vec3 L, vec3 V, vec3 N, vec3 pigment) {
   float visibility = exp(-.39*cover-.60*(1.-section.y));
   // 逆光が頭を通り抜けないように、頭皮の裏を向いた束ほど透過光を弱める。
   float front = smoothstep(-.58,.73,dot(L,N));
-  return visibility*((.21+.79*front)*(1.48*R+TRT)+TT*(.019+.30*front));
+  return gloss()*visibility*((.21+.79*front)*(1.48*R+TRT)+TT*(.019+.30*front));
 }
 `
 const lighting = T.ShaderChunk.lights_physical_pars_fragment.replace(
@@ -62,7 +67,9 @@ export function hair(
   program: Shader,
   flow: T.Texture | undefined,
   trimShape: T.Vector2,
+  sheen: [number, number] = [1, 0],
 ) {
+  program.uniforms.hairSheen = { value: new T.Vector2(...sheen) }
   program.uniforms.trimShape = { value: trimShape }
   if (flow) program.uniforms.bundleFlow = { value: flow }
   const trim = `
@@ -160,7 +167,7 @@ export function hair(
           float visibility=smoothstep(.08,.71,abs(dot(normal,V)));
           float glint=exp(-band*band*34.)*visibility;
           float second=exp(-pow(abs(band+.145),2.)*17.)*visibility;
-          float sheen=mix(.44,1.,section.x)*filament*closeHair;
+          float sheen=gloss()*mix(.44,1.,section.x)*filament*closeHair;
           reflectedLight.indirectSpecular+=hemisphereLights[0].skyColor*sheen*
             (vec3(.085,.09,.10)*glint+vec3(.049,.032,.022)*second);
           reflectedLight.indirectSpecular+=min(reflection,vec3(.045))*hemisphereLights[0].skyColor*

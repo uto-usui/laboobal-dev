@@ -55,7 +55,7 @@ const light = T.ShaderChunk.lights_physical_pars_fragment
     if(detailSkin>0.){
       float incidence = dot(geometryNormal,directLight.direction);
       vec3 scatter=texture2D(diffusionMap,vec2(.5+.5*incidence,curvature)).rgb;
-      scatter+=vec3(.36,.071,.030)*ear*smoothstep(.0,.8,-incidence);
+      scatter+=vec3(.36,.071,.030)*ear*flush.x*smoothstep(.0,.8,-incidence);
       // 西日では赤・緑の強い直射に比べて青い空からの散乱も残る。
       float warm=smoothstep(.5,1.55,directLight.color.r-directLight.color.b);
       float cool=smoothstep(.16,.56,directLight.color.b-directLight.color.r);
@@ -66,13 +66,23 @@ const light = T.ShaderChunk.lights_physical_pars_fragment
   `,
   )
 
+// 首から下と手の色の補正、耳の透過と襟足の刈り跡の強さ。GLB の portrait に書けば人物ごとに変えられる。
+export type Complexion = {
+  body: [number, number, number]
+  flush: [number, number]
+}
+const usual: Complexion = { body: [1.14, 1.19, 1.32], flush: [1, 1] }
+
 export function skin(
   program: Shader,
   scatter: T.Texture,
   cavity: T.Texture | undefined,
   response: T.Vector3,
   bare = false,
+  complexion = usual,
 ) {
+  program.uniforms.bodyTone = { value: new T.Vector3(...complexion.body) }
+  program.uniforms.flush = { value: new T.Vector2(...complexion.flush) }
   program.uniforms.headResponse = { value: response }
   program.uniforms.diffusionMap = { value: scatter }
   if (cavity) program.uniforms.cavityMap = { value: cavity }
@@ -93,7 +103,8 @@ export function skin(
     .replace(
       '#include <lights_physical_pars_fragment>',
       `
-      uniform vec3 headResponse;
+      uniform vec3 headResponse,bodyTone;
+      uniform vec2 flush;
       uniform sampler2D diffusionMap,cavityMap;
       varying float ear, head, skinY;
       varying vec3 facePoint;
@@ -129,7 +140,7 @@ export function skin(
       }
       // 地色の補正は縮小画像にも必要。毛穴と同じ距離で弱めると、
       // 遠ざかった人の顔だけが灰色に変わってしまう。
-      vec3 bodyResponse=${bare ? 'vec3(3.53,2.39,2.47)' : 'vec3(1.14,1.19,1.32)'};
+      vec3 bodyResponse=${bare ? 'vec3(3.53,2.39,2.47)' : 'bodyTone'};
       vec3 responseAtPoint=mix(bodyResponse,headResponse,head);
       ${
         bare
@@ -161,8 +172,8 @@ export function skin(
         float nose=patchAt(p,vec2(.002,1.552),vec2(.013,.028));
         float brow=patchAt(p,vec2(.019,1.620),vec2(.038,.026));
         float lips=patchAt(p,vec2(.003,1.515),vec2(.022,.008));
-        float flush=front*(cheek*.73+nose*.41);
-        diffuseColor.rgb*=mix(vec3(1.),vec3(1.012,.964,.959),flush);
+        float blush=front*(cheek*.73+nose*.41);
+        diffuseColor.rgb*=mix(vec3(1.),vec3(1.012,.964,.959),blush);
         // 肌の色むらはきめより広い。顔の動きと一緒に運ぶため、元の UV で中間の帯域を拾う。
         vec3 small=texture2D(map,vMapUv,-.86).rgb;
         vec3 large=texture2D(map,vMapUv,1.53).rgb;
@@ -183,7 +194,7 @@ export function skin(
           diffuseColor.rgb*=mix(vec3(1.),clamp(local/max(small,vec3(.04)),.65,1.45),.93*jaw);
           // 短く刈った後頭部。肌を明るくする補正が毛束のすき間まで届くと赤く光る。
           float nape=smoothstep(1.514,1.565,p.y)*(1.-smoothstep(-.012,.019,facePoint.z));
-          diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.20,.32,.43),nape);
+          diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.20,.32,.43),nape*flush.y);
           float neckShadow=(1.-smoothstep(1.46,1.507,p.y))*smoothstep(.047,.113,facePoint.z);
           diffuseColor.rgb*=1.-.16*neckShadow;
         `
