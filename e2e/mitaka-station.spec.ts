@@ -819,8 +819,8 @@ test('mitaka-station の歩行と走行で靴を着いた位置から滑らせ�
             z +
             body.depth *
               (forward -
-                0.078 * Math.sin(f.pitch) +
-                pivot * (Math.cos(f.pitch) - 1))
+                Math.cos(f.yaw) *
+                  (0.078 * Math.sin(f.pitch) + pivot * (1 - Math.cos(f.pitch))))
           ground = Math.max(
             ground,
             Math.abs(y - 0.078 * Math.cos(f.pitch) - pivot * Math.sin(f.pitch)),
@@ -918,7 +918,7 @@ test('mitaka-station で左右に切り返して後退するときは、前の�
       }
     }
     expect(reach).toBeLessThan(0.21)
-    expect(pose.pivot).toBe(0)
+    expect(pose.legs.some((foot) => foot.planted)).toBe(true)
   }
 })
 

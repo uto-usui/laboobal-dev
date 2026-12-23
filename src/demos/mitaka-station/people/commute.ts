@@ -197,18 +197,11 @@ export function commuter(root: T.Object3D, seed: number, load: Load) {
     // 腕の振りと体重移動を同じ歩調に乗せる。荷物の側は肩を動かす量を抑える。
     const stride =
       state.amount * Math.cos(state.phase * 2 * Math.PI - 0.14 - 0.26 * lean)
-    const shift = idle * (0.65 * lead + 0.35 * Math.sin(clock * 0.88))
-    pelvis.position.x += 0.038 * shift + 0.006 * lean * stride
-    pelvis.rotateZ(0.052 * shift)
-    chest.rotateZ(
-      -0.076 * shift + lean * 0.025 + 0.018 * stride * (energy - 0.5),
-    )
+    pelvis.position.x += 0.006 * lean * stride
+    chest.rotateZ(lean * 0.025 + 0.018 * stride * (energy - 0.5))
     chest.rotateY(0.23 * look + 0.105 * talk * lead)
     chest.rotateX(
-      0.031 +
-        0.05 * energy +
-        reading * 0.092 +
-        (load.strap === 'both' ? 0.069 : 0),
+      0.03 * energy + reading * 0.092 + (load.strap === 'both' ? 0.069 : 0),
     )
     neck.rotateX(tilt * 0.46)
     neck.rotateY(look * 0.32)
