@@ -226,8 +226,22 @@ function run(renderer: T.WebGLRenderer) {
     player.draw(hero, actor, passage.inside && !!room.seat)
     finish(true)
   }
+  // GPU がないなど、描くのが追いつかないときだけ解像度を下げる。一度の引っかかりでは下げない。
+  let last = 0,
+    slow = 0
+  const ease = () => {
+    const now = performance.now()
+    slow = now - last > 100 ? slow + 1 : 0
+    last = now
+    const ratio = renderer.getPixelRatio()
+    if (slow < 6 || ratio <= 0.6) return
+    slow = 0
+    renderer.setPixelRatio(Math.max(0.6, ratio * 0.6))
+    dirty = true
+  }
   loop((dt) => {
     if (!ready) return
+    ease()
     if (talk.tick(dt, reduced)) {
       // 会話中に画面サイズが変わったときも、歩行や住人の時間を進めずに描き直す。
       if (dirty) {
