@@ -5,6 +5,8 @@ import type { Listening, startStory } from './story-view'
 import type { createPanel } from './dialog'
 import type { Play } from './sound'
 import { bicycle } from './storefront'
+import { plan } from './district'
+import { contains, waterfront } from './lanes'
 import type { Town } from './town'
 import type { Passage } from './rooms'
 
@@ -62,7 +64,12 @@ export function conversation(
       requested = true
       import('./story-view')
         .then(({ startStory }) => {
-          route = startStory(town, passage, point.clone(), bicycle)
+          route = startStory(town, passage, point.clone(), {
+            bicycle,
+            plan,
+            contains,
+            waterfront,
+          })
           redraw()
         })
         .catch(() => {})
@@ -235,6 +242,7 @@ export function conversation(
       reduced = reduce
       if (!dialog.open) return false
       panel?.tick(dt, reduce)
+      if (route?.talk(dt)) redraw()
       return true
     },
   }

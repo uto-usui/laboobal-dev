@@ -1,6 +1,6 @@
 import type { Models } from './models'
 import type { Listening } from './story-view'
-import type { bicycle } from './storefront'
+import { step, type Person } from './story-walk'
 
 const newcomer = '越してきた人'
 const attendant = '駐輪場のおじさん'
@@ -10,30 +10,15 @@ const ink = 0x29364a,
   white = 0xfff4dc,
   blue = 0x2364ba
 
-export function group({ x, z, scene }: Listening, page = 0) {
-  const trio = scene.cast.length === 3
-  const atGate = scene.id === 'festival' && page < 3
-  const positions = trio
-    ? [[-0.31, -0.52], [1.28, -0.09], atGate ? [-2.05, -0.78] : [-1.02, 0.61]]
-    : [
-        [-0.88, 0.38],
-        [0.88, -0.38],
-      ]
-  return scene.cast.map((who, i) => {
-    const [dx, dz] = positions[i]
-    const angle =
-      atGate && i < 2
-        ? Math.atan2(positions[1 - i][0] - dx, positions[1 - i][1] - dz)
-        : Math.atan2(-dx, -dz)
-    return {
-      who,
-      x: x + dx,
-      z: z + dz,
-      angle,
-      height: who === newcomer ? 2.5 : 2.37,
-      page,
-    }
-  })
+export const tall = (who: string) => (who === newcomer ? 2.5 : 2.37)
+
+/** 歩く手足の出し方。 */
+type Gait = {
+  /** 接地している側と、体に対する前後の位置（1 から -1）。 */
+  side: number
+  reach: number
+  /** 浮いている靴の高さ。 */
+  lift: number
 }
 
 function bird({ place }: Models, y: number, z: number, scale: number) {
@@ -66,34 +51,57 @@ function bird({ place }: Models, y: number, z: number, scale: number) {
   )
 }
 
-function bouquet({ place }: Models) {
+function bouquet({ place }: Models, k: number) {
   for (let i = -1; i <= 1; i++) {
     const x = 0.31 + i * 0.13,
       y = 1.14 - Math.abs(i) * 0.08
+    // 持った手もとから広がるように出す。
     place(
       'tube',
       0x37864c,
-      0.31 + i * 0.065,
-      y - 0.24,
+      0.31 + i * 0.065 * k,
+      0.7 + (y - 0.94) * k,
       0.37,
-      0.036,
-      0.49,
-      0.036,
+      0.036 * k,
+      0.49 * k,
+      0.036 * k,
       0,
       0,
       -i * 0.31,
     )
-    place('egg', i === 1 ? 0xff9528 : 0xe92b37, x, y, 0.37, 0.22, 0.18, 0.21)
-    place('egg', 0xffcb32, x, y + 0.065, 0.42, 0.092, 0.08, 0.09)
+    const h = 0.7 + (y - 0.7) * k
+    place(
+      'egg',
+      i === 1 ? 0xff9528 : 0xe92b37,
+      0.31 + (x - 0.31) * k,
+      h,
+      0.37,
+      0.22 * k,
+      0.18 * k,
+      0.21 * k,
+    )
+    place(
+      'egg',
+      0xffcb32,
+      0.31 + (x - 0.31) * k,
+      h + 0.065 * k,
+      0.37 + 0.05 * k,
+      0.092 * k,
+      0.08 * k,
+      0.09 * k,
+    )
   }
 }
 
 function person(
   m: Models,
   who: string,
-  festival: boolean,
+  flowers: number,
   page: number,
   welcome: boolean,
+  { side, reach, lift }: Gait,
+  tuck: number,
+  stand: (bounce: boolean) => void,
 ) {
   const { place } = m
   const moving = who === newcomer
@@ -108,30 +116,55 @@ function person(
       : press
         ? 0x873928
         : 0x554453
-  m.stretch(guard ? 1.1 : 1, moving ? 1.08 : press ? 0.94 : 1, 1)
+  const root = (bounce: boolean) => {
+    stand(bounce)
+    m.stretch(
+      (guard ? 1.1 : 1) * (1 - 0.24 * tuck),
+      moving ? 1.08 : press ? 0.94 : 1,
+      1,
+    )
+  }
+  root(false)
   for (const s of [-1, 1]) {
-    place('tube', moving ? 0x335690 : ink, s * 0.15, 0.36, 0, 0.21, 0.64, 0.21)
+    const up = s === side ? 0 : lift
+    const swing = reach * s
+    place(
+      'tube',
+      moving ? 0x335690 : ink,
+      s * 0.15,
+      0.36 + up * 0.6,
+      swing * 0.16,
+      0.21,
+      0.64,
+      0.21,
+      -swing * 0.42,
+    )
     place(
       'egg',
       moving ? white : 0x583b37,
       s * 0.15,
-      0.12,
-      0.06,
+      0.12 + up,
+      0.06 + (swing * step) / 2,
       0.28,
       0.23,
       0.4,
     )
-    const hip = press && s === -1
+  }
+  root(true)
+  for (const s of [-1, 1]) {
+    // 腰に当てた手も、歩く間は下ろして振る。
+    const hip = press && s === -1 && !reach
+    const swing = reach * s
     place(
       'egg',
       shirt,
       s * 0.36,
       1.04,
-      0,
+      -swing * 0.06,
       0.245,
       0.32,
       0.26,
-      0,
+      swing * 0.3,
       0,
       s * (hip ? 0.9 : 0.38),
     )
@@ -140,11 +173,11 @@ function person(
       skin,
       s * 0.41,
       0.85,
-      0.105,
+      0.105 - swing * 0.17,
       0.21,
       0.37,
       0.225,
-      -0.52,
+      -0.52 + swing * 0.5,
       0,
       hip ? -0.86 : 0,
     )
@@ -155,7 +188,7 @@ function person(
     for (const s of [-1, 1])
       place('tube', 0x386793, s * 0.26, 1.1, 0.19, 0.066, 0.38, 0.077, -0.45)
     bird(m, 0.99, 0.337, 1)
-    if (festival) bouquet(m)
+    if (flowers) bouquet(m, flowers)
     if (welcome && page >= 4) {
       place('tube', 0x4a9746, 0, 0.93, 0.36, 0.032, 0.32, 0.032, 0, 0, -0.3)
       place('egg', 0xe6273a, 0.044, 1.09, 0.35, 0.2, 0.18, 0.17)
@@ -198,30 +231,46 @@ function person(
   }
 }
 
-export function drawGroup(
+/** 物語の人を一人描く。座標は描画の原点から。 */
+export function drawPerson(
   m: Models,
-  stage: Listening,
-  cast: ReturnType<typeof group>,
-  bike: typeof bicycle,
-  waiting = false,
+  p: Person,
+  { x, y, z }: { x: number; y: number; z: number },
+  look: { flowers: number; page: number; welcome: boolean; reduced: boolean },
 ) {
+  const phase = p.stride % 1
+  const arc = Math.sin(phase * Math.PI) * p.swing
   m.detailLayer(true)
-  const festival = cast.length === 3
-  for (const a of cast) {
-    m.at(a.x, 0, a.z, a.angle)
-    m.contact(0, 0, 1, 0.8)
-    person(m, a.who, festival, a.page, stage.scene.id === 'welcome')
-  }
-  if (waiting) {
-    m.detailLayer(false)
-    return
-  }
+  m.at(x, y, z, p.angle)
+  m.contact(0, 0, 1, 0.8)
+  person(
+    m,
+    p.who,
+    look.flowers,
+    look.page,
+    look.welcome,
+    {
+      side: Math.floor(p.stride) % 2 ? 1 : -1,
+      reach: (1 - 2 * phase) * p.swing * (Math.floor(p.stride) % 2 ? 1 : -1),
+      lift: 0.15 * arc,
+    },
+    p.tuck,
+    (bounce) =>
+      m.at(x, y + (bounce && !look.reduced ? 0.06 * arc : 0), z, p.angle),
+  )
+  m.detailLayer(false)
+}
+
+/** 二人で見ている写真や券。k は出てくる度合い。 */
+export function drawProp(m: Models, stage: Listening, k: number) {
+  m.detailLayer(true)
   if (
     stage.scene.id === 'payment' ||
     stage.scene.id === 'photo' ||
     stage.scene.id === 'seventeen'
   ) {
-    m.at(stage.x, 0, stage.z, 0.41)
+    m.at(stage.x, 1 - k, stage.z, 0.41)
+    m.stretch(k, k, k)
     for (const side of [-1, 1]) {
       m.place(
         'egg',
@@ -259,11 +308,6 @@ export function drawGroup(
         )
       }
     }
-  }
-  if (festival) {
-    m.at(stage.x + 2.11, 0, stage.z + 0.59, 0.67)
-    m.stretch(0.86, 0.86, 0.86)
-    bike(m, 0, 0, 0xbf472c)
   }
   m.detailLayer(false)
 }

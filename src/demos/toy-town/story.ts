@@ -10,11 +10,16 @@ export type Scene = {
   lines: Line[]
   choice?: Choice[]
   item?: { name: string; quantity: number; from: string }
+  /** 途中から来る人と、歩いて出て来るページ。書かなければ地の文から決める。 */
+  enter?: Record<string, number>
+  /** 前の場面と同じ日の続きか。書かなければ when の日付から決める。 */
+  sameDay?: boolean
 }
 
 const scenes: Scene[] = script
 
 export class Story {
+  readonly scenes = scenes
   readonly history: Scene[] = []
   private choice?: Choice
 

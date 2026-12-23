@@ -6,19 +6,33 @@ import script from '../src/demos/toy-town/assets/kawazoe-v2.json' with {
 
 const scenes: Scene[] = script
 
-export async function drag(page: Page, x: number, y: number, until?: Locator) {
+export async function drag(page: Page, x: number, y: number, until: Locator) {
   await page.mouse.move(180, 400)
   await page.mouse.down()
   await page.mouse.move(180 + x, 400 + y)
   try {
-    if (until) await until.waitFor({ state: 'visible', timeout: 30000 })
-    // 低速な描画でも着いたフレームで足を止め、二人を通り過ぎない。
-    else
-      await page.waitForFunction(() =>
-        document.querySelector(
-          '.walk-area:has(.story-arrow[hidden]) .talk-prompt[aria-label="会話を聞く"]:not([hidden])',
-        ),
+    await until.waitFor({ state: 'visible', timeout: 30000 })
+  } finally {
+    await page.mouse.up()
+  }
+}
+
+/** 矢印の向きへ歩き、二人が着いて「聞く」が出たら止まる。 */
+async function follow(page: Page, listen: Locator) {
+  const arrow = page.locator('.story-arrow')
+  await page.mouse.move(180, 400)
+  await page.mouse.down()
+  try {
+    await expect(async () => {
+      const turn = await arrow.evaluate((e) =>
+        Number(e.style.transform.match(/rotate\((.+)rad\)/)?.[1]),
       )
+      await page.mouse.move(
+        180 + 100 * Math.cos(turn),
+        400 + 100 * Math.sin(turn),
+      )
+      expect(await listen.isVisible()).toBe(true)
+    }).toPass({ timeout: 40000, intervals: [60] })
   } finally {
     await page.mouse.up()
   }
@@ -50,17 +64,9 @@ export async function readStory(page: Page, mobile: boolean) {
   for (const [index, scene] of scenes.entries()) {
     await expect(guide).toContainText(`${index + 1}/8`)
     await expect(guide).toContainText(scene.place)
-    const direction: Record<string, number[]> = {
-      photo: [-100, -45],
-      seventeen: [-100, -40],
-      sixteen: [-87, 58],
-      leaflet: [50, -76],
-      festival: [100, 31],
-    }
-    const move = direction[scene.id]
-    if (move) {
+    if (scenes[index - 1]?.place.slice(0, 3) !== scene.place.slice(0, 3)) {
       await expect(page.locator('.story-arrow')).toBeVisible()
-      await drag(page, move[0], move[1])
+      await follow(page, listen)
     }
     await expect(page.locator('.story-pin')).toBeVisible()
     if (!index) {
@@ -136,16 +142,10 @@ export async function readStory(page: Page, mobile: boolean) {
     }
     await next()
     await expect(dialog).toBeHidden()
+    // 話し終えた人は次の場所へ向かうので、その場では「聞く」が出ない。
     if (!index) {
       await expect(guide).toContainText('2/8')
-      await touch(listen)
-      for (const [i, line] of lines.entries()) {
-        if (i) await next()
-        expect(await dialog.locator('p').textContent()).toBe(line.text)
-      }
-      await outside()
-      await expect(dialog).toBeHidden()
-      await expect(guide).toContainText('2/8')
+      await expect(listen).toBeHidden()
     }
   }
   expect(count).toBe(64)

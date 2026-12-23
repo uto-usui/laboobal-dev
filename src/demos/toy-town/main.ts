@@ -213,7 +213,7 @@ function run(renderer: T.WebGLRenderer) {
         input.pull.length(),
       )
 
-    talk.route?.draw(art, view)
+    talk.route?.draw(art, view, reduced)
     actorBase = passage.inside ? 0 : town.level(p)
     hero.lift(actorBase)
     actor.copy(p)
@@ -268,7 +268,12 @@ function run(renderer: T.WebGLRenderer) {
       ? false
       : town.neighbors(p, dt, reduced, player.landed && !goal.lengthSq())
     elapsedIdle += dt
-    if (goal.lengthSq() || !player.landed || traces.active) {
+    if (
+      goal.lengthSq() ||
+      !player.landed ||
+      traces.active ||
+      talk.route?.moving
+    ) {
       settling = 1
       if (goal.lengthSq() && !hint.hidden) hint.hidden = true
     } else if (
@@ -337,7 +342,7 @@ function run(renderer: T.WebGLRenderer) {
       settling = 1
     }
     passage.advance(dt, reduced)
-    talk.route?.update(p)
+    talk.route?.update(p, dt, reduced)
     // 窓の縁が人を横切る間も、両方の絵で同じ画素に人を描く。
     exterior.copy(outsideFocus)
     interior.copy(insideFocus)
@@ -384,6 +389,7 @@ function run(renderer: T.WebGLRenderer) {
         angle: player.angle,
         step: player.stride,
         speed: player.speed,
+        story: talk.route?.troupe,
         squash: player.squash,
         focus: [look.x, look.z],
         population: town.blocks.flatMap((b) =>

@@ -4,10 +4,11 @@ import type { Models } from './models'
 import type { Passage } from './rooms'
 import type { Town } from './town'
 import type { View } from './street'
-import type { bicycle } from './storefront'
+import { damp } from '../../shared/math'
 import { Story, type Scene } from './story'
-import { locationsFor, streets } from './story-places'
-import { group, drawGroup } from './story-people'
+import { footpaths, locationsFor, streets, type Tools } from './story-places'
+import { drawPerson, drawProp, tall } from './story-people'
+import { passing, Troupe, type Phases } from './story-walk'
 
 export type Listening = {
   topic: 'story'
@@ -21,7 +22,7 @@ export function startStory(
   town: Town,
   passage: Passage,
   point: Vector3,
-  bike: typeof bicycle,
+  tools: Tools,
 ) {
   const story = new Story()
   const arrow = document.querySelector<HTMLElement>('.story-arrow')!
@@ -29,90 +30,190 @@ export function startStory(
   const guide = document.querySelector<HTMLElement>('.story-guide')!
   const foot = point.clone()
   const exit = town.origin.clone()
-  const places = streets(town, bike)
+  const spot = town.origin.clone()
+  const places = streets(town, tools.bicycle)
+  const troupe = new Troupe(
+    story.scenes,
+    footpaths(town.size, tools, places.clear),
+  )
+  const phases: Phases = new WeakMap()
+  const heights = new Map<unknown, number>()
+  let view: View | undefined
   let stage: Listening | undefined
-  let cast: ReturnType<typeof group> = []
   let nearby: Listening | undefined
-  let waiting: ReturnType<typeof group> = []
-  const local = (scene: Scene): Listening => {
-    const site = locationsFor(scene)
-    return {
-      topic: 'story',
-      scene,
-      x: site.x - town.origin.x * town.size,
-      z: site.z - town.origin.y * town.size,
-      height: scene.cast.length === 3 ? 3.43 : 2.58,
-    }
+  let reading = -1
+  let still = false
+  // 「！」は相手が替わるときだけ、前の位置から滑らせて移す。
+  const flag = { x: 0, z: 0, height: 0, on: undefined as unknown }
+  const slip = { x: 0, z: 0, height: 0 }
+  const localX = (x: number) => x - town.origin.x * town.size
+  const localZ = (z: number) => z - town.origin.y * town.size
+
+  const level = (o: { x: number; z: number }) =>
+    town.level(spot.set(localX(o.x), localZ(o.z)))
+  const settle = (key: unknown, o: { x: number; z: number }, dt: number) => {
+    const y = level(o)
+    heights.set(key, damp(heights.get(key) ?? y, y, 16, dt))
   }
+
+  function step(dt: number, p?: Vector2) {
+    const outdoors = !passage.inside || passage.transitioning
+    const moved = troupe.step(
+      dt,
+      p && !passage.inside
+        ? {
+            x: p.x + town.origin.x * town.size,
+            z: p.y + town.origin.y * town.size,
+          }
+        : undefined,
+      passing(town.blocks, town.size, troupe.people, phases),
+      (o) => outdoors && !!view && view.sees(localX(o.x), localZ(o.z), 4, 2, 4),
+    )
+    for (const a of troupe.people) settle(a, a, dt)
+    if (troupe.cycle) settle(troupe.cycle, troupe.cycle, dt)
+    const x = slip.x,
+      z = slip.z
+    for (const key of ['x', 'z', 'height'] as const) {
+      slip[key] = damp(slip[key], 0, 7, dt)
+      if (Math.abs(slip[key]) < 0.005) slip[key] = 0
+    }
+    still = !moved && x === slip.x && z === slip.z
+    return !still
+  }
+
   return {
     story,
+    troupe,
     build: places.build,
     get nearby() {
       return nearby
     },
+    /** 誰かが歩いていて、描き続ける必要がある。 */
+    get moving() {
+      return !still
+    },
     turn(page: number) {
-      if (
-        !stage ||
-        (stage.scene.id !== 'festival' && stage.scene.id !== 'welcome')
-      )
-        return false
-      cast = group(stage, page)
+      if (!stage) return false
+      reading = page
+      troupe.turn(page, story.read(stage.scene))
       return true
     },
     speaker(who: string | null | undefined) {
-      return cast.find((p) => p.who === who)
+      const a = troupe.person(who)
+      return (
+        a &&
+        !a.hidden && {
+          x: localX(a.x),
+          z: localZ(a.z),
+          height: tall(a.who) + (heights.get(a) ?? 0),
+        }
+      )
     },
-    update(p: Vector2) {
+    /** 会話を開いている間。読んでいる場面の人だけが動く。 */
+    talk(dt: number) {
+      return reading >= 0 && step(dt)
+    },
+    update(p: Vector2, dt: number, reduced: boolean) {
       places.prepare()
       nearby = undefined
-      if (passage.inside || passage.transitioning) return
-      const next = story.next
       const last = story.history.at(-1)
-      if (!next && !last) return
-
-      const distance = (a: Listening) => Math.hypot(a.x - p.x, a.z - p.y)
-      // 同じ人を二か所に立たせない。前の場所に戻れば、そこでもう一度聞ける。
-      const destination = next && local(next)
-      let here = destination
-      if (last && (!next || locationsFor(last) !== locationsFor(next))) {
-        const previous = local(last)
-        if (!next || distance(previous) < 3.2) here = previous
+      const scene = story.next ?? last
+      if (!scene) return
+      // 最後のページが出た時点で次の場面に進んでいるので、会話を閉じてから歩き出させる。
+      troupe.reduced = reduced
+      if (story.next && (reading >= 0 || scene !== troupe.scene))
+        troupe.aim(scene, last)
+      reading = -1
+      step(dt, p)
+      const site = locationsFor(scene)
+      if (stage?.scene !== scene)
+        stage = { topic: 'story', scene, x: 0, z: 0, height: 0 }
+      stage.x = localX(site.x)
+      stage.z = localZ(site.z)
+      stage.height = scene.cast.length === 3 ? 3.43 : 2.58
+      const leader = troupe.leader
+      const on = leader ?? scene.place
+      const at = leader
+        ? { x: leader.x, z: leader.z, height: tall(leader.who) }
+        : { x: site.x, z: site.z, height: stage.height }
+      if (flag.on && flag.on !== on) {
+        slip.x += flag.x - at.x
+        slip.z += flag.z - at.z
+        slip.height += flag.height - at.height
       }
-      if (!here) return
-      const present = here.scene.cast
+      Object.assign(flag, at, { on })
       if (
-        !stage ||
-        stage.scene !== here.scene ||
-        stage.x !== here.x ||
-        stage.z !== here.z ||
-        cast[0].page !== 0
-      ) {
-        stage = here
-        cast = group(stage)
-      }
-      waiting =
-        destination && destination.scene !== stage.scene
-          ? group(destination).filter((a) => !present.includes(a.who))
-          : []
-      if (distance(stage) < 2.65) nearby = stage
+        !passage.inside &&
+        !passage.transitioning &&
+        troupe.arrived &&
+        Math.hypot(stage.x - p.x, stage.z - p.y) < 2.65
+      )
+        nearby = stage
     },
     avoid(p: Vector2) {
-      if (!stage) return
+      for (const a of troupe.people)
+        if (!a.hidden)
+          town.push(p, p.x - localX(a.x), p.y - localZ(a.z), 0.39 + 0.3)
+      const bike = troupe.cycle
+      if (bike) town.push(p, p.x - localX(bike.x), p.y - localZ(bike.z), 0.8)
+      if (!stage || !troupe.ready) return
       // 店と話し手の隙間には入れず、横から来た人も通りへ逃がす。
       const front = -Math.sign(locationsFor(stage.scene).z)
       const depth = (p.y - stage.z) * front
       if (depth < -1.6) return
+      // そろったときに円を広げ、先に来て待っていた人を一度に弾かない。
       town.push(
         p,
         p.x - stage.x,
         Math.max(depth, 0.48) * front,
-        cast.length === 3 ? 2.33 : 2.02,
+        (stage.scene.cast.length === 3 ? 2.33 : 2.02) * troupe.ready,
       )
     },
-    draw(m: Models, view: View) {
-      if (!stage || !view.sees(stage.x, stage.z, 4)) return
-      drawGroup(m, stage, cast, bike)
-      if (waiting.length) drawGroup(m, stage, waiting, bike, true)
+    draw(m: Models, shown: View, reduced: boolean) {
+      view = shown
+      const { scene } =
+        troupe.stage === troupe.scene ? troupe : { scene: troupe.stage }
+      const site = locationsFor(scene)
+      for (const a of troupe.people) {
+        const x = localX(a.x),
+          z = localZ(a.z)
+        if (a.hidden || !view.sees(x, z, 2, 2, 2)) continue
+        drawPerson(
+          m,
+          a,
+          { x, y: heights.get(a) ?? level(a), z },
+          {
+            flowers: scene.cast.length === 3 ? troupe.ready : 0,
+            page: Math.max(0, reading),
+            welcome: scene.id === 'welcome',
+            reduced,
+          },
+        )
+      }
+      const bike = troupe.cycle
+      if (bike) {
+        const x = localX(bike.x),
+          z = localZ(bike.z)
+        if (view.sees(x, z, 3, 2, 2)) {
+          m.detailLayer(true)
+          m.at(x, heights.get(bike) ?? level(bike), z, bike.angle)
+          m.stretch(0.86, 0.86, 0.86)
+          tools.bicycle(m, 0, 0, 0xbf472c)
+          m.detailLayer(false)
+        }
+      }
+      if (troupe.ready && view.sees(localX(site.x), localZ(site.z), 4))
+        drawProp(
+          m,
+          {
+            topic: 'story',
+            scene,
+            x: localX(site.x),
+            z: localZ(site.z),
+            height: 0,
+          },
+          troupe.ready,
+        )
     },
     guide(
       camera: OrthographicCamera,
@@ -123,7 +224,9 @@ export function startStory(
       const next = story.next
       guide.hidden = arrow.hidden = pin.hidden = !next || passage.transitioning
       if (!next || passage.transitioning) return
-      let { x, z, height } = local(next)
+      let x = localX(flag.x + slip.x),
+        z = localZ(flag.z + slip.z),
+        height = flag.height + slip.height
       let caption = next.place
       if (passage.inside) {
         const room = passage.room!
@@ -133,7 +236,13 @@ export function startStory(
         height = 0.5
         caption = '外に出る'
       }
-      arrow.hidden = nearby?.scene === next
+      // その場で少し待てばよいときは、どこにも案内しない。
+      const waiting =
+        !passage.inside &&
+        troupe.returning &&
+        Math.hypot(x - actor.x, z - actor.y) < 6
+      arrow.hidden = waiting || nearby?.scene === next
+      pin.hidden = waiting
       const text = `この駅で降りる　${story.history.length + 1}/${story.count}　${caption}`
       if (guide.textContent !== text) guide.textContent = text
       const project = (v: Vector3, x: number, y: number, z: number) => {
