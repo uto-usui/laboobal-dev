@@ -38,6 +38,7 @@ export function conversation(
   const prompt = document.querySelector<HTMLButtonElement>('.talk-prompt')!
   const marker = document.querySelector<HTMLElement>('.speaker-mark')!
   const action = prompt.querySelector('span')!
+  const tail = prompt.querySelector('path')!
   const dialog = document.querySelector<HTMLDialogElement>('.conversation')!
   const label = dialog.querySelector('strong')!
   const line = dialog.querySelector('p')!
@@ -61,6 +62,7 @@ export function conversation(
     marker.style.top = `${clamp(point.y - 3, 16, view.y - 16)}px`
   }
   let side = 1
+  let flat = 0
   function mark(
     target: Target | undefined,
     camera: OrthographicCamera,
@@ -73,7 +75,8 @@ export function conversation(
       prompt.hidden = true
       return
     }
-    if (current?.topic !== target.topic) {
+    const renamed = current?.topic !== target.topic
+    if (renamed) {
       const inspect = [
         'sign',
         'post',
@@ -109,10 +112,16 @@ export function conversation(
         side *= -1
       left = clamp(headX + side * gap, 58, view.x - 58)
     }
-    prompt.style.setProperty('--tip', `${clamp(x - left, -18, 18)}px`)
     prompt.style.left = `${left}px`
     prompt.style.top = `${y}px`
     prompt.hidden = false
+    // 下の辺の平らなところ。両端の丸みは高さの半分、しっぽの根元は片側 9px。
+    if (renamed)
+      flat = Math.max(0, (prompt.offsetWidth - prompt.offsetHeight) / 2 - 9)
+    // 根元は平らなところに留め、先だけを相手のほうへ傾ける。
+    const root = clamp(x - left, -flat, flat)
+    const tip = clamp(x - left, root - 13, root + 13)
+    tail.setAttribute('d', `M${root - 8} 0L${tip} 12L${root + 8} 0`)
   }
   function write(count: number) {
     const text = letters

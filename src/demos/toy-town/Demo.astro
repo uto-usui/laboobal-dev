@@ -5,7 +5,8 @@
     tabindex="0"
   ></canvas>
   <button class="talk-prompt" hidden type="button" data-capture-hide>
-    <span>話す</span><kbd>E</kbd>
+    <span>話す</span><kbd>E</kbd
+    ><svg class="tail" aria-hidden="true"><path /></svg>
   </button>
   <span class="speaker-mark" aria-hidden="true" data-capture-hide></span>
 </div>
@@ -103,8 +104,9 @@
   }
   .talk-prompt {
     transform: translate(-50%, -100%);
+    --face: #155859;
     color: #fff9de;
-    background: #155859;
+    background: var(--face);
     padding: 9px 11px;
     border: 2px solid #fff5d8;
     font-size: 14px;
@@ -115,13 +117,19 @@
     max-width: 105px;
     margin: 0;
   }
-  .talk-prompt::after {
-    content: "";
+  /* 塗りとふちを一筆で描き、札のふちからしっぽの先まで途切れさせない。 */
+  .tail {
     position: absolute;
-    border: 7px solid transparent;
-    border-top-color: #155859;
     top: 100%;
-    left: calc(50% - 7px + var(--tip, 0px));
+    left: 50%;
+    width: 1px;
+    height: 1px;
+    overflow: visible;
+    pointer-events: none;
+    fill: var(--face);
+    stroke: #fff5d8;
+    stroke-width: 2px;
+    stroke-linejoin: round;
   }
   .speaker-mark {
     display: none;
@@ -218,7 +226,7 @@
     visibility: hidden;
   }
   .talk-prompt:active {
-    background: #297271;
+    --face: #297271;
   }
   button:active:not(.talk-prompt) {
     transform: translateY(2px);
