@@ -25,7 +25,14 @@ type Surface = {
 type Detail = {
   p: Point
   a: number
-  kind: 'coping' | 'seam' | 'grate' | 'manhole' | 'crossing' | 'bridge'
+  kind:
+    | 'coping'
+    | 'mooring'
+    | 'seam'
+    | 'grate'
+    | 'manhole'
+    | 'crossing'
+    | 'bridge'
   w: number
   d: number
 }
@@ -159,6 +166,15 @@ export function groundFor(areas: Plan[], originX: number, originZ: number) {
           coping.len,
           0.22,
         )
+        // つないだ舟は橋から離し、行き来する舟の通り道を空ける。
+        const seed = Math.abs(Math.sin(area.i * 41 + area.j * 17 + s * 5)) * 9
+        if (coping.len > 12 && seed % 1 > 0.3)
+          mark(
+            'mooring',
+            coping.at(coping.len * (0.36 + 0.28 * (seed % 1)), s * -1.42),
+            coping.angle,
+            Math.floor(seed),
+          )
       }
     }
   }
@@ -297,6 +313,9 @@ export function drawGround(m: Models, ground: Ground) {
     switch (d.kind) {
       case 'bridge':
         bridge(m, d.w, d.d)
+        break
+      case 'mooring':
+        m.place('tube', 0x6d4a3c, 0, -1.2, 0, 0.2, 2.5, 0.2)
         break
       case 'coping':
         m.place('box', curb, 0, -0.05, 0, d.w, 0.106, d.d)

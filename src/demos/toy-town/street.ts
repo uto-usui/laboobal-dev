@@ -11,6 +11,7 @@ import { drawToy } from './toys'
 import { drawCat } from './cat'
 import { drawNeighbor } from './neighbors'
 import { drawResidents } from './residents'
+import { drawGulls, drawMoorings, drawSmoke } from './harbor-life'
 
 export type { Block } from './district'
 export { size } from './lanes'
@@ -136,6 +137,14 @@ export function drawLife(
         }
     for (const t of b.trees) if (t.shake > 0) tree(m, t, b.x, b.z)
     for (const area of b.parks) park(m, b, area)
+    if (Math.abs(p.x - b.x) < reach + 18)
+      for (const home of b.houses)
+        if (
+          Math.hypot(b.x + home.p.x - p.x, b.z + home.p.z - p.y) < 22 &&
+          !reduced
+        )
+          drawSmoke(m, b, home, town.time)
+    drawMoorings(m, b, town.time)
     m.detailLayer(true)
     for (const toy of b.toys) drawToy(m, b, toy)
     drawNeighbor(m, b, town.time, reduced)
@@ -143,4 +152,5 @@ export function drawLife(
     drawResidents(m, b)
     m.detailLayer(false)
   }
+  if (!reduced) drawGulls(m, town.origin, p, town.time)
 }
