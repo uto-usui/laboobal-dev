@@ -3,6 +3,7 @@ import { basis, canal, mix, type Plan, type Point } from './lanes'
 import type { Models } from './models'
 import type { Block } from './district'
 import { damp } from '../../shared/math'
+import { blink } from './walker'
 
 type Role =
   | 'shopper'
@@ -31,6 +32,7 @@ export function residents(plan: Plan) {
     z: number
     phase: number
     yielding: number
+    greet: number
     face: number
   }[] = []
   function add(role: Role, p: Point, angle: number, range = 0) {
@@ -46,6 +48,7 @@ export function residents(plan: Plan) {
       z: p.z,
       phase: (k % 61) / 9,
       yielding: 0,
+      greet: 0,
       face: angle,
     })
   }
@@ -161,6 +164,8 @@ export function animateResidents(
       7,
       dt,
     )
+    // 近くに来た人へ手を振る。荷物を抱えた人は顔だけを向ける。
+    a.greet = damp(a.greet, close && a.role !== 'porter' ? 1 : 0, 9, dt)
     const dist = Math.sin(a.phase) * a.range
     a.x = a.base.x + Math.cos(a.angle) * dist + Math.sin(a.angle) * a.yielding
     a.z = a.base.z - Math.sin(a.angle) * dist + Math.cos(a.angle) * a.yielding
@@ -256,22 +261,48 @@ export function drawResidents(
         0.21,
         0.36,
       )
+      const wave = side > 0 ? a.greet : 0
       place(
         'egg',
         skin,
-        side * 0.385,
-        0.84 + bounce,
-        a.role === 'porter' ? 0.35 : -side * step * 0.21,
+        side * (0.385 + 0.13 * wave),
+        0.84 + bounce + 0.36 * wave,
+        a.role === 'porter' ? 0.35 : -side * step * 0.21 * (1 - wave),
         0.21,
         0.4,
         0.23,
+        0,
+        0,
+        -wave * (0.5 + 0.38 * Math.sin(time * 11)),
       )
     }
     place('egg', c, 0, 0.92 + bounce, 0, 0.77, 0.89, 0.66)
     place('egg', hair, 0, 1.53 + bounce, -0.08, 0.97, 0.92, 0.94)
     place('egg', skin, 0, 1.48 + bounce, 0.092, 0.9, 0.79, 0.87)
-    for (const s of [-1, 1])
-      place('egg', 0x312435, 0.16 * s, 1.49 + bounce, 0.49, 0.072, 0.112, 0.054)
+    for (const s of [-1, 1]) {
+      place(
+        'egg',
+        0x312435,
+        0.16 * s,
+        1.49 + bounce,
+        0.49,
+        0.072,
+        0.112 * blink(time, a.seed % 11),
+        0.054,
+      )
+      place(
+        'egg',
+        0xf0907a,
+        0.27 * s,
+        1.38 + bounce,
+        0.44,
+        0.15,
+        0.09,
+        0.07,
+        0,
+        s * 0.5,
+      )
+    }
     if (a.role === 'porter')
       place('box', 0xdc9152, 0, 0.89 + bounce, 0.46, 0.66, 0.54, 0.58)
     if (a.seed % 2) {

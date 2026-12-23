@@ -8,7 +8,7 @@ import { models } from './models'
 import { Passage } from './rooms'
 import { doorway } from './doorway'
 import { drawRoom, lightRoom } from './interior'
-import { Walker } from './walker'
+import { blink, Walker } from './walker'
 import { drawLife, elevation, heading, scenery, View } from './street'
 import { waterfront, size } from './lanes'
 import { scene as air, shadeWith } from './look'
@@ -257,6 +257,7 @@ function run(renderer: T.WebGLRenderer) {
       return
     if (!reduced) wind += elapsedIdle
     air.uTime.value = wind
+    player.blink = reduced ? 1 : blink(wind, 0)
     elapsedIdle = 0
     dirty = false
     settling -= dt
