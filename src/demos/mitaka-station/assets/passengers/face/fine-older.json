@@ -1,0 +1,8 @@
+{
+  "slot": "face",
+  "sex": "f",
+  "age": "older",
+  "variantOf": "face/soft-older",
+  "id": "face/fine-older",
+  "file": "face/fine-older.glb"
+}

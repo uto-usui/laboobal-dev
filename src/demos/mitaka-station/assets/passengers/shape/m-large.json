@@ -1,0 +1,14 @@
+{
+  "slot": "shape",
+  "sex": "m",
+  "age": "adult",
+  "height": 1.81,
+  "id": "shape/m-large",
+  "file": "shape/m-large.bin",
+  "grid": {
+    "lower": [-0.6, -0.02, -0.44],
+    "upper": [0.6, 1.8, 0.44],
+    "count": [61, 92, 45],
+    "compression": "gzip"
+  }
+}

@@ -1,53 +1,88 @@
 import type { Models } from './models'
 import type { Block, Tree } from './district'
 
-export function tree(m: Models, b: Block, t: Tree) {
-  const x = b.x + t.x,
-    z = b.z + t.z
+const canopies = ['round', 'cypress', 'pine'] as const
+export function tree(m: Models, t: Tree, ox = 0, oz = 0) {
+  const x = ox + t.x,
+    z = oz + t.z
+  // 同じ種類でも、背と向きを一本ずつ変える。
+  const own = Math.abs(Math.sin(t.x * 3.1 + t.z * 5.7))
   const sway = Math.sin(t.shake * 11) * t.shake * 0.21
-  const height = t.h * (t.kind === 1 ? 1.29 : 1)
-  const width = t.kind === 0 ? 2.56 : t.kind === 1 ? 1.57 : 3.43
-  const length = t.kind === 1 ? height * 0.8 : t.kind === 0 ? 2.63 : 1.68
-  m.at(x, 0, z)
-  m.contact(0, 0, 1.96, 1.64, 0.025)
+  const height = t.h * [1, 1.36, 1.24][t.kind] * (0.92 + own * 0.2)
+  const width = [2.85, 1.5, 3.7][t.kind] * (0.94 + own * 0.14)
+  const length = [2.5, height * 0.86, 1.72][t.kind]
+  const crown = height - length * 0.42
+  m.at(x, 0, z, own * 6)
+  m.contact(0, 0, 0.8, 0.8, 0.03)
   m.detailLayer(true)
-  m.place(
-    'tube',
-    0x915c40,
-    0,
-    (height - length / 2) / 2,
-    0,
-    0.33,
-    height - length / 2,
-    0.33,
-  )
+  const bark = [0x8d5a40, 0x7c4c3a, 0x9a5f45][t.kind]
+  m.place('tube', bark, 0, crown / 2, 0, 0.26, crown, 0.26)
+  m.place('cone', bark, 0, 0.12, 0, 0.62, 0.3, 0.62, Math.PI)
+  if (t.kind === 2)
+    for (const s of [-1, 1])
+      m.place(
+        'tube',
+        bark,
+        s * 0.38,
+        crown - 0.42,
+        0,
+        0.13,
+        1.16,
+        0.13,
+        0,
+        0,
+        -s * 0.76,
+      )
   m.detailLayer(false)
   m.place(
-    'leaf',
-    [0x6eb764, 0x318867, 0x419774][t.kind],
+    canopies[t.kind],
+    [
+      own > 0.5 ? 0x7fae4e : 0x8fb556,
+      own > 0.5 ? 0x3f8060 : 0x4a8a5c,
+      own > 0.5 ? 0x4c9468 : 0x5a9c66,
+    ][t.kind],
     sway,
-    height - length / 2,
+    crown,
     0,
     width,
     length,
     width,
     0,
-    0.4,
+    0,
     -sway * 0.61,
   )
+  if (!t.kind)
+    for (let k = 0; k < 9; k++) {
+      // 葉の外側に散らした実。
+      const a = k * 2.4 + own * 5,
+        h = 0.36 - k * 0.09,
+        r = 0.8 * Math.sqrt(Math.max(0, 0.25 - h * h * 0.9))
+      m.place(
+        'egg',
+        k % 3 ? 0xffc93e : 0xf6a63a,
+        sway + Math.cos(a) * r * width,
+        crown + h * length,
+        Math.sin(a) * r * width,
+        0.25,
+        0.29,
+        0.25,
+      )
+    }
   if (t.shake > 0) {
-    for (let k = 0; k < 3; k++) {
-      const u = 1 - t.shake
+    for (let k = 0; k < 9; k++) {
+      const u = 1 - t.shake,
+        fall = Math.min(1, u * (0.9 + (k % 4) * 0.2))
+      const a = k * 2.1 + u * 2.4
       m.place(
         'leaf',
-        k ? 0x92b94e : 0xf2973a,
-        Math.sin(k * 2 + u * 3),
-        0.1 + (height - length * 0.65) * (1 - u * u),
-        Math.cos(k * 2) + u,
-        0.2 * t.shake + 0.07,
-        0.07,
-        0.26,
-        0,
+        [0x9cc052, 0xf2a93a, 0x5b9c56][k % 3],
+        Math.sin(a) * (0.5 + 0.3 * (k % 3)) + u * 0.7,
+        0.06 + (height - length * 0.7) * (1 - fall * fall),
+        Math.cos(a) * (0.5 + 0.25 * (k % 4)),
+        0.2 * Math.min(1, t.shake * 4),
+        0.03,
+        0.12,
+        u * 5 + k,
         u * 7,
         k + u * 5,
       )
@@ -78,10 +113,10 @@ export function bench({ place }: Models) {
 function fountain({ place }: Models, jet: number, burst: number) {
   place('tube', 0x59aaa9, 0, 0.29, 0, 4.12, 0.56, 4.12)
   place('tube', 0xfff4da, 0, 0.59, 0, 4.3, 0.23, 4.3)
-  place('tube', 0x4bcced, 0, 0.7, 0, 3.8, 0.06, 3.8)
+  place('pool', 0x5fc4d0, 0, 0.7, 0, 3.8, 0.06, 3.8)
   place('tube', 0xffedc0, 0, 1, 0, 0.63, 0.65, 0.63)
   place('cone', 0xfffbda, 0, 1.45, 0, 1.78, 0.42, 1.78)
-  place('tube', 0x40cde8, 0, 1.67, 0, 1.54, 0.06, 1.54)
+  place('pool', 0x5fc4d0, 0, 1.67, 0, 1.54, 0.06, 1.54)
   place('egg', 0x93edff, 0, 1.82 + jet * 0.48, 0, 0.42, 0.55 + jet, 0.42)
   for (let i = 0; i < 8; i++) {
     const a = (i * Math.PI) / 4
@@ -154,8 +189,6 @@ export function park(m: Models, b: Block, area: Block['parks'][number]) {
   const x = b.x + area.px,
     z = b.z + area.pz
   m.at(x, 0, z)
-  if (area.kind === 'fountain')
-    m.place('tube', 0xffe1b2, 0, -0.011, 0, 6.8, 0.042, 6.8)
   m.at(x, 0, z, area.turn)
   m.contact(0, 0, 4.83, 4.83, 0.024)
   if (area.kind === 'fountain') fountain(m, area.jet, area.burst)

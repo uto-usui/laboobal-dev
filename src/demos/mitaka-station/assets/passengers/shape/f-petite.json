@@ -1,0 +1,14 @@
+{
+  "slot": "shape",
+  "sex": "f",
+  "age": "adult",
+  "height": 1.51,
+  "id": "shape/f-petite",
+  "file": "shape/f-petite.bin",
+  "grid": {
+    "lower": [-0.6, -0.02, -0.44],
+    "upper": [0.6, 1.8, 0.44],
+    "count": [61, 92, 45],
+    "compression": "gzip"
+  }
+}

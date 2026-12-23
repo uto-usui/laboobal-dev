@@ -1,0 +1,20 @@
+{
+  "slot": "shape",
+  "sex": "m",
+  "age": "older",
+  "height": 1.64,
+  "posture": {
+    "spine_02": 0.029,
+    "spine_03": 0.043,
+    "neck_01": 0.078,
+    "head": -0.15
+  },
+  "id": "shape/m-older",
+  "file": "shape/m-older.bin",
+  "grid": {
+    "lower": [-0.6, -0.02, -0.44],
+    "upper": [0.6, 1.8, 0.44],
+    "count": [61, 92, 45],
+    "compression": "gzip"
+  }
+}

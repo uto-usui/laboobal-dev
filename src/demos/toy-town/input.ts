@@ -127,7 +127,9 @@ export function controls(
     Number(keys.has(`Arrow${arrow}`) || keys.has(`Key${key}`))
   const direction = new Vector2()
   const zero = new Vector2()
-  return () => {
+  /** 引いている間だけ、向きと強さ（0〜1）が入る。 */
+  const pull = new Vector2()
+  const read = () => {
     direction.set(
       held('Right', 'D') - held('Left', 'A'),
       held('Down', 'S') - held('Up', 'W'),
@@ -139,6 +141,10 @@ export function controls(
     }
     // 見下ろした分だけ奥行きが縮むので、画面上で指と同じ方向に進むよう戻す。
     direction.y /= Math.sin(elevation)
-    return direction.rotateAround(zero, -heading).setLength(4.8 * speed)
+    direction.rotateAround(zero, -heading).setLength(4.8 * speed)
+    if (id === undefined || !drag.lengthSq()) pull.set(0, 0)
+    else pull.copy(direction).divideScalar(4.8)
+    return direction
   }
+  return { read, pull }
 }

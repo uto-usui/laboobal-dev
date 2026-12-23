@@ -248,6 +248,9 @@ export class Room {
   toLocal(p: Vector2) {
     return this.local.copy(p).rotateAround(zero, this.door.angle)
   }
+  spot(x: number, z: number) {
+    return this.toWorld(new Vector2(x, z))
+  }
   toWorld(p: Vector2) {
     return p.rotateAround(zero, -this.door.angle)
   }

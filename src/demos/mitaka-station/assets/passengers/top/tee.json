@@ -1,0 +1,7 @@
+{
+  "slot": "top",
+  "category": "shirt",
+  "tint": ["Shell"],
+  "id": "top/tee",
+  "file": "top/tee.glb"
+}

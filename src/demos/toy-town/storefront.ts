@@ -169,7 +169,8 @@ export function lamp({ place, contact }: Models) {
   place('tube', 0x274655, 0, 1.99, 0, 0.14, 3.27, 0.14)
   place('tube', honey, 0, 3.42, 0, 0.29, 0.113, 0.29)
   place('cone', ink, 0, 3.57, 0, 0.57, 0.19, 0.57)
-  place('tube', white, 0, 3.92, 0, 0.56, 0.57, 0.56)
+  place('glow', 0xffd27a, 0, 3.92, 0, 0.58, 0.64, 0.58)
+  place('halo', 0xffa24a, 0, 0.03, 0, 6.4, 1, 6.4)
   place('point', teal, 0, 4.36, 0, 0.91, 0.37, 0.91)
   place('egg', honey, 0, 4.52, 0, 0.15, 0.17, 0.15)
 }
@@ -187,7 +188,7 @@ export function market(m: Models, variant: number) {
     for (let k = -4; k <= 4; k++) {
       const cloth = k % 2 ? white : c
       place('box', cloth, k * 0.48, 2.76, s * 0.66, 0.48, 0.14, 1.49, s * 0.42)
-      place('bevel', cloth, k * 0.48, 2.37, s * 1.319, 0.48, 0.271, 0.091)
+      place('cloth', cloth, k * 0.48, 2.31, s * 1.335, 0.48, 0.36, 1)
     }
   }
   place('tube', wood, 0, 3.06, 0, 0.13, 4.47, 0.13, 0, 0, Math.PI / 2)

@@ -1,0 +1,15 @@
+{
+  "stage": "m103",
+  "name": "シュークリーム店",
+  "labels": {
+    "beardpapa-01": "北通路の突き当たり",
+    "beardpapa-02": "窓越しに見えるシューと厨房",
+    "beardpapa-03": "北側の丸看板とエスカレーター",
+    "walk": "列の脇から見たカウンター"
+  },
+  "reference": {
+    "walk": "beardpapa-02"
+  },
+  "light": "beardpapa-02",
+  "scores": [9.2, 9.4, 9.2, 9.1, 9.0]
+}

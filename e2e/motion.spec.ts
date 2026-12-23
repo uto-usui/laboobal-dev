@@ -33,6 +33,7 @@ const AUTOPLAY = [
   'html-emaki',
   'html-takiage',
   'marquee',
+  'mitaka-station',
   'move-a-node-with-springiness',
   'move-an-object-while-drawing-a-circle',
   'nagame-train',
@@ -98,6 +99,7 @@ test.describe('動きを減らす設定', () => {
     test(`${slug} は止まった絵になる`, async ({ page }) => {
       test.skip(skipOnCi(slug), 'CI では飛ばす（e2e/meta.ts の SKIP_ON_CI）')
       if (slug === 'river-boulder') test.setTimeout(45_000)
+      if (slug === 'mitaka-station') test.setTimeout(300_000)
       const errors = watchErrors(page)
       await page.goto(`/${slug}/`)
       if (slug === 'river-boulder') {
@@ -106,6 +108,14 @@ test.describe('動きを減らす設定', () => {
         ).toHaveCount(1, {
           timeout: 25_000,
         })
+      }
+      if (slug === 'mitaka-station') {
+        // 歩けるようになってからも9区画が順に切り替わる。ソフトウェア描画では
+        // 最後の区画まで2分以上かかるので、進捗表示が消えてから静止を確かめる。
+        await expect(page.locator('.mitaka .loading')).toHaveCount(0, {
+          timeout: 240_000,
+        })
+        await expect(page.locator('.demo-fallback')).toHaveCount(0)
       }
       // 写真やフォントを読み終えて絵が落ち着くまで待ち、そのあと 3.5 秒（自動で進むスライダーの間隔より長い）止まっているかを見る
       await expect.poll(() => isStill(page), { timeout: 15_000 }).toBe(true)
@@ -144,6 +154,7 @@ test.describe('指でのスクロールを奪わない', () => {
     'html-emaki',
     'html-takiage',
     'html-sticker',
+    'mitaka-station',
     'stroke-redraw',
     'toy-figure',
   ]
@@ -163,6 +174,8 @@ test.describe('指でのスクロールを奪わない', () => {
       baseURL,
     }) => {
       test.skip(skipOnCi(slug), 'CI では飛ばす（e2e/meta.ts の SKIP_ON_CI）')
+      // 読み込み中も指でスクロールできることを、区画の差し替えを待たずに見る。
+      if (slug === 'mitaka-station') test.setTimeout(90_000)
       // GPU がない CI では街の自動描画が続くと、タップから4秒以内に
       // touch-action を読み取れない。住人を止め、指での移動とスクロールは同じ手順で調べる。
       if (process.env.CI && slug === 'toy-town') {
@@ -226,7 +239,8 @@ test.describe('指でのスクロールを奪わない', () => {
         await page.waitForTimeout(300)
         return before === (await scrollY())
       }
-      await expect.poll(settled).toBe(true)
+      // 重いデモは読み込み中に描画が詰まり、慣性のスクロールが止まるまで 10 秒を超えることがある
+      await expect.poll(settled, { timeout: 30_000 }).toBe(true)
       if (horizontalOnly) {
         const stage = frame.locator('.toy-figure')
         await expect(stage).toHaveAttribute('aria-busy', 'false')
