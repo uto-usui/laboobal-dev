@@ -10,12 +10,17 @@ export default defineDemo({
   credits: [
     {
       label:
-        '100STYLE（Ian Mason, Sebastian Starke, Taku Komura）の歩行・走行・静止・旋回を加工',
+        '100STYLE（Ian Mason, Sebastian Starke, Taku Komura）の歩行・静止を加工',
       url: 'https://www.ianxmason.com/100style/',
     },
     {
       label: '100STYLE の利用条件（CC BY 4.0）',
       url: 'https://creativecommons.org/licenses/by/4.0/',
+    },
+    {
+      label:
+        'CMU Graphics Lab Motion Capture Database の歩行・走行を加工（mocap.cs.cmu.edu、NSF EIA-0196217）',
+      url: 'http://mocap.cs.cmu.edu/',
     },
     {
       label: 'MakeHuman Community / MPFB のコア素材（CC0）',

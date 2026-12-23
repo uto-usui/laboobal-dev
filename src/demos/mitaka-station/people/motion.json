@@ -1,0 +1,145 @@
+{
+  "bones": [
+    "pelvis",
+    "spine_01",
+    "spine_02",
+    "spine_03",
+    "neck_01",
+    "head",
+    "clavicle_l",
+    "upperarm_l",
+    "upperarm_twist_l",
+    "lowerarm_l",
+    "lowerarm_twist_l",
+    "hand_l",
+    "thigh_l",
+    "calf_l",
+    "foot_l",
+    "clavicle_r",
+    "upperarm_r",
+    "upperarm_twist_r",
+    "lowerarm_r",
+    "lowerarm_twist_r",
+    "hand_r",
+    "thigh_r",
+    "calf_r",
+    "foot_r"
+  ],
+  "clips": [
+    {
+      "name": "slow",
+      "frames": 64,
+      "offset": 0,
+      "kind": "cycle",
+      "speed": 1.0807,
+      "length": 1.3219,
+      "period": 1.2167
+    },
+    {
+      "name": "walk",
+      "frames": 64,
+      "offset": 6336,
+      "kind": "cycle",
+      "speed": 1.409,
+      "length": 1.5733,
+      "period": 1.1167
+    },
+    {
+      "name": "brisk",
+      "frames": 64,
+      "offset": 12672,
+      "kind": "cycle",
+      "speed": 1.8712,
+      "length": 1.7175,
+      "period": 0.9222
+    },
+    {
+      "name": "jog",
+      "frames": 64,
+      "offset": 19008,
+      "kind": "cycle",
+      "speed": 3.3303,
+      "length": 2.414,
+      "period": 0.725
+    },
+    {
+      "name": "run",
+      "frames": 64,
+      "offset": 25344,
+      "kind": "cycle",
+      "speed": 4.1464,
+      "length": 2.589,
+      "period": 0.625
+    },
+    {
+      "name": "old",
+      "frames": 64,
+      "offset": 31680,
+      "kind": "style",
+      "speed": 0.2403,
+      "length": 0.4095,
+      "period": 1.7362
+    },
+    {
+      "name": "heavy",
+      "frames": 64,
+      "offset": 38016,
+      "kind": "style",
+      "speed": 0.83,
+      "length": 1.0548,
+      "period": 1.2604
+    },
+    {
+      "name": "rushed",
+      "frames": 64,
+      "offset": 44352,
+      "kind": "style",
+      "speed": 1.5401,
+      "length": 1.3237,
+      "period": 0.9095
+    },
+    {
+      "name": "loose",
+      "frames": 64,
+      "offset": 50688,
+      "kind": "style",
+      "speed": 0.714,
+      "length": 1.0168,
+      "period": 1.4233
+    },
+    {
+      "name": "proud",
+      "frames": 64,
+      "offset": 57024,
+      "kind": "style",
+      "speed": 0.9346,
+      "length": 1.1843,
+      "period": 1.2688
+    },
+    {
+      "name": "slouch",
+      "frames": 64,
+      "offset": 63360,
+      "kind": "style",
+      "speed": 0.6172,
+      "length": 0.9122,
+      "period": 1.4825
+    },
+    {
+      "name": "hips",
+      "frames": 64,
+      "offset": 69696,
+      "kind": "style",
+      "speed": 0.5098,
+      "length": 0.8459,
+      "period": 1.7
+    },
+    {
+      "name": "idle",
+      "frames": 195,
+      "offset": 76032,
+      "kind": "idle",
+      "fps": 15.0
+    }
+  ]
+}
