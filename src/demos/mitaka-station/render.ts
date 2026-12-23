@@ -14,6 +14,7 @@ import {
 import { probeOrigin, probeSize } from './irradiance'
 import { scuffs, surface, surfaceGLSL } from './surface'
 import { shadeGLSL } from './bridge'
+import { graniteGLSL } from './granite'
 import { meter, lensGLSL } from './lens'
 import {
   bays,
@@ -112,6 +113,8 @@ export function architecture() {
     uniforms: {
       feet: { value: feet },
       mirror: { value: null },
+      mirrorDepth: { value: null },
+      mirrorInverse: { value: new T.Matrix4() },
       cafeMirror: { value: null },
       cafeVisible: { value: false },
       cafeProjection: { value: new T.Matrix4() },
@@ -188,6 +191,7 @@ export function architecture() {
         }
         return shadow/9.;
       }
+      ${graniteGLSL}
       void main(){
         // MSAA で細い部材の輪郭を描くとき、三角形の外まで法線が補間されることがある。
         n=faceNormal*inversesqrt(max(dot(faceNormal,faceNormal),1e-8));
@@ -200,12 +204,12 @@ export function architecture() {
         vec4 wear=texture2D(surfaceMap,plane*.104);
         bool hall=p.y>5.92 && abs(p.z)<26. && p.x<${bays[0].east}+.1 && p.x>-39.;
         bool stone=coating.z==1. && n.y>.99&&(abs(p.y-6.)<.004||abs(p.y)<.004);
-        float plaza=stone && hall && p.x<7.16?smoothstep(-15.,-7.,p.x)*smoothstep(-14.,-9.,p.z):0.;
-        if(stone&&hall&&p.x<0.&&p.z< -16.){
-          plaza=max(plaza,smoothstep(-12.,-7.,p.x)*smoothstep(16.,19.,-p.z));
+        if(stone && hall && p.x<7.16){
+          float haze=1.-exp(-dist*dist*.000013);
+          gl_FragColor=vec4(mix(granite(p,view,dist),vec3(.382,.378,.367),haze),1.);
+          return;
         }
-        float tileSize=plaza>0. || (hall && p.x< -18.) ? .60 : .48;
-        vec3 floorGlow=vec3(0.);
+        const float tileSize=.48;
         float metal=coating.x;
         vec4 dust=texture2D(surfaceMap,plane*.317);
         vec3 marks=texture2D(depositMap,plane/7.23+.131*wear.rg*.06).rgb;
@@ -219,7 +223,7 @@ export function architecture() {
         vec2 slopes=(micro.rg-.5)*mix(.06,.19,float(stone))+(wear.rg-.5)*.028;
         vec3 N=normalize(n+(abs(n.y)>.7?vec3(slopes.x,0.,slopes.y):(abs(n.x)>.7?vec3(0.,slopes.y,slopes.x):vec3(slopes,0.))));
         float roughness=clamp(coating.y+(wear.a-.5)*.48+(micro.a-.5)*.23,.19,.94);
-        if(stone)roughness=clamp(roughness-.061*plaza-.205*track-.1*rain+.135*(dust.g-.5),.18,.91);
+        if(stone)roughness=clamp(roughness-.205*track-.1*rain+.135*(dust.g-.5),.18,.91);
         vec3 f0=mix(vec3(.04),tint,metal);
         vec3 warm=vec3(1.,.692,.39);
         vec3 cool=vec3(.47,.64,.87);
@@ -249,7 +253,7 @@ export function architecture() {
             float shade=texture2D(hallShade,p.xz/64.+.5).r;
             vec2 q=p.xz/tileSize;
             float scratch=grain(floor(p.xz*128.))-.5;
-            float tile=mix(paving(p.xz,tileSize,micro,dust),1.,plaza);
+            float tile=paving(p.xz,tileSize,micro,dust);
             // 反射方向と天井の交点。石の表面の小さな凹凸で映り込みがにじむ。
             vec2 hit=p.xz-view.xz*4.2/max(.07,view.y);
             hit+=.043*(grain(floor(q))-.5)+slopes*1.45;
@@ -270,20 +274,6 @@ export function architecture() {
             vec3 reflection=textureLod(mirror,uv+slopes*.042,blur).rgb;
             float reflectance=(.038+.26*edge)*(.46+1.5*track+.79*rain);
             color+=min(reflection,vec3(1.45))*reflectance*(1.5-wear.a);
-            // 映り込んだ天井灯はにじみだけを残し、光源の強さには上限を設ける。
-            floorGlow=clamp(reflection-.27,0.,1.85)*(.098+.125*edge)*shade;
-            // 改札の両側は自由通路の連続灯と、窓口の明るい内壁が床に返る。
-            float entranceLight=(1.-smoothstep(-28.,-17.5,p.x))*(1.-smoothstep(7.,17.,abs(p.z)));
-            float gateStrip=soft(lane(p.x+33.073,3.454),1.16);
-            vec3 gateStone=tint*vec3(1.15,1.083,.994)*(.91+.168*gateStrip);
-            gateStone*=.944+.197*(micro.r-.5)+.282*scratch;
-            gateStone+=vec3(.086,.071,.057)*soft(p.x+26.,2.7);
-            float grout=min(lane(p.x+.04,.6),lane(p.z,.6));
-            float seam=1.-smoothstep(.0009,.0031+fwidth(grout)*.677,grout);
-            gateStone*=1.-.51*seam*min(1.,.005/max(.0005,fwidth(grout)));
-            gateStone+=.12*min(reflection,vec3(1.72))*(.51+.39*edge);
-            gateStone*=vec3(1.,.977,.958)*(.833+.166*gateStrip+.048*scratch);
-            color=mix(color,gateStone+.35*color,entranceLight*.87);
             color*=shade*shade;
           }else if(abs(n.y)<.1){
             color*=.3+.7*smoothstep(0.,1.,y);
@@ -418,7 +408,7 @@ export function architecture() {
           float trackDark=.35*track+.13*rain;
           float residue=clamp(mark*2.5*(.64+track),0.,.77);
           color*=1.-trackDark-.1*smoothstep(.51,.72,wear.b)+.41*(dust.b-.5);
-          // 広場は切り出した石ごとの微細な斑点。ホームは線路方向に伸びる摩耗と研磨跡。
+          // コンコースは石ごとの斑点。ホームは線路方向に伸びる摩耗と研磨跡。
           vec2 slab=floor(p.xz/(hall?tileSize:.32));
           float batch=grain(slab+vec2(17.,-36.))-.5;
           if(hall){
@@ -437,27 +427,8 @@ export function architecture() {
             color*=1.+fade*(.122*batch+.64*shine-.16*rainEdge);
             color+=vec3(.94,.79,.56)*max(0.,shine-.012)*(.047+.072*track);
           }
-          if(plaza>0.){
-            float line=graniteJoint(p.xz/tileSize);
-            // 色むらは縮小した石の模様から拾い、細粒は遠方で弱める。
-            float grit=texture2D(surfaceMap,p.xz*.56).b-.5;
-            float fleck=(grain(floor(p.xz*357.))-.5)*(1.-smoothstep(3.6,8.,dist));
-            float worn=track*(.08+.23*wear.b)+.09*rain;
-            float mineral=.725+.158*batch+.18*(dust.a-.5)+.16*(micro.b-.5)+grit*.47+fleck*.385;
-            float shade=texture2D(hallShade,p.xz/64.+.5).r;
-            float roof=soft(p.z+3.4,7.1);
-            vec3 diffuse=vec3(.95,.946,.935)*(1.+.14*roof)*(1.-.218*smoothstep(-1.,4.5,p.x));
-            diffuse+=vec3(.065,.022,.008)*soft(p.x-6.5,4.);
-            // 床の上で乳白板の光と、乗降口の両脇からの暖かい反射が重なる。
-            vec2 opening=p.xz-vec2(${entrance.x},${entrance.z});
-            float landing=soft(opening.x,2.18)*soft(opening.y,4.72);
-            diffuse+=landing*vec3(.295,.155,.134)+.138*irradiance(p,n)*landing;
-            vec3 granite=diffuse*max(.08,mineral-worn)*(.13+.87*shade);
-            color=mix(color,(granite+.25*color+floorGlow)*(1.-.464*line),plaza);
-          }
           color*=1.-residue;
           color=mix(color,vec3(.029,.022,.019)*(.64+micro.a),gum*(hall?.46:.81));
-          if(hall&&p.x<-26.)color*=.61+.39*smoothstep(1.45,1.51,abs(p.x+27.97));
         }
         if(hall&&p.y>10.5&&abs(p.z+5.)<5.&&p.x>7.2){
           float landing=1.-smoothstep(1.96,2.18,abs(p.z+3.93));
@@ -778,7 +749,7 @@ export function lighting(
   const hdr = renderer.extensions.has('EXT_color_buffer_float')
   const type = hdr ? T.HalfFloatType : T.UnsignedByteType
   if (!software) captureSurroundings(renderer, scene, material, type)
-  const reflected = reflection(renderer, scene, camera, type)
+  const reflected = reflection(renderer, scene, camera, type, common)
   const windows = windowReflection(renderer, scene, camera, type, common)
   const samples = software ? [] : frameSamples(renderer, hdr)
   common.coverage = { value: samples.length > 0 }

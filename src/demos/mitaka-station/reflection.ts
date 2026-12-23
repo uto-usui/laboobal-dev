@@ -32,6 +32,32 @@ export function captureBuilding(
   }
 }
 
+// 一つずつの部品が画面で何画素になるかを求める。売り場の総菜や葉、ねじは数が多く、
+// 遠くの店先だけで一億を超える三角形になるが、ぼけた床の映り込みでは見分けられない。
+function partSize() {
+  const radius = new WeakMap<T.InstancedMesh, number>()
+  const matrix = new T.Matrix4()
+  const ball = new T.Sphere()
+  return (mesh: T.InstancedMesh, eye: T.Vector3) => {
+    let size = radius.get(mesh)
+    if (size === undefined) {
+      if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere()
+      let scale = 0
+      for (let i = 0; i < mesh.count; i++) {
+        mesh.getMatrixAt(i, matrix)
+        scale = Math.max(scale, matrix.getMaxScaleOnAxis())
+      }
+      size = (mesh.geometry.boundingSphere?.radius ?? 0) * scale
+      radius.set(mesh, size)
+    }
+    if (!mesh.boundingSphere) mesh.computeBoundingSphere()
+    if (!mesh.boundingSphere) return Infinity
+    ball.copy(mesh.boundingSphere).applyMatrix4(mesh.matrixWorld)
+    const near = Math.max(0.1, ball.center.distanceTo(eye) - ball.radius)
+    return (size * mesh.matrixWorld.getMaxScaleOnAxis()) / near
+  }
+}
+
 // コンコースの床を基準に、上下を反転したカメラでもう一度描く。
 // 建物の下から見上げるので、手前のホームと床を斜めの近クリップ面で除く。
 export function reflection(
@@ -39,9 +65,11 @@ export function reflection(
   scene: T.Scene,
   camera: T.PerspectiveCamera,
   type: T.TextureDataType,
+  uniforms?: Record<string, T.IUniform>,
 ) {
   const target = new T.WebGLRenderTarget(1, 1, {
     type,
+    depthTexture: new T.DepthTexture(1, 1),
     generateMipmaps: true,
     minFilter: T.LinearMipmapLinearFilter,
   })
@@ -52,6 +80,8 @@ export function reflection(
   const eye = new T.Vector3()
   const corner = new T.Vector3()
   const changed: ((active: boolean) => void)[] = []
+  const small: T.Object3D[] = []
+  const angle = partSize()
   return () => {
     if (camera.position.y <= height + 0.05) return null
     // 見上げて画面の四隅の遠端がすべて床より上なら、床の反射を読む画素はない。
@@ -65,14 +95,14 @@ export function reflection(
     )
       return null
     const { width, height: h } = renderer.domElement
-    target.setSize(Math.ceil(width * 0.42), Math.ceil(h * 0.42))
+    target.setSize(Math.ceil(width * 0.36), Math.ceil(h * 0.36))
     reflected.position.copy(camera.position)
     reflected.position.y = height * 2 - camera.position.y
     eye.y *= -1
     reflected.lookAt(eye.add(reflected.position))
     reflected.updateMatrixWorld()
     plane.normal.set(0, 1, 0)
-    plane.constant = -height - 0.044
+    plane.constant = -height - 0.009
     plane.applyMatrix4(reflected.matrixWorldInverse)
     const { x, y, z } = plane.normal
     clip.set(x, y, z, plane.constant)
@@ -86,6 +116,15 @@ export function reflection(
     m[10] = clip.z + 1
     m[14] = clip.w
     reflected.projectionMatrixInverse.copy(reflected.projectionMatrix).invert()
+    if (uniforms) {
+      uniforms.mirrorDepth.value = target.depthTexture
+      uniforms.mirrorInverse.value
+        .multiplyMatrices(
+          reflected.projectionMatrix,
+          reflected.matrixWorldInverse,
+        )
+        .invert()
+    }
     renderer.setRenderTarget(target)
     try {
       for (const group of scene.children) {
@@ -95,8 +134,20 @@ export function reflection(
         changed.push(toggle)
         toggle(true)
       }
+      const least = 5 / (target.height * reflected.projectionMatrix.elements[5])
+      scene.traverseVisible((node) => {
+        if (
+          node instanceof T.InstancedMesh &&
+          !transient.has(node) &&
+          angle(node, reflected.position) < least
+        )
+          small.push(node)
+      })
+      for (const node of small) node.visible = false
       renderer.render(scene, reflected)
     } finally {
+      for (const node of small) node.visible = true
+      small.length = 0
       for (const toggle of changed) toggle(false)
       changed.length = 0
     }
