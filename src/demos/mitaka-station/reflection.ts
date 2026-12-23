@@ -117,7 +117,8 @@ export function reflection(
     m[14] = clip.w
     reflected.projectionMatrixInverse.copy(reflected.projectionMatrix).invert()
     if (uniforms) {
-      uniforms.mirrorDepth.value = target.depthTexture
+      // 書き込み先の奥行きを読んだまま描くと、その描画は WebGL に捨てられる。
+      uniforms.mirrorDepth.value = null
       uniforms.mirrorInverse.value
         .multiplyMatrices(
           reflected.projectionMatrix,
@@ -151,6 +152,7 @@ export function reflection(
       for (const toggle of changed) toggle(false)
       changed.length = 0
     }
+    if (uniforms) uniforms.mirrorDepth.value = target.depthTexture
     return target.texture
   }
 }
