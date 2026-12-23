@@ -3,81 +3,208 @@ import type { Town } from './town'
 import type { Models } from './models'
 import type { View } from './street'
 import type { Scene } from './story'
+import type { Block, plan } from './district'
+import type { contains, Point, waterfront } from './lanes'
+import { room, terrain, type Obstacle } from './story-route'
 
-const station = { x: -16.4, z: -3.28 }
-const press = { x: -26.32, z: -3.28 }
-const laundry = { x: -26.72, z: 2.96 }
-const locations = [station, press, laundry]
-
-export function locationsFor(scene: Scene) {
-  if (scene.place.startsWith('駅')) return station
-  if (scene.place.startsWith('クリーニング')) return laundry
-  return press
-}
-
-export function streets(town: Town, bike: typeof bicycle) {
-  const seen = new WeakSet<object>()
-  function prepare() {
-    for (const b of town.blocks) {
-      if (b.j || (b.i !== 0 && b.i !== -1) || seen.has(b.ground)) continue
-      // 描画区画を使い回しても、土地が新しくなるたびに一度だけ店の間口を空ける。
-      seen.add(b.ground)
-      for (const site of locations) {
-        const x = site.x - b.i * town.size
-        const side = site === laundry ? 1 : -1
-        const z = site.z + side * 3.6
-        const vacant = (point: { x: number; z: number }) =>
-          Math.abs(point.x - x) > 2.77 || Math.abs(point.z - z) > 4.35
-        b.trees = b.trees.filter(vacant)
-        b.items = b.items.filter((o) => vacant(o.p))
-        b.fixtures = b.fixtures.filter(vacant)
-        if (Math.abs(x) < town.size / 2)
-          b.fixtures.push({
-            x,
-            z: site === laundry ? z + 1 : z,
-            w: 2.48,
-            d: site === laundry ? 3.12 : 2.12,
-            r: 0,
-            angle: 0,
-            top: 6,
-          })
-      }
-    }
+export type Site = Point & {
+  /** 台本の place の書き出し。 */
+  name: string
+  /** 建物の中に隠れるところと、そこへまっすぐ入れる外側の点。x と z からの差で書く。 */
+  inside?: { mouth: Point; hide: Point }
+  /** 街の家並みを空けて建てる店。街に元からある店の前で話すなら要らない。 */
+  shop?: {
+    /** 立ち位置から建物の中心まで。 */
+    z: number
+    /** ぶつかる壁の中心と、奥行きの半分。 */
+    wall: { z: number; d: number }
+    draw: (m: Models, x: number, z: number, bike: typeof bicycle) => void
   }
-  function build(m: Models, view: View) {
-    for (const site of locations) {
-      const x = site.x - town.origin.x * town.size
-      const z =
-        site.z - town.origin.y * town.size + (site === laundry ? 3.6 : -3.6)
-      if (!view.sees(x, z, 7, 9, 5)) continue
-      m.at(x, 0, z)
-      m.contact(0, 0, 5.1, 4.3)
-      if (site !== laundry) {
-        m.place('slab', 0xe7c49c, 0, 0.026, 2.19, 5.03, 0.055, 1.45)
-        for (const x of [-1.68, -0.84, 0, 0.84, 1.68])
-          m.place('box', 0xb89a7a, x, 0.056, 2.45, 0.019, 0.006, 0.86)
-      }
-      if (site === station) {
-        depot(m)
-        m.at(x + 1.72, 0, z + 2.52, -0.12)
-        m.stretch(0.79, 0.79, 0.79)
-        bike(m, 0, 0)
-      } else if (site === press) printing(m)
-      else {
+  /** 店の前に描く物のうち、歩く人がよけるもの。 */
+  props?: Obstacle[]
+}
+const station: Site = {
+  name: '駅',
+  x: -16.4,
+  z: -3.28,
+  // 改札の左の列を通る。
+  inside: { mouth: { x: -1.63, z: -0.62 }, hide: { x: -1.63, z: -3.5 } },
+  props: [
+    { x: -2.12, z: -1.5, r: 0.85 },
+    { x: -1.14, z: -1.5, r: 0.85 },
+    { x: -0.16, z: -1.5, r: 0.85 },
+    { x: 1.72, z: -1.08, r: 1 },
+  ],
+  shop: {
+    z: -3.6,
+    wall: { z: -3.6, d: 2.12 },
+    draw(m, x, z, bike) {
+      apron(m)
+      depot(m)
+      m.at(x + 1.72, 0, z + 2.52, -0.12)
+      m.stretch(0.79, 0.79, 0.79)
+      bike(m, 0, 0)
+    },
+  },
+}
+const locations: Site[] = [
+  station,
+  {
+    name: '印刷屋',
+    x: -26.32,
+    z: -3.28,
+    shop: {
+      z: -3.6,
+      wall: { z: -3.6, d: 2.12 },
+      draw(m) {
+        apron(m)
+        printing(m)
+      },
+    },
+  },
+  {
+    name: 'クリーニング',
+    x: -26.72,
+    z: 2.96,
+    shop: {
+      z: 3.6,
+      wall: { z: 4.6, d: 3.12 },
+      draw(m, x, z) {
         m.at(x, 0, z + 1.34)
         cleaners(m)
         m.at(x, 0, z)
         counter(m)
-      }
+      },
+    },
+  },
+]
+
+export function locationsFor(scene: Pick<Scene, 'place'>) {
+  const site = locations.find((s) => scene.place.startsWith(s.name))
+  if (!site) throw new Error(`場所が決まっていない: ${scene.place}`)
+  return site
+}
+
+export function streets(
+  town: Pick<Town, 'blocks' | 'size' | 'origin'>,
+  bike: typeof bicycle,
+) {
+  const seen = new WeakSet<object>()
+  /** 土地に店の間口を空け、店の壁を足す。 */
+  function clear(b: Pick<Block, 'i' | 'j' | 'trees' | 'items' | 'fixtures'>) {
+    for (const { shop, ...site } of locations) {
+      if (!shop) continue
+      const x = site.x - b.i * town.size
+      const top = site.z - b.j * town.size
+      const z = top + shop.z
+      const reach = town.size / 2 + 5
+      if (Math.abs(x) > reach || Math.abs(z) > reach) continue
+      const vacant = (point: { x: number; z: number }) =>
+        Math.abs(point.x - x) > 2.77 || Math.abs(point.z - z) > 4.35
+      b.trees = b.trees.filter(vacant)
+      b.items = b.items.filter((o) => vacant(o.p))
+      b.fixtures = b.fixtures.filter(vacant)
+      if (Math.abs(x) < town.size / 2 && Math.abs(z) < town.size / 2)
+        b.fixtures.push({
+          x,
+          z: top + shop.wall.z,
+          w: 2.48,
+          d: shop.wall.d,
+          r: 0,
+          angle: 0,
+          top: 6,
+        })
     }
   }
-  return { prepare, build }
+  function prepare() {
+    for (const b of town.blocks) {
+      if (seen.has(b.ground)) continue
+      // 描画区画を使い回しても、土地が新しくなるたびに一度だけ店の間口を空ける。
+      seen.add(b.ground)
+      clear(b)
+    }
+  }
+  function build(m: Models, view: View) {
+    for (const { shop, ...site } of locations) {
+      if (!shop) continue
+      const x = site.x - town.origin.x * town.size
+      const z = site.z - town.origin.y * town.size + shop.z
+      if (!view.sees(x, z, 7, 9, 5)) continue
+      m.at(x, 0, z)
+      m.contact(0, 0, 5.1, 4.3)
+      shop.draw(m, x, z, bike)
+    }
+  }
+  return { prepare, clear, build }
+}
+
+/** 街のコードから受け取る関数。物語の側から読むと、初めの読み込みが分かれて増える。 */
+export type Tools = {
+  bicycle: typeof bicycle
+  plan: typeof plan
+  contains: typeof contains
+  waterfront: typeof waterfront
+}
+
+/** 店の間口まで含めた、街全体の歩きやすさ。 */
+export function footpaths(
+  size: number,
+  { plan, contains, waterfront }: Omit<Tools, 'bicycle'>,
+  clear: ReturnType<typeof streets>['clear'],
+) {
+  return terrain(
+    size,
+    (i, j) => {
+      const b = plan(i, j)
+      clear(b)
+      const still: Obstacle[] = [
+        ...b.population.filter((a) => !a.range && a.role !== 'boat'),
+        ...b.toys.filter((t) => t.kind !== 'mat'),
+      ].map(({ x, z }) => ({ x, z, r: 0.3 }))
+      return {
+        solids: [
+          ...b.fixtures,
+          ...still.map((o) => ({ ...o, w: 0, d: 0, top: 2, angle: 0 })),
+        ],
+        walks: b.ground.surfaces.filter((s) => s.edge).map((s) => s.poly),
+        lanes: b.population
+          .filter((a) => a.range && a.role !== 'boat')
+          .map((a) => ({
+            x: a.base.x,
+            z: a.base.z,
+            w: a.range,
+            d: 0.05,
+            r: 0,
+            top: 0,
+            angle: a.angle,
+          })),
+        crossings: b.ground.details
+          .filter((d) => d.kind === 'crossing')
+          .map(({ p, a, w }) => ({ p, a, d: w })),
+      }
+    },
+    contains,
+    (x, z) => {
+      const water = waterfront(x, z)
+      return (
+        Math.abs(water.offset) < 5 + room &&
+        (!water.bridge || Math.abs(water.dz) > water.width - room)
+      )
+    },
+  )
 }
 
 const cream = 0xffefd2,
   trim = 0x294959,
   brass = 0xffbd40,
   timber = 0xa96140
+
+/** 店の前の敷石。 */
+function apron({ place }: Models) {
+  place('slab', 0xe7c49c, 0, 0.026, 2.19, 5.03, 0.055, 1.45)
+  for (const x of [-1.68, -0.84, 0, 0.84, 1.68])
+    place('box', 0xb89a7a, x, 0.056, 2.45, 0.019, 0.006, 0.86)
+}
 
 function depot({ place, slope }: Models) {
   place('wall', cream, 0, 1.72, -0.35, 4.94, 3.44, 3.29)
