@@ -10,7 +10,7 @@ export const drop = [
 ]
 
 // 作者が決める値。asset.extras に足し、実行時に手の姿勢が読む。
-export const extras = { hands: { turn: 0.2, curl: 1.15 } }
+export const extras = { hands: { turn: 0.5, curl: 1.2 } }
 export const portrait = {
   trim: [0.62, 0.8],
   sheen: [0.6, 0.95],
@@ -24,7 +24,10 @@ const cloth =
     normalTexture: { index: texture(`${name}Normal`, { fine: true }) },
     occlusionTexture: { index: texture(`${name}Surface`, {}) },
     pbrMetallicRoughness: {
-      baseColorTexture: { index: texture(`${name}Color`, { srgb: true }) },
+      // 軽い圧縮では 4 画素ごとに色相がずれ、暗い布に茶と青のむらが出る
+      baseColorTexture: {
+        index: texture(`${name}Color`, { srgb: true, fine: true }),
+      },
       metallicRoughnessTexture: { index: texture(`${name}Surface`, {}) },
     },
   })

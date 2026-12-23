@@ -186,7 +186,7 @@ n = calm(flatten(B['nrm'].astype(float)), B['hit'])
 conv = convexity(n)
 crest = np.clip((S.h - gaussian_filter(S.h, 3)) / 0.0004, -1, 1)
 N = height_normal(n * [1.35, 1.35, 1] * 0.5 + 0.5, S.h, texel)
-base = np.array([0.272, 0.258, 0.176])
+base = np.array([0.350, 0.322, 0.212])
 tone = (
     1
     + 0.04 * noise3(P, 0.055, 3)
@@ -228,6 +228,8 @@ cd = (abs(R[:, 0]) - c0[0]) * d0[0] + (R[:, 1] - c0[1]) * d0[1] + (R[:, 2] - c0[
 sleeve = abs(R[:, 0]) > 0.225
 rim = isj & np.where(sleeve, cd < 0.012, R[:, 1] < HEM + 0.012)
 rim &= sleeve | (R[:, 2] < 0.02) | (abs(R[:, 0]) > 0.075)
+# 走りで蹴った脚の付け根が裾を突き抜けないよう、後ろの裾だけ少し浮かせる
+v = v + L['n'] * (0.007 * isj * ~sleeve * (R[:, 2] < 0.03) * ease((0.90 - R[:, 1]) / 0.07))[:, None]
 raw = v
 v = smooth_edges(v, f, iters=30, reach=2, mask=rim.astype(float))
 s = np.where(R[:, 1] > 1.17, abs(R[:, 0]) - (0.181 + (1.40 - R[:, 1]) * 0.035), abs(R[:, 0]) - 0.215)
@@ -239,7 +241,7 @@ low = R[:, 1] < 1.20
 bones = lambda *p: [i for i, q in enumerate(JN) if q.startswith(p)]
 # 裾は腿と一緒に動かす。胴だけに付けると、足を前に出したときにパンツが突き抜ける
 jp, jf, jw = old(['Jeans'])
-hemw = (ease((0.93 - v[:, 1]) / 0.12) * 0.75 * (1 - k) * isj)[:, None]
+hemw = (ease((0.93 - v[:, 1]) / 0.11) * 0.92 * (1 - k) * isj)[:, None]
 w = w / np.maximum(w.sum(1, keepdims=True), 1e-6) * (1 - hemw) + carry(jp, jf, jw, v) * hemw
 w[:, bones('lowerarm', 'hand', 'thumb', 'index', 'middle', 'ring', 'pinky')] *= np.where(isj, 1, 0)[:, None]
 w[:, bones('upperarm')] *= np.where(isj & low, k, 1)[:, None]
@@ -255,11 +257,22 @@ w[hv, JN.index('neck_01')] *= 0.5
 core = set(bones('spine', 'pelvis', 'clavicle', 'upperarm'))
 rest = [i for i in range(len(JN)) if i not in core and not JN[i].startswith(('thigh', 'calf'))]
 w[np.ix_(np.nonzero(isj & (s < -0.02) & low)[0], rest)] *= 0.25
-w /= w.sum(1, keepdims=True)
+# 旧い上着は裾と袖口が触れ合い、重みが混ざっている。残すと、腕を振ったとき袖口の内側が腿に、裾が手に引かれる
+lowjac = isj & (R[:, 1] < 1.12)
+w[np.ix_(lowjac & sleeve, bones('pelvis', 'spine', 'thigh', 'calf'))] = 0
+w[np.ix_(lowjac & ~sleeve, bones('lowerarm', 'hand', 'thumb', 'index', 'middle', 'ring', 'pinky'))] = 0
+w /= np.maximum(w.sum(1, keepdims=True), 1e-6)
 A = norm_rows(adjacency(len(v), f))
-for _ in range(12):
+for _ in range(20):
     w = 0.5 * w + 0.5 * (A @ w)
 w /= w.sum(1, keepdims=True)
+# 袖口は前腕に付ける。手に付けると、手首を曲げたときに留め具の側が板のように開く
+grip = ease((0.16 - cd) / 0.05) * (sleeve & isj)
+for sfx in ('_l', '_r'):
+    hand = [i for i in bones('hand', 'thumb', 'index', 'middle', 'ring', 'pinky') if JN[i].endswith(sfx)]
+    give = w[:, hand] * (0.88 * grip)[:, None]
+    w[:, hand] -= give
+    w[:, JN.index('lowerarm_twist' + sfx)] += give.sum(1)
 
 # 裾、前端、袖口、フードの開き口を内側へ折り返して厚みを見せる
 n = L['n']

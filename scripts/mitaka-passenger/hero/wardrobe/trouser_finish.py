@@ -186,7 +186,7 @@ n = calm(flatten(nrm.astype(float)), hit)
 conv = convexity(n)
 crest = np.clip((S.h - gaussian_filter(S.h, 3)) / 0.0004, -1, 1)
 N = height_normal(n * [1.7, 1.7, 1] * 0.5 + 0.5, S.h, texel)
-base = np.array([0.072, 0.070, 0.076])
+base = np.array([0.074, 0.071, 0.071])
 knee = leg * ease(dz / 0.03) * np.exp(-(((y - 0.47) / 0.09) ** 2))
 tone = (
     1

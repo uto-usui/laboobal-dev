@@ -44,13 +44,17 @@ export function cloth(program: Shader, name: string) {
         reflectedLight.directSpecular=min(reflectedLight.directSpecular,diffuseColor.rgb*.2);
         reflectedLight.indirectSpecular=min(reflectedLight.indirectSpecular,diffuseColor.rgb*.2);
       #endif
-      // 灯りの色がそのまま乗ると、墨色やオリーブが茶や紺に見える。明るさは変えずに半分戻す。
+      // 灯りの色がそのまま乗ると、左右の暖色と青がたるみごとに分かれ、しま模様の布に見える。
+      // 明るさは変えずに色だけを戻す。
+      const vec3 luma=vec3(.2126,.7152,.0722);
       vec3 lit=reflectedLight.directDiffuse+reflectedLight.indirectDiffuse;
       vec3 tint=lit/max(diffuseColor.rgb,vec3(.004));
-      float level=dot(tint,vec3(.2126,.7152,.0722));
-      vec3 neutral=mix(vec3(1.),level/max(tint,vec3(.0001)),.5);
+      float level=dot(tint,luma);
+      vec3 neutral=mix(vec3(1.),level/max(tint,vec3(.0001)),.88);
       reflectedLight.directDiffuse*=neutral;
       reflectedLight.indirectDiffuse*=neutral;
+      reflectedLight.directSpecular=mix(reflectedLight.directSpecular,vec3(dot(reflectedLight.directSpecular,luma)),.88);
+      reflectedLight.indirectSpecular=mix(reflectedLight.indirectSpecular,vec3(dot(reflectedLight.indirectSpecular,luma)),.88);
       float rim=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),3.);
       reflectedLight.indirectDiffuse+=level*rim*${fuzz.toFixed(3)}*mix(vec3(.5),diffuseColor.rgb*3.,.6);
     `,

@@ -2,6 +2,7 @@ import sys, os
 
 sys.path.insert(0, os.path.dirname(__file__))
 from garment import *
+from scipy.sparse.csgraph import connected_components
 import time
 
 W = WORK
@@ -190,6 +191,25 @@ m = hd.modifiers.new('t', 'TRIANGULATE')
 apply_all(hd)
 lj, lh = pts(jk.data), pts(hd.data)
 rj = carry(p, f, rest, lj)
+# いちばん近い面から写すと、裾に触れている袖口が裾の座標を受け取る。布のつながりで袖と胴を分け、取り違えを周りから埋める
+lf = tris(jk.data)
+below = lj[:, 1] < 1.0
+e = np.concatenate([lf[:, [0, 1]], lf[:, [1, 2]], lf[:, [2, 0]]])
+e = e[below[e].all(1)]
+_, part = connected_components(coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), shape=(len(lj),) * 2), directed=False)
+onsleeve = abs(rj[:, 0]) > 0.225
+share = np.bincount(part, onsleeve) / np.bincount(part)
+mixed = below & (onsleeve != (share[part] > 0.5))
+near_ = adjacency(len(lj), lf)
+known = (~mixed).astype(float)
+while (known < 1).any():
+    total = near_ @ known
+    fill = (known < 1) & (total > 0)
+    if not fill.any():
+        break
+    rj[fill] = (near_ @ (rj * known[:, None]))[fill] / total[fill][:, None]
+    known[fill] = 1
+log('mixed', mixed.sum(), 'left', (known < 1).sum())
 rh = hg
 src = np.r_[np.zeros(len(lj)), np.ones(len(lh))]
 R = np.concatenate([rj, rh])
