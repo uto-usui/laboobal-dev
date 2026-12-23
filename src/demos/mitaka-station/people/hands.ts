@@ -172,7 +172,7 @@ export function relaxedHands(
         if (!carrying) {
           wrist.rotateY(
             sign *
-              (-0.671 + bias + 0.19 * weight - 0.093 * swing + 0.041 * rest),
+              (-0.16 + bias + 0.19 * weight - 0.093 * swing + 0.041 * rest),
           )
           wrist.rotateX(0.016 + 0.061 * swing + 0.041 * run)
           wrist.rotateZ(sign * (0.126 - 0.035 * swing))

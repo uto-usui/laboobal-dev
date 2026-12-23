@@ -1,6 +1,6 @@
 # 主人公と白い長袖シャツの基準体
 
-[主人公 11](hero.glb)、[青いシャツの乗客 18](sheet18.glb)、[ワンピースの乗客 33](sheet33.glb)、[白いニットの乗客 35](sheet35.glb) は、作者が用意した架空の成人の設定画をもとに作りました。それぞれの高解像度版から正面・斜め・横の顔を直接切り出し、目や眉の重複を避けて頭部に投影しました。髪、目、角膜、眉、衣服は立体で作りました。下記の MPFB コアと 100STYLE の同じ区間を使い、骨と歩行・走行の記録は共通です。[生成手順](../../../../scripts/mitaka-passenger/README.md#設定画-11-の主人公)に加工方法を記載しています。元の設定画は配布しません。
+[主人公 11](hero.glb)、[青いシャツの乗客 18](sheet18.glb)、[ワンピースの乗客 33](sheet33.glb)、[白いニットの乗客 35](sheet35.glb) は、作者が用意した架空の成人の設定画をもとに作りました。それぞれの高解像度版から正面・斜め・横の顔を直接切り出し、目や眉の重複を避けて頭部に投影しました。髪、目、角膜、眉、衣服は立体で作りました。下記の MPFB コアを使い、骨と歩行・走行の記録は共通です。[生成手順](../../../../scripts/mitaka-passenger/README.md#設定画-11-の主人公)に加工方法を記載しています。元の設定画は配布しません。
 
 11、18、33、35 は、正面・斜め・横で共有する FLAME の中立形状に MPFB の頭を沿わせました。肌の色は 3 方向の投影から、法線は中立形状と手続き的な毛穴から作りました。髪は Blender のヘアカーブを毛束ごとに板に焼き、11 は額を出して前髪を立ち上げ、18 は眉の近くまで下ろし、33 は斜めの前髪と背中までのストレート、35 は中央で分けた髪を肩の下まで伸ばしました。[頭部の加工と書き出し](../../../../scripts/mitaka-passenger/study/README.md)に手順を記載しています。元の中立形状と表情付きの形状は配布しません。
 
@@ -13,18 +13,20 @@
 ## 素材と変更点
 
 - 体と頭は MakeHuman Community の [MPFB 2.0.18 のコア素材](https://github.com/makehumancommunity/mpfb2/tree/0bf1118c5918b60c6f86c7ad7f05fa3cf1012613/src/mpfb/data) を使いました。[コア素材の許諾](https://static.makehumancommunity.org/mpfb/faq/can_i_sell_models.html) は [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) です。ベースメッシュに体型、顎、頭の形のターゲットを重ね、腕と手を下ろしました。肌の変形に game_engine の重みを使い、服で隠れる面を省きました。
-- 歩行と走行のモーションには [The 100STYLE Dataset](https://www.ianxmason.com/100style/)（Ian Mason、Sebastian Starke、Taku Komura、[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)）を使用しました。[Zenodo の配布データ](https://zenodo.org/records/8127870) の 100STYLE.zip から下表の区間を切り出し、骨格に合わせて回転を調整しました。水平移動と向きは駅側で決め、歩行と静止は glTF、走行は JSON に上下動と関節の回転を保存しました。接地点は再生後に足を動かして合わせます。モーションや加工したデータを再配布するときは出典、作者、ライセンス、変更点を引き継いでください。
+- 歩行と走行は [CMU Graphics Lab Motion Capture Database](http://mocap.cs.cmu.edu/) の収録を使いました。配布元は、[許可なく複製、改変、再配布してよい](http://mocap.cs.cmu.edu/faqs.php)、[商用の製品に含めてもよいが、変換した形も含めてデータそのものを売ってはならない](http://mocap.cs.cmu.edu/)としています（2026 年 12 月に確認）。加工した表にも同じ条件が続きます。指定された謝辞は次のとおりです。The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217.
+- 静止と、人ごとの歩き方の違いには [The 100STYLE Dataset](https://www.ianxmason.com/100style/)（Ian Mason、Sebastian Starke、Taku Komura、[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)）を使いました。[Zenodo の配布データ](https://zenodo.org/records/8127870) の 100STYLE.zip から切り出しています。
+- どちらの収録も、関節の回転を基準体の骨に移し、左足の着地から次の左足の着地までを 1 周期にそろえて [motion.bin](motion.bin) に保存しました。足首の高さ、靴の角度、進み方は [footwork.json](footwork.json) に分けています。水平移動と向きは駅側で決めます。加工したデータを再配布するときは出典、作者、ライセンス、変更点を引き継いでください。[使った収録と書き出し方](../../../../scripts/mitaka-passenger/locomotion/README.md)に一覧があります。
+- GLB と passenger.json には、以前の再生方法で使っていた 100STYLE の Neutral の区間（下表）が残っています。いまは、何も持たないときの手首の位置を passenger.json から読むだけです。
 - 旧版の試作では Codex の画像生成で作った[架空の成人の顔](../../../../scripts/mitaka-passenger/complexion-source.png)を肌の下地に使いました。生成画像の SHA-256 は `1351faead5e61c7c7e5d5e8d3d723502bdff68cff80bf3ebb4c04faf45907262` です。画像の扱いは [OpenAI の利用規約](https://openai.com/policies/terms-of-use/)の出力に関する条項を参照してください。現在の基準体と顔の部品はこの画像を読みません。
 - 目、眉、まぶたの縁、短髪、衣服、ベルト、靴はこの試作用に作りました。制作には Blender 5.2.2 LTS を使いました。
 - [配布用の圧縮](../../../../scripts/mitaka-passenger/README.md#配布用の圧縮)には [meshoptimizer](https://github.com/zeux/meshoptimizer)（MIT）と [Basis Universal](https://github.com/BinomialLLC/basis_universal)（Apache 2.0）を使いました。three.js 同梱の MeshoptDecoder、KTX2Loader と Basis の変換プログラムを使って表示します。[ライセンスと著作権表示](../../../../public/mitaka-station/passengers/LICENSES.txt)を同梱しています。
 - 表示には three.js 0.187.0 と同梱の GLTFLoader、SkeletonUtils を使いました。以下に [MIT ライセンス](https://github.com/mrdoob/three.js/blob/r187/LICENSE) を掲載します。
 
-| 入力（60 fps、先頭を 0 とし両端を含む） | 出力                                                                                                |
-| --------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| Neutral_FW.bvh の 571〜650              | FW。左足から始まる 1 周期。元の水平移動は JSON の distance に保存                                   |
-| Neutral_FR.bvh の 496〜544              | FR。[run.json](run.json) に走行時の水平距離、腰の上下、全身の回転を取り出し、前傾と関節の曲げを調整 |
-| Neutral_ID.bvh の 640〜820              | ID。静止中の姿勢の揺れ。片脚に重心を寄せるように調整                                                |
-| Neutral_TR1.bvh の 456〜516             | JSON の turn。胸と首の相対角の平均から、曲がる向きに合わせて上体を回す量を決める                    |
+| 入力（60 fps、先頭を 0 とし両端を含む） | 出力                                                                             |
+| --------------------------------------- | -------------------------------------------------------------------------------- |
+| Neutral_FW.bvh の 571〜650              | FW。左足から始まる 1 周期。元の水平移動は JSON の distance に保存                |
+| Neutral_ID.bvh の 640〜820              | ID。静止中の姿勢の揺れ。片脚に重心を寄せるように調整                             |
+| Neutral_TR1.bvh の 456〜516             | JSON の turn。胸と首の相対角の平均から、曲がる向きに合わせて上体を回す量を決める |
 
 ## three.js
 
