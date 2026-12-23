@@ -253,17 +253,7 @@ export class Walker {
     place('egg', brown, 0, 1.53, -0.09, 0.96, 0.95, 0.92)
     place('egg', skin, 0, 1.5, 0.1, 0.937, 0.92, 0.907)
     for (const s of [-1, 1]) {
-      place(
-        'egg',
-        brown,
-        s * 0.184,
-        1.525,
-        0.515,
-        0.075,
-        0.138 * this.blink,
-        0.059,
-      )
-      place('egg', 0xf48d72, s * 0.3, 1.4, 0.462, 0.17, 0.1, 0.07, 0, s * 0.5)
+      place('egg', brown, s * 0.15, 1.53, 0.525, 0.07, 0.19 * this.blink, 0.059)
       place('egg', skin, s * 0.49, 1.47, 0.045, 0.17, 0.21, 0.17)
     }
     const { hat } = this

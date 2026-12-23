@@ -59,13 +59,13 @@ vec3 lamps(vec3 n){
   }
   return sum*uNight*vec3(1.55,0.88,0.36);
 }
-vec3 shine(vec3 albedo,vec3 n,float ao){
+vec3 shine(vec3 albedo,vec3 n,float ao,vec3 shaded){
   float s=dot(n,uSun)>-0.065?lit():0.0;
   float cloud=s==0.0?1.0:1.0-uClouds*0.42*smoothstep(0.5,0.74,noise(vPos.xz/9.0-uTime*vec2(0.05,0.027),4.0));
   float sun=clamp(dot(n,uSun)*0.94+0.06,0.0,1.0)*s*cloud;
   // 影の縁だけ赤みを残し、日なたと影を違う色でつなぐ。
   vec3 direct=uSunColor*sun*mix(vec3(1.0,0.72,0.6),vec3(1.0),s);
-  vec3 around=mix(uBounce,uSky,n.y*0.5+0.5)*ao;
+  vec3 around=mix(uBounce,uSky,n.y*0.5+0.5)*ao*mix(shaded,vec3(1.0),max(s,uNight));
   return albedo*(direct+around+lamps(n));
 }
 vec3 grade(vec3 c){
@@ -159,6 +159,7 @@ vec4 course(vec2 p,vec2 cell,float shift){
 void main(){
   vec3 n=normalize(vNor),a=vTint;
   float ao=1.0;
+  vec3 shaded=vec3(1.0);
   vec3 glow=vec3(0.0);
   float seed=0.5+0.5*sin((vRoot.x*7.0+vRoot.z*11.0)*${TURN}+vRoot.y*2.3);
 #ifdef GROUND
@@ -180,6 +181,8 @@ void main(){
     a=mix(a*vec3(0.56,0.76,0.74),a*vec3(0.86,0.92,0.86),smoothstep(0.25,0.75,mown*0.7+broad*0.3));
     a*=0.92+0.16*fine;
   }else if(vKind<3.5){
+    // 橙の石に青い空の光が乗ると灰色に濁るので、陰だけ青を足す。
+    shaded=vec3(0.89,0.98,1.22);
     vec4 s=course(p,vec2(0.9,0.6),1.0);
     a=mix(a,mix(vec3(0.72,0.36,0.24),vec3(0.98,0.74,0.47),s.w),0.15+0.2*s.z);
     a=mix(a,a*vec3(0.72,0.62,0.6),joint(s.xy,vec2(0.9,0.6),0.018)*0.72);
@@ -253,7 +256,7 @@ void main(){
 #ifdef LEAF
   ao=0.72+0.28*n.y;
 #endif
-  vec3 c=shine(a,n,ao)+glow;
+  vec3 c=shine(a,n,ao,shaded)+glow;
 #ifdef LEAF
   // 日に透ける葉。縁がわずかに明るい。
   c+=a*uSunColor*0.16*max(0.0,dot(-n,uSun));
