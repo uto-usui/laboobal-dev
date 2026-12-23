@@ -5,7 +5,7 @@ import { faceMaterial } from './face-material'
 import { passengerDecoder } from './decoder'
 import { clone } from 'three/addons/utils/SkeletonUtils.js'
 import { clamp, damp } from '../../../shared/math'
-import { gait, stride, type Heel } from '../gait'
+import { displaced, gait, stride, type Heel } from '../gait'
 import { commuter } from './commute'
 import { fabric } from './fabric'
 import { fingerCenters, relaxedHands } from './hands'
@@ -32,6 +32,7 @@ import {
   joints as tracks,
   loadMotion,
   normalize,
+  root as hipsAt,
   width,
 } from './motion'
 import type { Grip, Posture } from './outfit'
@@ -57,6 +58,7 @@ function leg(find: (name: string) => T.Bone, side: string, shoe?: Heel) {
     orient = new T.Quaternion()
   let support = false
   let switching = 0
+  let stepping = false
   let raised = 0
   let room = 0
   let landing = 0
@@ -99,16 +101,24 @@ function leg(find: (name: string) => T.Bone, side: string, shoe?: Heel) {
     // 階段と床の境目や、踵を余分に上げていた足を離すときは、描いていた姿勢との差を
     // 少しずつ消す。
     const leaving = support && !f.planted && raised > 0.01
-    if (reset || !dt) switching = 0
+    if (reset) switching = 0
     else if (changed || leaving) {
       offset.subVectors(last, target)
       tip = changed ? 0 : pitch - f.pitch
+      stepping = changed
       switching = 1
     }
     pitch = f.pitch
     if (switching > 0) {
       switching = Math.max(0, switching - dt / 0.22)
-      const amount = T.MathUtils.smoothstep(switching, 0, 1)
+      // 床と床の間の一歩では、着くまでに差を消しきる。
+      const amount =
+        T.MathUtils.smoothstep(switching, 0, 1) *
+        (stepping
+          ? 1
+          : f.planted
+            ? 0
+            : 1 - T.MathUtils.smoothstep(f.swing, 0.4, 0.95))
       target.addScaledVector(offset, amount)
       pitch += tip * amount
     }
@@ -145,11 +155,24 @@ function leg(find: (name: string) => T.Bone, side: string, shoe?: Heel) {
       raise(pitch)
     }
     // 振り出した足が着く前から腰を下げておく。着いた瞬間に下げると体が落ちる。
-    room = lowest() + 0.2 * landing
+    // 遠くに残った足に合わせて深くしゃがまないよう、下げる量は抑える。
+    room = Math.max(lowest() + 0.2 * landing, support ? -0.12 : -0.05)
     if (!support) {
       // 腰はこの後で drop だけ下がる。その高さから届く範囲に収める。
       hip.y += drop
-      const over = span()
+      // 蹴った直後と着く直前を除き、膝が伸びきる手前で徐々に止める。
+      const free =
+        T.MathUtils.smoothstep(f.swing, 0, 0.14) *
+        (1 - T.MathUtils.smoothstep(f.swing, 0.7, 1))
+      const full = a + b - 0.005
+      const from = full * 0.92
+      const range = full * (0.08 - 0.022 * free)
+      const reach = target.distanceTo(hip)
+      const bent =
+        reach > from
+          ? from + range * (1 - Math.exp((from - reach) / range))
+          : reach
+      const over = Math.max(reach - full, (reach - bent) * free)
       if (over > 0)
         target.addScaledVector(
           direction.subVectors(hip, target).normalize(),
@@ -348,8 +371,12 @@ export async function loadPassengerRig(url = baseUrl) {
     )
     const rest = clips.get('idle', style.mirror)
     const accent = style.clip ? clips.get(style.clip, style.mirror) : undefined
-    const swinging = tracks.map((name) =>
-      /^(upperarm|lowerarm)_[lr]$/.test(name),
+    const parts = tracks.map((name) =>
+      /^(upperarm|lowerarm)_[lr]$/.test(name)
+        ? 'arm'
+        : /^(spine_|neck_|clavicle_|head$)/.test(name)
+          ? 'trunk'
+          : undefined,
     )
     const spine = find('spine_01')
     const clavicles = [find('clavicle_r'), find('clavicle_l')]
@@ -430,7 +457,7 @@ export async function loadPassengerRig(url = baseUrl) {
       passenger?: Passenger,
       time = 0,
     ) {
-      const reset = !(Math.hypot(x - state.x, z - state.z) < 0.8)
+      const reset = displaced(state, x, z, dt)
       const angle = yaw - yawLast
       const angularSpeed =
         dt && !reset ? Math.atan2(Math.sin(angle), Math.cos(angle)) / dt : 0
@@ -440,16 +467,17 @@ export async function loadPassengerRig(url = baseUrl) {
       const onStairs = state.stairs
       stride(state, build, x, y, z, yaw, dt, ramp, travel, initialSpeed)
       elapsed += dt
-      const snap = reset || !dt
       const sin = Math.sin(yaw),
         cos = Math.cos(yaw)
-      const pace = snap
+      const pace = reset
         ? paceBlend.reset(state.speed / scale)
         : paceBlend.follow(state.speed / scale, 13, dt)
       const going = state.walking ? clamp(pace / 0.85, 0.25, 1) : 0
-      const weight = snap
+      const weight = reset
         ? walkBlend.reset(going)
         : walkBlend.follow(going, going ? 15 : 8.5, dt)
+      glide += state.skipped
+      state.skipped = 0
       // 足が止まっても腕と胴はすぐには止まらない。直前の調子で少し振れてから収まる。
       if (state.walking) glide = damp(glide - Math.round(glide), 0, 7, dt)
       else {
@@ -484,12 +512,22 @@ export async function loadPassengerRig(url = baseUrl) {
         }
         add(pose, accent, beat, weight * mix)
       }
-      // 腕の振り幅だけを、平均の姿勢を中心に人ごとに変える。
-      for (const [j, arm] of swinging.entries()) {
-        if (!arm) continue
-        for (let k = j * 4; k < j * 4 + 4; k++)
-          pose[k] = center[k] + (pose[k] - center[k]) * style.arms
+      // 腕、背骨、腰の左右の振れ幅を、平均の姿勢を中心に人ごとに変える。
+      for (const [j, part] of parts.entries()) {
+        if (!part) continue
+        const at = j * 4
+        if (part === 'trunk') {
+          // 傾きまで強めると頭が左右に揺れる。縦の軸のひねりだけを強める。
+          pose[at + 1] =
+            center[at + 1] + (pose[at + 1] - center[at + 1]) * style.twist
+          continue
+        }
+        const gain = style.arms * (1 + 0.22 * sprint)
+        for (let k = at; k < at + 4; k++)
+          pose[k] = center[k] + (pose[k] - center[k]) * gain
       }
+      pose[hipsAt] =
+        center[hipsAt] + (pose[hipsAt] - center[hipsAt]) * style.sway
       add(pose, rest, (elapsed * rest.fps) / rest.frames + seed * 7, 1 - weight)
       const walking = weight * (1 - sprint)
       const runningWeight = weight * sprint
@@ -509,7 +547,7 @@ export async function loadPassengerRig(url = baseUrl) {
       }
       let ox = 0,
         oz = 0
-      if (snap) {
+      if (reset) {
         drift.x.reset()
         drift.z.reset()
       } else {
@@ -520,13 +558,12 @@ export async function loadPassengerRig(url = baseUrl) {
         ox = k * (wx * cos - wz * sin)
         oz = k * (wz * cos + wx * sin)
       }
-      const push = snap
-        ? 0
-        : ((state.vx - vx) * sin + (state.vz - vz) * cos) / dt
+      const push =
+        reset || !dt ? 0 : ((state.vx - vx) * sin + (state.vz - vz) * cos) / dt
       vx = state.vx
       vz = state.vz
-      const tilt = snap ? pitching.reset() : pitching.follow(push, 10, dt)
-      const roll = snap
+      const tilt = reset ? pitching.reset() : pitching.follow(push, 10, dt)
+      const roll = reset
         ? bank.reset()
         : bank.follow(
             clamp(-state.speed * angularSpeed * 0.05, -0.3, 0.3),
@@ -541,11 +578,12 @@ export async function loadPassengerRig(url = baseUrl) {
               state.vz * cos + state.vx * sin,
             )
           : 0
-      const turn = snap
+      const turn = reset
         ? look.reset()
         : look.follow(clamp(course + angularSpeed * 0.07, -1.1, 1.1), 16, dt)
-      const rise = snap || !state.stairs ? 0 : clamp((y - yLast) / dt, 0, 1)
-      climb = snap ? 0 : damp(climb, rise, 6, dt)
+      const rise =
+        reset || !dt || !state.stairs ? 0 : clamp((y - yLast) / dt, 0, 1)
+      climb = reset ? 0 : damp(climb, rise, 6, dt)
       yLast = y
       const lean =
         clamp(0.034 * tilt, -0.24, 0.3) +
@@ -582,20 +620,23 @@ export async function loadPassengerRig(url = baseUrl) {
       const lop =
         (1 - weight) *
         settled *
-        (snap ? lopsided.reset(favour) : lopsided.follow(favour, 3.1, dt))
-      pelvis.position.x += 0.058 * lop
+        (reset ? lopsided.reset(favour) : lopsided.follow(favour, 3.1, dt))
+      pelvis.position.x += 0.07 * lop
       pelvis.position.y -= 0.006 * Math.abs(lop)
-      pelvis.rotateZ(0.105 * lop)
-      pelvis.rotateY(-0.1 * lop)
-      spine.rotateZ(-0.125 * lop)
-      chest.rotateZ(-0.05 * lop)
+      pelvis.rotateZ(0.15 * lop)
+      pelvis.rotateY(-0.12 * lop)
+      spine.rotateZ(-0.18 * lop)
+      chest.rotateZ(-0.075 * lop)
       chest.rotateY(0.08 * lop)
       neck.rotateZ(0.055 * lop)
       // 体重を預けた側の腕は下がり、反対の腕は肘が少し曲がる。
       for (const [i, joint] of joints.entries()) {
         const bend = (1 - weight) * (0.09 + 0.13 * (i ? -lop : lop))
         joint.elbow.rotateX(-Math.max(0, bend))
-        joint.upper.rotateX(0.4 * Math.max(0, bend))
+        // 腕は重さで垂れる。加減速で胸を傾けた分は肩で戻す。
+        joint.upper.rotateX(
+          0.4 * Math.max(0, bend) - 0.75 * clamp(0.034 * tilt, -0.24, 0.3),
+        )
       }
       if (!dress) {
         // 足を止めたときは首から小さく周囲を見て、視線に少し遅れて胸を向ける。
@@ -638,7 +679,7 @@ export async function loadPassengerRig(url = baseUrl) {
             ? passSupport(limb, legs[1 - i], state.legs[i].side)
             : 0
         // 旋回の途中で支える脚が替わると、よける量が急に変わる。
-        aside[i] = snap ? push : damp(aside[i], push, 26, dt)
+        aside[i] = reset ? push : damp(aside[i], push, 26, dt)
         limb.target.x += aside[i] * Math.cos(legs[1 - i].boot.y)
         limb.target.z -= aside[i] * Math.sin(legs[1 - i].boot.y)
       }
@@ -646,8 +687,13 @@ export async function loadPassengerRig(url = baseUrl) {
       const room = Math.min(legs[0].hipLimit(), legs[1].hipLimit())
       const limit = (room - Math.hypot(room, 0.014)) / 2
       // 止まる最後の一歩で足を浮かせても腰は徐々に静止姿勢へ戻す。
-      if (snap) recovery.reset(limit)
-      else if (limit < recovery.follow(0, 20, dt)) recovery.reset(limit)
+      if (reset) recovery.reset(limit)
+      else {
+        // 両足が浮いた後の着地で、腰を 1 コマで落とさない。
+        const lowest = recovery.value - 1.1 * dt
+        if (limit < recovery.follow(0, 20, dt))
+          recovery.reset(Math.max(limit, lowest))
+      }
       const dy = recovery.value
       pelvis.position.y += dy
       for (const [i, limb] of legs.entries()) {

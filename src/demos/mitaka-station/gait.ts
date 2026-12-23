@@ -84,12 +84,18 @@ function leg(side: number) {
     fromYaw: 0,
     // 着地の目標が急に変わったときの差。残りの振り出しの間に消す。
     changed: false,
+    // 切り返したときに着く寸前だった足は、目標を追わずにその場へ下ろす。
+    settling: false,
     changedAt: 0,
+    restX: 0,
+    restZ: 0,
     toX: 0,
     lastY: 0.078,
     lastPitch: 0,
     toZ: 0,
     offset: [0, 0, 0, 0],
+    // 踏み直した足が着いた位相。歩調どおりに着いた足は 0。
+    landed: 0,
     // 前のコマの位相。戻っていれば、この足の着地を過ぎている。
     cycle: 0,
     anchorX: 0,
@@ -120,6 +126,10 @@ export function gait(seed = 0) {
     phase: seed % 1,
     // 位相が 1 秒に進む量。止まった後に腕の振りを惰性で返すのに使う。
     tempo: 0,
+    // 位相を飛ばした量。姿勢はこの分を戻してから、少しずつ追いつく。
+    skipped: 0,
+    // 床の足が体の横へ回り込み、浮いた足の着地を待っている。
+    hurry: false,
     stepLength: 0,
     rhythm: 0,
     distance: seed * 29,
@@ -129,6 +139,10 @@ export function gait(seed = 0) {
     // 直前までの勢い。止まるときにどれだけ前へ踏み込むかを決める。
     momentum: 0,
     moved: 0,
+    // このコマで体が回った量（ラジアン、絶対値）。
+    spun: 0,
+    // 床の足の傾きが 1 コマに変わってよい量（ラジアン）。
+    tilt: Infinity,
     waist: 0.89,
     sway: 0,
     twist: 0,
@@ -204,10 +218,13 @@ function lift(foot: Foot, begin: number, rate = 0) {
   foot.fromPitch = foot.pitch
   foot.fromYaw = foot.facing
   foot.changed = false
+  foot.settling = false
   foot.offset.fill(0)
 }
 
-function plant(foot: Foot, x: number, z: number, facing: number) {
+function plant(foot: Foot, x: number, z: number, facing: number, landed = 0) {
+  foot.landed = landed
+  foot.settling = false
   foot.swing = -1
   foot.planted = true
   foot.anchorX = x
@@ -243,11 +260,15 @@ function travel(
       foot.anchorZ += ball * (Math.cos(foot.facing) - Math.cos(next))
       foot.facing = next
     }
-    const pitch = pose.walking
-      ? curve('stance', phase / release, pace, running) * rocker(body)
-      : 0
-    // 立ち止まるときに踵や つま先を急に下ろさない。
-    foot.pitch = pose.walking ? pitch : foot.pitch * 0.82
+    // 踏み直した足は平らに着くので、残りの時間で蹴り出しまで持っていく。
+    const { landed } = foot
+    const progress = (phase - landed) / Math.max(0.08, release - landed)
+    const rolling = curve('stance', progress, pace, running) * rocker(body)
+    const pitch = pose.walking ? (landed ? Math.max(0, rolling) : rolling) : 0
+    // 立ち止まるときや歩調を飛ばしたときに、踵を急に上げ下げしない。
+    foot.pitch = pose.walking
+      ? foot.pitch + clamp(pitch - foot.pitch, -pose.tilt, pose.tilt)
+      : foot.pitch * 0.82
     const { forward, up } = roll(body.shoe, foot.pitch)
     foot.worldX = foot.anchorX + forward * body.depth * Math.sin(foot.facing)
     foot.worldZ = foot.anchorZ + forward * body.depth * Math.cos(foot.facing)
@@ -259,7 +280,9 @@ function travel(
       curve('stance', 0, pace, running) * rocker(body) * (2 * strolling - 1)
     const end = roll(body.shoe, land)
     // 床に残っていた足が、離れた瞬間に最高速にならないようにする。
-    const u = curve('travel', s, pace, running) * ease(clamp(s / 0.24, 0, 1))
+    const u =
+      curve('travel', s, pace, running) *
+      ease(clamp(s / lerp(0.24, 0.1, running), 0, 1))
     const start = (1 - s) ** 2 * (1 + 2 * s),
       finish = s ** 2 * (3 - 2 * s)
     foot.worldX = lerp(
@@ -301,8 +324,8 @@ function travel(
     ((pz - z) * cos + (px - x) * sin) / body.depth,
   ]
   const now = [...place(foot.worldX, foot.worldZ), foot.y, foot.pitch]
-  // 横へ進む間は、床の足も体の幅から出ないところまで引き寄せる。
-  const excess = now[0] - clamp(now[0], -0.2, 0.2)
+  // 横へ進む間は、床の足も脚が届くところまで引き寄せる。
+  const excess = now[0] - foot.side * clamp(now[0] * foot.side, -0.24, outward)
   if (excess && foot.swing < 0) {
     now[0] -= excess
     const shift = excess * body.width
@@ -316,13 +339,17 @@ function travel(
     // 着地の目標は体と一緒に滑らかに動く。急に跳ぶのは、歩きと立ち止まりが
     // 切り替わったときだけなので、その差を体から見た位置で持って消していく。
     const jump = Math.hypot(target[0] - foot.toX, target[1] - foot.toZ)
-    if (foot.swing > 0 && (foot.changed || jump > 0.1 + 1.5 * pose.moved)) {
+    if (
+      foot.swing > 0 &&
+      (foot.changed || jump > 0.1 + 1.5 * pose.moved + pose.spun)
+    ) {
       foot.changedAt = Math.min(foot.swing, 0.97)
       const last = [foot.x, foot.z, foot.lastY, foot.lastPitch]
       foot.offset = now.map((v, i) => last[i] - v)
     }
     const fade = ease(clamp((1 - foot.swing) / (1 - foot.changedAt), 0, 1))
     for (let i = 0; i < 4; i++) now[i] += foot.offset[i] * fade
+    now[0] = clamp(now[0], -0.28, 0.28)
     foot.worldX = x + now[1] * body.depth * sin + now[0] * body.width * cos
     foot.worldZ = z + now[1] * body.depth * cos - now[0] * body.width * sin
   }
@@ -335,36 +362,27 @@ function travel(
   foot.planted = foot.swing < 0
 }
 
+const outward = 0.27
+
 const others = (pose: Pose, foot: Foot) =>
   pose.legs.some((other) => other !== foot && other.swing >= 0)
 
 // 振り向くと、床に残した足が体の真横へ回り込む。脚が開く前に離して踏み直す。
-function crowded(
-  foot: Foot,
-  body: Build,
-  x: number,
-  z: number,
-  yaw: number,
-  turned: number,
-  airborne: boolean,
-) {
+// もう片方が浮いている間は離せないので、そちらの着地を急がせる。
+function crowded(foot: Foot, pose: Pose, turned: number) {
   if (Math.abs(turned) < 0.02) return
-  const sin = Math.sin(yaw),
-    cos = Math.cos(yaw)
-  // 踵を上げた足は、支点から足首までの分だけ体の外へ出る。足首の位置で測る。
-  const dx = foot.worldX - x,
-    dz = foot.worldZ - z
-  const across = (dx * cos - dz * sin) / body.width
-  const ahead = dz * cos + dx * sin
-  if (Math.abs(across - turned * ahead) < 0.16) return
-  const shift = (clamp(across, -0.155, 0.155) - across) * body.width
-  foot.anchorX += shift * cos
-  foot.anchorZ -= shift * sin
-  foot.worldX += shift * cos
-  foot.worldZ -= shift * sin
-  // もう片方が浮いている間は、離さずに床の上で向きを変える。
-  if (airborne) return
-  lift(foot, 0, 1 / 0.24)
+  const out = foot.x * foot.side
+  if (out > -0.03 && out < 0.16) return
+  // 走っているときは両足が浮いてもよい。
+  if (others(pose, foot) && pose.momentum < 2.6) pose.hurry = true
+  else lift(foot, 0, 1 / 0.2)
+}
+
+function skip(pose: Pose, phase: number) {
+  pose.skipped += pose.phase - phase
+  pose.phase = phase
+  for (const foot of pose.legs)
+    foot.cycle = (phase + (foot.side < 0 ? 0.5 : 0)) % 1
 }
 
 function stroll(
@@ -388,11 +406,15 @@ function stroll(
   // 真後ろへ切り返すと向きが一瞬で裏返る。ごく遅い間は歩幅ごと縮めてつなぐ。
   const ux = pose.vx / Math.max(v, 0.45),
     uz = pose.vz / Math.max(v, 0.45)
+  const hurry = pose.hurry
+  pose.hurry = false
   for (const foot of pose.legs) {
-    const a = (pose.phase + (foot.side < 0 ? 0.5 : 0)) % 1
+    let a = (pose.phase + (foot.side < 0 ? 0.5 : 0)) % 1
     const lateral =
       foot.side * lerp(0.068, 0.036, running) * body.width * (body.gauge ?? 1)
-    const back = lerp(0.083, 0.15, running) * body.depth
+    const back = lerp(0.1, 0.15, running) * body.depth
+    // 立った姿勢からの一歩目は小さく出す。
+    const first = foot.swing >= 0 && foot.begin > 0.7 ? 0.87 : 1
     const reach = (contact - 2 * a) * step
     // 体の向きが進む向きに追いつくまでは、真横へ大きく踏み出さない。
     const across = ux * cos - uz * sin,
@@ -409,9 +431,25 @@ function stroll(
         yaw: yaw + foot.side * (body.toe ?? 0.11) * (1 - 0.7 * running),
       }
     }
-    const to = spot(
-      a < contact && (foot.swing < 0 || foot.rate) ? reach : reach + 2 * step,
-    )
+    if (hurry && foot.swing >= 0 && !foot.settling) {
+      // 振り出した直後の足は、遠くの目標まで急がせずに体の下へ短く置く。
+      const near = foot.swing < 0.6 ? spot(0.3 * step) : undefined
+      foot.settling = true
+      foot.changed = true
+      foot.restX = near ? near.x : foot.worldX
+      foot.restZ = near ? near.z : foot.worldZ
+    }
+    const to = foot.settling
+      ? {
+          x: foot.restX,
+          z: foot.restZ,
+          yaw: yaw + foot.side * (body.toe ?? 0.11),
+        }
+      : spot(
+          a < contact && (foot.swing < 0 || foot.rate)
+            ? reach
+            : (reach + 2 * step) * first,
+        )
     if (reset) {
       const { x: ax, z: az } = spot(a < contact ? reach : -contact * step)
       plant(foot, ax, az, to.yaw)
@@ -419,37 +457,59 @@ function stroll(
       if (a >= contact) lift(foot, contact)
     }
     if (foot.swing < 0) {
-      if (a >= contact) lift(foot, contact)
-      else if (!reset) {
+      // 歩きでは、もう片方が着くまで床の足を離さない。走りは両足が浮いてよい。
+      const alone = pose.momentum < 2.6 && others(pose, foot)
+      if (a >= contact) {
+        if (alone) pose.hurry = true
+        else lift(foot, a > contact + 0.05 ? Math.min(a, 0.88) : contact)
+      } else if (!reset) {
         // 切り返すと、床の足が体の後ろや前に取り残される。腰を落とす前に離す。
-        const far = lerp(0.47, 0.68, running)
-        if (foot.z < -far || foot.z > far - 0.06) lift(foot, 0, 1 / 0.24)
-        else crowded(foot, body, x, z, yaw, turned, others(pose, foot))
+        const far = alone ? 0.55 : lerp(0.47, 0.68, running)
+        if (foot.z < -far || foot.z > far - 0.06) {
+          if (alone) pose.hurry = true
+          else lift(foot, 0, 1 / 0.24)
+        } else crowded(foot, pose, turned)
       }
     } else if (!foot.rate && a < contact && foot.cycle > a) {
       // 着いた瞬間の a は 0 をわずかに過ぎている。その間に進んだ分も戻す。
       // 向きを変えている途中で目標から離れていたら、今ある場所に下ろす。
-      const at = spot(reach)
+      const at = spot(reach * first)
       const gap = Math.hypot(foot.worldX - at.x, foot.worldZ - at.z)
       if (gap < 0.1 + 3 * pose.speed * dt) plant(foot, at.x, at.z, at.yaw)
       else plant(foot, foot.worldX, foot.worldZ, foot.yaw + yaw)
     }
     if (foot.swing >= 0 && foot.rate) {
       foot.swing = Math.min(1, foot.swing + foot.rate * dt)
-      if (a >= contact && foot.swing < 0.9) {
+      if (a >= contact - 0.16 && a > 0.2 && foot.swing < 0.9) {
         // 踏み直しの途中で離地の時刻が来たら、そのまま次の一歩につなぐ。
         foot.begin = (a - foot.swing) / (1 - foot.swing)
         foot.rate = 0
         foot.changed = true
       } else if (foot.swing === 1) {
         const at = spot(reach)
-        plant(foot, at.x, at.z, at.yaw)
+        plant(foot, at.x, at.z, at.yaw, a)
       }
-    } else if (foot.swing >= 0)
-      foot.swing = Math.max(
-        foot.swing,
-        clamp((a - foot.begin) / (1 - foot.begin), 0, 1),
+    } else if (foot.swing >= 0) {
+      // 切り返して進まない間も、足を宙に止めずに下ろす。
+      const rush = foot.settling ? 8 : 3 * clamp(1 - pace / 0.6, 0, 1)
+      foot.swing = Math.min(
+        1,
+        Math.max(
+          foot.swing + rush * dt,
+          clamp((a - foot.begin) / (1 - foot.begin), 0, 1),
+        ),
       )
+      if (rush && foot.swing === 1) {
+        // 体の下や後ろに着いた足は、その分だけ早く離す。
+        const ahead =
+          ((foot.worldX - x) * pose.vx + (foot.worldZ - z) * pose.vz) /
+            Math.max(v, 0.1) +
+          back
+        a = clamp((contact - ahead / step) / 2, 0, contact - 0.1)
+        plant(foot, foot.worldX, foot.worldZ, foot.yaw + yaw, a)
+        skip(pose, (a + (foot.side < 0 ? 0.5 : 0)) % 1)
+      }
+    }
     foot.cycle = a
     travel(foot, pose, body, x, z, yaw, to, contact, a)
   }
@@ -523,13 +583,16 @@ function stand(
       lift(pose.legs[next], 0, 1 / (tight ? 0.24 : lerp(0.42, 0.34, pose.run)))
   }
   pose.legs.forEach((foot, i) => {
-    if (foot.swing < 0 && !reset)
-      crowded(foot, body, x, z, yaw, turned, others(pose, foot))
+    if (foot.swing < 0 && !reset) crowded(foot, pose, turned)
     if (foot.swing >= 0) {
-      foot.swing = Math.min(1, foot.swing + (foot.rate || 2.6) * dt)
+      foot.swing = Math.min(
+        1,
+        foot.swing + (pose.hurry ? 8 : foot.rate || 2.6) * dt,
+      )
       if (foot.swing === 1) {
         foot.pitch = 0
         plant(foot, home[i].x, home[i].z, home[i].yaw)
+        pose.hurry = false
       }
     }
     travel(foot, pose, body, x, z, yaw, home[i], 1, 0)
@@ -553,12 +616,14 @@ function depart(pose: Pose, yaw: number, contact: number) {
     legs[first].begin = begin
     legs[first].rate = 0
     legs[first].changed = true
+    if (legs[first].swing > 0.55) {
+      legs[first].settling = true
+      legs[first].restX = legs[first].worldX
+      legs[first].restZ = legs[first].worldZ
+    }
   }
   const a = begin + Math.max(0, legs[first].swing) * (1 - begin)
-  pose.phase = (a + (first === 0 ? 0.5 : 0)) % 1
-  legs.forEach((foot, i) => {
-    foot.cycle = (pose.phase + (i === 0 ? 0.5 : 0)) % 1
-  })
+  skip(pose, (a + (first === 0 ? 0.5 : 0)) % 1)
 }
 
 // 大腿とすねの長さを等しくし、左右のずれを含む平面内で膝の位置を解く。
@@ -571,6 +636,12 @@ function solve(foot: Foot, pose: Pose) {
   foot.roll = Math.atan2(side, down)
   foot.thigh = -Math.atan2(forward, span) - bend
   foot.shin = foot.thigh + 2 * bend
+}
+
+// 画面の外で更新を止めていた人が戻ると、1 コマで何歩も進む。速さと取り違えずに置き直す。
+export function displaced(pose: Pose, x: number, z: number, dt: number) {
+  const moved = Math.hypot(x - pose.x, z - pose.z)
+  return !(moved < 0.8) || (dt > 0 && moved > 0.15 && moved > 12 * dt)
 }
 
 export function stride(
@@ -588,7 +659,7 @@ export function stride(
   const mx = x - pose.x,
     mz = z - pose.z
   const delta = Math.hypot(mx, mz)
-  const reset = !(delta < 0.8)
+  const reset = displaced(pose, x, z, dt)
   const distance = travelled ?? (reset ? 0 : delta)
   const turned = reset ? 0 : angle(yaw - pose.heading)
   if (turned) {
@@ -607,10 +678,10 @@ export function stride(
   pose.x = x
   pose.z = z
   pose.heading = yaw
-  if (reset || !dt) {
+  if (reset) {
     pose.vx = initialSpeed * Math.sin(yaw)
     pose.vz = initialSpeed * Math.cos(yaw)
-  } else {
+  } else if (dt) {
     // 速さではなく速度をならす。真後ろへ切り返すと、いったん 0 を通って踏み直しになる。
     const rate = delta > 1e-6 ? distance / delta / dt : 0
     pose.vx = damp(pose.vx, mx * rate, 24, dt)
@@ -618,10 +689,11 @@ export function stride(
   }
   pose.speed = Math.hypot(pose.vx, pose.vz)
   pose.moved = reset ? 0 : delta
+  pose.spun = Math.abs(turned)
+  pose.tilt = reset || !dt ? Infinity : 15 * dt
   const scale = body.scale
   const pace = pose.speed / scale
-  pose.momentum =
-    reset || !dt ? pace : Math.max(pace, damp(pose.momentum, 0, 3.2, dt))
+  pose.momentum = reset ? pace : Math.max(pace, damp(pose.momentum, 0, 3.2, dt))
   pose.amount = ease(clamp((pace - 0.02) / 0.93, 0, 1))
   pose.run = ease(clamp((pace - 1.95) / 1.05, 0, 1))
   const length = lerp(
@@ -642,7 +714,7 @@ export function stride(
     (1 + (body.variation ?? 0.018) * pose.rhythm)
   pose.stepLength = step / scale
   const contact = lerp(
-    clamp(0.6 - (pace - 1.1) * 0.05, 0.56, 0.62),
+    clamp(0.6 - (pace - 1.1) * 0.08, 0.545, 0.62),
     clamp(0.37 - (pace - 2.3) * 0.035, 0.29, 0.38),
     pose.run,
   )

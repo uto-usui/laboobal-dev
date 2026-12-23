@@ -897,7 +897,10 @@ test('mitaka-station で左右に切り返して後退するときは、前の�
     const pose = gait()
     let x = 0,
       z = 0,
-      reach = 0
+      reach = 0,
+      dragged = 0
+    const slides = [0, 0]
+    let last: number[][][] | undefined
     const drive = controller(Math.PI / 2)
     const dt = 1 / fps
     for (const [dx, dz, ticks] of [
@@ -914,10 +917,37 @@ test('mitaka-station で左右に切り返して後退するときは、前の�
         if (Math.hypot(drive.x, drive.z) * dt > 0.0001)
           drive.face(drive.x, drive.z, dt, false)
         stride(pose, body, x, height, z, drive.heading, dt)
-        for (const foot of pose.legs) reach = Math.max(reach, Math.abs(foot.x))
+        // 踵と母指球のうち、動きの小さいほうを支点とみなす。
+        const soles = pose.legs.map((foot) =>
+          [-0.064, 0.12].map((at) => {
+            const reach =
+              at * Math.cos(foot.pitch) - 0.078 * Math.sin(foot.pitch)
+            return [
+              foot.worldX + reach * Math.sin(foot.facing),
+              foot.worldZ + reach * Math.cos(foot.facing),
+            ]
+          }),
+        )
+        pose.legs.forEach((foot, i) => {
+          reach = Math.max(reach, Math.abs(foot.x))
+          slides[i] =
+            foot.planted && last
+              ? slides[i] +
+                Math.min(
+                  ...soles[i].map(([px, pz], k) =>
+                    Math.hypot(px - last![i][k][0], pz - last![i][k][1]),
+                  ),
+                )
+              : 0
+          dragged = Math.max(dragged, slides[i])
+        })
+        last = soles
       }
     }
-    expect(reach).toBeLessThan(0.21)
+    // 横幅を狭く保つと、踏み直すまで床の足を引きずる。脚が届く 30 cm までは許し、
+    // 引きずった長さを直接測る。
+    expect(reach).toBeLessThan(0.3)
+    expect(dragged).toBeLessThan(fps < 30 ? 0.3 : 0.2)
     expect(pose.legs.some((foot) => foot.planted)).toBe(true)
   }
 })

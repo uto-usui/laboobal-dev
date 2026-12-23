@@ -14,6 +14,9 @@ export interface Manner {
   mix: number
   mirror: boolean
   arms: number
+  // 背骨のひねりと、腰の左右への移動を、収録の何倍にするか。
+  twist: number
+  sway: number
   lean: number
   stride: number
   toe: number
@@ -23,7 +26,9 @@ export interface Manner {
 const hero: Manner = {
   mix: 0,
   mirror: false,
-  arms: 0.84,
+  arms: 1.12,
+  twist: 1.3,
+  sway: 1.25,
   lean: 0,
   stride: 1,
   toe: 0.11,
@@ -41,6 +46,8 @@ export function manner(seed: number, look?: Look): Manner {
     mirror: dice(1) < 0.5,
     // 荷物を持つ人は、空いた腕も控えめに振る。
     arms: lerp(0.62, 1.12, dice(2)) * (look.grip || look.strap ? 0.82 : 1),
+    twist: lerp(0.9, 1.45, dice(9)),
+    sway: lerp(0.9, 1.35, dice(10)),
     lean: lerp(-0.02, 0.05, dice(3)) + (look.strap === 'both' ? 0.035 : 0),
     stride: lerp(0.94, 1.05, dice(4)) - (look.grip ? 0.025 : 0),
   }

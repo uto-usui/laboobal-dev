@@ -6,7 +6,7 @@ import info from './motion.json'
 // 骨の並びは motion.json の bones に合わせる。
 export const joints = info.bones
 export const width = joints.length * 4 + 3
-const root = width - 3
+export const root = width - 3
 export type Pose = Float32Array
 export const blank = (): Pose => new Float32Array(width)
 
