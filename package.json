@@ -38,5 +38,10 @@
     "@types/three": "0.187.0",
     "meshoptimizer": "1.1.0",
     "typescript": "6.0.3"
+  },
+  "pnpm": {
+    "overrides": {
+      "domutils": "^4.1.2"
+    }
   }
 }
