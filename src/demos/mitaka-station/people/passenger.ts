@@ -423,7 +423,14 @@ export async function loadPassengerRig(url = baseUrl) {
       elbowFolds: folds.get(`Elbow_${side}`) ?? [],
     }))
     const activity = dress ? commuter(root, seed, dress) : undefined
-    const hands = relaxedHands(find, centers, seed, handScale, grip?.side)
+    const hands = relaxedHands(
+      find,
+      centers,
+      seed,
+      handScale,
+      grip?.side,
+      gltf.parser.json.asset.extras?.hands,
+    )
     const fixed = [...new Set([...hands.bones, ...(activity?.bones ?? [])])]
       .filter((bone) => !bones.includes(bone))
       .map((bone) => ({ bone, rotation: bone.quaternion.clone() }))
