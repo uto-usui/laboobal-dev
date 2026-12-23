@@ -270,7 +270,7 @@ function bridge(m: Models, w: number, d: number) {
 }
 
 // 芝の葉は、同じ場所にいつも同じ並びで生える。
-function lawn(m: Models, poly: Polygon) {
+export function lawn(m: Models, poly: Polygon) {
   const xs = poly.map((p) => p.x),
     zs = poly.map((p) => p.z)
   const step = 0.62
@@ -306,7 +306,6 @@ export function drawGround(m: Models, ground: Ground) {
   for (const s of ground.surfaces) {
     m.patch(s.poly, 0, 0, s.y, s.color, s.kind)
     if (s.edge) m.skirt(s.poly, 0, 0, 0, roadY - 0.01, 0xc9a68a)
-    if (s.kind === 2) lawn(m, s.poly)
   }
   for (const d of ground.details) {
     m.at(d.p.x, 0, d.p.z, d.a)

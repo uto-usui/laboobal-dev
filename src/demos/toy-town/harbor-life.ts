@@ -6,9 +6,14 @@ import { size } from './lanes'
 const mod = (n: number, d: number) => ((n % d) + d) % d
 
 /** 岸につないだ舟。波で上下し、舳先を少し振る。 */
-export function drawMoorings(m: Models, b: Block, time: number) {
+export function drawMoorings(
+  m: Models,
+  b: Block,
+  time: number,
+  seen: (p: { x: number; z: number }, margin: number) => boolean,
+) {
   for (const d of b.ground.details) {
-    if (d.kind !== 'mooring') continue
+    if (d.kind !== 'mooring' || !seen(d.p, 3)) continue
     const rock = Math.sin(time * 1.3 + d.p.z)
     const a = d.a + Math.PI / 2 + 0.05 * Math.sin(time * 0.6 + d.w)
     const x = b.x + d.p.x,

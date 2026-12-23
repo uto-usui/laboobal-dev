@@ -168,9 +168,15 @@ export function animateResidents(
   }
   return active
 }
-export function drawResidents(m: Models, b: Block) {
+export function drawResidents(
+  m: Models,
+  b: Block,
+  time: number,
+  seen: (p: { x: number; z: number }, margin: number) => boolean,
+) {
   const { place, contact } = m
   for (const a of b.population) {
+    if (!seen(a, a.role === 'boat' ? 3 : 1.5)) continue
     const x = b.x + a.x,
       z = b.z + a.z
     const sitting = a.role === 'rest' || a.role === 'boat'

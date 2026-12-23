@@ -3,7 +3,8 @@ import type { Passage } from './rooms'
 import type { Cast, Models } from './models'
 import type { Block } from './district'
 import type { Town } from './town'
-import { drawGround, groundPlane } from './pavement'
+import { drawGround, groundPlane, lawn } from './pavement'
+import { mix } from './lanes'
 import { shop } from './shops'
 import { tree, park } from './garden'
 import { landmark } from './harbor'
@@ -18,8 +19,34 @@ export { size } from './lanes'
 export const heading = Math.atan(0.5)
 export const elevation = Math.PI / 4
 
-const reach = 28
 const lit = new Vector2()
+
+/** 画面に入る範囲。街の座標を画面の横と奥行きに直して比べる。 */
+export class View {
+  center = new Vector2()
+  private wide = 0
+  private deep = 0
+  resize(camera: { right: number; top: number }) {
+    this.wide = camera.right
+    this.deep = camera.top / Math.sin(elevation)
+  }
+  get key() {
+    return `${this.wide},${this.deep},${Math.round(this.center.x / 4)},${Math.round(this.center.y / 4)}`
+  }
+  /** left は画面の左、front は手前へ広げる分。影は右へ伸び、背の高い物は下から頭だけ入る。 */
+  sees(x: number, z: number, margin: number, left = 0, front = 0) {
+    const u = x - this.center.x,
+      v = z - this.center.y
+    const across = u * Math.cos(heading) - v * Math.sin(heading)
+    const depth = u * Math.sin(heading) + v * Math.cos(heading)
+    return (
+      across < this.wide + margin &&
+      across > -this.wide - margin - left &&
+      depth > -this.deep - margin &&
+      depth < this.deep + margin + front
+    )
+  }
+}
 
 /** 家、木、地面のように動かない物。見える範囲が変わったときだけ並べ直す。 */
 export function scenery(
@@ -29,14 +56,12 @@ export function scenery(
   const casts = new WeakMap<object, Cast>()
   const lamps: { x: number; y: number; z: number; w: number }[] = []
   let last = ''
-  const near = (b: Block, x: number, z: number, p: Vector2) =>
-    Math.abs(b.x + x - p.x) < reach && Math.abs(b.z + z - p.y) < reach
   const opening = (passage: Passage) =>
     passage.progress > 0 ? passage.room?.door.seed : undefined
 
-  function settle(town: Town, p: Vector2, passage: Passage) {
+  function settle(town: Town, view: View, passage: Passage) {
     const open = opening(passage)
-    let key = `${town.origin.x},${town.origin.y},${Math.round(p.x / 4)},${Math.round(p.y / 4)},${open}`
+    let key = `${town.origin.x},${town.origin.y},${view.key},${open}`
     for (const b of town.blocks)
       for (const t of b.trees) if (t.shake > 0) key += `,${b.x + t.x}`
     if (key === last) return
@@ -53,11 +78,16 @@ export function scenery(
     m.settle(() => {
       flood(groundPlane(m, town.origin.x, town.origin.y))
       for (const b of town.blocks) {
-        if (Math.max(Math.abs(b.x - p.x), Math.abs(b.z - p.y)) > reach + 24)
-          continue
+        if (!view.sees(b.x, b.z, 29)) continue
         keep(b.ground, b, () => drawGround(m, b.ground))
+        for (const s of b.ground.surfaces)
+          if (s.kind === 2) {
+            const { x, z } = mix(s.poly[0], s.poly[s.poly.length >> 1], 0.5)
+            if (view.sees(b.x + x, b.z + z, 10))
+              keep(s, b, () => lawn(m, s.poly))
+          }
         for (const home of b.houses) {
-          if (!near(b, home.p.x, home.p.z, p)) continue
+          if (!view.sees(b.x + home.p.x, b.z + home.p.z, 7, 9, 5)) continue
           if (home.room)
             lamps.push({
               x:
@@ -80,9 +110,10 @@ export function scenery(
           })
         }
         for (const t of b.trees)
-          if (!t.shake && near(b, t.x, t.z, p)) keep(t, b, () => tree(m, t))
+          if (!t.shake && view.sees(b.x + t.x, b.z + t.z, 4, 6, 3))
+            keep(t, b, () => tree(m, t))
         for (const item of b.items) {
-          if (!near(b, item.p.x, item.p.z, p)) continue
+          if (!view.sees(b.x + item.p.x, b.z + item.p.z, 4.5, 4, 3)) continue
           if (item.kind === 'lamp')
             lamps.push({ x: b.x + item.p.x, y: 3.9, z: b.z + item.p.z, w: 1.5 })
           keep(item, b, () => {
@@ -122,13 +153,14 @@ export function scenery(
 export function drawLife(
   m: Models,
   town: Town,
-  p: Vector2,
+  view: View,
   reduced: boolean,
   passage: Passage,
 ) {
   for (const b of town.blocks) {
-    if (Math.max(Math.abs(b.x - p.x), Math.abs(b.z - p.y)) > reach + 22)
-      continue
+    if (!view.sees(b.x, b.z, 32)) continue
+    const seen = (o: { x: number; z: number }, margin = 1.5) =>
+      view.sees(b.x + o.x, b.z + o.z, margin, 2, 1.5)
     if (passage.progress > 0)
       for (const home of b.houses)
         if (home.room && home.n === passage.room?.door.seed) {
@@ -136,21 +168,28 @@ export function drawLife(
           shop(m, home, Math.abs(b.i + b.j) % 4, reduced ? 0 : passage.progress)
         }
     for (const t of b.trees) if (t.shake > 0) tree(m, t, b.x, b.z)
-    for (const area of b.parks) park(m, b, area)
-    if (Math.abs(p.x - b.x) < reach + 18)
+    for (const area of b.parks)
+      if (view.sees(b.x + area.px, b.z + area.pz, 3, 2, 2)) park(m, b, area)
+    if (!reduced)
       for (const home of b.houses)
-        if (
-          Math.hypot(b.x + home.p.x - p.x, b.z + home.p.z - p.y) < 22 &&
-          !reduced
-        )
-          drawSmoke(m, b, home, town.time)
-    drawMoorings(m, b, town.time)
+        if (seen(home.p, 6)) drawSmoke(m, b, home, town.time)
+    drawMoorings(m, b, town.time, seen)
     m.detailLayer(true)
-    for (const toy of b.toys) drawToy(m, b, toy)
-    drawNeighbor(m, b, town.time, reduced)
-    if (b.cat) drawCat(m, b.cat, b.x, b.z, reduced)
-    drawResidents(m, b)
+    for (const toy of b.toys) if (seen(toy)) drawToy(m, b, toy)
+    if (
+      b.animal &&
+      seen(
+        { x: b.animal.homeX + b.animal.x, z: b.animal.homeZ + b.animal.z },
+        3,
+      )
+    )
+      drawNeighbor(m, b, town.time, reduced)
+    if (b.cat && seen(b.cat)) drawCat(m, b.cat, b.x, b.z, reduced)
+    drawResidents(m, b, town.time, seen)
     m.detailLayer(false)
   }
-  if (!reduced) drawGulls(m, town.origin, p, town.time)
+  // 人より手前を飛ぶので、人のあとに描く。
+  m.detailLayer(true)
+  if (!reduced) drawGulls(m, town.origin, view.center, town.time)
+  m.detailLayer(false)
 }

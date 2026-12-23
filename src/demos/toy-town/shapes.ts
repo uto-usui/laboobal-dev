@@ -79,6 +79,23 @@ function foliage(clumps: Clump[], leaves: number, size: number, seed: number) {
   for (const [x, y, z, r, squash = 1] of clumps) {
     const ball = new T.IcosahedronGeometry(1, 2).getAttribute('position')
     for (let i = 0; i < ball.count; i++) {
+      if (i % 3 === 0) {
+        // ほかのかたまりの奥に埋まった面は作らない。
+        v.set(0, 0, 0)
+        for (let k = i; k < i + 3; k++)
+          v.addScaledVector(n.fromBufferAttribute(ball, k), r / 3)
+        v.y *= squash
+        v.add(c.set(x, y, z))
+        const buried = clumps.some(
+          ([a, b, d, size, flat = 1]) =>
+            size !== r &&
+            Math.hypot(v.x - a, (v.y - b) / flat, v.z - d) < size * 0.86,
+        )
+        if (buried) {
+          i += 2
+          continue
+        }
+      }
       n.fromBufferAttribute(ball, i)
       const bump =
         1 + 0.07 * Math.sin(n.x * 7 + x * 20) * Math.sin(n.z * 8 + n.y * 6)
@@ -205,7 +222,7 @@ export const shapes = {
   sheen: new T.BoxGeometry(),
   egg: new T.SphereGeometry(0.5, 16, 10),
   glow: new T.SphereGeometry(0.5, 14, 10),
-  leaf: new T.IcosahedronGeometry(0.5, 2),
+  leaf: new T.SphereGeometry(0.5, 12, 8),
   puff: new T.IcosahedronGeometry(0.5, 1),
   tube: new T.CylinderGeometry(0.5, 0.5, 1, 20),
   pool: new T.CylinderGeometry(0.5, 0.5, 1, 32),

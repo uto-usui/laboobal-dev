@@ -9,7 +9,7 @@ import { Passage } from './rooms'
 import { doorway } from './doorway'
 import { drawRoom, lightRoom } from './interior'
 import { Walker } from './walker'
-import { drawLife, elevation, heading, scenery } from './street'
+import { drawLife, elevation, heading, scenery, View } from './street'
 import { waterfront, size } from './lanes'
 import { scene as air, shadeWith } from './look'
 import { daylight, later, lamplight } from './daylight'
@@ -55,6 +55,7 @@ function run(renderer: T.WebGLRenderer) {
   const hero = models(scene, true)
   const water = canal(scene)
   const town3d = scenery(art, water.span)
+  const view = new View()
   let hour = 15.4
   let wind = 8
   const player = new Walker()
@@ -123,6 +124,7 @@ function run(renderer: T.WebGLRenderer) {
     camera.right = (h * aspect) / 2
     camera.left = -camera.right
     camera.updateProjectionMatrix()
+    view.resize(camera)
     renderer.setSize(width, height, false)
     ready = dirty = true
   })
@@ -176,15 +178,20 @@ function run(renderer: T.WebGLRenderer) {
         town.origin.x * size + exterior.x,
         town.origin.y * size + exterior.y,
       ).offset,
-    ) < 30
+    ) <
+    // 画面の隅が水に届く距離。水の幅の半分を足す。
+    camera.right * Math.cos(heading) +
+      (camera.top / Math.sin(elevation)) * Math.sin(heading) +
+      6
   function drawOutside() {
     frame(exterior, false)
-    town3d.settle(town, exterior, passage)
+    view.center.copy(exterior)
+    town3d.settle(town, view, passage)
     if (air.uNight.value > 0) {
       town3d.kindle(air.uLamps.value, exterior)
       air.uLamps.value[0].set(actor.x, 2.4, actor.y, 0.3)
     }
-    drawLife(art, town, exterior, reduced, passage)
+    drawLife(art, town, view, reduced, passage)
     for (const ball of town.balls) ball.draw(art)
     traces.draw(art)
     if (input.pull.lengthSq())
