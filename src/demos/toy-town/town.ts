@@ -8,6 +8,7 @@ import { animateResidents } from './residents'
 import { approach } from './cat'
 import { visit } from './neighbors'
 import type { Play } from './sound'
+import type { Footing } from './traces'
 
 export class Town {
   play: Play = () => {}
@@ -146,6 +147,24 @@ export class Town {
         if (surface.edge && contains(surface.poly, pt(x, z))) return 0
     }
     return -0.17
+  }
+
+  /** 足元が草か、板か、石か。 */
+  footing(p: Vector2): Footing {
+    const water = waterfront(
+      this.origin.x * size + p.x,
+      this.origin.y * size + p.y,
+    )
+    if (Math.abs(water.offset) < 5.4) return 'wood'
+    for (const b of this.blocks) {
+      const x = p.x - b.x,
+        z = p.y - b.z
+      if (Math.max(Math.abs(x), Math.abs(z)) > 36) continue
+      for (const surface of b.ground.surfaces)
+        if (surface.kind === 2 && contains(surface.poly, pt(x, z)))
+          return 'grass'
+    }
+    return 'stone'
   }
 
   floor(p: Vector2, feet: number) {

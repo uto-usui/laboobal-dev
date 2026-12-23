@@ -14,6 +14,7 @@ import { waterfront, size } from './lanes'
 import { scene as air, shadeWith } from './look'
 import { daylight, later, lamplight } from './daylight'
 import { canal } from './water'
+import { drawPull, Traces } from './traces'
 import { Town } from './town'
 import { nearest } from './encounters'
 import { conversation } from './talk'
@@ -61,7 +62,17 @@ function run(renderer: T.WebGLRenderer) {
   const composite = doorway(renderer)
   const town = new Town()
   const audio = effects(document.querySelector<HTMLButtonElement>('.audio')!)
-  player.play = town.play = audio.play
+  const traces = new Traces()
+  town.play = audio.play
+  player.play = (cue) => {
+    const ground = passage.inside ? 'wood' : town.footing(p)
+    audio.play(cue === 'step' && ground === 'grass' ? 'rustle' : cue)
+    if (reduced || passage.inside) return
+    const y = player.height || town.level(p)
+    if (cue === 'step')
+      traces.step(p, y, player.angle, player.velocity.length(), ground)
+    if (cue === 'land') traces.land(p, y, player.impact, ground)
+  }
   const talk = conversation(canvas, audio.play, audio.unlock, () => {
     player.velocity.set(0, 0)
     dirty = true
@@ -175,6 +186,15 @@ function run(renderer: T.WebGLRenderer) {
     }
     drawLife(art, town, exterior, reduced, passage)
     for (const ball of town.balls) ball.draw(art)
+    traces.draw(art)
+    if (input.pull.lengthSq())
+      drawPull(
+        art,
+        actor.copy(p),
+        town.level(p) + 0.02,
+        Math.atan2(input.pull.x, input.pull.y),
+        input.pull.length(),
+      )
 
     actorBase = passage.inside ? 0 : town.level(p)
     hero.lift(actorBase)
@@ -210,14 +230,14 @@ function run(renderer: T.WebGLRenderer) {
       }
       return
     }
-    const goal = input()
+    const goal = input.read()
     const alive = passage.inside
       ? false
       : town.neighbors(p, dt, reduced, player.landed && !goal.lengthSq())
     elapsedIdle += dt
-    if (goal.lengthSq() || !player.landed) {
+    if (goal.lengthSq() || !player.landed || traces.active) {
       settling = 1
-      if (!hint.hidden) hint.hidden = true
+      if (goal.lengthSq() && !hint.hidden) hint.hidden = true
     } else if (
       !dirty &&
       settling <= 0 &&
@@ -254,12 +274,15 @@ function run(renderer: T.WebGLRenderer) {
     }
     motion.subVectors(p, motion)
     player.pose(dt, motion, reduced)
+    traces.update(dt)
     if (!passage.inside) hour = later(hour, motion.length())
     if (!passage.inside) {
       // 出てすぐ原点をまたぐときは、再入室を判定する戸口も同じ距離だけ移す。
       passage.boundary.sub(p)
+      const { x, y } = p
       town.rebase(p, focus)
       passage.boundary.add(p)
+      if (x !== p.x || y !== p.y) traces.shift(p.x - x, p.y - y)
     }
     focus.lerp(p, reduced ? 1 : 1 - Math.exp(-dt * 12))
     if (reduced) lead.set(0, 0)
@@ -273,6 +296,7 @@ function run(renderer: T.WebGLRenderer) {
       focus.add(p).sub(motion)
       audio.play('door')
       audio.muffle(passage.inside)
+      traces.clear()
       settling = 1
     }
     passage.advance(dt, reduced)

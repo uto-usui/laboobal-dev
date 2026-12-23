@@ -4,6 +4,7 @@ export type Cue =
   | 'talk'
   | 'door'
   | 'step'
+  | 'rustle'
   | 'jump'
   | 'land'
   | 'kick'
@@ -87,6 +88,10 @@ export function effects(button: HTMLButtonElement) {
         break
       case 'step':
         tone(180 + Math.random() * 55, 65, 0.085, 0.042, 0, 'triangle')
+        break
+      case 'rustle':
+        tone(1900 + Math.random() * 700, 900, 0.05, 0.012, 0, 'triangle')
+        tone(150 + Math.random() * 40, 70, 0.07, 0.026, 0, 'triangle')
         break
       case 'jump':
         tone(280, 810, 0.21, 0.08)

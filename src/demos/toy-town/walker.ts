@@ -16,6 +16,8 @@ export class Walker {
   spring = 0
   landed = true
   speed = 0
+  /** 着地の強さ。0 から 1。 */
+  impact = 0
   play: Play = () => {}
 
   private held = false
@@ -54,6 +56,7 @@ export class Walker {
     if (this.height <= floor) {
       if (!this.landed) {
         this.spring = -Math.min(4, Math.abs(this.rise) * 0.39)
+        this.impact = Math.min(1, Math.abs(this.rise) / 12)
         this.play('land')
       }
       this.height = floor
