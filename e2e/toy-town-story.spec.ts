@@ -77,4 +77,6 @@ test('toy-town は物語の読み込みが失敗しても歩いて住人と話�
   await bench.click()
   await expect(page.locator('#words')).toHaveAttribute('aria-label', /.+/)
   await expect(page.locator('#speaker')).toHaveText('ベンチの人')
+  await page.keyboard.press('Space')
+  await expect(page.getByRole('dialog')).toBeHidden()
 })

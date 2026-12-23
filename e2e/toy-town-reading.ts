@@ -29,9 +29,11 @@ export async function readStory(page: Page, mobile: boolean) {
   const choice = scenes[5].choice![mobile ? 1 : 0]
   const dialog = page.locator('.conversation')
   const listen = page.getByRole('button', { name: '会話を聞く' })
-  const close = () => touch(dialog.locator('.dismiss'))
+  const outside = () =>
+    mobile ? page.touchscreen.tap(80, 140) : page.mouse.click(80, 140)
+  const cue = dialog.locator('.cue')
   const pocket = () => touch(page.locator('.pocket'))
-  const next = () => touch(dialog.locator('.advance'))
+  const next = () => touch(dialog.locator('#words'))
   const guide = page.locator('.story-guide')
   const marker = page.locator('.speaker-mark')
   const errors: string[] = []
@@ -40,7 +42,10 @@ export async function readStory(page: Page, mobile: boolean) {
   await expect(guide).toContainText('1/8', { timeout: 20000 })
   await pocket()
   await expect(dialog).toContainText('まだ何も入っていない')
-  await close()
+  await next()
+  await expect(dialog).toBeVisible()
+  await pocket()
+  await expect(dialog).toBeHidden()
   let count = 0
   for (const [index, scene] of scenes.entries()) {
     await expect(guide).toContainText(`${index + 1}/8`)
@@ -62,16 +67,28 @@ export async function readStory(page: Page, mobile: boolean) {
       await touch(listen)
       await expect(dialog.locator('p')).toHaveText(scene.lines[0].text)
       await expect(marker).toBeVisible()
+      await expect(dialog).toHaveAccessibleDescription(/進みます.*閉じ/)
+      await expect(cue).toBeVisible()
+      await expect(cue).toHaveCSS('animation-name', 'none')
       const first = (await marker.boundingBox())!
-      await next()
+      await page.emulateMedia({ reducedMotion: 'no-preference' })
+      await expect(cue).toHaveCSS('animation-name', 'town-cue')
+      await touch(dialog.locator('strong'))
+      await expect(dialog.locator('#speaker')).toHaveText(scene.lines[1].who!)
+      await expect(cue).toBeHidden()
+      await outside()
+      await expect(dialog.locator('#words')).toHaveText(scene.lines[1].text)
+      await expect(cue).toBeVisible()
+      await page.emulateMedia({ reducedMotion: 'reduce' })
       await expect
         .poll(async () => (await marker.boundingBox())?.x)
         .toBeGreaterThan(first.x + 20)
-      await close()
+      await page.keyboard.press('Escape')
       await expect(guide).toContainText('1/8')
       await pocket()
       await expect(dialog.locator('.options button')).toHaveCount(0)
-      await close()
+      await outside()
+      await expect(dialog).toBeHidden()
     }
     await touch(listen)
     await expect(dialog.locator('.chapter')).toHaveText(scene.when)
@@ -86,10 +103,18 @@ export async function readStory(page: Page, mobile: boolean) {
     }
     const lines = scene.lines.filter((l) => !l.if || l.if === choice.id)
     for (const [i, line] of lines.entries()) {
-      if (i) await next()
+      if (i) {
+        if (i % 2) await outside()
+        else await next()
+      }
       await check(line)
+      await expect(cue).toBeVisible({ visible: i < lines.length - 1 })
     }
     if (scene.choice) {
+      await outside()
+      await next()
+      await page.keyboard.press('e')
+      await expect(dialog.locator('#words')).toHaveText(lines.at(-1)!.text)
       await expect(dialog.locator('.options button')).toHaveText(
         scene.choice.map((c) => c.label),
       )
@@ -100,12 +125,17 @@ export async function readStory(page: Page, mobile: boolean) {
       }
     }
     await expect(dialog.locator('.options button')).toHaveCount(0)
-    await expect(dialog.locator('.advance')).toBeHidden()
-    if (scene.item)
+    await expect(cue).toBeHidden()
+    await expect(dialog.locator('.turn')).toHaveAccessibleName('会話を閉じる')
+    if (scene.item) {
+      await outside()
       await expect(dialog.locator('.received')).toHaveText(
         '百日草を1本、ポケットに入れた',
       )
-    await close()
+      await expect(dialog.locator('.turn')).toBeEnabled()
+    }
+    await next()
+    await expect(dialog).toBeHidden()
     if (!index) {
       await expect(guide).toContainText('2/8')
       await touch(listen)
@@ -113,7 +143,8 @@ export async function readStory(page: Page, mobile: boolean) {
         if (i) await next()
         expect(await dialog.locator('p').textContent()).toBe(line.text)
       }
-      await close()
+      await outside()
+      await expect(dialog).toBeHidden()
       await expect(guide).toContainText('2/8')
     }
   }
@@ -130,8 +161,10 @@ export async function readStory(page: Page, mobile: boolean) {
     expect(await dialog.locator('p').textContent()).toBe(line.text)
     await expect(marker).toBeHidden()
   }
-  await touch(dialog.getByText('一覧へ'))
+  await expect(cue).toBeHidden()
+  await outside()
   await expect(dialog.locator('.history button')).toHaveCount(8)
-  await close()
+  await pocket()
+  await expect(dialog).toBeHidden()
   expect(errors).toEqual([])
 }

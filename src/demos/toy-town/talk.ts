@@ -24,8 +24,8 @@ export function conversation(
   const dialog = document.querySelector<HTMLDialogElement>('.conversation')!
   const label = dialog.querySelector('strong')!
   const line = dialog.querySelector('p')!
-  const next = dialog.querySelector<HTMLButtonElement>('.advance')!
-  const cancel = dialog.querySelector<HTMLButtonElement>('.dismiss')!
+  const turn = dialog.querySelector<HTMLButtonElement>('.turn')!
+  const controls = dialog.querySelector<HTMLElement>('#controls')!
   const pocket = document.querySelector<HTMLButtonElement>('.pocket')!
   let panel: ReturnType<typeof createPanel> | undefined
   const point = new Vector3()
@@ -130,6 +130,8 @@ export function conversation(
     request++
     panel?.clear()
     dialog.close()
+    if (dialog.contains(pocket)) dialog.before(pocket)
+    pocket.setAttribute('aria-expanded', 'false')
     canvas.focus({ preventScroll: true })
     resume()
   }
@@ -140,6 +142,15 @@ export function conversation(
     unlock()
     if (target) play('talk')
     dialog.classList.toggle('contents', !target)
+    dialog.setAttribute('aria-label', target ? '会話' : 'ポケット')
+    controls.textContent = target
+      ? '画面を押すか、E、Enter、スペースで進みます。最後のページでもう一度押すと閉じます。Escで途中でも閉じられます。'
+      : ''
+    if (!target) {
+      // モーダルの外にあるボタンは操作できないため、一覧を開いている間だけ中に移す。
+      dialog.append(pocket)
+      pocket.setAttribute('aria-expanded', 'true')
+    }
     label.textContent = target
       ? target.topic === 'story'
         ? ''
@@ -147,10 +158,11 @@ export function conversation(
       : 'ポケット'
     label.hidden = marker.hidden = target?.topic === 'story'
     line.removeAttribute('aria-label')
-    line.textContent = '…'
-    next.hidden = true
+    line.textContent = ''
+    turn.hidden = true
+    dialog.setAttribute('aria-busy', 'true')
     dialog.showModal()
-    if (target) dialog.focus({ preventScroll: true })
+    dialog.focus({ preventScroll: true })
     try {
       if (!panel) {
         const { createPanel } = await import('./dialog')
@@ -161,15 +173,38 @@ export function conversation(
       }
       await panel.show(target, active, reduced, route?.story)
     } catch {
-      if (active())
-        line.textContent = '読み込めませんでした。もう一度お試しください。'
+      if (!active()) return
+      line.textContent = '読み込めませんでした。もう一度お試しください。'
+      turn.hidden = false
+      turn.setAttribute('aria-label', '閉じる')
+    } finally {
+      if (active()) dialog.removeAttribute('aria-busy')
     }
   }
   function open() {
     if (current && prompt.getClientRects().length) void show(current)
   }
-  pocket.addEventListener('click', () => show())
-  cancel.addEventListener('click', close)
+  pocket.addEventListener('click', (event) => {
+    event.stopPropagation()
+    if (dialog.open) close()
+    else void show()
+  })
+  dialog.addEventListener('click', (event) => {
+    if (dialog.hasAttribute('aria-busy')) return
+    if (panel?.reading) panel.advance()
+    else if (!turn.hidden || !panel) close()
+    else {
+      // dialog は背景を押したときも dialog 自身に click を送る。
+      const r = dialog.getBoundingClientRect()
+      if (
+        event.clientX < r.left ||
+        event.clientX > r.right ||
+        event.clientY < r.top ||
+        event.clientY > r.bottom
+      )
+        close()
+    }
+  })
   dialog.addEventListener('cancel', (event) => {
     event.preventDefault()
     close()

@@ -32,9 +32,10 @@ export function createPanel(
   turn: (page: number) => void,
 ) {
   const label = dialog.querySelector('strong')!
+  const controls = dialog.querySelector<HTMLElement>('#controls')!
   const line = dialog.querySelector('p')!
-  const next = dialog.querySelector<HTMLButtonElement>('.advance')!
-  const cancel = dialog.querySelector<HTMLButtonElement>('.dismiss')!
+  const turnButton = dialog.querySelector<HTMLButtonElement>('.turn')!
+  const cue = dialog.querySelector<HTMLElement>('.cue')!
   const pocket = document.querySelector<HTMLButtonElement>('.pocket')!
   const options = dialog.querySelector<HTMLElement>('.options')!
   const title = dialog.querySelector<HTMLElement>('.chapter')!
@@ -48,12 +49,16 @@ export function createPanel(
   let letters: string[] = []
   let reduced = false
   let inPocket = false
+  let canCloseAt = 0
 
   function button(text: string, click: () => void) {
     const b = document.createElement('button')
     b.type = 'button'
     b.textContent = text
-    b.onclick = click
+    b.onclick = (event) => {
+      event.stopPropagation()
+      click()
+    }
     options.append(b)
   }
 
@@ -64,7 +69,10 @@ export function createPanel(
     options.classList.remove('history')
     title.hidden = receipt.hidden = true
     label.hidden = false
-    next.hidden = true
+    cue.hidden = turnButton.hidden = true
+    canCloseAt = 0
+    turnButton.disabled = false
+    line.removeAttribute('aria-busy')
     line.removeAttribute('aria-label')
     dialog.scrollTop = 0
   }
@@ -72,6 +80,8 @@ export function createPanel(
   function contents() {
     clear()
     label.textContent = 'ポケット'
+    controls.textContent =
+      '外側を押すか、ポケットをもう一度押すと閉じます。Escでも閉じられます。'
     const item = story?.item
     line.textContent = item
       ? `${item.from}からもらった${item.name}　${item.quantity}本`
@@ -93,17 +103,22 @@ export function createPanel(
     if (!reduced) play('talk')
     if (shown !== letters.length) return
     line.setAttribute('aria-label', pages[page].text)
+    line.removeAttribute('aria-busy')
     if (page < pages.length - 1) {
-      next.textContent = '次へ ▸'
+      cue.hidden = false
+      turnButton.setAttribute('aria-label', '次のページを読む')
       return
     }
-    if (document.activeElement === next) dialog.focus({ preventScroll: true })
-    next.hidden = true
+    turnButton.setAttribute(
+      'aria-label',
+      inPocket ? 'ポケットの一覧に戻る' : '会話を閉じる',
+    )
     if (!scene || !story) return
     const reading = scene
     const book = story
     const choices = book.options(reading)
     if (choices) {
+      turnButton.hidden = true
       for (const choice of choices)
         button(choice.label, () => {
           book.choose(reading, choice)
@@ -113,15 +128,15 @@ export function createPanel(
           dialog.focus({ preventScroll: true })
           start()
         })
-    } else if (inPocket) {
-      next.textContent = '一覧へ'
-      next.hidden = false
-    } else {
+    } else if (!inPocket) {
       const item = book.complete(reading)
       if (item) {
         pocket.classList.add('filled')
         receipt.textContent = `${item.name}を${item.quantity}本、ポケットに入れた`
         receipt.hidden = false
+        // 最後の台詞を送った指で、受け取りの知らせまで閉じないようにする。
+        turnButton.disabled = true
+        canCloseAt = performance.now() + 650
       }
     }
   }
@@ -133,8 +148,10 @@ export function createPanel(
     label.textContent = who ?? ''
     title.hidden = !scene || page !== 0
     letters = Array.from(text)
-    next.hidden = false
-    next.textContent = '全文を表示'
+    cue.hidden = true
+    turnButton.hidden = false
+    turnButton.setAttribute('aria-label', '今のページを最後まで読む')
+    line.setAttribute('aria-busy', 'true')
     line.removeAttribute('aria-label')
     write(reduced ? Infinity : 1)
   }
@@ -142,6 +159,9 @@ export function createPanel(
   function read(s: Scene) {
     clear()
     scene = s
+    if (inPocket)
+      controls.textContent =
+        '画面を押すか、E、Enter、スペースで進みます。最後にもう一度押すと一覧に戻ります。Escで閉じられます。'
     title.textContent = s.when
     page = 0
     pages = story!.read(s)
@@ -149,36 +169,41 @@ export function createPanel(
     start()
   }
 
-  function advance(byKey = false) {
-    if (!pages.length) return
+  function advance() {
+    if (!pages.length || options.childElementCount || turnButton.disabled)
+      return
     if (shown < letters.length) write(Infinity)
     else if (page < pages.length - 1) {
       page++
       start()
     } else if (inPocket) contents()
-    else if (byKey && !options.childElementCount) close()
+    else close()
   }
-  next.addEventListener('click', () => advance())
-  line.addEventListener('click', () => advance())
   dialog.addEventListener('keydown', (e) => {
     if (e.isComposing || e.ctrlKey || e.altKey || e.metaKey) return
     if (!pages.length || options.contains(e.target as Node)) return
     if (
       e.code !== 'KeyE' &&
       e.key.toLowerCase() !== 'e' &&
-      (e.target === cancel || !['Enter', ' '].includes(e.key))
+      !['Enter', ' '].includes(e.key)
     )
       return
     e.preventDefault()
-    if (!e.repeat) advance(true)
+    if (!e.repeat) advance()
   })
   return {
     clear,
+    advance,
+    get reading() {
+      return pages.length > 0
+    },
     get who() {
       return pages[page]?.who
     },
     tick(dt: number, reduce: boolean) {
       reduced = reduce
+      if (turnButton.disabled && performance.now() >= canCloseAt)
+        turnButton.disabled = false
       if (pages.length) write(reduced ? Infinity : shown + dt * 27)
     },
     async show(

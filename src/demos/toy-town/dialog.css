@@ -97,7 +97,6 @@
 .options,
 .received {
   grid-column: 1 / -1;
-  margin-right: 10px;
 }
 .options button {
   position: static;
@@ -120,7 +119,7 @@
 @media (max-height: 580px) and (min-width: 600px) {
   dialog.conversation {
     width: min(630px, calc(100% - 40px));
-    padding-block: 3px 10px;
+    padding-block: 10px 17px;
     margin-bottom: 10px;
   }
   dialog.conversation p {
@@ -148,6 +147,29 @@ body:has(.conversation[open], .info-panel:not([hidden])) .demo-hint-touch {
   visibility: hidden;
 }
 
+dialog.conversation:has(.history) {
+  max-height: calc(100% - 104px - env(safe-area-inset-bottom));
+  margin-bottom: calc(56px + max(18px, env(safe-area-inset-bottom)));
+}
+.cue {
+  position: absolute;
+  right: 20px;
+  bottom: 8px;
+  font:
+    12px / 1 system-ui,
+    sans-serif;
+  color: #226969;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cue {
+    animation: town-cue 1.6s ease-in-out infinite;
+  }
+}
+@keyframes town-cue {
+  50% {
+    transform: translateY(3px);
+  }
+}
 .options.history {
   display: grid;
 }
@@ -155,8 +177,9 @@ body:has(.conversation[open], .info-panel:not([hidden])) .demo-hint-touch {
   margin-top: 5px;
   padding: 8px 12px;
   font-size: 14px;
+  text-wrap: balance;
 }
-.conversation.contents p {
+.conversation:has(.history) #words {
   min-height: 0;
 }
 body:has(.story-guide:not([hidden])) .demo-hint:not(.demo-hint-touch) {
