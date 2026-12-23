@@ -7,7 +7,7 @@ import { controls } from './input'
 import { models } from './models'
 import { Passage } from './rooms'
 import { doorway } from './doorway'
-import { drawRoom } from './interior'
+import { drawRoom, lightRoom } from './interior'
 import { Walker } from './walker'
 import { drawLife, elevation, heading, scenery } from './street'
 import { waterfront, size } from './lanes'
@@ -209,6 +209,7 @@ function run(renderer: T.WebGLRenderer) {
   function drawInside() {
     const room = passage.room!
     frame(interior, true)
+    lightRoom(room, air.uLamps.value)
     drawRoom(art, room)
     actorBase = passage.inside && room.seat ? 0.2 : 0
     hero.lift(0)

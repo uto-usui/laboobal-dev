@@ -1,3 +1,5 @@
+import type { Vector4 } from 'three'
+import { outsideGlass } from './daylight'
 import type { Models } from './models'
 import { width, depth, exitMat, type Room, type Piece } from './rooms'
 import { pot, bicycle, produce, threshold, fishTray } from './storefront'
@@ -63,9 +65,18 @@ function furniture(m: Models, o: Piece, room: Room) {
       const glow = room.lit.has(o)
       place('tube', dark, 0, 0.078, 0, 0.62, 0.153, 0.62)
       place('tube', wood, 0, 1.23, 0, 0.089, 2.32, 0.089)
-      place('cone', glow ? 0xffec9e : c, 0, 2.19, 0, 1.18, 0.76, 1.18, Math.PI)
-      place('egg', glow ? 0xfff6bb : light, 0, 1.87, 0, 0.42, 0.38, 0.42)
-      if (glow) place('tube', 0xffdc84, 0, 0.04, 0, 2.25, 0.017, 2.25)
+      place('cone', glow ? 0xffdc84 : c, 0, 2.19, 0, 1.18, 0.76, 1.18, Math.PI)
+      place(
+        glow ? 'glow' : 'egg',
+        glow ? 0xffd27a : light,
+        0,
+        1.87,
+        0,
+        0.42,
+        0.38,
+        0.42,
+      )
+      if (glow) place('halo', 0xffa850, 0, 0.05, 0, 5, 1, 5)
       break
     }
     case 'barrel':
@@ -317,6 +328,7 @@ export function drawRoom(m: Models, room: Room) {
       depth / 9 - 0.014,
     )
   const view = heading - room.door.angle
+  const glass = outsideGlass()
   function wall(
     x: number,
     z: number,
@@ -328,32 +340,56 @@ export function drawRoom(m: Models, room: Room) {
     at(x, 0, z, rotation)
     const high = !low && Math.cos(view - rotation) < 0.04
     const h = high ? 3.36 : 0.41
-    place('box', stock ? 0xc9986e : plaster, 0, h / 2, 0, length, h, 0.24)
+    const paint = stock ? 0xc9986e : plaster
     place('box', shade, 0, h, 0, length + 0.07, 0.14, 0.32)
-    if (!high) return
+    if (!high) {
+      place('box', paint, 0, h / 2, 0, length, h, 0.24)
+      return
+    }
     // 幅木の端を壁より少し出し、端から見たときも面を分ける。
     place('box', shade, 0, 0.22, 0, length + 0.02, 0.36, 0.32)
-    if (showWindow) {
-      for (const s of [-1, 1]) {
-        const u = length * 0.26 * s
-        const along = x + u * Math.cos(rotation)
-        const across = z - u * Math.sin(rotation)
-        if (
-          room.furniture.some(
-            (o) =>
-              o.kind === 'shelf' &&
-              Math.abs(along - o.x) < (o.a ? 0.92 : o.w / 2 + 1.16) &&
-              Math.abs(across - o.z) < (o.a ? o.w / 2 + 1.16 : 0.92),
-          )
+    // 窓のところは本当に抜いておく。日が差し込み、桟の影ごと床に落ちる。
+    const sill = 1.12,
+      lintel = 2.9
+    let from = -length / 2
+    const fill = (a: number, b: number, low: number, top: number) =>
+      place(
+        'box',
+        paint,
+        (a + b) / 2,
+        (low + top) / 2,
+        0,
+        b - a,
+        top - low,
+        0.24,
+      )
+    for (const s of showWindow ? [-1, 1] : []) {
+      const u = length * 0.26 * s
+      const along = x + u * Math.cos(rotation)
+      const across = z - u * Math.sin(rotation)
+      if (
+        room.furniture.some(
+          (o) =>
+            o.kind === 'shelf' &&
+            Math.abs(along - o.x) < (o.a ? 0.92 : o.w / 2 + 1.16) &&
+            Math.abs(across - o.z) < (o.a ? o.w / 2 + 1.16 : 0.92),
         )
-          continue
-        place('box', teal, u, 2.01, -0.13, 2.14, 1.79, 0.078)
-        place('box', 0x9bd1cc, u, 2.02, -0.18, 1.94, 1.59, 0.063)
-        place('box', cream, u, 2.01, -0.226, 0.084, 1.58, 0.051)
-        place('box', cream, u, 2.04, -0.226, 1.95, 0.09, 0.051)
-        place('box', wood, u, 1.12, -0.26, 2.32, 0.14, 0.38)
+      )
+        continue
+      fill(from, u - 1.02, 0, h)
+      fill(u - 1.02, u + 1.02, 0, sill)
+      fill(u - 1.02, u + 1.02, lintel, h)
+      from = u + 1.02
+      for (const t of [-1, 1]) {
+        place('box', teal, u + t * 1.03, 2.01, -0.08, 0.12, 1.86, 0.2)
+        place('box', teal, u, 2.01 + t * 0.88, -0.08, 2.14, 0.12, 0.2)
       }
+      place('sheen', glass, u, 2.01, 0.02, 2.04, 1.76, 0.03)
+      place('box', cream, u, 2.01, -0.05, 0.084, 1.7, 0.07)
+      place('box', cream, u, 2.04, -0.05, 1.95, 0.09, 0.07)
+      place('box', wood, u, 1.08, -0.2, 2.32, 0.12, 0.42)
     }
+    fill(from, length / 2, 0, h)
   }
   wall(center, -depth, span, Math.PI, true)
   wall(room.minX, 0, depth * 2, -Math.PI / 2, true)
@@ -380,4 +416,18 @@ export function drawRoom(m: Models, room: Room) {
   }
   m.detailLayer(false)
   m.frame(0)
+}
+
+/** 天井の灯り一つと、近づいて点けたランプ。 */
+export function lightRoom(room: Room, slots: Vector4[]) {
+  const lamps = [...room.lit]
+  for (let i = 0; i < slots.length; i++) {
+    const o = lamps[i - 1]
+    if (i && !o) {
+      slots[i].w = 0
+      continue
+    }
+    const spot = room.spot(o?.x ?? 0, o?.z ?? 0)
+    slots[i].set(spot.x, o ? 2.1 : 3.6, spot.y, o ? 1.5 : 1.7)
+  }
 }

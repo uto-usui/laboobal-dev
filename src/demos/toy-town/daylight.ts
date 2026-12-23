@@ -61,9 +61,20 @@ export const later = (hour: number, distance: number) =>
 export function lamplight(hour: number) {
   const sun = daylight(hour)
   const night = look.uNight.value
-  look.uSunColor.value.setHex(0xffdcae).multiplyScalar(1.3 - night * 0.55)
+  look.uSunColor.value
+    .setHex(night > 0.5 ? 0x9db4ff : 0xffdcae)
+    .multiplyScalar(Math.abs(night - 0.5) * 1.6 + 0.5)
   look.uSky.value.setHex(0xb6b2e2).multiplyScalar(0.72 - night * 0.2)
   look.uBounce.value.setHex(0xe0a070).multiplyScalar(0.72 - night * 0.1)
   look.uClouds.value = 0
-  return sun.set(-0.5, 0.78, 0.37).normalize()
+  // 昼でも奥は少し暗いので、点けたランプの明かりが分かる。
+  look.uNight.value = Math.max(0.42, night)
+  return sun.set(-0.62, 0.62, 0.3).normalize()
 }
+
+/** 部屋の窓から見える空。夜は藍色に沈む。 */
+export const outsideGlass = () =>
+  a
+    .setHex(0xb4dfe4)
+    .lerp(b.setHex(0x25356e), look.uNight.value * 0.9)
+    .getHex()

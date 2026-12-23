@@ -117,7 +117,9 @@ function batches(scene: T.Scene, hero: boolean) {
       mesh = new T.InstancedMesh(geometry, m.surface, size)
       mesh.customDepthMaterial = m.depth
       // 路面に貼った薄い板と草は影を落とさない。自分の影で網目が出るため。
-      mesh.castShadow = !['mark', 'tuft', 'bloom', 'puff'].includes(name)
+      mesh.castShadow = !['mark', 'sheen', 'tuft', 'bloom', 'puff'].includes(
+        name,
+      )
       // 街の奥行きが決まったあと、人が隠れた画素だけを先に塗り、見えている部分を通常の色で上書きする。
       // 街灯や住人はその後に描き、重なる位置を本来の奥行きで決める。
       mesh.renderOrder = hero ? 2 : front ? 3 : 0
