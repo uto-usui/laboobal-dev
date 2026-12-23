@@ -44,6 +44,9 @@ const BUDGET = {
     // 音はボタンを押したときに読む別のチャンク（3.6 KB）。
     // lil-gui は設定を開いたときに読む。
     'nagame-train': 60,
+    // three に、街の光と影、石畳や瓦の模様、水面の映り込み、時刻の移り変わりを受け持つ自前のシェーダーが加わる。176.6 KB（2026-12-23）。
+    // 部屋と音の後読みは、three の本体が二つに割れてこのデモも toy-figure も大きくなったのでやめた。
+    'toy-town': 180,
     // ScrollTrigger。45.3
     'tweenmax-visual-range-animation-class': 52,
     // lil-gui、WGSL の格子の流体と冠毛。22.9（2026-11-19）

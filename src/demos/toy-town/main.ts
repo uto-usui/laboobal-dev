@@ -7,10 +7,14 @@ import { controls } from './input'
 import { models } from './models'
 import { Passage } from './rooms'
 import { doorway } from './doorway'
-import { drawRoom } from './interior'
-import { Walker } from './walker'
-import { drawBlock, elevation, heading } from './street'
-import { groundPlane } from './pavement'
+import { drawRoom, lightRoom } from './interior'
+import { blink, Walker } from './walker'
+import { drawLife, elevation, heading, scenery, View } from './street'
+import { waterfront, size } from './lanes'
+import { scene as air, shadeWith } from './look'
+import { daylight, later, lamplight } from './daylight'
+import { canal } from './water'
+import { drawPull, Traces } from './traces'
 import { Town } from './town'
 import { nearest } from './encounters'
 import { conversation } from './talk'
@@ -27,38 +31,49 @@ if (renderer) run(renderer)
 
 function run(renderer: T.WebGLRenderer) {
   const scene = new T.Scene()
-  scene.background = new T.Color(0x93a6b9)
-  const camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 110)
-  const light = new T.DirectionalLight(0xffefd9, 2.12)
-  const sun = new T.Vector3(-7, 12, 5)
+  const camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 130)
+  camera.layers.enable(1)
+  // 影の絵だけを借りる灯り。色と向きは look.ts の材質が受け取る。
+  const light = new T.DirectionalLight()
+  const span = 19
   light.castShadow = true
-  light.shadow.mapSize.set(1024, 1024)
+  light.shadow.mapSize.set(1536, 1536)
   Object.assign(light.shadow.camera, {
-    left: -14,
-    right: 14,
-    top: 14,
-    bottom: -14,
-    near: 0.1,
-    far: 40,
+    left: -span,
+    right: span,
+    top: span,
+    bottom: -span,
+    near: 1,
+    far: 80,
   })
-  light.shadow.normalBias = 0.025
-  light.shadow.bias = -0.00055
-  light.shadow.radius = 4
+  air.uShadowMatrix.value = light.shadow.matrix
+  shadeWith(light)
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = T.PCFShadowMap
-  scene.add(
-    new T.HemisphereLight(0xe0eaff, 0xffddbd, 1.84),
-    light,
-    light.target,
-  )
+  scene.add(light, light.target)
   const art = models(scene)
   const hero = models(scene, true)
+  const water = canal(scene)
+  const town3d = scenery(art, water.span)
+  const view = new View()
+  let hour = 15.4
+  let wind = 8
   const player = new Walker()
   const passage = new Passage()
   const composite = doorway(renderer)
   const town = new Town()
   const audio = effects(document.querySelector<HTMLButtonElement>('.audio')!)
-  player.play = town.play = audio.play
+  const traces = new Traces()
+  town.play = audio.play
+  player.play = (cue) => {
+    const ground = passage.inside ? 'wood' : town.footing(p)
+    audio.play(cue === 'step' && ground === 'grass' ? 'rustle' : cue)
+    if (reduced || passage.inside) return
+    const y = player.height || town.level(p)
+    if (cue === 'step')
+      traces.step(p, y, player.angle, player.velocity.length(), ground)
+    if (cue === 'land') traces.land(p, y, player.impact, ground)
+  }
   const talk = conversation(canvas, audio.play, audio.unlock, () => {
     player.velocity.set(0, 0)
     dirty = true
@@ -77,6 +92,7 @@ function run(renderer: T.WebGLRenderer) {
   const p = player.position
   if (import.meta.env.DEV && location.search.includes('walk-inspect')) {
     const q = new URLSearchParams(location.search)
+    if (q.has('hour')) hour = Number(q.get('hour')) % 24
     if (q.has('x') && q.has('z')) {
       const x = Number(q.get('x')),
         z = Number(q.get('z'))
@@ -108,6 +124,7 @@ function run(renderer: T.WebGLRenderer) {
     camera.right = (h * aspect) / 2
     camera.left = -camera.right
     camera.updateProjectionMatrix()
+    view.resize(camera)
     renderer.setSize(width, height, false)
     ready = dirty = true
   })
@@ -121,49 +138,77 @@ function run(renderer: T.WebGLRenderer) {
   const pull = new T.Vector2()
   const frame = (position: T.Vector2, inside: boolean) => {
     scene.background = inside ? interiorColor : exteriorColor
+    art.outdoors(!inside)
     look.set(position.x, 1.24, position.y)
     camera.position
       .setFromSphericalCoords(55, Math.PI / 2 - elevation, heading)
       .add(look)
     camera.lookAt(look)
-    light.target.position.set(Math.round(position.x), 0, Math.round(position.y))
-    light.position.copy(light.target.position).add(sun)
+    const sun = inside ? lamplight(hour) : daylight(hour)
+    // 影の絵の画素の幅に合わせて動かし、歩いても影の縁を震わせない。
+    side.set(sun.z, 0, -sun.x).normalize()
+    up.crossVectors(sun, side)
+    const texel = (2 * span) / light.shadow.mapSize.x
+    const target = light.target.position.set(position.x, 0, position.y)
+    const u = target.dot(side),
+      v = target.dot(up)
+    target
+      .addScaledVector(side, Math.round(u / texel) * texel - u)
+      .addScaledVector(up, Math.round(v / texel) * texel - v)
+    light.position.copy(target).addScaledVector(sun, 40)
     art.start()
     hero.start()
   }
+  const side = new T.Vector3()
+  const up = new T.Vector3()
   const interiorColor = new T.Color(0x304c54)
   const exteriorColor = new T.Color(0x93a6b9)
-  const finish = () => {
+  const finish = (inside: boolean) => {
+    air.uHero.value.set(actor.x, player.height, actor.y, 0)
     hero.finish()
     art.finish()
+    if (inside) water.hide()
+    else if (canalNear()) water.reflect(renderer, camera, look)
     renderer.render(scene, camera)
+    renderer.shadowMap.autoUpdate = true
   }
+  const canalNear = () =>
+    Math.abs(
+      waterfront(
+        town.origin.x * size + exterior.x,
+        town.origin.y * size + exterior.y,
+      ).offset,
+    ) <
+    // 画面の隅が水に届く距離。水の幅の半分を足す。
+    camera.right * Math.cos(heading) +
+      (camera.top / Math.sin(elevation)) * Math.sin(heading) +
+      6
   function drawOutside() {
     frame(exterior, false)
-    groundPlane(art, town.origin.x, town.origin.y)
-    for (const block of town.blocks) {
-      // 画面外の街区も、屋根と影が見える距離までは残す。
-      const x = block.x - exterior.x,
-        z = block.z - exterior.y
-      const across = x * Math.cos(heading) - z * Math.sin(heading)
-      const depth =
-        (x * Math.sin(heading) + z * Math.cos(heading)) * Math.sin(elevation)
-      if (
-        Math.abs(across) > camera.right + 28 ||
-        depth > camera.top + 28 ||
-        depth < camera.bottom - 23
-      )
-        continue
-      drawBlock(art, block, exterior, reduced, town.time, passage)
+    view.center.copy(exterior)
+    town3d.settle(town, view, passage)
+    if (air.uNight.value > 0) {
+      town3d.kindle(air.uLamps.value, exterior)
+      air.uLamps.value[0].set(actor.x, 2.4, actor.y, 0.3)
     }
+    drawLife(art, town, view, reduced, passage)
     for (const ball of town.balls) ball.draw(art)
+    traces.draw(art)
+    if (input.pull.lengthSq())
+      drawPull(
+        art,
+        actor.copy(p),
+        0.03,
+        Math.atan2(input.pull.x, input.pull.y),
+        input.pull.length(),
+      )
 
     actorBase = passage.inside ? 0 : town.level(p)
     hero.lift(actorBase)
     actor.copy(p)
     if (passage.inside) actor.sub(interior).add(exterior)
     player.draw(hero, actor)
-    finish()
+    finish(false)
     return center
       .set(passage.boundary.x, 1.15, passage.boundary.y)
       .project(camera)
@@ -171,6 +216,7 @@ function run(renderer: T.WebGLRenderer) {
   function drawInside() {
     const room = passage.room!
     frame(interior, true)
+    lightRoom(room, air.uLamps.value)
     drawRoom(art, room)
     actorBase = passage.inside && room.seat ? 0.2 : 0
     hero.lift(0)
@@ -178,10 +224,24 @@ function run(renderer: T.WebGLRenderer) {
     if (!passage.inside) actor.sub(exterior).add(interior)
     else if (room.seat) room.toWorld(actor.set(room.seat.x, room.seat.z))
     player.draw(hero, actor, passage.inside && !!room.seat)
-    finish()
+    finish(true)
+  }
+  // GPU がないなど、描くのが追いつかないときだけ解像度を下げる。一度の引っかかりでは下げない。
+  let last = 0,
+    slow = 0
+  const ease = () => {
+    const now = performance.now()
+    slow = now - last > 100 ? slow + 1 : 0
+    last = now
+    const ratio = renderer.getPixelRatio()
+    if (slow < 6 || ratio <= 0.6) return
+    slow = 0
+    renderer.setPixelRatio(Math.max(0.6, ratio * 0.6))
+    dirty = true
   }
   loop((dt) => {
     if (!ready) return
+    ease()
     if (talk.tick(dt, reduced)) {
       // 会話中に画面サイズが変わったときも、歩行や住人の時間を進めずに描き直す。
       if (dirty) {
@@ -192,22 +252,28 @@ function run(renderer: T.WebGLRenderer) {
       }
       return
     }
-    const goal = input()
+    const goal = input.read()
     const alive = passage.inside
       ? false
       : town.neighbors(p, dt, reduced, player.landed && !goal.lengthSq())
     elapsedIdle += dt
-    if (goal.lengthSq() || !player.landed) {
+    if (goal.lengthSq() || !player.landed || traces.active) {
       settling = 1
-      if (!hint.hidden) hint.hidden = true
+      if (goal.lengthSq() && !hint.hidden) hint.hidden = true
     } else if (
       !dirty &&
       settling <= 0 &&
       !passage.transitioning &&
       !(passage.inside ? passage.room?.wobble : town.moving) &&
-      (!alive || elapsedIdle < 1 / 24)
+      // 風と水は止めない。動きを減らす設定のときだけ、描き直しを休む。
+      (reduced ? !alive : elapsedIdle < 1 / 30)
     )
       return
+    if (!reduced) wind += elapsedIdle
+    air.uTime.value = wind
+    player.blink = reduced ? 1 : blink(wind, 0)
+    // 初めの一回だけ、足元から遠くへ街が立ち上がる。
+    air.uRise.value = reduced ? 1e4 : (wind - 8) * 26 + 5
     elapsedIdle = 0
     dirty = false
     settling -= dt
@@ -233,11 +299,15 @@ function run(renderer: T.WebGLRenderer) {
     }
     motion.subVectors(p, motion)
     player.pose(dt, motion, reduced)
+    traces.update(dt)
+    if (!passage.inside) hour = later(hour, motion.length())
     if (!passage.inside) {
       // 出てすぐ原点をまたぐときは、再入室を判定する戸口も同じ距離だけ移す。
       passage.boundary.sub(p)
+      const { x, y } = p
       town.rebase(p, focus)
       passage.boundary.add(p)
+      if (x !== p.x || y !== p.y) traces.shift(p.x - x, p.y - y)
     }
     focus.lerp(p, reduced ? 1 : 1 - Math.exp(-dt * 12))
     if (reduced) lead.set(0, 0)
@@ -251,6 +321,7 @@ function run(renderer: T.WebGLRenderer) {
       focus.add(p).sub(motion)
       audio.play('door')
       audio.muffle(passage.inside)
+      traces.clear()
       settling = 1
     }
     passage.advance(dt, reduced)

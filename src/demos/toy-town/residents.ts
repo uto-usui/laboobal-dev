@@ -3,6 +3,7 @@ import { basis, canal, mix, type Plan, type Point } from './lanes'
 import type { Models } from './models'
 import type { Block } from './district'
 import { damp } from '../../shared/math'
+import { blink } from './walker'
 
 type Role =
   | 'shopper'
@@ -168,9 +169,15 @@ export function animateResidents(
   }
   return active
 }
-export function drawResidents(m: Models, b: Block) {
+export function drawResidents(
+  m: Models,
+  b: Block,
+  time: number,
+  seen: (p: { x: number; z: number }, margin: number) => boolean,
+) {
   const { place, contact } = m
   for (const a of b.population) {
+    if (!seen(a, a.role === 'boat' ? 3 : 1.5)) continue
     const x = b.x + a.x,
       z = b.z + a.z
     const sitting = a.role === 'rest' || a.role === 'boat'
@@ -178,7 +185,7 @@ export function drawResidents(m: Models, b: Block) {
     const step = walking ? Math.sin(Math.sin(a.phase) * a.range * 6.2) : 0
     const c = [0x468a89, 0xde8647, 0x4d6895, 0xac6177][a.seed % 4]
     const hair = [0x5c3432, 0x4c4043, 0xba6c32, 0x716966][(a.seed >>> 4) % 4]
-    const skin = 0xffbc8a
+    const skin = 0xf6c08e
     m.at(
       x,
       a.role === 'boat' ? -2.24 : a.role === 'cart' ? -0.17 : 0,
@@ -264,8 +271,18 @@ export function drawResidents(m: Models, b: Block) {
     place('egg', c, 0, 0.92 + bounce, 0, 0.77, 0.89, 0.66)
     place('egg', hair, 0, 1.53 + bounce, -0.08, 0.97, 0.92, 0.94)
     place('egg', skin, 0, 1.48 + bounce, 0.092, 0.9, 0.79, 0.87)
-    for (const s of [-1, 1])
-      place('egg', 0x312435, 0.16 * s, 1.49 + bounce, 0.49, 0.072, 0.112, 0.054)
+    for (const s of [-1, 1]) {
+      place(
+        'egg',
+        0x312435,
+        0.13 * s,
+        1.5 + bounce,
+        0.49,
+        0.07,
+        0.17 * blink(time, a.seed % 11),
+        0.054,
+      )
+    }
     if (a.role === 'porter')
       place('box', 0xdc9152, 0, 0.89 + bounce, 0.46, 0.66, 0.54, 0.58)
     if (a.seed % 2) {

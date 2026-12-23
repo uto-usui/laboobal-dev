@@ -3,6 +3,10 @@ import { damp, clamp } from '../../shared/math'
 import type { Play } from './sound'
 import type { Models } from './models'
 
+/** ときどき目を閉じる。返す値は目の開き具合。 */
+export const blink = (time: number, seed: number) =>
+  (time * 0.29 + seed * 0.37) % 1 < 0.036 ? 0.12 : 1
+
 export class Walker {
   position = new Vector2(0.75, -1.8)
   velocity = new Vector2()
@@ -16,6 +20,8 @@ export class Walker {
   spring = 0
   landed = true
   speed = 0
+  /** 着地の強さ。0 から 1。 */
+  impact = 0
   play: Play = () => {}
 
   private held = false
@@ -24,6 +30,8 @@ export class Walker {
   private boosted = false
   private blocked = false
   private lean = 0
+  private hat = 0
+  blink = 1
   private readonly tilt = new Quaternion()
   private readonly axis = new Vector3(1, 0, 0)
   private readonly intended = new Vector2()
@@ -54,6 +62,7 @@ export class Walker {
     if (this.height <= floor) {
       if (!this.landed) {
         this.spring = -Math.min(4, Math.abs(this.rise) * 0.39)
+        this.impact = Math.min(1, Math.abs(this.rise) / 12)
         this.play('land')
       }
       this.height = floor
@@ -113,6 +122,15 @@ export class Walker {
       this.spring -= 0.23 * Math.abs(speed - this.speed)
     this.lean = reduced ? 0 : damp(this.lean, 0.023 * speed, 14, dt)
     this.speed = speed
+    // 落ちる間、帽子は体より少し遅れて付いてくる。
+    this.hat = reduced
+      ? 0
+      : damp(
+          this.hat,
+          this.landed ? 0 : clamp(-this.rise * 0.03, 0, 0.24),
+          18,
+          dt,
+        )
     this.swing = damp(this.swing, Math.min(1, speed * 2.5), 24, dt)
     if (this.swing < 0.001) this.swing = 0
   }
@@ -235,11 +253,12 @@ export class Walker {
     place('egg', brown, 0, 1.53, -0.09, 0.96, 0.95, 0.92)
     place('egg', skin, 0, 1.5, 0.1, 0.937, 0.92, 0.907)
     for (const s of [-1, 1]) {
-      place('egg', brown, s * 0.184, 1.525, 0.515, 0.075, 0.138, 0.059)
+      place('egg', brown, s * 0.15, 1.53, 0.525, 0.07, 0.19 * this.blink, 0.059)
       place('egg', skin, s * 0.49, 1.47, 0.045, 0.17, 0.21, 0.17)
     }
-    place('egg', red, 0, 1.92, -0.036, 1.072, 0.66, 1.055)
-    place('tube', red, 0, 1.84, 0, 1.12, 0.142, 1.118)
-    place('egg', red, 0, 2.21, -0.04, 0.188, 0.174, 0.188)
+    const { hat } = this
+    place('egg', red, 0, 1.92 + hat, -0.036, 1.072, 0.66, 1.055)
+    place('tube', red, 0, 1.84 + hat, 0, 1.12, 0.142, 1.118)
+    place('egg', red, 0, 2.21 + hat, -0.04, 0.188, 0.174, 0.188)
   }
 }

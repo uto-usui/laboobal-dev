@@ -1,170 +1,197 @@
 import * as T from 'three'
-import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
+import { ink, matter, scene as look, type Matter } from './look'
+import { matters, shapes, type Shape } from './shapes'
 
-function paver() {
-  const outline = new T.Shape()
-  outline.moveTo(-0.4, -0.5)
-  outline.lineTo(0.4, -0.5)
-  outline.quadraticCurveTo(0.5, -0.5, 0.5, -0.4)
-  outline.lineTo(0.5, 0.4)
-  outline.quadraticCurveTo(0.5, 0.5, 0.4, 0.5)
-  outline.lineTo(-0.4, 0.5)
-  outline.quadraticCurveTo(-0.5, 0.5, -0.5, 0.4)
-  outline.lineTo(-0.5, -0.4)
-  outline.quadraticCurveTo(-0.5, -0.5, -0.4, -0.5)
-  return new T.ExtrudeGeometry(outline, {
-    depth: 1,
-    bevelEnabled: false,
-    curveSegments: 4,
-  })
-    .center()
-    .rotateX(-Math.PI / 2)
+type Corner = { x: number; z: number }
+
+/** 一つの形を並べた行列と色。溢れたら倍に広げる。 */
+class Pile {
+  matrix = new Float32Array(16 * 16)
+  color = new Float32Array(16 * 3)
+  count = 0
+  room(n: number) {
+    let size = this.matrix.length / 16
+    if (size >= n) return
+    while (size < n) size *= 2
+    const matrix = new Float32Array(size * 16),
+      color = new Float32Array(size * 3)
+    matrix.set(this.matrix.subarray(0, this.count * 16))
+    color.set(this.color.subarray(0, this.count * 3))
+    this.matrix = matrix
+    this.color = color
+  }
 }
-
-function softShadow() {
-  const canvas = document.createElement('canvas')
-  canvas.width = canvas.height = 64
-  const ctx = canvas.getContext('2d')!
-  const falloff = ctx.createRadialGradient(32, 32, 0, 32, 32, 32)
-  falloff.addColorStop(0, '#fff')
-  falloff.addColorStop(0.48, '#ffffffac')
-  falloff.addColorStop(1, '#ffffff00')
-  ctx.fillStyle = falloff
-  ctx.fillRect(0, 0, 64, 64)
-  return new T.CanvasTexture(canvas)
+type Heap = Map<string, Pile>
+/** 地面の三角形。位置、向き、色、模様の種類の 10 個で一つの頂点。 */
+class Floor {
+  data = new Float32Array(1200)
+  used = 0
+  add(...v: number[]) {
+    if (this.used + 10 > this.data.length) {
+      const next = new Float32Array(this.data.length * 2)
+      next.set(this.data)
+      this.data = next
+    }
+    this.data.set(v, this.used)
+    this.used += 10
+  }
 }
+/** 一度組み立てた部品の控え。置き場所だけを変えて何度でも写せる。 */
+export type Cast = { heap: Heap; floor: Floor }
 
-// どの形も幅・高さ・奥行きが 1。置くときに仕上がりの大きさを渡す。
-function bridgeArch() {
-  const shape = new T.Shape()
-  shape.moveTo(-0.5, 0)
-  shape.lineTo(-0.5, -1)
-  shape.lineTo(-0.431, -1)
-  shape.bezierCurveTo(-0.406, 0, 0.406, 0, 0.431, -1)
-  shape.lineTo(0.5, -1)
-  shape.lineTo(0.5, 0)
-  shape.closePath()
-  return new T.ExtrudeGeometry(shape, {
-    depth: 1,
-    bevelEnabled: false,
-    curveSegments: 14,
-  }).center()
-}
-
-const shapes = {
-  arch: bridgeArch(),
-  spoke: new T.TorusGeometry(0.47, 0.03, 6, 18),
-
-  gable: new T.ExtrudeGeometry(
-    new T.Shape([
-      new T.Vector2(-0.5, 0),
-      new T.Vector2(0, 1),
-      new T.Vector2(0.5, 0),
-    ]),
-    { depth: 1, bevelEnabled: false },
-  ).center(),
-  bevel: new RoundedBoxGeometry(1, 1, 1, 1, 0.1),
-  slab: paver(),
-  ring: new T.TorusGeometry(0.34, 0.16, 8, 24),
-  rim: new T.TorusGeometry(0.465, 0.035, 6, 24),
-  point: new T.ConeGeometry(0.5, 1, 12),
-  box: new T.BoxGeometry(),
-  egg: new T.SphereGeometry(0.5, 12, 8),
-
-  leaf: new T.DodecahedronGeometry(0.5, 0),
-  tube: new T.CylinderGeometry(0.5, 0.5, 1, 12),
-  panel: new T.SphereGeometry(0.5, 3, 10, 0, Math.PI / 3),
-  cone: new T.CylinderGeometry(0.47, 0.18, 1, 10),
-  shade: new T.CircleGeometry(0.5, 16).rotateX(-Math.PI / 2),
-}
-type Shape = keyof typeof shapes
-
-export function models(scene: T.Scene, hero = false) {
-  const surface = new T.MeshLambertMaterial()
-  const tinted = new T.MeshLambertMaterial({ vertexColors: true })
-  const shade = new T.MeshBasicMaterial({
+// 物の足元の影。縁のぼけ幅は物の大きさによらず一定にし、大きな家でも地面を広く汚さない。
+const contactMaterial = () =>
+  new T.ShaderMaterial({
     transparent: true,
-    map: softShadow(),
-    opacity: 0.41,
     depthWrite: false,
+    uniforms: look,
+    vertexShader: `uniform float uRise; uniform vec4 uHero;
+varying vec2 vAt,vHalf; varying float vAlpha;
+void main(){
+  vHalf=0.5*vec2(length(instanceMatrix[0].xyz),length(instanceMatrix[2].xyz));
+  float soft=min(0.75,0.4+0.25*min(vHalf.x,vHalf.y));
+  vec2 k=(vHalf+soft)/vHalf;
+  vAt=position.xz*2.0*(vHalf+soft);
+  vec4 w=instanceMatrix*vec4(position*vec3(k.x,1.0,k.y),1.0);
+  vAlpha=clamp((uRise-distance(instanceMatrix[3].xz,uHero.xz))/7.0,0.0,1.0);
+  gl_Position=projectionMatrix*viewMatrix*w;
+}`,
+    fragmentShader: `varying vec2 vAt,vHalf; varying float vAlpha; uniform vec3 uSky;
+void main(){
+  float soft=min(0.75,0.4+0.25*min(vHalf.x,vHalf.y));
+  float r=min(min(vHalf.x,vHalf.y),1.6)*0.8;
+  vec2 q=abs(vAt)-vHalf+r;
+  float d=length(max(q,0.0))+min(max(q.x,q.y),0.0)-r;
+  float a=1.0-smoothstep(-soft*0.7,soft,d);
+  gl_FragColor=vec4(vec3(0.05,0.065,0.13)+uSky*0.02,a*a*0.5*vAlpha);
+  #include <colorspace_fragment>
+}`,
   })
-  const outlines = new Map<Shape, T.InstancedMesh>()
-  const ink = new T.MeshBasicMaterial({
-    color: 0x613653,
-    depthFunc: T.GreaterDepth,
+
+// 灯りのまわりのにじみ。昼は見えない。
+const haloMaterial = () =>
+  new T.ShaderMaterial({
+    transparent: true,
     depthWrite: false,
+    blending: T.AdditiveBlending,
+    uniforms: look,
+    vertexShader: `varying vec2 vAt; varying vec3 vTint; uniform float uTime;
+void main(){ vAt=position.xz*2.0; vTint=instanceColor*(1.0+0.05*sin(uTime*7.0+instanceMatrix[3].x*9.0));
+  gl_Position=projectionMatrix*viewMatrix*instanceMatrix*vec4(position,1.0); }`,
+    fragmentShader: `varying vec2 vAt; varying vec3 vTint; uniform float uNight;
+void main(){ float a=max(0.0,1.0-length(vAt));
+  gl_FragColor=vec4(vTint*a*a*a*uNight,1.0); }`,
   })
-  const batches = new Map<Shape, T.InstancedMesh>()
-  const foreground = new Map<Shape, T.InstancedMesh>()
-  let details = false
-  function detailLayer(enabled: boolean) {
-    details = enabled
-  }
-  for (const [name, geometry] of Object.entries(shapes)) {
-    const shadow = name === 'shade'
-    if (hero && !['shade', 'tube', 'box', 'egg'].includes(name)) continue
-    const gradient = name === 'bevel' || name === 'leaf' || name === 'tube'
-    if (gradient) {
-      // 下端だけわずかに青い陰を含ませ、同じ色の面が重なっても輪郭を読めるようにする。
-      const pos = geometry.getAttribute('position')
-      const colors = new T.BufferAttribute(new Float32Array(pos.count * 3), 3)
-      for (let i = 0; i < pos.count; i++) {
-        const low = 0.5 - pos.getY(i)
-        colors.setXYZ(i, 1 - low * 0.18, 1 - low * 0.16, 1 - low * 0.08)
-      }
-      geometry.setAttribute('color', colors)
-    }
-    const mesh = new T.InstancedMesh(
-      geometry,
-      shadow ? shade : gradient ? tinted : surface,
-      hero ? 64 : name === 'box' ? 4400 : 1400,
-    )
-    mesh.frustumCulled = false
-    mesh.castShadow = !shadow
-    mesh.receiveShadow = !shadow
-    mesh.count = 0
-    mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
-    batches.set(name as Shape, mesh)
-    scene.add(mesh)
-    if (hero && !shadow) {
-      // 街の奥行きが確定した後、人が隠れた画素だけを先に塗り、見えている部分を通常の色で上書きする。
-      const outline = new T.InstancedMesh(geometry, ink, 64)
-      outline.instanceMatrix = mesh.instanceMatrix
-      outline.frustumCulled = false
-      outline.renderOrder = 1
-      mesh.renderOrder = 2
-      scene.add(outline)
-      outlines.set(name as Shape, outline)
-    }
-  }
-  // 街灯や住人をシルエットの後に描けば、重なる位置は本来の奥行きで決まる。
-  // 部品の形と材質は通常の描画と共有し、使った形ごとに一つだけ持つ。
-  function detailBatch(shape: Shape) {
-    let mesh = foreground.get(shape)
-    if (!mesh) {
-      const source = batches.get(shape)!
+
+const quad = new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2)
+type Sort = ReturnType<typeof matter>
+const sorts = new Map<string, Sort>()
+function sort(kind: Matter, baked: boolean, still: boolean) {
+  const key = kind + baked + still
+  if (!sorts.has(key)) sorts.set(key, matter(kind, baked, still))
+  return sorts.get(key)!
+}
+
+/** 同じ形をまとめて描く組。動かない街と、毎フレーム置き直す人や物で一つずつ持つ。 */
+function batches(scene: T.Scene, hero: boolean) {
+  const meshes = new Map<string, T.InstancedMesh>()
+  function build(slot: string, pile: Pile) {
+    const name = slot.slice(1) as Shape
+    const front = slot[0] === '1'
+    let mesh: T.InstancedMesh
+    const size = pile.matrix.length / 16
+    if (name === 'shade' || name === 'halo') {
       mesh = new T.InstancedMesh(
-        source.geometry,
-        source.material,
-        source.instanceMatrix.count,
+        quad,
+        name === 'shade' ? contactMaterial() : haloMaterial(),
+        size,
       )
-      mesh.frustumCulled = false
-      mesh.castShadow = mesh.receiveShadow = true
-      mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
-      mesh.count = 0
-      mesh.renderOrder = 3
-      foreground.set(shape, mesh)
-      scene.add(mesh)
+      mesh.renderOrder = name === 'halo' ? 5 : 0
+    } else {
+      const geometry = shapes[name]
+      const m = sort(
+        matters[name] ?? 'plain',
+        geometry.hasAttribute('color'),
+        hero,
+      )
+      mesh = new T.InstancedMesh(geometry, m.surface, size)
+      mesh.customDepthMaterial = m.depth
+      // 路面に貼った薄い板と草は影を落とさない。自分の影で網目が出るため。
+      mesh.castShadow = !['mark', 'sheen', 'tuft', 'bloom', 'puff'].includes(
+        name,
+      )
+      // 街の奥行きが決まったあと、人が隠れた画素だけを先に塗り、見えている部分を通常の色で上書きする。
+      // 街灯や住人はその後に描き、重なる位置を本来の奥行きで決める。
+      mesh.renderOrder = hero ? 2 : front ? 3 : 0
+      if (hero) {
+        const outline = new T.InstancedMesh(geometry, ghost, size)
+        outline.instanceMatrix = mesh.instanceMatrix
+        // 水面の映り込みには網点を出さない。
+        outline.layers.set(1)
+        outline.renderOrder = 1
+        outline.frustumCulled = false
+        mesh.userData.outline = outline
+        scene.add(outline)
+      }
     }
+    mesh.frustumCulled = false
+    scene.add(mesh)
     return mesh
   }
+  const ghost = hero ? ink() : undefined
+  const show = (heap: Heap) => {
+    for (const [slot, pile] of heap) {
+      let mesh = meshes.get(slot)
+      if (!mesh) {
+        if (!pile.count) continue
+        mesh = build(slot, pile)
+        meshes.set(slot, mesh)
+      }
+      mesh.count = pile.count
+      const outline = mesh.userData.outline as T.InstancedMesh | undefined
+      if (outline) outline.count = pile.count
+      if (!pile.count) continue
+      if (mesh.instanceMatrix.array !== pile.matrix) {
+        mesh.dispose()
+        mesh.instanceMatrix = new T.InstancedBufferAttribute(pile.matrix, 16)
+        mesh.instanceColor = new T.InstancedBufferAttribute(pile.color, 3)
+        mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
+        mesh.instanceColor.setUsage(T.DynamicDrawUsage)
+        if (outline) {
+          outline.instanceMatrix = mesh.instanceMatrix
+          outline.instanceColor = mesh.instanceColor
+        }
+      }
+      for (const attribute of [mesh.instanceMatrix, mesh.instanceColor!]) {
+        attribute.clearUpdateRanges()
+        attribute.addUpdateRange(0, pile.count * attribute.itemSize)
+        attribute.needsUpdate = true
+      }
+    }
+  }
+  const reveal = (visible: boolean) => {
+    for (const mesh of meshes.values()) mesh.visible = visible
+  }
+  return { show, reveal }
+}
+
+export function models(scene: T.Scene, hero = false) {
   const part = new T.Object3D()
   const tint = new T.Color()
   const root = new T.Matrix4()
+  const live: Cast = { heap: new Map(), floor: new Floor() }
+  const town: Cast = { heap: new Map(), floor: new Floor() }
+  const moving = batches(scene, hero)
+  const still = batches(scene, false)
+  let sink = live
+  let details = '0'
   let floorY = 0,
     rotation = 0,
     sin = 0,
     cos = 1
+  function detailLayer(enabled: boolean) {
+    details = enabled ? '1' : '0'
+  }
   function frame(angle: number) {
     rotation = angle
     sin = Math.sin(angle)
@@ -172,6 +199,15 @@ export function models(scene: T.Scene, hero = false) {
   }
   function lift(y: number) {
     floorY = y
+  }
+  function pile(slot: string, more: number) {
+    let p = sink.heap.get(slot)
+    if (!p) {
+      p = new Pile()
+      sink.heap.set(slot, p)
+    }
+    p.room(p.count + more)
+    return p
   }
   function place(
     shape: Shape,
@@ -186,15 +222,16 @@ export function models(scene: T.Scene, hero = false) {
     ry = 0,
     rz = 0,
   ) {
-    const mesh =
-      details && shape !== 'shade' ? detailBatch(shape) : batches.get(shape)!
-    const index = mesh.count++
+    const p = pile(
+      (shape === 'shade' || shape === 'halo' ? '0' : details) + shape,
+      1,
+    )
     part.position.set(x, y, z)
     part.scale.set(w, h, d)
     part.rotation.set(rx, ry, rz)
     part.updateMatrix()
-    mesh.setMatrixAt(index, part.matrix.premultiply(root))
-    mesh.setColorAt(index, tint.setHex(color))
+    part.matrix.premultiply(root).toArray(p.matrix, p.count * 16)
+    tint.setHex(color).toArray(p.color, p.count++ * 3)
   }
   function at(x: number, y: number, z: number, angle = 0, height = 1) {
     root
@@ -210,56 +247,70 @@ export function models(scene: T.Scene, hero = false) {
   function rotate(q: T.Quaternion) {
     root.multiply(turn.makeRotationFromQuaternion(q))
   }
-  function contact(x: number, z: number, w: number, d: number, y = 0.012) {
-    place('shade', 0x514060, x, y, z, w * 1.5, 1, d * 1.5)
+  /** 棟から下る屋根。奥行きの正の向きが軒になる。 */
+  function slope(
+    color: number,
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+    d: number,
+    tilt: number,
+    yaw: number,
+  ) {
+    part.rotation.order = 'YXZ'
+    place('tile', color, x, y, z, w, 0.18, d, tilt, yaw)
+    part.rotation.order = 'XYZ'
   }
-  // 地面の多角形を同じ頂点バッファに扇状に分けて詰める。
-  let used = 0
-  const ground = new T.BufferGeometry()
-  const pos = new T.BufferAttribute(new Float32Array(hero ? 0 : 48000 * 3), 3)
-  const colors = new T.BufferAttribute(
-    new Float32Array(hero ? 0 : 48000 * 3),
-    3,
-  )
-  const normal = new T.BufferAttribute(new Float32Array(pos.count * 3), 3)
-  if (!hero) {
-    ground.setAttribute('position', pos)
-    ground.setAttribute('color', colors)
-    ground.setAttribute('normal', normal)
-    const floor = new T.Mesh(
-      ground,
-      new T.MeshLambertMaterial({
-        vertexColors: true,
-      }),
-    )
-    floor.frustumCulled = false
-    floor.receiveShadow = true
+  function contact(x: number, z: number, w: number, d: number, y = 0.012) {
+    place('shade', 0, x, y, z, w * 0.62, 1, d * 0.62)
+  }
 
-    scene.add(floor)
+  // 地面の多角形を扇状に分けて詰める。
+  const ground = new T.BufferGeometry()
+  let buffer = new T.InterleavedBuffer(new Float32Array(0), 10)
+  const floorMesh = new T.Mesh(ground, matter('ground').surface)
+  // 家に隠れるところを塗らずに済むよう、街のあとに描く。
+  floorMesh.renderOrder = 0.5
+  floorMesh.frustumCulled = false
+  if (!hero) scene.add(floorMesh)
+  /** 部屋の中を描く間は、街を隠す。 */
+  function outdoors(visible: boolean) {
+    still.reveal(visible)
+    floorMesh.visible = visible
   }
   function patch(
-    poly: { x: number; z: number }[],
+    poly: Corner[],
     x: number,
     z: number,
     y: number,
     color: number,
+    kind = 0,
   ) {
     tint.setHex(color)
     for (let k = 2; k < poly.length; k++)
-      for (const idx of [0, k, k - 1]) {
-        const p = poly[idx]
-        pos.setXYZ(used, x + p.x, y, z + p.z)
-        normal.setXYZ(used, 0, 1, 0)
-        colors.setXYZ(used++, tint.r, tint.g, tint.b)
-      }
+      for (const i of [0, k, k - 1])
+        sink.floor.add(
+          x + poly[i].x,
+          y,
+          z + poly[i].z,
+          0,
+          1,
+          0,
+          tint.r,
+          tint.g,
+          tint.b,
+          kind,
+        )
   }
   function skirt(
-    poly: { x: number; z: number }[],
+    poly: Corner[],
     x: number,
     z: number,
     top: number,
     bottom: number,
     color: number,
+    kind = 5,
   ) {
     tint.setHex(color)
     for (let k = 0; k < poly.length; k++) {
@@ -271,40 +322,92 @@ export function models(scene: T.Scene, hero = false) {
       if (len < 1e-6) continue
       for (const i of [0, 1, 2, 0, 2, 3]) {
         const p = i === 0 || i === 3 ? a : b
-        pos.setXYZ(used, x + p.x, i < 2 ? top : bottom, z + p.z)
-        normal.setXYZ(used, dz / len, 0, -dx / len)
-        colors.setXYZ(used++, tint.r, tint.g, tint.b)
+        sink.floor.add(
+          x + p.x,
+          i < 2 ? top : bottom,
+          z + p.z,
+          dz / len,
+          0,
+          -dx / len,
+          tint.r,
+          tint.g,
+          tint.b,
+          kind,
+        )
       }
     }
   }
   function start() {
-    used = 0
-    details = false
-    for (const mesh of batches.values()) mesh.count = 0
-    for (const mesh of foreground.values()) mesh.count = 0
+    details = '0'
+    for (const p of live.heap.values()) p.count = 0
   }
   function finish() {
-    for (const [name, mesh] of outlines) mesh.count = batches.get(name)!.count
-    if (used > pos.count) throw new Error('Too many ground vertices')
-    ground.setDrawRange(0, used)
-    for (const attr of [pos, colors, normal])
-      if (used) {
-        attr.clearUpdateRanges()
-        attr.addUpdateRange(0, used * 3)
-        attr.needsUpdate = true
-      }
-    for (const mesh of batches.values()) upload(mesh)
-    for (const mesh of foreground.values()) upload(mesh)
+    moving.show(live.heap)
   }
-  function upload(mesh: T.InstancedMesh) {
-    if (!mesh.count) return
-    if (mesh.count > mesh.instanceMatrix.count)
-      throw new Error('Too many town parts')
-    for (const attribute of [mesh.instanceMatrix, mesh.instanceColor!]) {
-      attribute.clearUpdateRanges()
-      attribute.addUpdateRange(0, mesh.count * attribute.itemSize)
-      attribute.needsUpdate = true
+  /** draw が置いた部品を控えに取る。同じ家や木を組み立て直さずに済む。 */
+  function cast(draw: () => void): Cast {
+    const before = sink
+    sink = { heap: new Map(), floor: new Floor() }
+    draw()
+    const made = sink
+    sink = before
+    return made
+  }
+  function stamp({ heap, floor }: Cast, x: number, z: number) {
+    for (const [slot, from] of heap) {
+      const to = pile(slot, from.count)
+      const base = to.count * 16
+      to.matrix.set(from.matrix.subarray(0, from.count * 16), base)
+      to.color.set(from.color.subarray(0, from.count * 3), to.count * 3)
+      for (let i = 0; i < from.count; i++) {
+        to.matrix[base + i * 16 + 12] += x
+        to.matrix[base + i * 16 + 14] += z
+      }
+      to.count += from.count
     }
+    const target = sink.floor,
+      base = target.used,
+      end = base + floor.used
+    if (end > target.data.length) {
+      const next = new Float32Array(end * 2)
+      next.set(target.data.subarray(0, base))
+      target.data = next
+    }
+    target.data.set(floor.data.subarray(0, floor.used), base)
+    for (let i = base; i < end; i += 10) {
+      target.data[i] += x
+      target.data[i + 2] += z
+    }
+    target.used = end
+  }
+  /** 動かない街を組み直す。見える範囲が変わったときだけ呼ぶ。 */
+  function settle(draw: () => void) {
+    sink = town
+    for (const p of town.heap.values()) p.count = 0
+    town.floor.used = 0
+    draw()
+    sink = live
+    details = '0'
+    still.show(town.heap)
+    const { data, used } = town.floor
+    if (buffer.array !== data) {
+      ground.dispose()
+      buffer = new T.InterleavedBuffer(data, 10).setUsage(T.DynamicDrawUsage)
+      for (const [name, size, offset] of [
+        ['position', 3, 0],
+        ['normal', 3, 3],
+        ['tint', 3, 6],
+        ['kind', 1, 9],
+      ] as const)
+        ground.setAttribute(
+          name,
+          new T.InterleavedBufferAttribute(buffer, size, offset),
+        )
+    }
+    buffer.clearUpdateRanges()
+    buffer.addUpdateRange(0, used)
+    buffer.needsUpdate = true
+    ground.setDrawRange(0, used / 10)
   }
   return {
     detailLayer,
@@ -316,9 +419,14 @@ export function models(scene: T.Scene, hero = false) {
     stretch,
     rotate,
     place,
+    slope,
     contact,
     start,
     finish,
+    cast,
+    stamp,
+    settle,
+    outdoors,
   }
 }
 export type Models = ReturnType<typeof models>
