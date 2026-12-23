@@ -514,9 +514,13 @@ def flight(top, z, direction, local):
         # 奥の幕板を開口の途中にせず、床の小口と背面で結ぶ。
         panel(
             "Plaster",
-            o + Y * (5.981 if enclosed else 5.439) + e * 0.274,
-            (0.55, 2.161 if enclosed else 1.086, 3.939),
+            o + Y * (5.4405 if enclosed else 5.439) + e * 0.274,
+            (0.55, 1.08 if enclosed else 1.086, 3.939),
         )
+        if enclosed:
+            # 床から上は内側の化粧板だけにする。床下と同じ厚みで立ち上げると、
+            # 囲いの端のステンレス板と幅木を外側から覆ってしまう。
+            panel("Plaster", o + Y * 6.521 + e * 0.112, (0.226, 1.081, 3.939))
         if not enclosed:
             member(
                 "Satin",
