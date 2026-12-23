@@ -822,6 +822,10 @@ function shade(
     vertexColors: true,
     transparent: source.transparent,
     depthWrite: !source.transparent || source.name === 'LiftGlass',
+    // 通路のタイルが売り場の下まで続き、同じ高さで重なる。売り場の床を手前にする。
+    polygonOffset: source.name === 'FloorClay',
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
     vertexShader: stationVertex,
     fragmentShader,
     uniforms: {
