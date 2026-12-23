@@ -8,6 +8,17 @@ import { clone } from 'three/addons/utils/SkeletonUtils.js'
 import { clamp } from '../../../shared/math'
 import { gait, stride, type Heel } from '../gait'
 import { commuter } from './commute'
+import { fabric } from './fabric'
+import { fingerCenters, relaxedHands } from './hands'
+import { fingertips, handMaterial } from './fingertips'
+import {
+  attention,
+  blinkMaterial,
+  expressionMaterial,
+  eyeProfile,
+  eyelids,
+} from './expression'
+import { hairMotion } from './hair-motion'
 import type { Passenger } from '../passengers'
 import type { Ramp } from '../layout'
 import baseUrl from './passenger.glb?url'
@@ -216,13 +227,11 @@ export async function loadPassenger(model: 'hero' | 'base' = 'hero') {
 }
 
 export async function loadPassengerRig(url = baseUrl) {
-  const { loader, dispose } = passengerDecoder()
-  const gltf = await loader
-    .loadAsync(new URL(url, document.baseURI).href)
-    .catch((error) => {
-      dispose()
-      throw error
-    })
+  const { model, dispose } = passengerDecoder()
+  const gltf = await model(url).catch((error) => {
+    dispose()
+    throw error
+  })
   // FR は骨盤と脚も含めて走行収録の時刻で再生する。接地点の補正は合成後に行う。
   const times = running.height.map((_, i) => i / running.fps)
   const tracks: T.KeyframeTrack[] = [
@@ -250,10 +259,19 @@ export async function loadPassengerRig(url = baseUrl) {
   const meshes = new Set<T.BufferGeometry>(),
     materials = new Set<T.Material>(),
     textures = new Set<T.Texture>()
+  const body = gltf.scene.getObjectByName('Skin') as T.SkinnedMesh
+  const { offset: centers, positions: handJoints } = fingerCenters(body)
+  // 袖から出る手首から中指の先まで。手の小さい設定では縮めない。
+  const handScale = Math.min(
+    1,
+    0.18 / (motion.restHands.hand_l[1] - body.geometry.boundingBox!.min.y),
+  )
   function register(scene: T.Group) {
+    eyelids(scene)
     scene.traverse((obj) => {
       if (!(obj instanceof T.SkinnedMesh)) return
       meshes.add(obj.geometry)
+      if (obj.name.split('__').at(-1) === 'Skin') fingertips(obj, handJoints)
       const mat = obj.material as T.MeshStandardMaterial
       materials.add(mat)
       for (const value of Object.values(mat))
@@ -261,6 +279,7 @@ export async function loadPassengerRig(url = baseUrl) {
       if (mat.name === 'HairCards') {
         const hair = new T.MeshPhysicalMaterial()
         T.MeshStandardMaterial.prototype.copy.call(hair, mat)
+        if (hair.map) hair.map.anisotropy = 8
         hair.anisotropy = 0.81
         hair.anisotropyRotation = Math.PI / 2
         hair.alphaTest = mat.alphaTest
@@ -279,7 +298,7 @@ export async function loadPassengerRig(url = baseUrl) {
           for (const t of textures) t.dispose()
           throw error
         })
-      : faceMaterial
+      : faceMaterial(textures)
   const shoe: Heel | undefined = gltf.parser.json.asset.extras?.heel
   const wrap = gltf.parser.json.materials.some(
     (m: { name: string }) => m.name === 'OatKnit',
@@ -318,12 +337,22 @@ export async function loadPassengerRig(url = baseUrl) {
     const state = gait(seed)
     const legs = [leg(find, 'r', shoe), leg(find, 'l', shoe)]
     const mixer = new T.AnimationMixer(root)
+    const expression = attention(seed)
+    let sway: ReturnType<typeof hairMotion>
     const instances = new Set<T.Material>(),
       skeletons = new Set<T.Skeleton>()
     root.traverse((obj) => {
       if (!(obj instanceof T.SkinnedMesh)) return
       obj.material = obj.material.clone()
-      surface(obj.material)
+      const profile = eyeProfile(obj.geometry)
+      surface(obj.material, expression.gaze, profile)
+      if (profile) blinkMaterial(obj.material, expression.gaze)
+      const part = obj.name.split('__').at(-1)
+      if (part === 'Skin' || part === 'OralShadow' || part === 'Brow')
+        expressionMaterial(obj.material, expression.movement)
+      if (part === 'HairCards') sway = hairMotion(obj, obj.material)
+      fabric(obj, obj.material)
+      if (obj.geometry.hasAttribute('fingertip')) handMaterial(obj.material)
       if (obj.morphTargetInfluences && obj.morphTargetDictionary) {
         const values = obj.morphTargetInfluences
         for (const [name, index] of Object.entries(obj.morphTargetDictionary)) {
@@ -375,25 +404,14 @@ export async function loadPassengerRig(url = baseUrl) {
       // 肩紐が脇を抜けるだけ肘を外に逃がし、手首は胴の近くに戻す。
       for (const side of dress.strap === 'both' ? ['l', 'r'] : ['r']) {
         const sign = side === 'l' ? 1 : -1
-        rotate(`upperarm_${side}`, 0, 0, 0.208 * sign)
-        rotate(`lowerarm_${side}`, 0, 0, -0.293 * sign)
+        rotate(`upperarm_${side}`, 0, 0, 0.141 * sign)
+        rotate(`lowerarm_${side}`, 0, 0, -0.207 * sign)
       }
     }
     const grip = dress?.grip
     if (grip) {
       for (const k of ['upperarm', 'lowerarm', 'hand'] as const)
         rotate(`${k}_${grip.side}`, ...grip[k])
-      // 持ち手を握る4指だけを曲げ、親指は取っ手の外側に残す。
-      for (const finger of ['index', 'middle', 'ring', 'pinky']) {
-        for (const [i, z] of [-0.69, -1.04, -0.45].entries()) {
-          rotate(
-            `${finger}_0${i + 1}_${grip.side}`,
-            0,
-            0,
-            grip.side === 'l' ? z : -z,
-          )
-        }
-      }
     }
     const joints = ['r', 'l'].map((side) => ({
       // 左右の基準角は、移植前と移植後の肩から肘への方向の差を使う。
@@ -404,20 +422,11 @@ export async function loadPassengerRig(url = baseUrl) {
       elbowFolds: folds.get(`Elbow_${side}`) ?? [],
     }))
     const activity = dress ? commuter(root, seed, dress) : undefined
-    const loose =
-      gltf.parser.json.asset.extras?.relaxedHands && !grip && !dress?.strap
-        ? ['r', 'l'].map((side, i) => ({
-            sign: i === 0 ? -1 : 1,
-            thumb: find(`thumb_01_${side}`),
-            digits: ['index', 'middle', 'ring', 'pinky'].map((name) =>
-              [1, 2, 3].map((j) => find(`${name}_0${j}_${side}`)),
-            ),
-          }))
-        : []
+    const hands = relaxedHands(find, centers, seed, handScale, grip?.side)
     const corrected = [
       ...new Set([
         ...deltas.keys(),
-        ...loose.flatMap(({ thumb, digits }) => [thumb, ...digits.flat()]),
+        ...hands.bones,
         ...joints.flatMap(({ upper, elbow }) => [upper, elbow]),
         ...(activity?.bones ?? []),
         pelvis,
@@ -570,26 +579,28 @@ export async function loadPassengerRig(url = baseUrl) {
       chest.rotateY(rad * motion.turn.chest[0] * follow)
       chest.rotateZ(rad * motion.turn.chest[2] * follow)
       neck.rotateY(rad * motion.turn.neck[0] * follow)
-      // 素手は小指側を深く曲げ、腕が戻るときに少しほどく。
-      // 荷物を握る姿勢はここを通さず、スマホを持つときは後段の姿勢を優先する。
-      for (const hand of loose) {
-        const bend =
-          1 +
-          state.amount *
-            0.13 *
-            hand.sign *
-            Math.cos(2 * Math.PI * state.phase - 0.55)
-        for (const [i, [first, middle, last]] of hand.digits.entries()) {
-          const angle = -hand.sign * (0.76 + i * 0.137) * bend
-          first.rotateX(0.088 - i * 0.058)
-          first.rotateZ(0.087 * angle)
-          middle.rotateZ(0.126 * angle)
-          last.rotateZ(0.054 * angle)
-        }
-        hand.thumb.rotateX(0.124)
-        hand.thumb.rotateZ(-hand.sign * 0.13)
+      if (!dress) {
+        // 足を止めたときは首から小さく周囲を見て、視線に少し遅れて胸を向ける。
+        const rest = 1 - weight
+        const glance =
+          rest *
+          (0.037 * Math.sin(elapsed * 0.89) + 0.022 * Math.sin(elapsed * 1.7))
+        const breath = rest * Math.sin(elapsed * 1.53)
+        chest.rotateX(-0.008 * breath)
+        chest.rotateY(0.24 * glance)
+        neck.rotateX(0.018 * rest + 0.005 * breath)
+        neck.rotateY(0.76 * glance)
       }
+      hands.pose(elapsed, state.phase, weight, runningWeight)
       if (passenger) activity?.pose(passenger, time, dt, state, reset)
+      hands.align()
+      expression.look(
+        passenger ? time : elapsed,
+        (activity?.look ?? 0) + 0.62 * follow,
+        activity?.tilt ?? 0,
+        activity?.speaking,
+      )
+      sway?.(dt, state.phase, weight, turn, tilt)
       // gait の姿勢はモデルの単位。接地アンカー用の移動量も同じ単位に戻す。
       for (const [i, limb] of legs.entries()) {
         limb.prepare(
@@ -664,7 +675,7 @@ export async function loadPassengerRig(url = baseUrl) {
   return {
     create,
     register,
-    loader,
+    model,
     dispose() {
       dispose()
       for (const g of meshes) g.dispose()

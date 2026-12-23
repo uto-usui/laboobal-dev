@@ -5,6 +5,7 @@ import { glb, hash, pack } from './packing.mjs'
 
 const station = 'src/demos/mitaka-station'
 const prefix = '/mitaka-station/passengers/'
+const maxBytes = 50 * 1024 * 1024
 const ext = 'EXT_meshopt_compression'
 const files = globSync([
   `${station}/people/*.glb`,
@@ -15,6 +16,7 @@ const longViews = new Set()
 const common = new Map()
 function save(uri, data) {
   assert.match(uri, /^\/mitaka-station\/passengers\/[a-f0-9]+\.bin$/)
+  assert.ok(data.length <= maxBytes, uri)
   writeFileSync(`public${uri}`, data)
 }
 function read(uri) {
@@ -99,7 +101,7 @@ const data = shared.finish()
 const uri = `${prefix + hash(data)}.bin`
 save(uri, data)
 const atlas = locks.finish(),
-  atlasUri = prefix + hash(atlas) + '.bin'
+  atlasUri = `${prefix}${hash(atlas)}.bin`
 if (atlas.length) save(atlasUri, atlas)
 for (const { file, doc, views, ids } of models) {
   const local = pack()
@@ -122,7 +124,7 @@ for (const { file, doc, views, ids } of models) {
   if (external) doc.buffers.push({ uri, byteLength: data.length })
   if (long) doc.buffers.push({ uri: atlasUri, byteLength: atlas.length })
   const result = glb(doc, binary)
-  assert(result.length < 100_000_000)
+  assert.ok(result.length <= maxBytes, file)
   if (!result.equals(readFileSync(file))) writeFileSync(file, result)
 }
 console.log('Shared', uri, data.length)

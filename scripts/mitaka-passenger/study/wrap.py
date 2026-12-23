@@ -4,6 +4,7 @@ from math import cos, exp, pi, sin, tau
 
 import numpy as np
 from anatomy import neck_section
+from complexion import project_uv
 from mesh import Surface, blend, ease, material, relief
 from parts.lower import SIDES, leg_weight, sections
 from tailor import arm_weight, trunk
@@ -25,6 +26,54 @@ def knit():
     yarn = np.cos(44 * v + 1.67 * np.sin(61 * u))
     grain = rng.normal(0, 0.000035, v.shape)
     return relief("OatKnit", grain + 0.000063 * twist + 0.000045 * yarn, 0.162, 0.137)
+
+
+def wrists(skin):
+    # 手の開いた端を一周する。境界の点と骨の重みを前腕にもそのまま渡すと、
+    # 手を返す途中で袖口のない手首に隙間が開かない。
+    mesh = skin.data
+    indices = np.empty(len(mesh.loops), dtype=np.int32)
+    mesh.loops.foreach_get("edge_index", indices)
+    border = np.flatnonzero(np.bincount(indices, minlength=len(mesh.edges)) == 1)
+    edges = {-1: {}, 1: {}}
+    for i in border:
+        a, b = mesh.edges[i].vertices
+        x, _, h = mesh.vertices[a].co
+        if 0.8 < h < 0.9:
+            ring = edges[1 if x > 0 else -1]
+            ring.setdefault(a, []).append(b)
+            ring.setdefault(b, []).append(a)
+    result = {}
+    for sign, ring in edges.items():
+        if len(ring) < 12 or any(len(pair) != 2 for pair in ring.values()):
+            raise ValueError("手首の境界を確認してください")
+        # 親指の付け根では円周上の角度が前後する。面が裏返らないよう、辺の順に歩く。
+        ids = [min(ring)]
+        while True:
+            a, b = ring[ids[-1]]
+            following = b if len(ids) > 1 and a == ids[-2] else a
+            if following == ids[0]:
+                break
+            ids.append(following)
+        assert len(ids) == len(ring)
+        vertices = [mesh.vertices[i] for i in ids]
+        positions = np.array([(v.co.x, v.co.z, -v.co.y) for v in vertices])
+        x, _, z = (positions - positions.mean(0)).T
+        angles = np.unwrap(np.arctan2(x, z))
+        if angles[-1] < angles[0]:
+            vertices.reverse()
+            positions = positions[::-1]
+            angles = angles[::-1]
+        result[sign] = [
+            (
+                a,
+                point,
+                {skin.vertex_groups[g.group].name: g.weight for g in v.groups},
+                v.normal.copy(),
+            )
+            for a, point, v in zip(angles, positions, vertices, strict=True)
+        ]
+    return result
 
 
 def cloth(arm):
@@ -142,33 +191,64 @@ def cloth(arm):
         [
             (0.812, 0.199, 0.026, 0.017),
             (0.85, 0.206, 0.025, 0.026),
-            (0.885, 0.211, 0.020, 0.031),
-            (0.952, 0.209, 0.001, 0.039),
-            (1.055, 0.202, -0.023, 0.036),
+            (0.885, 0.208, 0.019, 0.024),
+            (0.952, 0.208, 0.001, 0.032),
+            (1.030, 0.203, -0.020, 0.036),
+            (1.055, 0.202, -0.023, 0.035),
             (1.089, 0.201, -0.027, 0.036),
             (1.165, 0.193, -0.013, 0.041),
             (1.25, 0.185, 0.004, 0.045),
             (1.324, 0.17, 0.011, 0.046),
         ]
     )
+    skin = next(obj for obj in arm.children if obj.name == "Skin")
+    outline = wrists(skin)
+    arms = Surface()
+    ends = {}
     for side, sign in SIDES:
+        ring = outline[sign]
 
-        def arm_skin(u, v, side=side, sign=sign):
-            a = u * tau
-            h = 0.813 + 0.492 * v
+        def arm_skin(u, v, side=side, sign=sign, ring=ring):
+            count = len(ring)
+            index = round(u * count) % count
+            a, wrist, weights, normal = ring[index]
+            if not v:
+                ends[len(arms.v)] = normal
+            h = wrist[1] + (1.305 - wrist[1]) * v
+            a += (ring[0][0] + tau * index / count - a) * ease(v / 0.12)
             cx, z, r = armshape(h)
-            # 脇の下では上腕が身頃の内側まで続かないよう、内側だけを袖ぐりに沿わせる。
             underarm = ease((h - 1.147) / 0.095)
             across = sign * r * sin(a)
             across += underarm * (0.006 - 0.65 * min(0, across))
-            top.add(
-                (sign * (cx + across), h, z + 1.21 * r * cos(a)),
-                arm_weight(h, side),
-                (u, v),
-                SKIN * (0.94 - 0.25 * v**8),
+            # 肘の外側と前腕の親指側をわずかにふくらませる。
+            outside = max(0, sign * sin(a))
+            x = sign * (cx + across + 0.0023 * outside * bell((h - 1.046) / 0.067))
+            z += 1.21 * r * cos(a) - 0.005 * bell((h - 1.084) / 0.028) * max(0, -cos(a))
+            meet = ease((h - wrist[1]) / 0.056)
+            x += (wrist[0] - x) * (1 - meet)
+            z += (wrist[2] - z) * (1 - meet)
+            blend_weights = {
+                key: amount * (1 - meet) for key, amount in weights.items()
+            }
+            for key, amount in arm_weight(h, side).items():
+                blend_weights[key] = blend_weights.get(key, 0) + amount * meet
+            shade = 1 - 0.3 * v**9 - 0.12 * underarm * max(0, -sign * sin(a))
+            arms.add(
+                (x, h, z),
+                blend_weights,
+                project_uv(x, 0.858 - abs(h - 0.858) * 0.15, z),
+                (shade,) * 3,
             )
 
-        top.grid(40, 44, arm_skin)
+        # 輪の終点は始点を使い、前腕の縦に法線の切れ目を残さない。
+        count = len(ring)
+        for row in range(47):
+            for i in range(count):
+                k = len(arms.v)
+                arm_skin(i / count, row / 46)
+                if row:
+                    nxt = k + 1 if i < count - 1 else k + 1 - count
+                    arms.f.append((k - count, nxt - count, nxt, k))
 
         def sleeve(u, v, side=side, sign=sign):
             a = u * tau
@@ -197,6 +277,10 @@ def cloth(arm):
 
         bodice.grid(48, 34, sleeve)
     top.build("Arms", material("BareSkin", (1, 1, 1), 0.68, vertex=True), arm)
+    forearm = arms.build("Forearms", skin.active_material, arm).data
+    forearm.normals_split_custom_set_from_vertices(
+        [ends.get(v.index, v.normal) for v in forearm.vertices]
+    )
     bodice.build("Outer", fabric, arm)
     skirt = Surface()
     cut = sections(

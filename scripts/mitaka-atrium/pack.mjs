@@ -1,13 +1,14 @@
-// Blender の頂点順を保ち、KTX2 と繰り返し使う部材の変換を GLB に格納する。
+// Blender から受け取った部材を整理し、繰り返し使う部材の変換と KTX2 をまとめる。
 import assert from 'node:assert/strict'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { gzipSync } from 'node:zlib'
 import { MeshoptEncoder } from 'meshoptimizer'
-import { BufferAttribute, BufferGeometry } from 'three'
+import { geometry } from './geometry.mjs'
 import { beltPath, pitch } from '../../src/demos/mitaka-station/belt.ts'
 import layout from '../../src/demos/mitaka-station/atrium-layout.json' with {
   type: 'json',
 }
-import { glb, pack } from '../mitaka-passenger/packing.mjs'
+import { glb, hash, pack } from '../mitaka-passenger/packing.mjs'
 
 const place = process.argv[2] ?? 'atrium'
 const root = `.work/${place}`
@@ -55,6 +56,7 @@ if (place === 'atrium') {
     }
   }
 }
+await geometry(doc, views, instances, surfaces, read, place)
 const byGroup = new Map()
 function attribute(array, dim) {
   const bufferView =
@@ -73,10 +75,7 @@ function attribute(array, dim) {
     }) - 1
   )
 }
-for (const node of doc.nodes) {
-  const name = node.extras.assembly
-  const rows = instances[name]
-  if (!rows) continue
+function placement(name, rows) {
   if (!byGroup.has(name)) {
     const field = (i, j) =>
       attribute(new Float32Array(rows.flatMap((row) => row.slice(i, j))), j - i)
@@ -87,38 +86,40 @@ for (const node of doc.nodes) {
       _COLOR_0: field(10, 13),
     })
   }
-  node.extensions = { [inst]: { attributes: byGroup.get(name) } }
+  return { [inst]: { attributes: byGroup.get(name) } }
 }
 
-// Blender の並列処理で接線の下位ビットが揺れるため、UV を分けた後の三角形順で求める。
-function coordinates(id, dim) {
-  const a = doc.accessors[id]
-  const bytes = views[a.bufferView]
-  const Type = { 5123: Uint16Array, 5125: Uint32Array, 5126: Float32Array }[
-    a.componentType
-  ]
-  return new BufferAttribute(
-    new Type(bytes.buffer, bytes.byteOffset, a.count * dim),
-    dim,
-  )
-}
-for (const mesh of doc.meshes)
-  for (const p of mesh.primitives) {
-    const g = new BufferGeometry()
-    g.setIndex(coordinates(p.indices, 1))
-    g.setAttribute('position', coordinates(p.attributes.POSITION, 3))
-    g.setAttribute('normal', coordinates(p.attributes.NORMAL, 3))
-    g.setAttribute('uv', coordinates(p.attributes.TEXCOORD_0, 2))
-    g.computeTangents()
-    const tangent = g.getAttribute('tangent').array
-    for (let i = 0; i < tangent.length; i += 4) {
-      const size = Math.hypot(tangent[i], tangent[i + 1], tangent[i + 2])
-      assert(Math.abs(size - 1) < 0.0001, mesh.name)
-    }
-    p.attributes.TANGENT = attribute(tangent, 4)
+// 複製全体が一つの球に収まるため、ホーム端の座席が見えるだけで反対側の
+// 座席や背もたれも描かれてしまう。面数が多い部材は形を共有し、位置だけを分ける。
+doc.nodes = doc.nodes.flatMap((node) => {
+  const name = node.extras.assembly
+  const rows = instances[name]
+  if (!rows) return [node]
+  const p = doc.meshes[node.mesh].primitives[0]
+  const triangles = (doc.accessors[p.indices].count / 3) * rows.length
+  const mat = doc.materials[p.material].name
+  if (
+    place !== 'platform' ||
+    triangles < 2500000 ||
+    surfaces[mat].alpha < 1 ||
+    ['Glass', 'Frost'].includes(mat)
+  ) {
+    node.extensions = placement(name, rows)
+    return [node]
   }
+  const cells = Map.groupBy(rows, ([x, , z]) =>
+    [Math.round(x / 32), Math.round(z / 32)].join('/'),
+  )
+  return Array.from(cells, ([key, positions], i) => ({
+    ...node,
+    name: `${node.name}-${i}`,
+    extensions: placement(`${name}/${key}`, positions),
+  }))
+})
+doc.scenes[0].nodes = doc.nodes.map((_, i) => i)
+
 await MeshoptEncoder.ready
-// 小さな面取りの法線は乗客の GLB と同じ 16 ビットの八面体表現にする。
+// 鏡面のハイライトが動かないように、法線と接線は元の 16 ビットを保つ。
 const slots = new Map()
 for (const mesh of doc.meshes)
   for (const p of mesh.primitives) {
@@ -129,8 +130,8 @@ for (const mesh of doc.meshes)
 let decoded = 0
 for (const [i, view] of doc.bufferViews.entries()) {
   let array = views[i]
-  const use = doc.accessors.find((a) => a.bufferView === i)
-  assert(use && !use.byteOffset && !view.byteStride)
+  const use = doc.accessors[i]
+  assert(use.bufferView === i && !use.byteOffset && !view.byteStride)
   let filter
   if (['NORMAL', 'TANGENT'].includes(slots.get(i))) {
     const source = new Float32Array(
@@ -173,7 +174,7 @@ for (const [i, view] of doc.bufferViews.entries()) {
   view.extensions = {
     [ext]: {
       buffer: 0,
-      byteOffset: binary.append(data),
+      byteOffset: binary.append(data, hash(data)),
       byteLength: data.length,
       byteStride: stride,
       count: use.count,
@@ -188,6 +189,40 @@ doc.samplers = [
 ]
 doc.images = []
 doc.textures = []
+// どの区画から作り直しても、同じ地肌は同じ URL になるよう材質とチャンネルの順を固定する。
+// 全区画で使う 7 種類と、売り場などでだけ使う地肌は別々にまとめる。
+const external = []
+const shared = new Map()
+const skins = new Set(doc.materials.map((m) => surfaces[m.name].skin))
+mkdirSync(`${root}/surfaces`, { recursive: true })
+for (const kinds of [
+  ['drawn', 'glass', 'paint', 'porcelain', 'rubber', 'silk', 'timber'],
+  ['granite'],
+  ['crust'],
+  ['grooves'],
+  ['woven'],
+]) {
+  const maps = pack()
+  for (const kind of kinds) {
+    if (!skins.has(kind)) continue
+    for (const channel of ['color', 'normal', 'orm']) {
+      const data = read(`maps/${kind}-${channel}.ktx2`)
+      const key = hash(data)
+      shared.set(key, {
+        buffer: external.length + 2,
+        byteOffset: maps.append(data, key),
+      })
+    }
+  }
+  const bytes = maps.finish()
+  if (!bytes.length) continue
+  const name = `${hash(bytes)}.bin`
+  writeFileSync(`${root}/surfaces/${name}`, bytes)
+  external.push({
+    byteLength: bytes.length,
+    uri: `/mitaka-station/surfaces/${name}`,
+  })
+}
 const indices = new Map()
 function texture(name) {
   if (!indices.has(name)) {
@@ -195,8 +230,10 @@ function texture(name) {
     assert.equal(data.toString('ascii', 1, 7), 'KTX 20')
     const bufferView =
       doc.bufferViews.push({
-        buffer: 0,
-        byteOffset: binary.append(data),
+        ...(shared.get(hash(data)) ?? {
+          buffer: 0,
+          byteOffset: binary.append(data, hash(data)),
+        }),
         byteLength: data.length,
       }) - 1
     const source =
@@ -272,7 +309,17 @@ for (const mat of doc.materials) {
       Direction: [0.32, 0.42, 0.32],
     }[mat.name]
   if (emit) {
-    mat.emissiveFactor = emit
+    // glTF の発光色に指定できるのは各成分 1 まで。明るい看板では強度を別に渡す。
+    const strength = Math.max(1, ...emit)
+    mat.emissiveFactor = emit.map((v) => v / strength)
+    if (strength > 1) {
+      const key = 'KHR_materials_emissive_strength'
+      if (!doc.extensionsUsed.includes(key)) doc.extensionsUsed.push(key)
+      mat.extensions = {
+        ...mat.extensions,
+        [key]: { emissiveStrength: strength },
+      }
+    }
     mat.emissiveTexture = mat.pbrMetallicRoughness.baseColorTexture
   }
 }
@@ -280,12 +327,19 @@ const buffer = binary.finish()
 doc.buffers = [
   { byteLength: buffer.length },
   { byteLength: decoded, extensions: { [ext]: { fallback: true } } },
+  ...external,
 ]
 const result = glb(doc, buffer)
 writeFileSync(`${root}/${place}.glb`, result)
+// meshopt の後も、同じ断面を使う離れた部材どうしには共通のバイト列が残る。
+// サーバーの転送圧縮によらず同じ量で配るため、ファイルとして gzip にする。
+const archive = gzipSync(result, { level: 9 })
+writeFileSync(`${root}/${place}.glb.gzip`, archive)
 console.log(
+  archive.length,
+  'bytes gzip,',
   result.length,
-  'bytes',
+  'bytes GLB,',
   doc.images.length,
   'KTX2',
   doc.meshes.length,

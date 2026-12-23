@@ -1,7 +1,14 @@
 import { clamp, damp, lerp } from '../../shared/math'
 import walking from './people/passenger.json' with { type: 'json' }
 import running from './people/run.json' with { type: 'json' }
-import { along, stairPitch, stairLevel, run, type Ramp } from './layout'
+import {
+  along,
+  stairIndex,
+  stairDistance,
+  stairLevel,
+  run,
+  type Ramp,
+} from './layout'
 
 // 収録の一周期は同じ側の着地から次の着地まで。速度差を回転数と歩幅に分ける。
 // 走りではピッチの増加を抑え、歩きより大きく歩幅を伸ばす。
@@ -99,16 +106,16 @@ function stair(
   body: Build,
   amount: number,
 ) {
-  const pitch = stairPitch(ramp)
+  const distance = (index: number) => stairDistance(ramp, index)
   const cycle = (step + (foot.side < 0 ? 0 : 1)) % 2
   const swing = Math.max(0, cycle - 1)
   const start = step - cycle + 0.5
   // 停止時は振り出す脚も支持脚と同じ段へ下ろす。
   const u = ease(swing)
   const support = Math.floor(step) + 0.5
-  const level = (at: number) => stairLevel(ramp, clamp(at * pitch, 0, run))
+  const level = (at: number) => stairLevel(ramp, clamp(distance(at), 0, run))
   const center = lerp(support, start + 2 * u, amount)
-  foot.z = ((center - step) * pitch * facing) / body.depth - 0.052
+  foot.z = ((distance(center) - distance(step)) * facing) / body.depth - 0.052
   foot.y =
     0.078 +
     (lerp(level(support), lerp(level(start), level(start + 2), u), amount) +
@@ -268,7 +275,7 @@ export function stride(
     pose.run,
   )
   const stairs = ramp?.belt ? undefined : ramp
-  const at = stairs ? along(stairs, x) / stairPitch(stairs) : 0
+  const at = stairs ? stairIndex(stairs, along(stairs, x)) : 0
   const facing = stairs ? stairs.sign * Math.sign(Math.sin(yaw)) : 1
   if (stairs) pose.phase = (facing * at) / 2 - Math.floor((facing * at) / 2)
   else pose.phase = (pose.phase + distance / (2 * step)) % 1

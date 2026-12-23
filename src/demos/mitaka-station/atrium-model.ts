@@ -1,9 +1,10 @@
 import * as T from 'three'
-import modelUrl from './assets/atrium.glb?url'
+import modelUrl from './assets/atrium.glb.gzip?url'
 import { entrance, lantern, upperBelt as belt } from './atrium-layout'
 import { beltSpeed, pitch } from './belt'
 import { height } from './layout'
-import { passengerDecoder } from './people/decoder'
+import type { SectionLoader } from './people/decoder'
+import { captureBuilding } from './reflection'
 import { surfaceGLSL } from './surface'
 
 // 上下のくし板に隠れる分を両端へ均等に配る。
@@ -366,13 +367,13 @@ function finish(
   })
 }
 
-export function loadAtrium(
+export async function loadAtrium(
+  load: SectionLoader,
   root: T.Group,
   scene: T.Scene,
   station: T.ShaderMaterial,
   renderer?: T.WebGLRenderer,
 ) {
-  const decoder = passengerDecoder()
   const movement = { value: 0 }
   const treads: T.InstancedMesh[] = []
   const place = new T.Matrix4()
@@ -401,43 +402,48 @@ export function loadAtrium(
       mesh.instanceMatrix.needsUpdate = true
     }
   }
-  const ready = decoder.loader
-    .loadAsync(modelUrl)
-    .then(({ scene: model }) => {
-      const env: T.IUniform = { value: station.uniforms.insideMap.value }
-      model.traverse((node) => {
-        if (!(node instanceof T.Mesh)) return
-        const section = node.userData.assembly
-        const original = node.material
-        node.material = finish(original, section, env, movement, station)
-        original.dispose()
-        if (section === 'Treads' && node instanceof T.InstancedMesh) {
-          node.frustumCulled = false
-          treads.push(node)
-        }
-      })
-      root.add(model)
-      update(movement.value / beltSpeed)
-      if (renderer) {
-        const target = new T.WebGLCubeRenderTarget(384, {
-          type: renderer.extensions.has('EXT_color_buffer_float')
-            ? T.HalfFloatType
-            : T.UnsignedByteType,
-          generateMipmaps: true,
-          minFilter: T.LinearMipmapLinearFilter,
-        })
-        const camera = new T.CubeCamera(0.06, 114, target)
-        camera.position.set(entrance.x - 1.54, height + 1.38, entrance.z)
-        // 乗り口で見える光と店を、ステンレスとガラスが同じ方向に映す。
-        const capture = () => {
-          env.value = station.uniforms.insideMap.value
-          camera.update(renderer, scene)
-          env.value = target.texture
-        }
-        capture()
-        renderer.domElement.addEventListener('webglcontextrestored', capture)
-      }
+  const { scene: model } = await load(modelUrl)
+  const env: T.IUniform = { value: station.uniforms.insideMap.value }
+  model.traverse((node) => {
+    if (!(node instanceof T.Mesh)) return
+    const section = node.userData.assembly
+    const original = node.material
+    node.material = finish(original, section, env, movement, station)
+    original.dispose()
+    if (section === 'Treads' && node instanceof T.InstancedMesh) {
+      // GLB の配置から動く距離はどの踏段も 1 段分未満。上下端にその余裕を
+      // 含めておけば、吹き抜けが映らないときは動く踏段も描かずに済む。
+      node.computeBoundingSphere()
+      node.boundingSphere!.radius += pitch
+      treads.push(node)
+    }
+  })
+  root.add(model)
+  update(movement.value / beltSpeed)
+  if (renderer) {
+    const target = new T.WebGLCubeRenderTarget(384, {
+      type: renderer.extensions.has('EXT_color_buffer_float')
+        ? T.HalfFloatType
+        : T.UnsignedByteType,
+      generateMipmaps: true,
+      minFilter: T.LinearMipmapLinearFilter,
     })
-    .finally(decoder.dispose)
-  return { ready, update }
+    const camera = new T.CubeCamera(0.06, 114, target)
+    camera.position.set(entrance.x - 1.54, height + 1.38, entrance.z)
+    // 乗り口で見える光と店を、ステンレスとガラスが同じ方向に映す。
+    const capture = () => {
+      env.value = station.uniforms.insideMap.value
+      captureBuilding(scene, station, () => camera.update(renderer, scene))
+      env.value = target.texture
+    }
+    try {
+      capture()
+    } catch (error) {
+      model.removeFromParent()
+      target.dispose()
+      throw error
+    }
+    renderer.domElement.addEventListener('webglcontextrestored', capture)
+  }
+  return update
 }

@@ -5,12 +5,25 @@ import { drawStation } from './architectural-materials'
 import { createFullscreenScene, FULLSCREEN_VERTEX } from '../../shared/gl'
 import { closeShadow } from './people/light'
 import { patinaGLSL, residue, trafficWear } from './patina'
-import { captureSurroundings, reflection, sunDepth } from './reflection'
+import {
+  captureBuilding,
+  captureSurroundings,
+  reflection,
+  sunDepth,
+} from './reflection'
 import { probeOrigin, probeSize } from './irradiance'
 import { scuffs, surface, surfaceGLSL } from './surface'
 import { shadeGLSL } from './bridge'
 import { meter, lensGLSL } from './lens'
-import { bay, blocks, height, ramps, rampSpan, openingLength } from './layout'
+import {
+  bays,
+  blocks,
+  height,
+  ramps,
+  rampSpan,
+  openingLength,
+  gatePitch,
+} from './layout'
 
 // 柱や壁からの距離は不変なので、床の陰を上から一度だけ描いておく。
 function floorShade(upper: boolean) {
@@ -46,11 +59,11 @@ function floorShade(upper: boolean) {
   for (const b of blocks) {
     if (b.kind === 'gate' && upper) {
       const west = b.w < b.d
-      const n = Math.round(Math.max(b.d, b.w) / 1.2)
+      const n = west ? 14 : Math.round(b.w / 1.2)
       for (let i = 0; i <= n; i++)
         shadow(
           b.x + (west ? 0 : b.w * (i / n - 0.5)),
-          b.z + (west ? b.d * (i / n - 0.5) : 0),
+          b.z + (west ? gatePitch * (i - n / 2) : 0),
           west ? b.w : 0.3,
           west ? 0.3 : b.d,
         )
@@ -185,13 +198,13 @@ export function architecture() {
         vec2 plane=abs(n.y)>.7?p.xz:(abs(n.x)>.7?p.zy:p.xy);
         vec4 micro=texture2D(surfaceMap,plane*1.08);
         vec4 wear=texture2D(surfaceMap,plane*.104);
-        bool hall=p.y>5.92 && abs(p.z)<26. && p.x<(p.z<${bay.south}?${bay.east}+.1:26.1) && p.x>-39.;
+        bool hall=p.y>5.92 && abs(p.z)<26. && p.x<${bays[0].east}+.1 && p.x>-39.;
         bool stone=coating.z==1. && n.y>.99&&(abs(p.y-6.)<.004||abs(p.y)<.004);
         float plaza=stone && hall && p.x<7.16?smoothstep(-15.,-7.,p.x)*smoothstep(-14.,-9.,p.z):0.;
         if(stone&&hall&&p.x<0.&&p.z< -16.){
           plaza=max(plaza,smoothstep(-12.,-7.,p.x)*smoothstep(16.,19.,-p.z));
         }
-        float tileSize=plaza>0. ? .60 : .48;
+        float tileSize=plaza>0. || (hall && p.x< -18.) ? .60 : .48;
         vec3 floorGlow=vec3(0.);
         float metal=coating.x;
         vec4 dust=texture2D(surfaceMap,plane*.317);
@@ -259,6 +272,18 @@ export function architecture() {
             color+=min(reflection,vec3(1.45))*reflectance*(1.5-wear.a);
             // 映り込んだ天井灯はにじみだけを残し、光源の強さには上限を設ける。
             floorGlow=clamp(reflection-.27,0.,1.85)*(.098+.125*edge)*shade;
+            // 改札の両側は自由通路の連続灯と、窓口の明るい内壁が床に返る。
+            float entranceLight=(1.-smoothstep(-28.,-17.5,p.x))*(1.-smoothstep(7.,17.,abs(p.z)));
+            float gateStrip=soft(lane(p.x+33.073,3.454),1.16);
+            vec3 gateStone=tint*vec3(1.15,1.083,.994)*(.91+.168*gateStrip);
+            gateStone*=.944+.197*(micro.r-.5)+.282*scratch;
+            gateStone+=vec3(.086,.071,.057)*soft(p.x+26.,2.7);
+            float grout=min(lane(p.x+.04,.6),lane(p.z,.6));
+            float seam=1.-smoothstep(.0009,.0031+fwidth(grout)*.677,grout);
+            gateStone*=1.-.51*seam*min(1.,.005/max(.0005,fwidth(grout)));
+            gateStone+=.12*min(reflection,vec3(1.72))*(.51+.39*edge);
+            gateStone*=vec3(1.,.977,.958)*(.833+.166*gateStrip+.048*scratch);
+            color=mix(color,gateStone+.35*color,entranceLight*.87);
             color*=shade*shade;
           }else if(abs(n.y)<.1){
             color*=.3+.7*smoothstep(0.,1.,y);
@@ -635,7 +660,7 @@ export function architecture() {
           color=vec3(.64,.531,.413)*(1.-.51*slot-.13*seam+.23*soft(spot,.5)-.58*rim);
           float shopLight=soft(p.z+10.25,3.1)*soft(p.x-21.37,2.15);
           color+=vec3(.02,.112,.21)*shopLight;
-          float signX=p.z<${bay.south}? ${bay.east}-1.27:25.36;
+          float signX=${bays[0].east}-1.27;
           color+=vec3(.28,.075,.022)*soft(p.x-signX,1.1)*soft(lane(p.z,19.),1.35);
         }
         color*=1.+fade*(grain(floor((p.xy+p.z*vec2(.3,.7))*156.))-.5)*.042;
@@ -729,8 +754,18 @@ export function lighting(
   )
   common.sunShadow.value = depth.texture
   common.sunMatrix.value = depth.matrix
-  renderer.domElement.addEventListener('webglcontextrestored', depth.draw)
+  // ソフトウェア描画でも使えるよう、最初の深度には駅の共通部分だけを残す。
   const dome = sky(scene)
+  const staticDepth = () => {
+    dome.visible = false
+    try {
+      captureBuilding(scene, material, depth.draw)
+    } finally {
+      dome.visible = true
+    }
+  }
+  staticDepth()
+  renderer.domElement.addEventListener('webglcontextrestored', staticDepth)
   scene.fog = new T.FogExp2(0xc6a698, 0.0058)
   const fill = new T.HemisphereLight(0xfff1dc, 0x8297b7, 1.48)
   scene.add(fill)
@@ -856,7 +891,7 @@ export function lighting(
       #include <colorspace_fragment>
       gl_FragColor.rgb+=(grain(gl_FragCoord.xy)-.5)*.012;
     }`)
-  return (reduced: boolean) => {
+  return (reduced: boolean, changed = false) => {
     const { width, height } = renderer.domElement
     const onPlatform = camera.position.y < 5.5
     // ホームでは列車と歩行者も西日を遮る。屋内では静止物の環境光を使う。
@@ -866,7 +901,7 @@ export function lighting(
       center.lerpVectors(feet[0], feet[1], 0.5)
       near?.draw(center)
       dome.visible = true
-    }
+    } else if (changed && !software) staticDepth()
     fill.intensity = onPlatform ? 1.31 : 1.63
     rim.intensity = onPlatform ? 2.12 : 1.32
     // 高解像度ではサンプル用の色と深度だけで100MBを超えるので、対応していれば2点で描く。

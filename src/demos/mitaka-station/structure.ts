@@ -1,6 +1,6 @@
 import type { Box } from './boxes'
 import { surface } from './finishes'
-import { enclosed, halfLength, islands, ramps } from './layout'
+import { enclosed, halfLength, islands, ramps, westPlatform } from './layout'
 
 const steel = 0xa59f93
 const black = 0x333437
@@ -9,21 +9,22 @@ const paintColor = 0xc1beb2
 const silver = surface(0xaeb2ae, 'metal')
 const cable = 0x232327
 
-export function structure(box: Box) {
+export function structure(box: Box, platform: Box) {
   for (const z of islands) {
     // ホーム中央の梁を起点に斜材を両軒へ渡す。照明器具の近くはケーブルを束ねる。
     for (const s of [-1, 1]) {
+      const roof = westPlatform(z) && s < 0 ? platform : box
       const end = halfLength(z)
       const from = s > 0 ? 38.5 : 36
       const span = end - from,
         mid = (s * (end + from)) / 2
       for (const k of [-1, 1]) {
         const edge = z + 4.96 * k
-        box(mid, 4.19, edge, span, 0.12, 0.18, black)
-        box(mid, 4.04, edge, span, 0.105, 0.105, silver, 0, 0, 'pipe')
-        box(mid, 3.94, z + k * 0.6, span, 0.075, 0.44, steel)
+        roof(mid, 4.19, edge, span, 0.12, 0.18, black)
+        roof(mid, 4.04, edge, span, 0.105, 0.105, silver, 0, 0, 'pipe')
+        roof(mid, 3.94, z + k * 0.6, span, 0.075, 0.44, steel)
         for (let i = 0; i < 4; i++)
-          box(
+          roof(
             mid,
             4.015,
             z + k * (0.435 + i * 0.11),
@@ -37,17 +38,17 @@ export function structure(box: Box) {
           )
         for (let i = 0; i < span; i += 1.4) {
           const x = s * (from + i)
-          box(x, 4.381, z + k * 2.67, 0.076, 0.14, 5.32, steel)
-          box(x, 4.3, z + k * 2.67, 0.127, 0.023, 5.32, black)
-          box(x, 4.043, z + k * 0.6, 0.055, 0.265, 0.57, 0x635e57)
+          roof(x, 4.381, z + k * 2.67, 0.076, 0.14, 5.32, steel)
+          roof(x, 4.3, z + k * 2.67, 0.127, 0.023, 5.32, black)
+          roof(x, 4.043, z + k * 0.6, 0.055, 0.265, 0.57, 0x635e57)
         }
         for (let x = 40; x < end; x += 8) {
           const at = x * s
-          box(at, 3.78, z + 2.59 * k, 0.168, 0.122, 5.21, steel)
-          box(at, 3.706, z + 2.59 * k, 0.204, 0.035, 5.21, 0x6b655d)
+          roof(at, 3.78, z + 2.59 * k, 0.168, 0.122, 5.21, steel)
+          roof(at, 3.706, z + 2.59 * k, 0.204, 0.035, 5.21, 0x6b655d)
           for (let j = 0; j < 6; j++) {
             const offset = z + k * (0.61 + j * 0.83)
-            box(
+            roof(
               at,
               4.036,
               offset,
@@ -58,13 +59,21 @@ export function structure(box: Box) {
               0,
               (j % 2 ? 1 : -1) * 0.938,
             )
-            box(at, 3.842, offset, 0.24, 0.158, 0.17, steel)
+            roof(at, 3.842, offset, 0.24, 0.158, 0.17, steel)
           }
           for (const dir of [-1, 1]) {
-            box(at + dir * 0.136, 3.71, z + 1.01 * k, 0.049, 0.052, 1.76, black)
-            box(at + dir * 0.16, 3.65, z + 0.42 * k, 0.064, 0.39, 0.27, steel)
+            roof(
+              at + dir * 0.136,
+              3.71,
+              z + 1.01 * k,
+              0.049,
+              0.052,
+              1.76,
+              black,
+            )
+            roof(at + dir * 0.16, 3.65, z + 0.42 * k, 0.064, 0.39, 0.27, steel)
           }
-          box(
+          roof(
             at,
             3.37,
             z + 0.867 * k,
@@ -75,12 +84,12 @@ export function structure(box: Box) {
             0,
             -k * 1.05,
           )
-          box(at, 2.56, z + k * 0.38, 0.28, 0.423, 0.201, paintColor)
-          box(at, 3.79, edge, 0.23, 0.58, 0.29, steel)
+          roof(at, 2.56, z + k * 0.38, 0.28, 0.423, 0.201, paintColor)
+          roof(at, 3.79, edge, 0.23, 0.58, 0.29, steel)
           // 吊り金具とランプの継ぎ目。
           for (let i = 0; i < 4; i++) {
             const clip = at + (i - 1.5) * 2
-            box(clip, 4.104, z + 3.2 * k, 0.076, 0.17, 0.231, 0x464947)
+            roof(clip, 4.104, z + 3.2 * k, 0.076, 0.17, 0.231, 0x464947)
           }
         }
       }

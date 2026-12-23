@@ -9,10 +9,12 @@ function rect(west: number, east: number, north: number, south: number) {
 }
 
 export const bakery = rect(7.15, 12.95, -16.84, -12.2)
+// 奥の白い壁が昇降路の西側に見える幅を、写真の目地から見積もる。
+export const marketEdge = 19.58
 export const market = [
-  rect(12.95, 20.4, -16.84, -12.2),
-  rect(19.16, 20.4, -21.16, -16.84),
-  rect(7.15, 20.4, -24.76, -21.16),
+  rect(12.95, marketEdge, -16.84, -12.2),
+  rect(19.16, marketEdge, -21.16, -16.84),
+  rect(7.15, marketEdge, -24.76, -21.16),
 ]
 // 小島は4階行きの裏で折れ、南面が3・4番線の階段の先まで回り込む。
 export const kiosk = rect(16.1, 20.4, -8.4, -2.16)
@@ -34,6 +36,12 @@ export const posts = [
   rect(17.57, 17.72, 5.51, 5.69),
 ]
 export const eastShops = [-10.25, 5.3]
+// 3・4番線の囲いと同じ写真に写る角から、シュー店より東へ約1.2 m下げる。
+export const riceCounterX = 24.35
+export const riceFixtures = [
+  rect(riceCounterX - 0.464, riceCounterX - 0.074, 4.834, 5.201),
+  rect(riceCounterX - 0.281, riceCounterX, 6.575, 7.086),
+]
 // 広場の惣菜店の前は上階を支える独立柱。柱の手前は回り込める。
 export const plazaPosts = [6.17, 11.21, 16.71].map((z) =>
   rect(6.2, 6.54, z - 0.14, z + 0.14),
@@ -49,9 +57,12 @@ export const storeBlocks = [
   rollsShop,
   ...southShops.map((s) => rect(s.west, s.east, s.front, 16.84)),
   ...posts,
-  ...eastShops.flatMap((z) => [
-    rect(23.15, 23.49, z - 2.29, z + 2.29),
-    rect(23.49, 23.83, z - 2.63, z + 2.63),
-    rect(23.83, 25.8, z - 2.8, z + 2.8),
-  ]),
+  ...eastShops.flatMap((z, i) => {
+    const x = i === 0 ? 23.15 : riceCounterX
+    return [
+      rect(x, x + 0.34, z - 2.29, z + 2.29),
+      rect(x + 0.34, x + 0.68, z - 2.63, z + 2.63),
+      rect(x + 0.68, 25.8, z - 2.8, z + 2.8),
+    ]
+  }),
 ]

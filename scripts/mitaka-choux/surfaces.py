@@ -90,9 +90,14 @@ for mat, c, emission in [
 
 
 def pastry(key):
+    # メニューの撮影には元画像を使い、ショーケース内は 1 m に 1024 画素以上を残す。
     def maps():
         return [
-            np.asarray(Image.open(source / f"{key}-{label}.png").convert("RGB"))
+            np.asarray(
+                Image.open(source / f"{key}-{label}.png")
+                .convert("RGB")
+                .resize((1024, 684), Image.Resampling.LANCZOS)
+            )
             for label in ("color", "normal", "orm")
         ]
 

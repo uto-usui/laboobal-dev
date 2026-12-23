@@ -225,11 +225,7 @@ export function frostedGlass(room: T.IUniform, floor: number) {
   })
 }
 
-export function registerGlass(
-  scene: T.Scene,
-  glass: T.InstancedMesh,
-  zones: T.Box3[],
-) {
+export function registerGlass(scene: T.Scene, glass: T.Mesh, zones: T.Box3[]) {
   const uniforms = (glass.material as T.ShaderMaterial).uniforms
   // 駅は一度だけ描く。手前の掲示や人物を奥行きで除き、ガラスの奥だけを
   // 縦横 1/4 に縮める。色と有効面積を一緒に平均してから元の画面に重ねる。
@@ -242,8 +238,14 @@ export function registerGlass(
   const sight = new T.Frustum()
   const mask = new T.Scene()
   const surface = new T.Scene()
-  const panes = new T.InstancedMesh(glass.geometry, glass.material, glass.count)
-  panes.instanceMatrix = glass.instanceMatrix
+  function copy(material: T.Material) {
+    if (!(glass instanceof T.InstancedMesh))
+      return new T.Mesh(glass.geometry, material)
+    const mesh = new T.InstancedMesh(glass.geometry, material, glass.count)
+    mesh.instanceMatrix = glass.instanceMatrix
+    return mesh
+  }
+  const panes = copy(glass.material as T.Material)
   surface.add(panes)
   const sample = new T.ShaderMaterial({
     uniforms: {
@@ -263,8 +265,7 @@ export function registerGlass(
         gl_FragColor=vec4(texture2D(picture,uv).rgb,1.);
       }`,
   })
-  const sampler = new T.InstancedMesh(glass.geometry, sample, glass.count)
-  sampler.instanceMatrix = glass.instanceMatrix
+  const sampler = copy(sample)
   mask.add(sampler)
   const clear = new T.Color()
   glassPass.set(scene, (renderer, camera, frame) => {
@@ -318,4 +319,11 @@ export function registerGlass(
       uniforms.background.value = null
     }
   })
+  return () => {
+    glassPass.delete(scene)
+    target.dispose()
+    sample.dispose()
+    for (const mesh of [panes, sampler])
+      if (mesh instanceof T.InstancedMesh) mesh.dispose()
+  }
 }

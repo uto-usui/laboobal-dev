@@ -21,7 +21,8 @@ if not (here / "body.py").exists():
 sys.path.insert(0, str(here))
 from body import fit
 from mesh import rig_object
-from portrait import locks, skin
+from parts.face import fit_head
+from portrait import locks
 from tailor import shirt, trousers
 
 MODULE = dict(
@@ -36,7 +37,7 @@ MODULE = dict(
 CATEGORIES = {"light", "shirt", "suit", "knit", "coat", "blazer"}
 STOCK = {
     "face/base": {"sex": "m", "age": "adult"},
-    "hair/base": {},
+    "hair/base": {"sex": "m"},
     "top/base": {"category": "shirt", "tint": ["Poplin", "Cotton"]},
     "bottom/base": {"tint": ["Wool"]},
     "shoes/base": {},
@@ -191,7 +192,7 @@ def build_part(folder, catalog, part, face, path, reference, hulls):
     def make_face(name):
         factory = catalog[name][0]
         hull = (
-            skin(points.copy(), faces, weights, arm)
+            fit_head(points.copy(), faces, weights, arm)
             if factory is None
             else factory.build(ctx, name.split("/")[1])
         )
@@ -241,6 +242,7 @@ def build_part(folder, catalog, part, face, path, reference, hulls):
         export_animations=False,
         export_skins=True,
         export_morph=True,
+        export_attributes=slot == "hair",
         export_vertex_color="ACTIVE",
         export_tangents=True,
         export_image_format="AUTO",

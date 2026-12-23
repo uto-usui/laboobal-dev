@@ -4,6 +4,34 @@ import { height } from './layout'
 // シーン直下の人物と列車に、床の反射を描く間だけ使う表示を登録する。
 export const inMirror = new WeakMap<T.Object3D, (active: boolean) => void>()
 
+// 一度撮った環境マップに、差し替える部材や通り過ぎる人・車両を残さない。
+export const transient = new WeakSet<T.Object3D>()
+
+export function captureBuilding(
+  scene: T.Scene,
+  material: T.ShaderMaterial,
+  capture: () => void,
+) {
+  // ホームの仮の形は地下階のグループの下にある。
+  const hidden: T.Object3D[] = []
+  scene.traverseVisible((node) => {
+    if (transient.has(node)) hidden.push(node)
+  })
+  const { mirror, cafeVisible } = material.uniforms
+  const floor = mirror.value
+  const window = cafeVisible.value
+  for (const node of hidden) node.visible = false
+  mirror.value = null
+  cafeVisible.value = false
+  try {
+    capture()
+  } finally {
+    for (const node of hidden) node.visible = true
+    mirror.value = floor
+    cafeVisible.value = window
+  }
+}
+
 // コンコースの床を基準に、上下を反転したカメラでもう一度描く。
 // 建物の下から見上げるので、手前のホームと床を斜めの近クリップ面で除く。
 export function reflection(
@@ -97,17 +125,21 @@ export function sunDepth(
   })
   const depth = new T.MeshBasicMaterial({ colorWrite: false })
   function draw() {
-    scene.overrideMaterial = depth
-    renderer.setRenderTarget(target)
-    renderer.render(scene, light)
-    renderer.setRenderTarget(null)
-    scene.overrideMaterial = null
+    const previous = renderer.getRenderTarget()
+    const material = scene.overrideMaterial
+    try {
+      scene.overrideMaterial = depth
+      renderer.setRenderTarget(target)
+      renderer.render(scene, light)
+    } finally {
+      renderer.setRenderTarget(previous)
+      scene.overrideMaterial = material
+    }
   }
-  draw()
   return { texture: target.depthTexture, matrix, draw }
 }
 
-// 建築の映り込みだけを環境ごとに保存する。列車や人が生成される前に撮り、反射同士の循環を避ける。
+// 建築の映り込みだけを環境ごとに保存する。反射同士の循環を避ける。
 export function captureSurroundings(
   renderer: T.WebGLRenderer,
   scene: T.Scene,
@@ -131,7 +163,9 @@ export function captureSurroundings(
   })
   function draw() {
     for (const { slot } of maps) material.uniforms[slot].value = null
-    for (const { camera } of maps) camera.update(renderer, scene)
+    captureBuilding(scene, material, () => {
+      for (const { camera } of maps) camera.update(renderer, scene)
+    })
     for (const { slot, target } of maps)
       material.uniforms[slot].value = target.texture
   }

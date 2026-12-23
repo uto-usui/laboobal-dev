@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { onModel } from './equipment'
 import { localBoards } from './layout'
 import { localDirection } from './wayfinding'
 
@@ -47,11 +48,12 @@ const white = '#f6f3ff'
 const amber = '#ff8122'
 const green = '#3ee84b'
 
-function surface(height: number) {
+function surface(height: number, scale = 1) {
   const canvas = document.createElement('canvas')
-  canvas.width = width
-  canvas.height = height
+  canvas.width = width * scale
+  canvas.height = height * scale
   const ctx = canvas.getContext('2d')!
+  ctx.scale(scale, scale)
   const map = new T.CanvasTexture(canvas)
   map.colorSpace = T.SRGBColorSpace
   map.anisotropy = 4
@@ -73,7 +75,10 @@ function surface(height: number) {
     ctx.fillStyle = color
     ctx.fillText(value, x, y, limit)
   }
-  return { ctx, map, text, rect }
+  function row(y: number) {
+    ctx.setTransform(scale, 0, 0, scale, 0, y * scale)
+  }
+  return { ctx, map, text, rect, scale, row }
 }
 
 type Surface = ReturnType<typeof surface>
@@ -257,7 +262,7 @@ function faces(
           ((side > 0 ? reverseTop : top) +
             2 +
             (1 - uv.getY(i)) * (pixels - 4)) /
-            sheet.ctx.canvas.height,
+            (sheet.ctx.canvas.height / sheet.scale),
       )
     }
     face.rotateY((side * Math.PI) / 2)
@@ -283,7 +288,7 @@ function localDisplays(scene: T.Scene, clock: Surface) {
     const top = i * 360
     for (const side of [0, 1]) {
       const left = side !== i
-      fixed.ctx.setTransform(1, 0, 0, 1, 0, top + side * 180)
+      fixed.row(top + side * 180)
       fixed.rect(0, 0, width, 180, '#444648')
       fixed.text(String(i + 1), left ? 107 : 1429, 90, 158, 144)
       const line = left ? 468 : 1068
@@ -351,8 +356,19 @@ export function departures(scene: T.Scene) {
   const metal: T.BufferGeometry[] = []
   const print: T.BufferGeometry[] = []
   const screens: T.BufferGeometry[] = []
-  const fixed = surface(1280)
-  const led = surface(960)
+  const fixed = surface(1280, 2)
+  const led = surface(960, 2)
+  onModel(scene, 'gates', (root) => {
+    // 区画が届いた後も、時刻・方面・番線は運行中の列車から更新する。
+    root.traverse((node) => {
+      if (!(node instanceof T.Mesh)) return
+      const mat = node.material
+      if (mat.name.startsWith('Times') || mat.name === 'LiveClock') {
+        mat.uniforms.live.value = mat.name === 'LiveClock' ? fixed.map : led.map
+      }
+    })
+    group.visible = false
+  })
 
   function box(
     z: number,
@@ -384,7 +400,7 @@ export function departures(scene: T.Scene) {
   boards.forEach((board, i) => {
     const { z, width: w } = board
     const top = i * 320
-    fixed.ctx.setTransform(1, 0, 0, 1, 0, top)
+    fixed.row(top)
     labels(fixed, board)
     box(z, 0.155, w - 0.006, 0.79, 0.24, 0x393b3d)
     box(z, -0.402, w - 0.046, 0.296, 0.078, 0x848989)
@@ -408,7 +424,7 @@ export function departures(scene: T.Scene) {
     faces(print, fixed, z, -0.402, w - 0.068, 0.272, 0.041, top + 128, 192)
     faces(screens, led, z, 0.058, w - 0.057, 0.51, 0.122, top, 320)
   })
-  fixed.ctx.setTransform(1, 0, 0, 1, 0, 960)
+  fixed.row(960)
   const showLocal = localDisplays(scene, fixed)
   let shownMinute = -1
   hanger(1.09, 0.414)
@@ -436,7 +452,7 @@ export function departures(scene: T.Scene) {
     showLocal(rows, following)
     if (minute !== shownMinute) {
       shownMinute = minute
-      fixed.ctx.setTransform(1, 0, 0, 1, 0, 960)
+      fixed.row(960)
       dial(fixed, minute)
       fixed.map.needsUpdate = true
     }
@@ -444,7 +460,7 @@ export function departures(scene: T.Scene) {
     if (previous === key) return
     previous = key
     boards.forEach(({ first }, i) => {
-      led.ctx.setTransform(1, 0, 0, 1, 0, i * 320)
+      led.row(i * 320)
       display(led, rows.slice(first - 1, first + 1), first === 1)
     })
     led.map.needsUpdate = true

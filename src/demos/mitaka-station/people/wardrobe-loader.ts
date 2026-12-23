@@ -1,4 +1,6 @@
 import * as T from 'three'
+import { loadBuffer } from './decoder'
+import { hairShadow } from './face-material'
 import { loadPassengerRig } from './passenger'
 import { catalog, slots, type Outfit, type Part, type Slot } from './outfit'
 import { luggageFits } from './luggage'
@@ -77,17 +79,19 @@ export async function loadWardrobe(
   async function load(part: Part, file: string) {
     if (part.slot === 'shape') {
       if (!part.grid) throw new Error(`Missing grid: ${part.id}`)
-      const response = await get(resource(file))
+      const buffer = await loadBuffer(resource(file).href)
       // Blender の確認画面は未圧縮の格子も読む。
       const data = !part.grid.compression
-        ? await response.arrayBuffer()
+        ? buffer
         : await new Response(
-            response.body!.pipeThrough(new DecompressionStream('gzip')),
+            new Blob([buffer])
+              .stream()
+              .pipeThrough(new DecompressionStream('gzip')),
           ).arrayBuffer()
       if (!disposed)
         shapes.set(file, bodyShape(part.grid, new Float32Array(data)))
     } else {
-      const { scene } = await rig.loader.loadAsync(resource(file).href)
+      const { scene } = await rig.model(resource(file).href)
       rig.register(scene)
       scenes.set(file, scene)
     }
@@ -134,6 +138,15 @@ export async function loadWardrobe(
             ? 'r'
             : undefined,
       attach(root) {
+        // 顎を下げた分だけ襟に近づかないよう、首を伸ばす。頭の骨を動かすと、
+        // 顔と着せ替えた髪が一緒に上がり、肩から下は元の位置に残る。
+        const rise =
+          outfit.face.id === 'face/round'
+            ? 0.016
+            : outfit.face.id === 'face/base'
+              ? 0.008
+              : 0
+        if (rise) root.getObjectByName('head')!.position.y += rise
         const remove: T.SkinnedMesh[] = []
         root.traverse((obj) => {
           if (obj instanceof T.SkinnedMesh && outfit[baseSlot(obj.name)].file)
@@ -183,10 +196,46 @@ export async function loadWardrobe(
     // 各人の材質が複製されるのは rig.create の中。色を決めるのはその後。
     const tint = new Set(outfit.top.tint)
     const color = new T.Color(outfit.color)
+    const variation = outfit.pigment
+    const skin = new T.Color(
+      1 + 0.073 * variation,
+      1 + 0.1 * variation,
+      1 + 0.12 * variation,
+    )
+    const gray =
+      outfit.hair.id === 'hair/salt-pepper' ||
+      outfit.hair.id === 'hair/thinning'
+    const age = outfit.face.age === 'older'
+    const hair = age
+      ? new T.Color(0.98, 1.05, 1.16).multiplyScalar(1 + 0.24 * variation)
+      : new T.Color(
+          1.12 + 0.43 * variation,
+          0.93 + 0.22 * variation,
+          0.88 + 0.13 * variation,
+        )
+    const silver = gray
+      ? 1.14 + 0.21 * variation
+      : age
+        ? 0.42 + 0.21 * variation
+        : 0
+    let fringe: Float32Array | undefined
+    const skinMaterials = new Set<T.MeshStandardMaterial>()
     person.root.traverse((obj) => {
-      if (obj instanceof T.SkinnedMesh && tint.has(obj.material.name))
-        obj.material.color.multiply(color)
+      if (!(obj instanceof T.SkinnedMesh)) return
+      const mat = obj.material
+      if (tint.has(mat.name)) mat.color.multiply(color)
+      // 首、腕と指も顔と同じ肌色。白髪の分量は、髪色とは別に決める。
+      if (mat.name === 'Skin') skinMaterials.add(mat)
+      if (mat.name === 'HairCards') {
+        mat.color.multiply(hair)
+        mat.userData.silver = silver
+        fringe = hairShadow(obj.geometry)
+      }
     })
+    for (const mat of skinMaterials) {
+      mat.color.multiply(skin)
+      mat.userData.fringe = fringe
+    }
     return person
   }
   return {

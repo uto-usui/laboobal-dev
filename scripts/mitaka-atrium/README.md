@@ -10,16 +10,16 @@
 pnpm install --frozen-lockfile
 blender --background --factory-startup --python-exit-code 1 --python scripts/mitaka-atrium/generate.py
 node scripts/mitaka-atrium/verify.mjs
-cmp .work/atrium/atrium.glb src/demos/mitaka-station/assets/atrium.glb
+cmp .work/atrium/atrium.glb.gzip src/demos/mitaka-station/assets/atrium.glb.gzip
 ```
 
-`cmp` は収録版と一致すれば何も表示しない。変更した版をデモに載せるときは、検査後に `.work/atrium/atrium.glb` を `src/demos/mitaka-station/assets/` にコピーする。`-- --draft` を Blender の引数の末尾に付けると、既存の素材を使い、遮蔽を焼かずに形だけ試せる。`-- --blend` を付けると圧縮前の部材を `.work/atrium/work.blend` にも保存する。葉や金具の複製、テクスチャの割り当ては最後の梱包時に行う。
+`cmp` は収録版と一致すれば何も表示しない。変更した版をデモに載せるときは `node scripts/mitaka-atrium/verify.mjs atrium --copy` で検査し、圧縮した GLB と共通の地肌をコピーする。`-- --draft` を Blender の引数の末尾に付けると、既存の素材を使い、遮蔽を焼かずに形だけ試せる。`-- --blend` を付けると圧縮前の部材を `.work/atrium/work.blend` にも保存する。葉や金具の複製、テクスチャの割り当ては最後の梱包時に行う。
 
 - [配置](../../src/demos/mitaka-station/atrium-layout.json)は東・上・南を順に x・y・z とし、ホームを高さ 0 m とした。[profiles.py](profiles.py) で断面と面取りを作り、Blender に渡すときに軸を変換する。
 - [truss.py](truss.py) が鋼材と天井、[lantern.py](lantern.py) が四重灯と吊り鉢、[vines.py](vines.py) が蔓と葉、[escalator.py](escalator.py) が踏段と欄干、[gallery.py](gallery.py) が床端と掲示を作る。金具と印刷面は [assembly.py](assembly.py) で共用する。
 - [textures.py](textures.py) で地肌と擦れを描き、同じ模様から法線と粗さを作る。[prints.py](prints.py) は図形と文字で垂れ幕や案内を組む。途中の PNG と KTX2 は `.work/atrium/maps/` に残る。
 - [bounce.py](bounce.py) は静止物の三角形に対して半径 52 cm の範囲に光を遮る物があるか調べ、表面の向きに応じた遮蔽を頂点色に焼く。葉は近くの葉柄の密度から内側の暗さを決める。
-- [pack.mjs](pack.mjs) で UV と面の順に沿って接線を求める。Blender で並列計算した接線には実行ごとにわずかな丸めの違いが出るため、書き出した後に順番を固定して計算する。画像は `KHR_texture_basisu`、頂点と索引は `EXT_meshopt_compression`、葉・踏段・金具の配置は `EXT_mesh_gpu_instancing` で、同じ GLB に収める。
+- [pack.mjs](pack.mjs) で UV と面の順に沿って接線を求める。Blender で並列計算した接線には実行ごとにわずかな丸めの違いが出るため、書き出した後に順番を固定して計算する。画像には `KHR_texture_basisu`、頂点と索引には `EXT_meshopt_compression`、葉・踏段・金具の配置には `EXT_mesh_gpu_instancing` を使う。[各区画で使う地肌と配布ファイル](places/README.md#形と地肌のまとめ方)は別の手順書にまとめた。
 
 ## 検査する
 

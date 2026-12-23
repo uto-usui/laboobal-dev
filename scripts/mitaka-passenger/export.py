@@ -10,7 +10,8 @@ sys.path.insert(0, str(here))
 from body import fit
 from mesh import rig_object
 from motion import pack
-from portrait import locks, skin
+from parts.face import fit_head
+from portrait import locks
 from tailor import shirt, trousers
 
 folder = Path(sys.argv[sys.argv.index("--") + 1]).resolve()
@@ -18,7 +19,7 @@ target = folder / "passenger.glb"
 bpy.ops.wm.read_factory_settings(use_empty=True)
 points, faces, weights, rig = fit(folder)
 arm = rig_object(rig)
-hull = skin(points, faces, weights, arm)
+hull = fit_head(points, faces, weights, arm)
 locks(hull, arm)
 shirt(points, faces, arm, hull)
 trousers(arm)

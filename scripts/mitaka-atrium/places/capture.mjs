@@ -4,22 +4,23 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
+const survey = process.argv.includes('--survey')
 const [
   site,
   phase,
   vite = 'http://127.0.0.1:5401',
   station = 'http://localhost:5402/mitaka-station/',
-] = process.argv.slice(2)
+] = process.argv.slice(2).filter((s) => s !== '--survey')
 assert(
   /^[a-z-]+$/.test(site) && ['before', 'after'].includes(phase),
   'site before|after [vite station]',
 )
-const folder = resolve('.work', site, phase)
+const folder = resolve('.work', site, survey ? 'review/survey' : '', phase)
 mkdirSync(folder, { recursive: true })
 const read = (name) =>
   JSON.parse(readFileSync(`scripts/mitaka-${site}/${name}.json`))
-const keys = Object.keys(read('views'))
-const { light } = read('report')
+const { light, labels, times = {} } = read(survey ? 'survey' : 'report')
+const keys = Object.keys(labels)
 const flags = ['--session', `mitaka-${site}-${phase}`, '--webgpu']
 const run = (...args) =>
   execFileSync('agent-browser', [...flags, ...args], {
@@ -41,9 +42,12 @@ try {
   run('open', `${vite}/scripts/mitaka-atrium/places/index.html?site=${site}`)
   run('wait', '--fn', 'window.completed===true')
   for (const key of keys) {
-    measure(key, `review.shoot(${JSON.stringify(key)})`)
+    const clock = times[key] ?? 0
+    measure(key, `review.shoot(${JSON.stringify(key)},${clock})`)
     snap(key)
   }
+  // 構図ごとに列車の有無を変えても、駅全体の枚数は同じ時刻で数える。
+  if (survey) run('eval', `review.shoot(${JSON.stringify(keys[0])},0)`)
   const stats = measure('geometry', 'review.stats()')
   if (phase === 'after') {
     assert(stats.part)

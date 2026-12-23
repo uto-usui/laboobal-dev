@@ -7,7 +7,7 @@ const fiber = `
 uniform sampler2D bundleFlow;
 vec3 strand;
 vec2 section;
-float closeHair;
+float closeHair, filament;
 #ifdef LONG_HAIR
 float fiberTint;
 // 隣の板でも色がつながるように、分け目からの距離と高さでゆるく色を変える。
@@ -58,11 +58,19 @@ const lighting = T.ShaderChunk.lights_physical_pars_fragment.replace(
   }`,
 )
 
-export function hair(program: Shader, flow: T.Texture, trimShape: T.Vector2) {
+export function hair(
+  program: Shader,
+  flow: T.Texture | undefined,
+  trimShape: T.Vector2,
+) {
   program.uniforms.trimShape = { value: trimShape }
-  program.uniforms.bundleFlow = { value: flow }
-  const trim =
-    'varying float trimLine, temple;\n#ifdef LONG_HAIR\nvarying float ends,belowEar;\n#endif\n'
+  if (flow) program.uniforms.bundleFlow = { value: flow }
+  const trim = `
+    varying float trimLine, temple, fibers;
+    #ifdef LONG_HAIR
+      varying float ends,belowEar;
+    #endif
+  `
   program.vertexShader =
     'uniform vec2 trimShape;\n#ifdef LONG_HAIR\nvarying float tuft;\n#endif\n' +
     trim +
@@ -70,6 +78,8 @@ export function hair(program: Shader, flow: T.Texture, trimShape: T.Vector2) {
       '#include <begin_vertex>',
       `
     #include <begin_vertex>
+    // 分け目から続く毛束のうねり。視点を変えても濃淡の位置は髪に残る。
+    fibers=sin(dot(position,vec3(142.,24.,181.))+.63*sin(position.y*78.));
     #ifdef LONG_HAIR
       tuft=sin(position.x*64.+position.y*9.+position.z*20.);
       belowEar=1.-smoothstep(1.51,1.62,position.y);
@@ -99,7 +109,10 @@ export function hair(program: Shader, flow: T.Texture, trimShape: T.Vector2) {
           diffuseColor.a=texel.a;
           float strandMix=clamp(texel.r/.104-.93,-.69,.87);
         #else
-          #include <map_fragment>
+          float nearBlend=isOrthographic?1.:1.-smoothstep(1.45,4.25,length(vViewPosition));
+          vec4 texel=texture2D(map,vMapUv,-.72*nearBlend);
+          diffuseColor.rgb*=texel.rgb;
+          diffuseColor.a=texel.a;
         #endif
         `,
       )
@@ -141,14 +154,15 @@ export function hair(program: Shader, flow: T.Texture, trimShape: T.Vector2) {
           vec3 V=isOrthographic?vec3(0.,0.,1.):normalize(vViewPosition);
           vec3 lamp=normalize(top+.24*V);
           vec3 reflection=scatterHair(lamp,V,normal,diffuseColor.rgb);
-          #ifdef LONG_HAIR
-            // 天井の帯状の光を頭頂から肩へ続く毛流れで受け、束の深さで弱める。
-            vec3 panel=normalize(top+.42*V+vec3(-.32,0.,0.));
-            float band=dot(strand,normalize(panel+V))-.09;
-            float glint=exp(-band*band*26.)*smoothstep(.05,.8,dot(normal,V));
-            reflectedLight.indirectSpecular+=hemisphereLights[0].skyColor*
-              (.065*glint*mix(.46,1.,section.x)*fiberTint)*closeHair;
-          #endif
+          // 表面で返る白い帯と毛の内部から返る褐色の帯を毛流れに直交させる。
+          vec3 panel=normalize(top+.42*V+vec3(-.32,0.,0.));
+          float band=dot(strand,normalize(panel+V))-.07+.032*fibers;
+          float visibility=smoothstep(.08,.71,abs(dot(normal,V)));
+          float glint=exp(-band*band*34.)*visibility;
+          float second=exp(-pow(abs(band+.145),2.)*17.)*visibility;
+          float sheen=mix(.44,1.,section.x)*filament*closeHair;
+          reflectedLight.indirectSpecular+=hemisphereLights[0].skyColor*sheen*
+            (vec3(.085,.09,.10)*glint+vec3(.049,.032,.022)*second);
           reflectedLight.indirectSpecular+=min(reflection,vec3(.045))*hemisphereLights[0].skyColor*
             (.38+1.1*smoothstep(-.29,.9,dot(normal,top)))*closeHair;
         }
@@ -160,22 +174,24 @@ export function hair(program: Shader, flow: T.Texture, trimShape: T.Vector2) {
         `
       // glTF の V は Blender と逆向き。表裏のどちらから見ても根から先にそろえる。
       normal=normalize(vNormal);
-      closeHair=isOrthographic?1.:1.-smoothstep(3.5,4.4,length(vViewPosition));
+      closeHair=isOrthographic?1.:1.-smoothstep(4.5,8.25,length(vViewPosition));
       if(closeHair>0.){
         vec4 strandInfo=texture2D(bundleFlow,vMapUv);
         vec2 flow=strandInfo.xy*2.-1.;
         strand=normalize(vTangent*flow.x-vBitangent*max(.08,flow.y));
         section=strandInfo.ba;
-        diffuseColor.rgb*=mix(1.,1.10+.30*section.y,closeHair);
+        filament=clamp(.44+.75*section.x+.24*fibers,.22,1.16);
+        diffuseColor.rgb*=mix(1.,1.16+.34*section.y+.12*fibers,closeHair);
         #ifdef LONG_HAIR
           // 細い明暗と光沢はアトラスの毛に追従させ、色の差を板単位で付けない。
           float contrast=mix(1.,max(.15,1.+.44*strandMix),nearBlend);
           fiberTint=(.91+.72*(section.x-.5)+.085*tuft)*mix(1.,contrast,.9);
           diffuseColor.rgb*=mix(contrast,.77+.42*(contrast-1.),belowEar);
           fiberTint*=1.-.3*belowEar;
+          filament=fiberTint;
           diffuseColor.rgb*=mix(1.,1.+.085*tuft,closeHair);
         #endif
-        diffuseColor.rgb+=trimLine*vec3(.073,.047,.035);
+        diffuseColor.rgb+=trimLine*vec3(.052,.039,.036);
       }
     `,
       )

@@ -34,29 +34,33 @@ export async function portrait(parser: GLTFParser, textures: Set<T.Texture>) {
   const iris = eyeProfile && new T.Vector4().fromArray(eyeProfile)
   const scatter = diffusion()
   textures.add(scatter)
-  return (mat: T.MeshStandardMaterial) => {
+  return (
+    mat: T.MeshStandardMaterial,
+    gaze: T.Vector3,
+    profile?: T.Vector4,
+  ) => {
     const name = mat.name
     if (name === 'BareSkin' || (bare && name === 'Legs')) {
-      // 首から胸元、腕、足元は肌の画像を持たない。上からの白色灯の回り込みを
+      // 首から胸元と足元は肌の画像を持たない。上からの白色灯の回り込みを
       // 顔に近づける。タイツにも使う Legs は素肌のある衣装に限る。
       mat.onBeforeCompile = (program) => {
         program.vertexShader =
-          'varying float shoulder, arm;\n' +
+          'varying float shoulder;\n' +
           program.vertexShader.replace(
             '#include <begin_vertex>',
-            '#include <begin_vertex>\nshoulder=smoothstep(1.29,1.41,position.y);arm=smoothstep(.125,.177,abs(position.x))*(1.-.52*smoothstep(1.07,1.29,position.y));',
+            '#include <begin_vertex>\nshoulder=smoothstep(1.29,1.41,position.y);',
           )
         program.fragmentShader =
-          'varying float shoulder, arm;\n' +
+          'varying float shoulder;\n' +
           program.fragmentShader.replace(
             '#include <aomap_fragment>',
             `
           #include <aomap_fragment>
-          // 足元には白い天井からの光が届きにくい。上腕の補正を脚に重ねない。
+          // 足元には白い天井からの光が届きにくい。
           vec3 fill=${
             name === 'Legs'
               ? 'vec3(1.32,.56,.44)'
-              : 'mix(vec3(2.52,1.16,.982),vec3(1.69,.792,.62),shoulder)*mix(vec3(1.),vec3(1.21,.88,.85),arm)'
+              : 'mix(vec3(1.78,.91,.74),vec3(1.29,.73,.61),shoulder)'
           };
           reflectedLight.indirectDiffuse=1.16*reflectedLight.indirectDiffuse+diffuseColor.rgb*fill;
         `,
@@ -111,8 +115,8 @@ export async function portrait(parser: GLTFParser, textures: Set<T.Texture>) {
         mat.transparent = true
         mat.depthWrite = false
       }
-      if (iris) mat.defines = { ...mat.defines, PORTRAIT_IRIS: 1 }
-      mat.onBeforeCompile = (program) => eyes(program, name, sclera, iris)
+      mat.onBeforeCompile = (program) =>
+        eyes(program, name, sclera, iris ?? profile, gaze)
     } else return
     mat.customProgramCacheKey = () => `portrait-${name}-${bare}`
   }

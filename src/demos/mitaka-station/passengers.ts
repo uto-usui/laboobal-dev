@@ -2,6 +2,7 @@ import { damp } from '../../shared/math'
 import { board, carry, type Ride } from './rider'
 import {
   eastStair,
+  gateLane,
   routeHeight,
   height,
   islands,
@@ -62,7 +63,7 @@ export function passengers() {
     people.push(p)
   }
   // 人の通る2列だけ、改札の外の通路まで経路を延ばす。
-  const gate = (14 * 3.5) / 12
+  const gate = gateLane
   for (const s of [-1, 1]) {
     const loop: Point[] = [
       [-33, -gate],
@@ -103,15 +104,17 @@ export function passengers() {
   for (let i = 0; i < 9; i++) add(perimeter, i * 11.5, 1.15 + i * 0.04)
   for (const center of islands) {
     const lane = center - 0.75
+    const climbing = center === 19 ? lane : center + 0.71
     const journey: Point[] = [
       [eastStair, lane],
       [eastStair + run, lane, 0],
       [20.7, lane, 0],
       [20.7, center - 3, 0],
       [-21.3, center - 3, 0],
-      [-21.3, lane, 0],
-      [westStair - run, lane, 0],
-      [westStair, lane],
+      [-21.3, climbing, 0],
+      [westStair - run, climbing, 0],
+      [westStair, climbing],
+      [westStair + 1.21, climbing],
     ]
     for (let i = 0; i < 7; i++) add(journey, i * 13.4, 1.15 + 0.086 * (i % 3))
     for (const s of [-1, 1]) {
@@ -152,8 +155,8 @@ export function passengers() {
       sign > 0
         ? [
             [24.9, z],
-            [24.9, z + (z === 19 ? -2 : 2)],
-            [21.32, z + (z === 19 ? -2 : 2)],
+            [24.9, z + (z === 19 ? -2.61 : 2)],
+            [21.32, z + (z === 19 ? -2.61 : 2)],
             [21.32, aisle],
             [3.4, aisle],
             [3.4, z],

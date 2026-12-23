@@ -1,16 +1,26 @@
+import { eastLight, eastGlass } from './east-light'
+import { platformLight, platformGlass } from './platform-light'
+import { stairLight } from './stair-light'
+import { gateGlass, gateLight } from './gate-light'
+import gates from './assets/gates.glb.gzip?url'
+import platform from './assets/platform.glb.gzip?url'
+import east from './assets/east.glb.gzip?url'
 import { counterLight, curvedGlass } from './deli-light'
 import * as T from 'three'
-import deli from './assets/deli.glb?url'
-import cafe from './assets/cafe.glb?url'
-import choux from './assets/choux.glb?url'
-import market from './assets/market.glb?url'
-import stairs from './assets/stairs.glb?url'
-import { passengerDecoder } from './people/decoder'
+import deli from './assets/deli.glb.gzip?url'
+import cafe from './assets/cafe.glb.gzip?url'
+import choux from './assets/choux.glb.gzip?url'
+import market from './assets/market.glb.gzip?url'
+import stairs from './assets/stairs.glb.gzip?url'
+import type { SectionLoader } from './people/decoder'
 import { surfaceGLSL } from './surface'
 import { stationVertex } from './atrium-model'
 
 const areas = {
   stairs: { url: stairs, zone: 0 },
+  gates: { url: gates, zone: 5 },
+  platform: { url: platform, zone: 6 },
+  east: { url: east, zone: 7 },
   market: { url: market, zone: 1 },
   choux: { url: choux, zone: 2 },
   cafe: { url: cafe, zone: 3 },
@@ -25,12 +35,16 @@ const fragmentShader = /* glsl */ `
   uniform vec2 repeatDetail;
   uniform sampler2D albedo,detail,orm;
   uniform samplerCube room;
-  uniform sampler2D cafeMirror,platformBoard;
+  uniform sampler2D cafeMirror,platformBoard,live,deckShade;
+  uniform vec3 platformFeet[2];
   uniform mat4 cafeProjection;
   uniform bool cafeVisible;
   uniform vec3 tint,emission;
   uniform float strength,opacity,metalness,lit;
   uniform int finish,zone;
+  uniform vec2 aisleSize,viewport;
+  uniform float nearGlass;
+  uniform sampler2D aisleMirror,background;
   ${surfaceGLSL}
   float bell(float x){return exp2(-x*x);}
   float lane(float x,float pitch){return abs(mod(x+.5*pitch,pitch)-.5*pitch);}
@@ -412,6 +426,10 @@ const fragmentShader = /* glsl */ `
         environment+=lit*(.624*honey*bell((r.y-.117)/.046)+cool*.43*bell((r.y+.26)/.085));
       }
     }
+    ${eastLight}
+    ${platformLight}
+    ${stairLight}
+    ${gateLight}
     ${counterLight}
     if((finish==12||finish==13)&&zone!=4){
       float luma=dot(base,vec3(.367,.412,.221));
@@ -434,7 +452,7 @@ const fragmentShader = /* glsl */ `
     if(opacity<1.){
       trans=mix(opacity,.93,.71*glancing);
       color=.184*base+.485*min(environment,vec3(1.32));
-      ${curvedGlass} else if(zone==3 && finish==11){
+      ${eastGlass} else ${platformGlass} else ${gateGlass} else ${curvedGlass} else if(zone==3 && finish==11){
         // 反射面をガラス表面から数 mm 奥に置く。二重像は手前の薄い反射だけをずらす。
         vec4 hit=cafeProjection*vec4(world,1.);
         vec2 projected=hit.xy/max(.0001,hit.w)*.5+.5;
@@ -526,6 +544,129 @@ const fragmentShader = /* glsl */ `
 `
 
 const types: Record<string, number> = {
+  AisleStone: 110,
+  LiftPanel: 111,
+  LiftSteel: 111,
+  Slat: 112,
+  CeilingStrip: 112,
+  WarmWall: 113,
+  LightTile: 113,
+  ShaftDark: 114,
+  BayWall: 115,
+  NightPane: 116,
+  East12: 117,
+  East34: 117,
+  East43: 117,
+  East56: 117,
+  EastClock: 118,
+  LiftGlass: 119,
+  BoardLens: 120,
+  StreetGlass: 121,
+  Bottle: 122,
+  RoseBottle: 122,
+  GoldFoil: 123,
+  RoseFoil: 123,
+  Sleeve: 124,
+  Package: 124,
+  CaseGlass: 125,
+  ChilledGlass: 126,
+  EntryMat: 127,
+  Birch: 130,
+  ShelfSteel: 131,
+  GreenCrate: 132,
+  Fascia: 133,
+  SteelLetter: 134,
+  CoolMachine: 135,
+  BlueSteel: 135,
+  SushiPost: 136,
+  ServiceTread: 137,
+  CoolPane: 138,
+  SalmonSlice: 139,
+  TunaSlice: 139,
+  Prawn: 139,
+  Roe: 139,
+  FishFat: 139,
+  PrawnBand: 139,
+  RiceAsh: 140,
+  MistPane: 141,
+  LunchTrim: 142,
+  SilkBlack: 143,
+  SeaFoam: 144,
+  Tinsel: 145,
+  Confection: 146,
+  Rock: 100,
+  StoneBed: 101,
+  TrackBolt: 102,
+  RailWear: 102,
+  RailHead: 103,
+  TrackSteel: 103,
+  Rust: 102,
+  SleepWood: 104,
+  StationTile: 105,
+  BluePane: 106,
+  Retaining: 107,
+  Twig: 108,
+  Reed: 108,
+  Mitaka: 109,
+  Chuo: 109,
+  Paving: 81,
+  Cement: 82,
+  BedJoint: 83,
+  DeckEdge: 84,
+  Coping: 84,
+  Tarmac: 85,
+  SafetyOchre: 86,
+  TactileDot: 87,
+  TactileTile: 87,
+  Pillar: 88,
+  ColumnBase: 89,
+  PipeSkin: 90,
+  StrapMetal: 90,
+  BeamPaint: 91,
+  BeamEdge: 91,
+  Corrugated: 92,
+  Channel: 92,
+  Gutter: 93,
+  Flashing: 93,
+  NameFilm: 94,
+  OrangeBand: 95,
+  PodStone: 96,
+  StairPaint: 97,
+  AlarmPanel: 98,
+  GreenPaint: 99,
+  SeatBead: 73,
+  Moulding: 73,
+  ShellBack: 74,
+  CafeOrange: 75,
+  ArmPorcelain: 76,
+  Alloy: 77,
+  ApronSteel: 77,
+  FrameWhite: 77,
+  Stanchion: 78,
+  BaseIron: 78,
+  FrostFilm: 79,
+  ClearRoom: 80,
+  GripBase: 69,
+  Grit: 69,
+  LipYellow: 70,
+  Platinum: 71,
+  PlatformStone: 72,
+  GateSteel: 55,
+  NameMetal: 56,
+  Lattice: 57,
+  GateStone: 58,
+  Threshold: 58,
+  Ceil: 59,
+  Times0: 60,
+  Times1: 61,
+  Times2: 62,
+  LiveClock: 63,
+  CardScreen: 64,
+  ArrowScreen: 64,
+  Apple: 65,
+  GateGlass: 66,
+  GateBlue: 67,
+  Glazing: 68,
   Brush: 1,
   Satin: 1,
   Steel: 1,
@@ -660,7 +801,9 @@ function shade(
   for (const map of [source.map, source.normalMap, source.roughnessMap])
     map.anisotropy = 8
   const { probes, fieldSize, fieldOrigin, insideMap } = station.uniforms
-  const emission = source.emissive.clone()
+  const emission = source.emissive
+    .clone()
+    .multiplyScalar(source.emissiveIntensity)
   if (source.name === 'Lamp') emission.multiplyScalar(5.7)
   if (source.name === 'MallName') emission.multiplyScalar(2.72)
   if (
@@ -678,7 +821,7 @@ function shade(
     name: source.name,
     vertexColors: true,
     transparent: source.transparent,
-    depthWrite: !source.transparent,
+    depthWrite: !source.transparent || source.name === 'LiftGlass',
     vertexShader: stationVertex,
     fragmentShader,
     uniforms: {
@@ -697,49 +840,52 @@ function shade(
       cafeVisible: station.uniforms.cafeVisible,
       cafeProjection: station.uniforms.cafeProjection,
       platformBoard: station.uniforms.platformBoard,
+      deckShade: station.uniforms.platformShade,
+      platformFeet: station.uniforms.feet,
+      live: { value: null },
+      aisleSize: station.uniforms.viewport,
+      aisleMirror: station.uniforms.mirror,
+      nearGlass: { value: 0 },
+      background: { value: null },
+      viewport: { value: new T.Vector2() },
       lit: light,
-      room: insideMap,
+      room: zone === 6 ? station.uniforms.outsideMap : insideMap,
       probes,
       fieldSize,
       fieldOrigin,
     },
   })
 }
-export async function loadPlaces(scene: T.Scene, material: T.ShaderMaterial) {
-  const decoder = passengerDecoder()
-  material.uniforms.platformBoard = { value: null }
-  try {
-    await Promise.all(
-      Object.entries(areas).map(async ([site, { url, zone }]) => {
-        const { scene: root } = await decoder.loader.loadAsync(url)
-        root.name = site
-        const light = { value: 1 }
-        let submitted = 0
-        root.traverse((node) => {
-          if (!(node instanceof T.Mesh)) return
-          const base = node.material as T.MeshStandardMaterial
-          if (site === 'stairs' && base.name === 'LocalEast')
-            material.uniforms.platformBoard.value = base.map
-          node.material = shade(base, material, light, zone)
-          // 複製を含む売り場をまとめて送ると、1 コマの途中で WebGL が切れる。描画順は変えずに区切る。
-          const triangles =
-            ((node.geometry.index?.count ??
-              node.geometry.attributes.position.count) /
-              3) *
-            (node instanceof T.InstancedMesh ? node.count : 1)
-          node.onAfterRender = (renderer) => {
-            submitted += triangles
-            if (submitted >= 4_000_000) {
-              renderer.getContext().flush()
-              submitted = 0
-            }
-          }
-          base.dispose()
-        })
-        scene.add(root)
-      }),
-    )
-  } finally {
-    decoder.dispose()
-  }
+export async function loadPlace(
+  load: SectionLoader,
+  site: keyof typeof areas,
+  material: T.ShaderMaterial,
+) {
+  const { url, zone } = areas[site]
+  const { scene: root } = await load(url)
+  let board: T.Texture | null = null
+  root.name = site
+  const light = { value: 1 }
+  let submitted = 0
+  root.traverse((node) => {
+    if (!(node instanceof T.Mesh)) return
+    const base = node.material as T.MeshStandardMaterial
+    if (site === 'stairs' && base.name === 'LocalEast') board = base.map
+    node.material = shade(base, material, light, zone)
+    // 複製を含む売り場をまとめて送ると、1 コマの途中で WebGL が切れる。描画順は変えずに区切る。
+    const triangles =
+      ((node.geometry.index?.count ?? node.geometry.attributes.position.count) /
+        3) *
+      (node instanceof T.InstancedMesh ? node.count : 1)
+    node.onAfterRender = (renderer) => {
+      submitted += triangles
+      if (submitted >= 4_000_000) {
+        renderer.getContext().flush()
+        submitted = 0
+      }
+    }
+    base.dispose()
+  })
+  if (board) material.uniforms.platformBoard.value = board
+  return root
 }

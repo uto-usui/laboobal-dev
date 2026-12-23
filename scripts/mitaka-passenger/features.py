@@ -3,10 +3,9 @@
 from math import exp, pi, sin
 
 import numpy as np
-from mathutils import Vector
-
 from anatomy import socket
 from complexion import project_uv
+from mathutils import Vector
 from mesh import Surface, ease, material, xyz
 
 HEAD = {"head": 1}
@@ -23,8 +22,8 @@ def lid_height(u, v):
     return slope + (OPENING * v - 3.35 - 1.65 * (u - 0.5)) * width
 
 
-def gaze(hull, arm, complexion, eyes=None):
-    rng = np.random.default_rng(238)
+def gaze(hull, arm, complexion, eyes=None, *, grooming=None):
+    rng = np.random.default_rng(238 if grooming is None else grooming.seed)
     white, lids, brows, tear, lash = [Surface() for _ in range(5)]
     cornea = Surface()
     feather = []
@@ -148,17 +147,29 @@ def gaze(hull, arm, complexion, eyes=None):
             if sign < 0:
 
                 def liquid(u, v):
-                    p = lens(u, v * 0.065)
+                    p = lens(u, v * (0.043 if grooming else 0.065))
                     p[2] += 0.00035 + 0.00021 * sin(pi * v)
-                    tear.add(p, HEAD)
+                    # 下まぶたに沿う方向と水際の幅を、涙の反射の位置に使う。
+                    tear.add(p, HEAD, (u, v))
 
                 tear.grid(64, 5, liquid, side < 0)
             # 同じ根元の周りに長さと向きの違う毛を束ね、先端だけ外へ反らす。
             for center in np.linspace(0.13, 0.95, 31 if sign > 0 else 15):
+                if grooming:
+                    # 束の間隔と伏せる角度をずらす。下まつ毛を等間隔に置くと
+                    # 縁の手前で線が並び、瞬きのたびに縞が目立ってしまう。
+                    center += rng.uniform(-0.014, 0.014)
+                    reach = rng.uniform(0.71, 1.22) * sin(pi * center) ** 0.38
+                    reach *= (
+                        (1.49 if grooming.sex == "f" else 1.21) if sign > 0 else 0.67
+                    )
                 for fan in (-1, 0, 1):
                     root = center + rng.uniform(-0.007, 0.007)
                     length = rng.uniform(0.0025, 0.0046) * (1 if sign > 0 else 0.49)
                     slant = 0.06 + 0.52 * center + 0.14 * fan
+                    if grooming:
+                        length *= reach
+                        slant += rng.uniform(-0.27, 0.27)
                     base = np.array(rim(root, 0.022))
 
                     def cilium(
@@ -169,9 +180,13 @@ def gaze(hull, arm, complexion, eyes=None):
                         sign=sign,
                         side=side,
                         slant=slant,
+                        root=root,
                     ):
                         width = (u - 0.5) * 0.00021 * (1 - 0.94 * v)
                         rise = sign * length * (0.57 * v * v - 0.11 * sin(pi * v))
+                        if grooming:
+                            width *= (1.22 if sign > 0 else 0.67) * (1 - 0.28 * v)
+                            rise *= 0.83 + 0.31 * sin(root * 57)
                         pos = base + [
                             side * (v * length * slant + width),
                             rise,
@@ -182,10 +197,11 @@ def gaze(hull, arm, complexion, eyes=None):
                     lash.grid(1, 4, cilium, side < 0)
         tear.oval(lens(0.04, 0.45), (0.00135, 0.00079, 0.00048), HEAD)
         # 眉頭では毛を立て、眉山を越えるとこめかみへ寝かせる。
-        for _ in range(275 if shape else 123):
+        count = 65 if grooming else 275 if shape else 228
+        for _ in range(count):
             root = rng.uniform(0.018, 0.907)
             spread = sin(pi * root) ** 0.45
-            sigma = shape.brow(root)[2] * 0.36 if shape else 0.00122
+            sigma = shape.brow(root)[2] * 0.36 if shape else 0.00153
             band = rng.normal(0, sigma) * spread
             for strand in (-1, 0, 1):
                 start = root + rng.uniform(-0.006, 0.006)
@@ -194,6 +210,11 @@ def gaze(hull, arm, complexion, eyes=None):
                 length = rng.uniform(0.068, 0.13) * (0.38 + 0.62 * ease(root / 0.38))
                 lift = 0.0033 * (1 - 1.37 * root) + 0.00051 * strand - 0.34 * h
 
+                if grooming:
+                    # 眉頭の短い毛を立て、眉尻へ向かってなだらかに寝かせる。
+                    size *= rng.uniform(0.55, 0.89)
+                    length *= 1.09
+                    lift = lift * 0.64 + rng.normal(0, 0.00051)
                 if shape:
                     lift += rng.normal(0, 0.00064)
                     size *= 0.83

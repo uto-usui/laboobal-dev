@@ -18,7 +18,9 @@ def colors(mesh):
     return tint
 
 
-def ear(mesh, points, tint):
+def ear(mesh, points, tint, strength=None):
+    if strength is None:
+        strength = person["fit"]["ear"]
     # 元の耳は耳輪から耳珠までが一枚の斜面になっている。外周は残して
     # 奥行きを耳の表裏まとめて変え、折り返した面同士が交差するのを避ける。
     x, y, z = points.T
@@ -111,13 +113,13 @@ def ear(mesh, points, tint):
     edges = np.empty((len(mesh.edges), 2), np.int32)
     mesh.edges.foreach_get("vertices", edges.ravel())
     i, j = np.concatenate([edges, edges[:, ::-1]]).T
-    offset = np.sign(x) * mask * depth * person["fit"]["ear"]
+    offset = np.sign(x) * mask * depth * strength
     neighbors = np.bincount(i, weights=offset[j], minlength=len(x)) / np.maximum(
         1, np.bincount(i, minlength=len(x))
     )
     x += 0.55 * offset + 0.45 * neighbors
     shadow = np.exp(
-        -person["fit"]["ear"] * 0.44 * fold
+        -strength * 0.44 * fold
         - 0.64 * bowl
         - 2.57 * canal
         - 0.74 * recess

@@ -1,6 +1,6 @@
 import * as T from 'three'
 
-// 骨格を体型に合わせて変形した後で、衣服の外面までの距離を高さ・方位ごとに測る。
+// 体型を合わせた衣服の外面までの距離を、高さ・左右の位置ごとに測る。
 // 袖の動きで胸元が膨らまないよう、腕に追従する頂点は採らない。
 export function luggageFits() {
   const cache = new Map<string, Map<T.BufferGeometry, T.BufferGeometry>>()
@@ -24,12 +24,16 @@ export function luggageFits() {
     }
     const fitted = new Map<T.BufferGeometry, T.BufferGeometry>()
     cache.set(key, fitted)
-    const rows = 34,
-      sectors = 36
-    const envelope = new Float32Array(rows * sectors)
-    const row = (y: number) => Math.round((y - 0.75) / 0.022)
-    const column = (x: number, z: number) =>
-      Math.round((Math.atan2(x, z) * sectors) / (2 * Math.PI)) + sectors
+    const rows = 55,
+      columns = 38,
+      step = 0.013
+    const row = (y: number) => Math.round((y - 0.75) / step)
+    // 胴の中心からの半径だと、肩にかかる紐の内側に袖山の厚みまで足される。
+    // 紐を動かす前後方向に測り、背中と胸を別々に扱う。
+    const column = (x: number) =>
+      T.MathUtils.clamp(Math.round(Math.abs(x) / 0.006), 0, columns - 1)
+    const chest = new Float32Array(rows * columns)
+    const spine = new Float32Array(rows * columns)
     for (const m of clothes) {
       const { position, skinIndex } = m.geometry.attributes
       const arm = m.skeleton.bones.map((b) => /arm|hand/.test(b.name))
@@ -38,14 +42,15 @@ export function luggageFits() {
           y = position.getY(i),
           z = position.getZ(i)
         if (y < 0.76 || y > 1.437 || arm[skinIndex.getX(i)]) continue
-        const k = row(y) * sectors + (column(x, z) % sectors)
-        envelope[k] = Math.max(envelope[k], Math.hypot(x, z))
+        const k = row(y) * columns + column(x)
+        const envelope = z > 0 ? chest : spine
+        envelope[k] = Math.max(envelope[k], Math.abs(z))
       }
     }
     // 表地、玉縁、留め金には同じ変位を使い、袋の厚さと縫い目を保つ。
     const shoulder = key.startsWith('bag/shoulder')
-    const front = new Float32Array(rows),
-      back = new Float32Array(rows)
+    const front = new Float32Array(rows).fill(-0.035),
+      back = new Float32Array(rows).fill(-0.035)
     const cloth = bags.find((m) => m.name.endsWith('__BagCloth'))
     if (!cloth) return
     const pos = cloth.geometry.attributes.position
@@ -53,22 +58,33 @@ export function luggageFits() {
       const x = pos.getX(i),
         y = pos.getY(i),
         z = pos.getZ(i)
-      if (y < 0.8 || Math.abs(z) < 0.055 || y > 1.395) continue
+      if (y < 0.8 || Math.abs(z) < 0.049 || y > 1.397) continue
+      // リュックの脇ポケットと側面の細い紐を、荷物を背中から離す量に含めない。
+      if (!shoulder && z < 0 && Math.abs(x) > 0.075) continue
       const r = row(y),
-        c = column(x, z)
-      const depth = Math.hypot(x, z)
+        c = column(x)
       const side = z > 0 ? front : back
-      const margin = shoulder && y < 1.04 ? 0.019 : 0.011
-      const gap = envelope[r * sectors + (c % sectors)] - depth + margin
-      side[r] = Math.max(side[r], Math.min(0.079, (gap * depth) / Math.abs(z)))
+      const envelope = z > 0 ? chest : spine
+      const margin = shoulder && y < 1.04 ? 0.013 : 0.0035
+      let depth = 0
+      for (let k = Math.max(0, c - 1); k <= Math.min(columns - 1, c + 1); k++)
+        depth = Math.max(depth, envelope[r * columns + k])
+      if (!depth) continue
+      side[r] = Math.max(side[r], Math.min(0.06, depth - Math.abs(z) + margin))
     }
     // 袋は一体で離し、肩に寄るにつれ補正を滑らかに弱める。
-    if (shoulder) front.fill(Math.max(...front.subarray(3, 14)), 0, 14)
+    if (shoulder) {
+      const end = row(1.04)
+      front.fill(Math.max(0, ...front.subarray(row(0.823), end)), 0, end)
+    }
     for (const shifts of [front, back]) {
       for (let i = 1; i < rows; i++)
-        shifts[i] = Math.max(shifts[i], shifts[i - 1] - 0.009)
+        shifts[i] = Math.max(shifts[i], shifts[i - 1] - 0.0065)
       for (let i = rows - 2; i >= 0; i--)
-        shifts[i] = Math.max(shifts[i], shifts[i + 1] - 0.009)
+        shifts[i] = Math.max(shifts[i], shifts[i + 1] - 0.0065)
+      const raw = shifts.slice()
+      for (let i = 1; i < rows - 1; i++)
+        shifts[i] = (raw[i - 1] + 2 * raw[i] + raw[i + 1]) * 0.25
     }
     const smooth = T.MathUtils.smoothstep
     for (const mesh of bags) {
@@ -77,7 +93,7 @@ export function luggageFits() {
       for (let i = 0; i < points.count; i++) {
         const y = points.getY(i),
           z = points.getZ(i)
-        const r = T.MathUtils.clamp((y - 0.75) / 0.022, 0, rows - 2)
+        const r = T.MathUtils.clamp((y - 0.75) / step, 0, rows - 2)
         const j = Math.floor(r),
           shifts = z > 0 ? front : back
         const offset = T.MathUtils.lerp(shifts[j], shifts[j + 1], r - j)
@@ -91,7 +107,7 @@ export function luggageFits() {
             Math.sign(z) *
               (offset + hem) *
               smooth(Math.abs(z), 0.004, 0.085) *
-              (1 - smooth(y, 1.361, 1.434)),
+              (1 - smooth(y, 1.364, 1.426)),
         )
       }
       copy.computeBoundingBox()

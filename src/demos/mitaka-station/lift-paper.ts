@@ -4,7 +4,7 @@ import { passengerDecoder } from './people/decoder'
 import { blocks, height } from './layout'
 
 // 掲示とポケットの紙は自作の図柄。案内、枠の内側、チラシで同じ一枚を使う。
-export function liftPaper(scene: T.Scene, room: T.IUniform) {
+export function liftPaper(scene: T.Group, room: T.IUniform) {
   const vertices: number[] = [],
     uv: number[] = [],
     indices: number[] = [],
@@ -137,6 +137,12 @@ export function liftPaper(scene: T.Scene, room: T.IUniform) {
   decoder
     .texture(paperUrl)
     .then((map) => {
+      if (!scene.parent) {
+        map.dispose()
+        shape.dispose()
+        return
+      }
+      scene.addEventListener('removed', () => map.dispose())
       map.anisotropy = 4
       scene.add(
         new T.Mesh(
