@@ -23,6 +23,8 @@
   max-width: calc(100% - 126px);
   padding-inline: 10px;
   text-wrap: balance;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 .story-pin {
   transform: translate(-50%, -100%);
