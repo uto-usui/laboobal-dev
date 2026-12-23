@@ -13,13 +13,13 @@
 | CMU 07_01                                                                            | 普通の歩き                                 |
 | CMU 07_12、08_01                                                                     | 速い歩き                                   |
 | CMU 35_20、35_21                                                                     | 小走り                                     |
-| CMU 127_06、127_08                                                                   | 走り                                       |
+| CMU 09_07、09_09、09_11、127_06                                                      | 走り                                       |
 | 100STYLE Neutral_ID                                                                  | 静止                                       |
 | 100STYLE Old、Heavyset、Rushed、SwingShoulders、Proud、Depressed、WiggleHips の各 FW | 乗客の歩き方の癖。普通の歩きに一部を混ぜる |
 
 CMU の収録は [CMU Graphics Lab Motion Capture Database](http://mocap.cs.cmu.edu/) のもので、BVH に変換した[配布](https://github.com/una-dinosauria/cmu-mocap)を使いました。100STYLE は CC BY 4.0 です。許諾と謝辞は[素材と変更点](../../../src/demos/mitaka-station/people/passenger.md#素材と変更点)に書いています。
 
-100STYLE の歩きは収録時の速さが遅く、腕の振りも小さいため、普通の歩きと走りには CMU を選びました。
+100STYLE の歩きは収録時の速さが遅く、腕の振りも小さいため、普通の歩きと走りには CMU を選びました。走りは、腰を高く保って弾む 09 の 3 本を中心にしています。127_08 は腰が低く、後ろから見ると沈んで見えたため外しました。
 
 ## 手順
 
@@ -28,7 +28,7 @@ Python 3、NumPy、SciPy を使います。
 ```sh
 input=.work/input
 mkdir -p "$input/cmu" "$input/100style"
-for n in 07_01 07_12 08_01 35_20 35_21 104_19 127_06 127_08; do
+for n in 07_01 07_12 08_01 09_07 09_09 09_11 35_20 35_21 104_19 127_06; do
   curl -fL "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/master/data/$(printf %03d "$((10#${n%_*}))")/$n.bvh" -o "$input/cmu/$n.bvh"
 done
 curl -fL https://zenodo.org/api/records/8127870/files/100STYLE.zip/content -o "$input/100STYLE.zip"

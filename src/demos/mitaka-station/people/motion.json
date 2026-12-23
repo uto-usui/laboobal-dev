@@ -67,9 +67,9 @@
       "frames": 64,
       "offset": 25344,
       "kind": "cycle",
-      "speed": 4.1464,
-      "length": 2.589,
-      "period": 0.625
+      "speed": 3.538,
+      "length": 2.5545,
+      "period": 0.725
     },
     {
       "name": "old",
