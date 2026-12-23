@@ -325,7 +325,9 @@ function travel(
   ]
   const now = [...place(foot.worldX, foot.worldZ), foot.y, foot.pitch]
   // 横へ進む間は、床の足も脚が届くところまで引き寄せる。
-  const excess = now[0] - foot.side * clamp(now[0] * foot.side, -0.24, outward)
+  const wide = 0.2 * clamp(pose.momentum - 2, 0, 1)
+  const excess =
+    now[0] - foot.side * clamp(now[0] * foot.side, -0.24 - wide, 0.27 + wide)
   if (excess && foot.swing < 0) {
     now[0] -= excess
     const shift = excess * body.width
@@ -349,7 +351,7 @@ function travel(
     }
     const fade = ease(clamp((1 - foot.swing) / (1 - foot.changedAt), 0, 1))
     for (let i = 0; i < 4; i++) now[i] += foot.offset[i] * fade
-    now[0] = clamp(now[0], -0.28, 0.28)
+    now[0] = clamp(now[0], -0.28 - wide, 0.28 + wide)
     foot.worldX = x + now[1] * body.depth * sin + now[0] * body.width * cos
     foot.worldZ = z + now[1] * body.depth * cos - now[0] * body.width * sin
   }
@@ -362,8 +364,6 @@ function travel(
   foot.planted = foot.swing < 0
 }
 
-const outward = 0.27
-
 const others = (pose: Pose, foot: Foot) =>
   pose.legs.some((other) => other !== foot && other.swing >= 0)
 
@@ -373,9 +373,13 @@ function crowded(foot: Foot, pose: Pose, turned: number) {
   if (Math.abs(turned) < 0.02) return
   const out = foot.x * foot.side
   if (out > -0.03 && out < 0.16) return
-  // 走っているときは両足が浮いてもよい。
-  if (others(pose, foot) && pose.momentum < 2.6) pose.hurry = true
-  else lift(foot, 0, 1 / 0.2)
+  // 後ろの足を残したまま前の足を上げ直すと、腰が深く落ちる。
+  if (pose.legs.some((other) => other.swing < 0 && foot.z - other.z > 0.25))
+    return
+  // 走って引き返すときは、前に着いた足がそのまま蹴り出す足になる。
+  if (!others(pose, foot)) lift(foot, 0, 1 / 0.2)
+  else if (pose.momentum < 2.6) pose.hurry = true
+  else if (foot.z < -0.25 && Math.abs(foot.x) > 0.4) lift(foot, foot.cycle)
 }
 
 function skip(pose: Pose, phase: number) {
