@@ -86,7 +86,8 @@ export const lensGLSL = /* glsl */ `
     float light=dot(c,vec3(.2126,.7152,.0722));
     c*=mix(vec3(.965,.992,1.035),vec3(1.04,1.,.96),smoothstep(.07,.73,light));
     c=max(vec3(0.),c-.0037);
-    vec3 curve=(c*(2.22*c+.115))/(c*(2.27*c+.81)+.196);
+    // 白い壁と点いている照明の差が残るよう、明るい側をゆるやかに詰めて白を照明のために空ける。
+    vec3 curve=(c*(2.30*c+.055))/(c*(2.30*c+1.02)+.215);
     float y=dot(curve,vec3(.2126,.7152,.0722));
     curve=mix(vec3(y),curve,.901-.17*smoothstep(.65,.99,y));
     return curve+vec3(.0013,.0022,.0036);

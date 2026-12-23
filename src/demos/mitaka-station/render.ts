@@ -15,7 +15,9 @@ import { probeOrigin, probeSize } from './irradiance'
 import { scuffs, surface, surfaceGLSL } from './surface'
 import { shadeGLSL } from './bridge'
 import { graniteGLSL } from './granite'
+import { groundShade, groundShadeGLSL } from './ground-shade'
 import { meter, lensGLSL } from './lens'
+import { occlusion, occlusionGLSL } from './occlusion'
 import {
   bays,
   blocks,
@@ -285,7 +287,7 @@ export function architecture() {
             if(p.x>7.1 && p.x<7.55 && y<2.84 && abs(p.z)>6. && y>1.42)
               color+=tint*warm*.29;
           }
-          if(y>4.04 && n.y<-.9 && tint.r>.85 && tint.b>.59) color=ivory*2.4;
+          if(y>4.04 && n.y<-.9 && tint.r>.85 && tint.b>.59) color=ivory*3.;
           if(tint.b>.63 && tint.g>.56 && tint.r<.28) color=tint*2.;
           if(y<.05 && tint.r>.7 && tint.b<.14)color=tint*ivory*(.79+.25*light);
         }else{
@@ -764,6 +766,11 @@ export function lighting(
     minFilter: T.LinearMipmapLinearFilter,
   })
   const measure = meter(renderer, frame.texture, type)
+  const cavity = software
+    ? undefined
+    : occlusion(renderer, camera, { value: frame.depthTexture })
+  const ground = software ? undefined : groundShade(renderer, scene)
+  const inverseView = { value: new T.Matrix4() }
   const exposure: { value: T.Texture | null } = { value: null }
   const texel = new T.Vector2()
   const previous = new T.Matrix4()
@@ -782,6 +789,10 @@ export function lighting(
           texel: { value: texel },
           previousFrame: { value: reprojection },
           sunPosition: { value: sunPosition },
+          shadeMap: { value: cavity?.texture ?? null },
+          groundMap: { value: ground?.texture ?? null },
+          groundArea: ground?.area ?? { value: null },
+          inverseView,
         },
         vertexShader: FULLSCREEN_VERTEX,
         fragmentShader: `
@@ -811,18 +822,8 @@ export function lighting(
       return .045/(1.-texture2D(depthMap,uv).r*(1.-.045/365.));
     }
     ${lensGLSL}
-    float occlusion(float distanceToEye){
-      float amount=0.;
-      float r=clamp(62./distanceToEye,2.,28.);
-      for(int i=0;i<6;i++){
-        float a=2.4*float(i);
-        vec2 pos=texel*vec2(cos(a),sin(a))*r*(.26+float(i)*.15);
-        vec2 gap=distanceToEye-vec2(depthAt(vUv+pos),depthAt(vUv-pos));
-        vec2 ao=smoothstep(vec2(.003),vec2(.085),gap)*(1.-smoothstep(vec2(.16),vec2(.75),gap));
-        amount+=(ao.x+ao.y)*smoothstep(.002,.062,gap.x+gap.y);
-      }
-      return clamp(1.-amount*.088,.46,1.);
-    }
+    uniform mat4 inverseView;
+    ${software ? '' : occlusionGLSL + groundShadeGLSL}
     void main(){
       vec3 c=texture2D(picture,vUv).rgb;
       vec3 a=texture2D(picture,vUv+vec2(.55,.55)*texel).rgb;
@@ -852,7 +853,21 @@ export function lighting(
         }
         c+=vec3(.98,.54,.21)*.011*glow*exp(-4.8*length(toward))*sunPosition.z;
       }
-      c*=occlusion(dist);
+      ${
+        software
+          ? ''
+          : `
+      float raw=texture2D(depthMap,vUv).r;
+      if(raw<1.){
+        vec4 at=inverseView*vec4(vUv*2.-1.,raw*2.-1.,1.);
+        float open=openness(dist);
+        open=mix(1.,open*open*.35+open*.65,1.-smoothstep(22.,60.,dist));
+        float people=underPeople(at.xyz/at.w);
+        // 照明や内照の看板は自分で光るので、周りに遮られても暗くならない。
+        float glowing=smoothstep(1.05,1.7,max(c.r,max(c.g,c.b)));
+        c*=mix(open*people,1.,glowing);
+      }`
+      }
       c+=bloom*vec3(.015,.013,.012);
       vec2 center=vUv-.5;
       float radial=dot(center,center);
@@ -894,6 +909,10 @@ export function lighting(
     if (common.mirror.value) scene.matrixWorldAutoUpdate = false
     try {
       drawStation(scene, renderer, camera, frame, software)
+      // 本体を描き終えた後なら、駅全体の行列を計算し直さずに人の影を描ける。
+      scene.matrixWorldAutoUpdate = false
+      center.lerpVectors(feet[0], feet[1], 0.5)
+      ground?.draw(center)
     } finally {
       scene.matrixWorldAutoUpdate = auto
     }
@@ -901,6 +920,7 @@ export function lighting(
     if (first || reduced || software) reprojection.identity()
     else reprojection.copy(current).invert().premultiply(previous)
     previous.copy(current)
+    inverseView.value.copy(current).invert()
     first = false
     sunPosition.set(-1, 0.17, 0.14).add(camera.position).project(camera)
     const light =
@@ -908,6 +928,7 @@ export function lighting(
         ? Math.max(0, camera.matrixWorld.elements[8])
         : 0
     sunPosition.set(0.5 + sunPosition.x * 0.5, 0.5 + sunPosition.y * 0.5, light)
+    cavity?.draw(width, height, center)
     exposure.value = measure(reduced || software)
     renderer.setRenderTarget(bloom)
     renderer.render(extract.scene, extract.camera)
