@@ -129,7 +129,7 @@ void main(){
   float wave=sin(uTime*3.4+(vRoot.x+vRoot.z)*1.7+position.x*3.0-position.y*3.4);
   w.xyz+=normalize(n)*slack*(wind(vRoot.xz).x*0.24+wave*0.11)*min(1.0,size.y);
 #endif
-#ifndef STILL
+#if !defined(STILL) && !defined(GROUND)
   float r=clamp((uRise-distance(vRoot.xz,uHero.xz))/7.0,0.0,1.0)-1.0;
   float grown=1.0+r*r*(2.9*r+1.9);
   if(w.y>0.0) w.y=w.y*grown-0.4*(1.0-min(1.0,grown));

@@ -258,6 +258,8 @@ function run(renderer: T.WebGLRenderer) {
     if (!reduced) wind += elapsedIdle
     air.uTime.value = wind
     player.blink = reduced ? 1 : blink(wind, 0)
+    // 初めの一回だけ、足元から遠くへ街が立ち上がる。
+    air.uRise.value = reduced ? 1e4 : (wind - 8) * 26 + 5
     elapsedIdle = 0
     dirty = false
     settling -= dt
