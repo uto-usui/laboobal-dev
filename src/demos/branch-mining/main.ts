@@ -29,7 +29,11 @@ import { loadRecord, saveRecord } from './record'
 import { createMineSound } from './sound'
 
 /** 1 拍の秒数。最後まで変えない */
-const BEAT = 0.72
+const BEAT = 0.36
+/** 岩 1 つを崩すまでに打つ回数 */
+const TAPS = 2
+/** 振りかぶる高さ。大きく振ると、一打ずつが重い仕事に見える */
+const RAISE = 0.6
 /** 1 拍の中で、振り下ろし始めるところ */
 const STRIKE = 0.8
 /** 押してから最初に当たるまでを短くするため、振りかぶったところから始める */
@@ -169,7 +173,7 @@ function start(renderer: THREE.WebGLRenderer) {
     mesh.geometry.getAttribute('aSeed').needsUpdate = true
   }
 
-  const putRock = (layer: number, { x, y }: Cell) => {
+  const putRock = (layer: number, { x, y }: Cell, cracked = false) => {
     const r = (n: number) => hash(record.seed, layer, x * 8 + y, n)
     // 90 度ずつ回して、同じ形が並んで見えないようにする
     const quarter = () => Math.floor(random01() * 4) * (Math.PI / 2)
@@ -190,6 +194,11 @@ function start(renderer: THREE.WebGLRenderer) {
     // 床は平らにそろえる
     if (y < 0) position.y = y - 0.04 + (r(5) - 0.5) * 0.05
     scale.setScalar(1.02 + r(6) * 0.12)
+    // 崩れる前の一打で、少しだけ奥へずれる
+    if (cracked) {
+      position.z -= 0.05
+      scale.multiplyScalar(0.97)
+    }
     put(
       rocks[Math.floor(r(7) * rocks.length)],
       r(8),
@@ -253,7 +262,7 @@ function start(renderer: THREE.WebGLRenderer) {
       }
       FACE.forEach((cell, i) => {
         if (layer > now || (layer === now && i >= record.hit))
-          putRock(layer, cell)
+          putRock(layer, cell, taps > 0 && layer === now && i === record.hit)
       })
       if (layer < now)
         for (let i = 0; i < 5; i++) {
@@ -295,6 +304,8 @@ function start(renderer: THREE.WebGLRenderer) {
     lanternGlass.instanceMatrix.needsUpdate = true
   }
   let rubbleBase = 0
+  /** いまの岩を打った回数 */
+  let taps = 0
   build()
 
   // --- 崩れたかけらと土ぼこり ---
@@ -325,9 +336,9 @@ function start(renderer: THREE.WebGLRenderer) {
     phase: random(0, 6.28),
   }))
 
-  const crumble = (cell: Cell, z: number) => {
+  const crumble = (cell: Cell, z: number, count: number) => {
     const side = Math.abs(cell.x) > 1 ? -Math.sign(cell.x) : 0
-    for (let i = 0; i < 13; i++) {
+    for (let i = 0; i < count; i++) {
       chips.push({
         at: new THREE.Vector3(
           cell.x + random(-0.36, 0.36) + side * 0.4,
@@ -341,14 +352,14 @@ function start(renderer: THREE.WebGLRenderer) {
         ),
         turn: new THREE.Euler(random(0, 6), random(0, 6), 0),
         spin: random(-7, 7),
-        size: 0.1 + Math.random() ** 2 * 0.24,
+        size: count > 5 ? 0.1 + Math.random() ** 2 * 0.24 : random(0.04, 0.09),
         color: rockColor(record.layer, Math.random(), new THREE.Color()),
         seed: Math.random(),
         age: 0,
       })
     }
     if (chips.length > 170) chips.splice(0, chips.length - 170)
-    for (let i = 0; i < 12; i++)
+    for (let i = 0; i < count; i++)
       dusts.push({
         at: new THREE.Vector3(
           cell.x * 0.8 + random(-0.4, 0.4),
@@ -427,7 +438,15 @@ function start(renderer: THREE.WebGLRenderer) {
   const strike = () => {
     const targets = targetsAt(record.seed, record.layer)
     const cell = targets[record.hit]
-    crumble(cell, 0)
+    taps++
+    if (taps < TAPS) {
+      crumble(cell, 0, 4)
+      shake = 0.4
+      build()
+      return
+    }
+    taps = 0
+    crumble(cell, 0, 13)
     shake = 1
     if ('ore' in cell) {
       const { id, name, color: hex } = (cell as Vein).ore
@@ -475,14 +494,15 @@ function start(renderer: THREE.WebGLRenderer) {
     }
     if (phase >= WINDUP) committed = true
     // 音の準備が遅れると、最初の 1 打だけ間が詰まる。振りかぶったまま少しだけ待つ
-    if (phase >= STRIKE && !booked && sound && !sound.ready() && waited < 0.4) {
+    if (phase >= WINDUP && !booked && sound && !sound.ready() && waited < 0.8) {
       waited += dt
-      phase = STRIKE
+      phase = WINDUP
       return
     }
-    if (phase >= STRIKE && !booked) {
+    // 振り下ろすと決まったらすぐに予約する。ぎりぎりだと、フレームが落ちたときに音が遅れる
+    if (phase >= WINDUP && !booked) {
       booked = true
-      sound?.hit((1 - phase) * BEAT)
+      sound?.hit((1 - phase) * BEAT, taps + 1 >= TAPS)
     }
     if (phase < 1) return
     phase -= 1
@@ -495,8 +515,9 @@ function start(renderer: THREE.WebGLRenderer) {
   const swing = () => {
     const smooth = (t: number) => t * t * (3 - 2 * t)
     if (!digging) return lerp(swingAt, 0.55, smooth(rest))
-    if (phase >= STRIKE) return 1 - ((phase - STRIKE) / (1 - STRIKE)) ** 2.2
-    return smooth(clamp((phase - 0.08) / (WINDUP - 0.08), 0, 1))
+    if (phase >= STRIKE)
+      return RAISE * (1 - ((phase - STRIKE) / (1 - STRIKE)) ** 2.2)
+    return RAISE * smooth(clamp((phase - 0.08) / (WINDUP - 0.08), 0, 1))
   }
   let swingAt = 0.55
 
