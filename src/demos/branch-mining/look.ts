@@ -1,8 +1,8 @@
 import * as THREE from 'three'
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
 
-/** 描く範囲（後ろ 44 m）に入りうるランプの数 */
-export const MAX_LAMPS = 8
+/** 描く範囲（前後あわせて 90 m ほど）に入りうるランプの数 */
+export const MAX_LAMPS = 16
 /** 岩 1 つを照らすランプの数。近い順に選ぶ */
 export const LAMPS_PER_ROCK = 4
 
@@ -10,8 +10,9 @@ export const LAMPS_PER_ROCK = 4
 export const shared = {
   uHead: { value: new THREE.Vector3() },
   uHeadPower: { value: 1 },
+  /** xyz が場所、w がゆらぎのずれ */
   uLampAt: {
-    value: Array.from({ length: MAX_LAMPS }, () => new THREE.Vector3()),
+    value: Array.from({ length: MAX_LAMPS }, () => new THREE.Vector4()),
   },
   /** 使っていないランプは黒 */
   uLampColor: {
@@ -70,7 +71,7 @@ const FRAGMENT = /* glsl */ `
 uniform vec3 uTint;
 uniform vec3 uHead;
 uniform float uHeadPower;
-uniform vec3 uLampAt[${MAX_LAMPS}];
+uniform vec4 uLampAt[${MAX_LAMPS}];
 uniform vec3 uLampColor[${MAX_LAMPS}];
 uniform float uFace;
 uniform float uTime;
@@ -137,10 +138,10 @@ vec3 lampLight(vec3 n) {
   for (int j = 0; j < ${LAMPS_PER_ROCK}; j++) {
     int i = int(vLamps[j]);
     if (i < 0) break;
-    vec3 to = uLampAt[i] - vWorld;
+    vec3 to = uLampAt[i].xyz - vWorld;
     float d2 = dot(to, to);
     if (d2 > 90.0) continue;
-    float k = float(i);
+    float k = uLampAt[i].w;
     float flick = 1.0 + 0.05 * sin(uTime * 7.0 + k * 9.0) * sin(uTime * 3.1 + k);
     float wrap = max(0.0, dot(n, to) / sqrt(d2) * 0.75 + 0.25);
     sum += uLampColor[i] * flick * wrap / (0.12 + d2);

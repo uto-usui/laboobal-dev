@@ -156,7 +156,9 @@ export const createMineSound = () => {
       play(hitBuffer, at, 1.24, 0.61)
       if (breaking) play(breakBuffer, at + 0.026, 0.86, 0.42)
     },
-    step: () => play(stepBuffer, ctx.currentTime + 0.16, 0.5, 0.15),
+    /** delay 秒後に踏む。踏む音は 0.12 秒かけて大きくなるので、その分だけ早く鳴らし始める */
+    step: (delay: number) =>
+      play(stepBuffer, ctx.currentTime + Math.max(0, delay - 0.12), 0.5, 0.15),
     gem: () => {
       const at = ctx.currentTime + 0.12
       tone(1174.7, 1174.7, at, 0.035, 1.6)

@@ -1,10 +1,14 @@
 <div class="mine">
-  <button class="view" type="button" aria-label="長押しで坑道を掘る">
+  <button
+    class="view"
+    type="button"
+    aria-label="長押しで、向いている方へ進む。岩は掘り、道は歩く"
+  >
     <canvas aria-hidden="true"></canvas>
   </button>
   <p class="hint" data-capture-hide>長押しで掘る</p>
   <div class="controls" data-capture-hide>
-    <button class="back" type="button" aria-pressed="false">振り返る</button>
+    <button class="back" type="button">振り返る</button>
     <button class="sound" type="button" aria-pressed="true">音</button>
   </div>
   <div class="record" data-capture-hide>
@@ -102,11 +106,6 @@
 
   .controls button:focus-visible {
     outline: 2px solid #ffce93;
-  }
-
-  .back[aria-pressed="true"] {
-    background: #f3e6d3;
-    color: #17141c;
   }
 
   .sound[aria-pressed="false"] {

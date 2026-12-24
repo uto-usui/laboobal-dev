@@ -41,8 +41,23 @@ const RAISE = 0.6
 const STRIKE = 0.8
 /** 押してから最初に当たるまでを短くするため、振りかぶったところから始める */
 const WINDUP = 0.55
-/** 後ろに残して描く長さ（m） */
-const BEHIND = 44
+/** 足音を予約するところ。踏む音は立ち上がりが遅いので、打つ音より早く鳴らし始める */
+const STEP = 0.3
+/** 1 拍に歩く長さ（m）。1 m から始め、押し続けると RAMP 拍かけて伸びる。足音の間隔は変えない */
+const STRIDE =
+  (import.meta.env.DEV &&
+    Number(new URLSearchParams(location.search).get('stride'))) ||
+  3
+const RAMP = 12
+/** 掘っている面にこれだけ近づいたら、歩くのをやめて掘る（m）。1 m 掘り進んだ直後も含める */
+const ARRIVE = 1.2
+/** 入口側へ歩いて、奥へ向き直るところ（m） */
+const ENTRANCE = 3
+/** 原点を移して岩を並べ直す間隔（m）。1 m ごとだと、速く歩くときに毎秒 8 回になる */
+const SHIFT = 6
+/** 原点から入口側と奥側へ描く長さ（m） */
+const BEHIND = 47
+const BEYOND = 42
 /** これより遠い岩は、分割の粗い形で描く（m） */
 const COARSE = 15
 
@@ -97,7 +112,7 @@ function start(renderer: THREE.WebGLRenderer) {
     ...SHAPES.map((seed) => instanced(rockGeometry(seed, 7), rock, 240)),
     ...SHAPES.map((seed) => instanced(rockGeometry(seed, 3), rock, 340)),
   ]
-  const rubble = instanced(rockGeometry(4, 3), rock, 460)
+  const rubble = instanced(rockGeometry(4, 3), rock, 640)
   const crystals = instanced(
     new THREE.CylinderGeometry(0.42, 0.5, 1, 6)
       .translate(0, 0.5, 0)
@@ -158,7 +173,7 @@ function start(renderer: THREE.WebGLRenderer) {
   }
 
   /** 奥のものほど後ろに並ぶ。最後の 1 つがいちばん新しい */
-  const lamps: { at: THREE.Vector3; color: THREE.Color }[] = []
+  const lamps: { at: THREE.Vector3; color: THREE.Color; row: number }[] = []
   /** z の近くを照らすランプの番号を、近い順に target へ入れる。なければ -1 */
   const lampsNear = (z: number, target: THREE.Vector4) => {
     const near = lamps
@@ -173,7 +188,7 @@ function start(renderer: THREE.WebGLRenderer) {
   /** いま置いているものの升。x と z は真ん中、open はまわりの 9 升のうち道になっている所 */
   const cell = { x: 0, z: 0, open: 0, lamps: new THREE.Vector4() }
   const inCell = (x: number, row: number) => {
-    const z = record.layer - row - 0.5
+    const z = origin - row - 0.5
     if (z !== cell.z) lampsNear(z, cell.lamps)
     cell.x = x
     cell.z = z
@@ -228,7 +243,7 @@ function start(renderer: THREE.WebGLRenderer) {
     position.set(
       x + (r(4) - 0.5) * 0.12,
       y + (r(5) - 0.5) * 0.12,
-      record.layer - layer - 0.5,
+      origin - layer - 0.5,
     )
     // 床は平らにそろえる
     if (y < 0) position.y = y - 0.04 + (r(5) - 0.5) * 0.05
@@ -240,7 +255,7 @@ function start(renderer: THREE.WebGLRenderer) {
     }
     const shape = Math.floor(r(7) * SHAPES.length)
     put(
-      rocks[position.z > COARSE ? shape + SHAPES.length : shape],
+      rocks[Math.abs(position.z) > COARSE ? shape + SHAPES.length : shape],
       r(8),
       position,
       quaternion,
@@ -258,7 +273,7 @@ function start(renderer: THREE.WebGLRenderer) {
       position.set(
         vein.x - side * 0.42,
         vein.y + (r(1) - 0.5) * 0.62,
-        record.layer - layer - 0.5 + (r(2) - 0.5) * 0.62,
+        origin - layer - 0.5 + (r(2) - 0.5) * 0.62,
       )
       direction.set(-side, (r(3) - 0.4) * 1.3, (r(4) - 0.4) * 1.3).normalize()
       quaternion.setFromUnitVectors(up, direction)
@@ -270,8 +285,13 @@ function start(renderer: THREE.WebGLRenderer) {
   }
 
   const glows: { at: THREE.Vector3; color: THREE.Color }[] = []
-  /** いちばん新しいランプの明るさ */
+  /** 灯ったばかりのランプの番号と明るさ */
+  let freshRow = Number.NaN
   let fresh = 1
+  /** 入口から何 m の所にいるか。掘っている面の前で record.layer と同じになる */
+  let here = record.layer
+  /** z = 0 に置く奥行きの番号。何千 m 掘っても座標が大きくならないよう、いる所に合わせて移す */
+  let origin = record.layer
 
   const build = () => {
     for (const mesh of [...rocks, crystals, tips, lanternCap]) mesh.count = 0
@@ -280,11 +300,12 @@ function start(renderer: THREE.WebGLRenderer) {
     rubble.count = 0
     glows.length = 0
     const now = record.layer
-    const from = now - BEHIND
-    shared.uFace.value = 0
+    const from = origin - BEHIND
+    const to = Math.min(now + AHEAD, origin + BEYOND)
+    shared.uFace.value = origin - now
     cell.z = Number.NaN
 
-    for (let row = from; row <= now - LAMP_BEHIND; row++) {
+    for (let row = from; row <= Math.min(now - LAMP_BEHIND, to); row++) {
       const lamp = lampAt(record.seed, row)
       if (!lamp || lamps.length >= MAX_LAMPS) continue
       // どの石でも同じくらいの明るさで灯るようにする
@@ -292,12 +313,18 @@ function start(renderer: THREE.WebGLRenderer) {
       tone.multiplyScalar(
         1 / (0.35 + tone.r * 0.3 + tone.g * 0.6 + tone.b * 0.1),
       )
-      position.set(lamp.side * 0.78, 1.5, now - row - 0.5)
-      shared.uLampAt.value[lamps.length].set(lamp.side * 0.66, 1.5, position.z)
-      lamps.push({ at: position.clone(), color: tone })
+      position.set(lamp.side * 0.78, 1.5, origin - row - 0.5)
+      // ゆらぎは奥行きの番号で決める。並べ直しても明るさが飛ばない
+      shared.uLampAt.value[lamps.length].set(
+        lamp.side * 0.66,
+        1.5,
+        position.z,
+        THREE.MathUtils.euclideanModulo(row, 64),
+      )
+      lamps.push({ at: position.clone(), color: tone, row })
     }
-    lamps.forEach(({ at }, i) => {
-      inCell(Math.sign(at.x) * 0.5, now - at.z - 0.5)
+    lamps.forEach(({ at, row }, i) => {
+      inCell(Math.sign(at.x) * 0.5, row)
       quaternion.identity()
       scale.setScalar(1)
       lanternGlass.setMatrixAt(i, matrix.compose(at, quaternion, scale))
@@ -305,26 +332,26 @@ function start(renderer: THREE.WebGLRenderer) {
     })
 
     const next = targetsAt(record.seed, now)[record.hit]
-    for (const spot of rocksBetween(record, from, now + AHEAD))
+    for (const spot of rocksBetween(record, from, to))
       putRock(
         spot,
         taps > 0 && spot.row === now && spot.x === next.x && spot.y === next.y,
       )
-    for (let row = now; row < now + AHEAD; row++) {
+    for (let row = now; row < to; row++) {
       const vein = veinAt(record.seed, row)
       if (!vein) continue
       putCrystals(row, vein)
       glows.push({
-        at: new THREE.Vector3(vein.x * 0.6, vein.y, now - row - 0.5),
+        at: new THREE.Vector3(vein.x * 0.6, vein.y, origin - row - 0.5),
         color: new THREE.Color(vein.ore.color),
       })
     }
-    for (let row = from; row < now; row++)
+    for (let row = from; row < Math.min(now, to); row++)
       for (let i = 0; i < 5; i++) {
         const r = (n: number) => hash(record.seed, row, 70 + i, n)
         const edge = r(1) < 0.5 ? -1 : 1
         inCell(edge * 0.5, row)
-        position.set(edge * (0.55 + r(2) * 0.4), 0.05, now - row - r(3))
+        position.set(edge * (0.55 + r(2) * 0.4), 0.05, origin - row - r(3))
         quaternion.setFromEuler(euler.set(r(4) * 6, r(5) * 6, 0))
         scale.setScalar(0.07 + r(6) * 0.15)
         rockColor(row, r(7), color)
@@ -337,7 +364,7 @@ function start(renderer: THREE.WebGLRenderer) {
     lanternGlass.instanceMatrix.needsUpdate = true
     // このあと毎フレーム置くかけらは、面のすぐ手前の升にあるものとして描く
     inCell(0.5, now - 1)
-    lampsNear(2.5, shared.uLamps.value)
+    lampsNear(origin - here + 2.5, shared.uLamps.value)
   }
   let rubbleBase = 0
   /** いまの岩を打った回数 */
@@ -367,8 +394,8 @@ function start(renderer: THREE.WebGLRenderer) {
   const dusts: Dust[] = []
   const dustColor = new THREE.Color('#c99a6c')
   const moteColor = new THREE.Color('#ffd9a8')
-  const motes = Array.from({ length: 46 }, () => ({
-    at: new THREE.Vector3(random(-0.9, 0.9), random(0.1, 1.9), random(0, 5)),
+  const motes = Array.from({ length: 74 }, () => ({
+    at: new THREE.Vector3(random(-0.9, 0.9), random(0.1, 1.9), random(0, 8)),
     phase: random(0, 6.28),
   }))
 
@@ -434,16 +461,26 @@ function start(renderer: THREE.WebGLRenderer) {
   let sound: ReturnType<typeof createMineSound> | undefined
   let muted = false
   let holding = false
+  /** 拍を刻んでいるか */
+  let active = false
+  /** 刻んでいる拍が、足音ではなく打つ拍か */
   let digging = false
   let committed = false
   let booked = false
   let phase = 0
   let waited = 0
   let rest = 1
-  let walk = 0
   let shake = 0
-  let lookBack = false
+  /** 1 が奥、-1 が入口の側 */
+  let facing = 1
   let yaw = 0
+  /** 歩く速さ（m/秒）。入口の側へ歩くとマイナス */
+  let speed = 0
+  /** 歩き続けている秒数 */
+  let walked = 0
+  /** 1 m 掘り進んで、次の面へ踏み出しているところか */
+  let advancing = false
+  let bob = 0
   let nextDrip = 3
   let newsTimer = 0
   let reduced = false
@@ -458,10 +495,10 @@ function start(renderer: THREE.WebGLRenderer) {
     }
     sound?.resume()
     hint.classList.add('is-hidden')
-    setLookBack(false)
     holding = true
-    if (digging) return
-    digging = true
+    if (active) return
+    active = true
+    digging = atFace()
     committed = true
     booked = false
     phase = WINDUP
@@ -469,6 +506,22 @@ function start(renderer: THREE.WebGLRenderer) {
   }
   const release = () => {
     holding = false
+  }
+
+  const facingYaw = () => (facing > 0 ? 0 : Math.PI)
+  const atFace = () =>
+    facing > 0 && record.layer - here <= ARRIVE && Math.abs(yaw) < 0.5
+  const turn = () => {
+    facing = -facing
+    walked = 0
+  }
+
+  /** 原点を移した分、散らばっているものをずらす */
+  const moveOrigin = (next: number) => {
+    const shift = next - origin
+    for (const { at } of [...chips, ...dusts]) at.z += shift
+    gemFrom.z += shift
+    origin = next
   }
 
   const strike = () => {
@@ -504,12 +557,13 @@ function start(renderer: THREE.WebGLRenderer) {
     if (record.hit >= targets.length) {
       record.hit = 0
       record.layer++
-      walk += 1
-      // 原点を 1 m 奥へ移した分、散らばっているものを手前へずらす
-      for (const { at } of [...chips, ...dusts]) at.z += 1
-      gemFrom.z += 1
-      if (lampAt(record.seed, record.layer - LAMP_BEHIND)) fresh = 0
-      sound?.step()
+      advancing = true
+      moveOrigin(record.layer)
+      if (lampAt(record.seed, record.layer - LAMP_BEHIND)) {
+        freshRow = record.layer - LAMP_BEHIND
+        fresh = 0
+      }
+      sound?.step(0.28)
     }
     saveRecord(record)
     showRecord()
@@ -517,34 +571,70 @@ function start(renderer: THREE.WebGLRenderer) {
     hitAt = targetsAt(record.seed, record.layer)[record.hit]
   }
 
+  // 掘るときも歩くときも同じ拍で数える。歩いて岩に着いたら、次の足音が鳴るはずのときに打つ
   const beat = (dt: number) => {
-    if (!digging) {
-      rest = Math.min(1, rest + dt / 0.5)
-      return
-    }
+    if (!digging) rest = Math.min(1, rest + dt / 0.5)
+    if (!active) return
     phase += dt / BEAT
-    if (!holding && !committed && phase < WINDUP) {
+    if (!holding && !committed && !booked && phase < WINDUP) {
+      active = false
+      if (digging) rest = 0
       digging = false
-      rest = 0
       return
     }
     if (phase >= WINDUP) committed = true
-    // 音の準備が遅れると、最初の 1 打だけ間が詰まる。振りかぶったまま少しだけ待つ
-    if (phase >= WINDUP && !booked && sound && !sound.ready() && waited < 0.8) {
-      waited += dt
-      phase = WINDUP
-      return
-    }
-    // 振り下ろすと決まったらすぐに予約する。ぎりぎりだと、フレームが落ちたときに音が遅れる
-    if (phase >= WINDUP && !booked) {
+    const hitting = atFace()
+    if (phase >= (hitting ? WINDUP : STEP) && !booked) {
+      // 音の準備が遅れると、最初の 1 打だけ間が詰まる。振りかぶったまま少しだけ待つ
+      if (sound && !sound.ready() && waited < 0.8) {
+        waited += dt
+        phase -= dt / BEAT
+        return
+      }
+      // すぐに予約する。ぎりぎりだと、フレームが落ちたときに音が遅れる
       booked = true
-      sound?.hit((1 - phase) * BEAT, taps + 1 >= TAPS)
+      if (digging && !hitting) rest = 0
+      digging = hitting
+      if (hitting) sound?.hit((1 - phase) * BEAT, taps + 1 >= TAPS)
+      else sound?.step((1 - phase) * BEAT)
     }
     if (phase < 1) return
     phase -= 1
     booked = false
     committed = false
-    strike()
+    if (digging) strike()
+  }
+
+  /** いる所を進める */
+  const move = (dt: number) => {
+    const { layer } = record
+    if (facing > 0 && layer - here <= ARRIVE) {
+      speed = 0
+      walked = 0
+      here = reduced && advancing ? layer : damp(here, layer, 4.2, dt)
+      return
+    }
+    const end = Math.min(ENTRANCE, layer)
+    if (facing < 0 && holding && here - end < 0.3) turn()
+    const left = facing > 0 ? layer - here : here - end
+    walked = active ? walked + dt : 0
+    const stride = lerp(
+      1,
+      reduced ? Math.min(1.5, STRIDE) : STRIDE,
+      Math.min(1, walked / (RAMP * BEAT)),
+    )
+    // 放したらすぐに緩める。短く押したときだけは、1 拍の間は歩く
+    const going = active && (holding || walked < BEAT)
+    // 着く手前で緩める。向き直っている間は進まない
+    const goal = going
+      ? facing *
+        Math.min(stride / BEAT, left * 4 + 0.3) *
+        Math.max(0, Math.cos(yaw - facingYaw()))
+      : 0
+    const quick = goal * speed >= 0 && Math.abs(goal) > Math.abs(speed)
+    speed = damp(speed, goal, quick ? 6 : going ? 14 : 5, dt)
+    if (!going && Math.abs(speed) < 0.02) speed = 0
+    here = clamp(here + speed * dt, end, layer)
   }
 
   /** 0 が振り下ろしたところ、1 が振りかぶったところ */
@@ -569,13 +659,19 @@ function start(renderer: THREE.WebGLRenderer) {
     if (digging) swingAt = raised
 
     const still = reduced
-    walk = still ? 0 : damp(walk, 0, 4.2, dt)
+    move(dt)
+    const moved =
+      record.layer - SHIFT * Math.round((record.layer - here) / SHIFT)
+    if (moved !== origin) {
+      moveOrigin(moved)
+      build()
+    }
     shake = damp(shake, 0, 14, dt)
-    yaw = still
-      ? lookBack
-        ? Math.PI
-        : 0
-      : damp(yaw, lookBack ? Math.PI : 0, 3.4, dt)
+    yaw = still ? facingYaw() : damp(yaw, facingYaw(), 3.4, dt)
+    const back = aspect < 1 ? 3 : 2.55
+    const left = record.layer - here
+    /** 掘る面にどれだけ近いか。離れると、頭のランプを落とし、つるはしを下ろす */
+    const near = 1 - clamp((left - ARRIVE) / 4, 0, 1) ** 2
     fresh = damp(fresh, 1, 1.6, dt)
     for (let i = 0; i < MAX_LAMPS; i++) {
       const light = shared.uLampColor.value[i]
@@ -583,7 +679,7 @@ function start(renderer: THREE.WebGLRenderer) {
         light.setRGB(0, 0, 0)
         continue
       }
-      const power = i === lamps.length - 1 ? fresh : 1
+      const power = lamps[i].row === freshRow ? fresh : 1
       light.copy(lamps[i].color).multiplyScalar(power * 1.5)
       lanternGlass.setColorAt(
         i,
@@ -594,27 +690,41 @@ function start(renderer: THREE.WebGLRenderer) {
       lanternGlass.instanceColor.needsUpdate = true
     shared.uTime.value = still ? 0 : elapsed
 
-    const bob = still ? 0 : Math.sin(Math.min(1, walk) * Math.PI) * 0.035
+    if (advancing) {
+      bob = Math.sin(Math.min(1, left) * Math.PI) * 0.035
+      if (left < 0.01 || !atFace()) advancing = false
+    } else
+      bob = damp(
+        bob,
+        active && !digging
+          ? Math.sin(phase * Math.PI) *
+              0.035 *
+              Math.min(1, Math.abs(speed) / 2.5)
+          : 0,
+        18,
+        dt,
+      )
+    if (still) bob = 0
     const breath = still ? 0 : Math.sin(elapsed * 1.1) * 0.006
-    eye.set(0, 1.2 + bob + breath, (aspect < 1 ? 3 : 2.55) + walk)
+    eye.set(0, 1.2 + bob + breath, origin - here + back)
     camera.position.copy(eye)
     target.x = damp(target.x, hitAt.x, 5, dt)
     target.y = damp(target.y, hitAt.y, 5, dt)
     camera.rotation.set(
-      -0.09 + (target.y - 1) * 0.045 - (still ? 0 : shake * 0.008),
-      yaw - target.x * 0.045,
+      -0.09 + (target.y - 1) * 0.045 * near - (still ? 0 : shake * 0.008),
+      yaw - target.x * 0.045 * near,
       0,
     )
     shared.uHead.value.set(0.22, eye.y + 0.32, eye.z - 0.5 * Math.cos(yaw))
-    shared.uHeadPower.value = 1 - 0.75 * (0.5 - 0.5 * Math.cos(yaw))
+    shared.uHeadPower.value = 0.25 + 0.75 * near * (0.5 + 0.5 * Math.cos(yaw))
 
     // つるはし。刃の先が、いま崩す岩に届くように柄ごと寄せる
     const reach = 1 - raised
+    const stowed = Math.max(Math.sin(yaw / 2), 1 - near)
     const narrow = Math.min(1, aspect)
     pickaxe.position.set(
       lerp(0.6 * narrow - 0.02, 0.34 * narrow + target.x * 0.3, reach),
-      lerp(-0.78, -0.8 + (target.y - 1) * 0.42, reach) -
-        Math.sin(yaw / 2) * 1.4,
+      lerp(-0.78, -0.8 + (target.y - 1) * 0.42, reach) - stowed * 1.4,
       lerp(-0.92, -1.02, reach),
     )
     pickaxe.rotation.set(
@@ -622,7 +732,7 @@ function start(renderer: THREE.WebGLRenderer) {
       lerp(-0.16, 0.1, reach),
       lerp(-0.2, 0.22, reach),
     )
-    pickaxe.visible = Math.sin(yaw / 2) < 0.9
+    pickaxe.visible = stowed < 0.9
 
     rubble.count = rubbleBase
     for (let i = chips.length - 1; i >= 0; i--) {
@@ -662,9 +772,11 @@ function start(renderer: THREE.WebGLRenderer) {
 
     specks.begin()
     for (const { at, color: c } of glows) specks.add(at, c, 0.05, 1.1)
-    lamps.forEach(({ at, color: c }, i) =>
-      specks.add(at, c, 0.22 * (i === lamps.length - 1 ? fresh : 1), 1.4),
-    )
+    for (const { at, color: c, row } of lamps) {
+      // 描く範囲の端で急に現れないよう、遠くで薄くする
+      const seen = clamp((BEHIND - SHIFT - Math.abs(at.z - eye.z)) / 6, 0, 1)
+      specks.add(at, c, 0.22 * seen * (row === freshRow ? fresh : 1), 1.4)
+    }
     for (let i = dusts.length - 1; i >= 0; i--) {
       const dust = dusts[i]
       dust.age += dt
@@ -684,15 +796,18 @@ function start(renderer: THREE.WebGLRenderer) {
     }
     if (!still)
       for (const { at, phase: p } of motes) {
+        // 坑道に対しては動かさず、目の前後 4 m に入るものだけを出す
+        const ahead = THREE.MathUtils.euclideanModulo(at.z + origin - eye.z, 8)
         speckAt.set(
           at.x + Math.sin(elapsed * 0.23 + p) * 0.12,
           at.y + Math.sin(elapsed * 0.31 + p * 2) * 0.1,
-          ((at.z + walk + record.layer) % 5) - 0.2,
+          eye.z + ahead - 4,
         )
         specks.add(
           speckAt,
           moteColor,
-          0.24 + 0.2 * Math.sin(elapsed * 0.7 + p * 3),
+          (0.24 + 0.2 * Math.sin(elapsed * 0.7 + p * 3)) *
+            Math.min(1, ahead, 8 - ahead),
           0.018,
         )
       }
@@ -713,7 +828,7 @@ function start(renderer: THREE.WebGLRenderer) {
     }
 
     // 手を止めて少し経つと、水の滴る音だけがする
-    if (digging) nextDrip = 2.4
+    if (active) nextDrip = 2.4
     else if (sound && (nextDrip -= dt) < 0) {
       sound.drip()
       nextDrip = random(3.5, 9)
@@ -739,11 +854,6 @@ function start(renderer: THREE.WebGLRenderer) {
   loop(frame)
 
   // --- 操作 ---
-
-  const setLookBack = (value: boolean) => {
-    lookBack = value
-    backButton.ariaPressed = String(value)
-  }
 
   view.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || !e.isPrimary) return
@@ -776,14 +886,24 @@ function start(renderer: THREE.WebGLRenderer) {
   view.addEventListener('keyup', release)
   view.addEventListener('blur', release)
 
-  backButton.onclick = () => {
-    release()
-    setLookBack(!lookBack)
+  // マウスや指で押したあとは画面へ戻す。戻さないと、次のスペースがボタンをもう一度押してしまう
+  const refocus = (e: MouseEvent) => {
+    if (e.detail) view.focus({ preventScroll: true })
   }
-  soundButton.onclick = () => {
+  let taught = false
+  backButton.onclick = (e) => {
+    turn()
+    refocus(e)
+    if (taught || facing > 0 || record.layer <= ENTRANCE) return
+    taught = true
+    hint.textContent = '長押しで歩く'
+    hint.classList.remove('is-hidden')
+  }
+  soundButton.onclick = (e) => {
     muted = !muted
     soundButton.ariaPressed = String(!muted)
     sound?.mute(muted)
+    refocus(e)
   }
   onRunningChange((running) => {
     if (running) sound?.resume()
