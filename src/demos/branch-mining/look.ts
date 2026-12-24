@@ -230,7 +230,11 @@ vec3 lampLight(vec3 n) {
   }
   // 白い灯りは 3 色とも明るく、すぐ横の壁が白く飛ぶ。白さの分だけ、強いところを抑える
   float white = min(sum.r, min(sum.g, sum.b));
-  return sum / (1.0 + white * 3.4);
+  sum /= 1.0 + white * 3.4;
+  // 色の付いた灯りも、すぐ横では岩の模様が飛ぶ。ある明るさから先だけを、色合いを変えずに抑える
+  float peak = dot(sum, vec3(0.45, 0.75, 0.2));
+  float over = max(0.0, peak - 0.45);
+  return sum * (min(peak, 0.45) + over / (1.0 + over / 0.45)) / max(peak, 1e-4);
 }
 
 void main() {
