@@ -1,6 +1,6 @@
 /** 崩れたかけらと床の石の当たり判定。かけらは球、岩は描いている形と同じ面で扱う */
 import * as THREE from 'three'
-import { rockPlanes } from './shape'
+import { type Plane, rockPlanes } from './shape'
 
 /** 置いた岩。z だけは、奥行きの番号 row の升の真ん中からのずれで持つ */
 export interface Rock {
@@ -36,6 +36,9 @@ const PUSH = 1.2
 const local = new THREE.Vector3()
 const back = new THREE.Quaternion()
 const up = new THREE.Vector3(0, 1, 0)
+const closest = new THREE.Vector3()
+/** 外側にある面と、その面へ戻した長さ */
+const beyond: { plane: Plane; push: number }[] = []
 export interface Touch {
   /** 表面までの長さ。めり込むとマイナス */
   gap: number
@@ -50,11 +53,31 @@ const toRock = (rock: Rock, x: number, y: number, z: number): Touch => {
   local.applyQuaternion(back.copy(rock.turn).conjugate())
   let gap = Number.NEGATIVE_INFINITY
   let near = up
+  beyond.length = 0
   for (const plane of rockPlanes(rock.shape)) {
     const out = plane.n.dot(local) - plane.d
+    if (out > 0) beyond.push({ plane, push: 0 })
     if (out <= gap) continue
     gap = out
     near = plane.n
+  }
+  if (beyond.length > 1) {
+    // 稜線や角の外では、面 1 枚ずつへ戻すことをくり返して、いちばん近い点を求める。
+    // 1 枚の面だけで決めると、低い段の角が横向きの壁になり、転がるかけらが止まる
+    closest.copy(local)
+    for (let i = 0; i < 8; i++)
+      for (const side of beyond) {
+        const { n, d } = side.plane
+        const push = Math.max(0, n.dot(closest) + side.push - d)
+        closest.addScaledVector(n, side.push - push)
+        side.push = push
+      }
+    closest.sub(local).negate()
+    const far = closest.length()
+    if (far > 1e-5) {
+      gap = far
+      near = closest.divideScalar(far)
+    }
   }
   local.copy(near)
   local.applyQuaternion(rock.turn)

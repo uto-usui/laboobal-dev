@@ -120,11 +120,14 @@ const AXES = [0, 1, 2].flatMap((axis) =>
   [-1, 1].map((sign) => new THREE.Vector3().setComponent(axis, sign)),
 )
 
-/** 岩の形の番号 */
+/** 壁と天井の岩の形の番号 */
 export const WALL_SHAPES = [1, 2, 3]
+/** 床の岩の形の番号。壁と同じ形だと、転がるかたまりが面の傾きに引っかかって残る */
+export const FLOOR_SHAPE = 4
 
 /** 1 辺がほぼ 1 の、いびつな多面体。どの向きから見ても、大きさの違う面が 3〜6 枚見える */
 const planRock = (shape: number): Plane[] => {
+  const rough = shape === FLOOR_SHAPE ? 0.25 : 1
   const planes: Plane[] = []
   const add = (n: THREE.Vector3, at: THREE.Vector3) => {
     n.normalize()
@@ -143,8 +146,8 @@ const planRock = (shape: number): Plane[] => {
       .clone()
       .multiplyScalar(0.56)
       .addScaledVector(way, 0.02 + r(2) * 0.16)
-    add(to.clone().addScaledVector(way, -0.07 - r(3) * 0.1), at)
-    add(to.clone().addScaledVector(way, 0.27 + r(4) * 0.18), at)
+    add(to.clone().addScaledVector(way, rough * (-0.07 - r(3) * 0.1)), at)
+    add(to.clone().addScaledVector(way, rough * (0.27 + r(4) * 0.18)), at)
   })
   for (let i = 0; i < 8; i++) {
     const r = (n: number) => hash(shape, 10 + i, n)
@@ -154,7 +157,7 @@ const planRock = (shape: number): Plane[] => {
     const n = corner
       .clone()
       .multiply(new THREE.Vector3(0.35 + r(1), 0.35 + r(2), 0.35 + r(3)))
-    add(n, corner.multiplyScalar(0.39 + r(4) * 0.08))
+    add(n, corner.multiplyScalar(0.47 - rough * (0.08 - r(4) * 0.08)))
   }
   return planes
 }
