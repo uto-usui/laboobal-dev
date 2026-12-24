@@ -269,26 +269,72 @@ export function drawPerson(
 
 export function ticket(m: Models, x: number, z: number) {
   m.detailLayer(true)
-  m.at(x, 0, z, 0.41)
+  m.at(x, 0.94, z, 0.41)
   for (const side of [-1, 1]) {
     m.place(
       'egg',
       0xffc390,
-      side * 0.57,
-      0.99,
-      0.11,
-      0.57,
+      side * 0.7,
+      -0.1,
+      0.17,
+      0.4,
       0.19,
       0.2,
       0,
       0,
       -side * 0.22,
     )
+    m.place('egg', 0xffc390, side * 0.59, -0.06, 0.27, 0.15, 0.17, 0.15)
   }
-  m.place('bevel', white, 0, 1.02, 0, 0.89, 0.49, 0.048, -0.57)
-  m.place('box', 0x69b7d6, 0, 1.02, 0.024, 0.81, 0.4, 0.025, -0.57)
-  m.place('box', white, 0, 1.04, 0.044, 0.75, 0.35, 0.02, -0.57)
-  bird(m, 1.05, 0.09, 1.5)
+  m.rotateX(-0.7)
+  m.stretch(1.42, 1.42, 1)
+  m.place('sheen', 0xf2e4ca, 0, 0, 0.12, 0.89, 0.49, 0.032)
+  m.place('mark', 0x519ec6, 0, 0, 0.14, 0.84, 0.44, 0.01)
+  m.place('sheen', 0xf2e4ca, 0, 0, 0.15, 0.8, 0.4, 0.01)
+  m.place('egg', blue, 0, -0.045, 0.16, 0.34, 0.17, 0.018, 0, 0, 0.27)
+  m.place('egg', blue, 0.134, 0.04, 0.16, 0.143, 0.143, 0.018)
+  m.place(
+    'point',
+    0xffa723,
+    0.235,
+    0.04,
+    0.16,
+    0.067,
+    0.096,
+    0.018,
+    0,
+    0,
+    -Math.PI / 2,
+  )
+  m.place('sheen', white, 0.153, 0.057, 0.175, 0.033, 0.033, 0.008)
+  for (const i of [0, 1]) {
+    m.place(
+      'egg',
+      blue,
+      -0.2,
+      -0.062 - 0.05 * i,
+      0.16,
+      0.19,
+      0.058,
+      0.018,
+      0,
+      0,
+      -0.23 + 0.64 * i,
+    )
+    m.place(
+      'egg',
+      0x2886db,
+      -0.11 + 0.065 * i,
+      0.054,
+      0.18,
+      0.095,
+      0.26,
+      0.018,
+      0,
+      0,
+      0.8 - 0.32 * i,
+    )
+  }
   m.detailLayer(false)
 }
 
@@ -305,9 +351,9 @@ export function redFlower(
     x: a.x + Math.cos(a.angle) * x + Math.sin(a.angle) * z,
     z: a.z - Math.sin(a.angle) * x + Math.cos(a.angle) * z,
   })
-  const bunch = at(lachlan, 0.31, 0.4)
-  const hand = at(nerida, -0.38, 0.4)
-  const chest = at(lachlan, -0.12, 0.4)
+  const bunch = at(lachlan, 0.33, 0.53)
+  const hand = at(nerida, -0.41, 0.46)
+  const chest = at(lachlan, -0.17, 0.56)
   const from = progress < 1 ? bunch : hand
   const to = progress < 1 ? hand : chest
   const t = progress < 1 ? progress : progress - 1
@@ -315,21 +361,46 @@ export function redFlower(
     1.21 - 0.13 * (1 - Math.abs(progress - 1)) + 0.13 * Math.sin(t * Math.PI)
   m.detailLayer(true)
   m.at(from.x + (to.x - from.x) * t, y, from.z + (to.z - from.z) * t, 0.46)
-  m.stretch(k, k, k)
-  m.place('tube', 0x337849, -0.04, -0.2, 0, 0.043, 0.48, 0.043, 0, 0, -0.21)
+  const size = 1.45 * k
+  m.stretch(size, size, size)
+  m.place('tube', 0x439d4a, -0.04, -0.2, 0, 0.043, 0.48, 0.043, 0, 0, -0.21)
+  m.place(
+    'egg',
+    0x84b831,
+    0.026,
+    -0.247,
+    0.014,
+    0.092,
+    0.24,
+    0.065,
+    -0.2,
+    0,
+    -1.02,
+  )
+  m.rotateX(-0.48)
   for (let i = 0; i < 7; i++) {
     const a = (i * 2 * Math.PI) / 7
     m.place(
-      'egg',
-      0xee2838,
+      'glow',
+      i < 4 ? 0xe5192d : 0xc90f26,
       0.086 * Math.cos(a),
       0.08 * Math.sin(a),
       0,
-      0.145,
-      0.15,
-      0.16,
+      0.137,
+      0.139,
+      0.14,
+    )
+    m.place(
+      'glow',
+      0xed4225,
+      0.061 * Math.cos(a + 0.45),
+      0.06 * Math.sin(a + 0.45),
+      0.058,
+      0.082,
+      0.083,
+      0.072,
     )
   }
-  m.place('egg', 0xffc52d, 0, 0.031, 0.077, 0.13, 0.13, 0.09)
+  m.place('glow', 0xffc432, 0, 0.01, 0.088, 0.105, 0.106, 0.09)
   m.detailLayer(false)
 }
