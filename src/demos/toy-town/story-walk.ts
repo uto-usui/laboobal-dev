@@ -1,8 +1,14 @@
 import { clamp, damp } from '../../shared/math'
 import type { Point } from './lanes'
 import type { Line, Scene } from './story'
-import { locationsFor, type Site } from './story-places'
-import { route, type Cost, type Obstacle, type Passer } from './story-route'
+import { archPosts, locationsFor, type Site } from './story-places'
+import {
+  room,
+  route,
+  type Cost,
+  type Obstacle,
+  type Passer,
+} from './story-route'
 
 const pace = 2.6
 /** 一歩の長さ。靴はこの半分ずつ前後に出る。 */
@@ -305,7 +311,12 @@ export class Troupe {
 
   constructor(scenes: readonly Scene[], cost: Cost) {
     this.scenes = scenes
-    this.cost = cost
+    // 祭の日だけ立つ柱は、場面が替わる前に計算した格子の外で判定する。
+    this.cost = (x, z) =>
+      this.scene.id === 'welcome' &&
+      archPosts.some((a) => Math.hypot(x - a.x, z - a.z) < a.r + room)
+        ? Infinity
+        : cost(x, z)
     this.scene = this.stage = scenes[0]
     this.sites = [...new Set(scenes.map(locationsFor))]
     for (const [i, scene] of scenes.entries())
@@ -557,6 +568,17 @@ export class Troupe {
           ) {
             p.wait = p.legs.shift()!.pause ?? 0
             p.walk([])
+          }
+        }
+      }
+      // 進路を譲るときは探索した道を外れるため、実際の足元でも柱との間隔を保つ。
+      if (walking && this.scene.id === 'welcome') {
+        for (const post of archPosts) {
+          const d = gap(p, post)
+          if (d < post.r + girth && d > 0) {
+            const shift = (post.r + girth) / d - 1
+            p.x += (p.x - post.x) * shift
+            p.z += (p.z - post.z) * shift
           }
         }
       }

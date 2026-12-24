@@ -1,3 +1,4 @@
+import { posts } from './story-festival'
 import { studio } from './story-studio'
 import type { bicycle } from './storefront'
 import type { Town } from './town'
@@ -27,7 +28,7 @@ export type Site = Point & {
   /** 店の前に描く物のうち、歩く人がよけるもの。 */
   props?: Obstacle[]
 }
-const station: Site = {
+export const station: Site = {
   name: '駅',
   x: -16.4,
   z: -3.28,
@@ -51,6 +52,7 @@ const station: Site = {
     },
   },
 }
+export const archPosts = posts(station)
 const photographer: Site = {
   name: '写真館',
   x: -10.42,
@@ -143,12 +145,22 @@ export function streets(
         })
     }
   }
-  function prepare() {
+  const decorated = new WeakSet<object>()
+  function prepare(festival = false) {
     for (const b of town.blocks) {
-      if (seen.has(b.ground)) continue
-      // 描画区画を使い回しても、土地が新しくなるたびに一度だけ店の間口を空ける。
-      seen.add(b.ground)
-      clear(b)
+      if (!seen.has(b.ground)) {
+        seen.add(b.ground)
+        clear(b)
+      }
+      if (festival && !decorated.has(b.ground)) {
+        decorated.add(b.ground)
+        for (const post of archPosts) {
+          const x = post.x - b.i * town.size,
+            z = post.z - b.j * town.size
+          if (Math.abs(x) < town.size / 2 && Math.abs(z) < town.size / 2)
+            b.fixtures.push({ x, z, r: post.r, w: 0, d: 0, angle: 0, top: 4 })
+        }
+      }
     }
   }
   function build(m: Models, view: View) {

@@ -6,7 +6,15 @@ import type { Town } from './town'
 import type { View } from './street'
 import { damp } from '../../shared/math'
 import { Story, type Scene } from './story'
-import { footpaths, locationsFor, streets, type Tools } from './story-places'
+import { Festival } from './story-festival'
+import {
+  station,
+  archPosts,
+  footpaths,
+  locationsFor,
+  streets,
+  type Tools,
+} from './story-places'
 import {
   drawPerson,
   redFlower,
@@ -32,6 +40,7 @@ export function startStory(
   tools: Tools,
 ) {
   const story = new Story()
+  const festival = new Festival()
   const arrow = document.querySelector<HTMLElement>('.story-arrow')!
   const pin = document.querySelector<HTMLElement>('.story-pin')!
   const guide = document.querySelector<HTMLElement>('.story-guide')!
@@ -103,12 +112,15 @@ export function startStory(
     story,
     troupe,
     build: places.build,
+    time(hour: number, dt: number) {
+      return festival.time(story.next?.id, hour, dt)
+    },
     get nearby() {
       return nearby
     },
     /** 誰かが歩いていて、描き続ける必要がある。 */
     get moving() {
-      return !still
+      return !still || festival.preparing
     },
     turn(page: number) {
       if (!stage) return false
@@ -132,7 +144,7 @@ export function startStory(
       return reading >= 0 && step(dt)
     },
     update(p: Vector2, dt: number, reduced: boolean) {
-      places.prepare()
+      places.prepare(festival.visible)
       nearby = undefined
       const last = story.history.at(-1)
       const scene = story.next ?? last
@@ -164,6 +176,7 @@ export function startStory(
         !passage.inside &&
         !passage.transitioning &&
         troupe.arrived &&
+        !festival.preparing &&
         Math.hypot(stage.x - p.x, stage.z - p.y) < 2.65
       )
         nearby = stage
@@ -172,21 +185,31 @@ export function startStory(
       for (const a of troupe.people)
         if (!a.hidden)
           town.push(p, p.x - localX(a.x), p.y - localZ(a.z), 0.39 + 0.3)
-      if (!stage || !troupe.ready) return
-      // 店と話し手の隙間には入れず、横から来た人も通りへ逃がす。
-      const front = -Math.sign(locationsFor(stage.scene).z)
-      const depth = (p.y - stage.z) * front
-      if (depth < -1.6) return
-      // そろったときに円を広げ、先に来て待っていた人を一度に弾かない。
-      town.push(
-        p,
-        p.x - stage.x,
-        Math.max(depth, 0.48) * front,
-        (stage.scene.cast.length === 3 ? 2.33 : 2.02) * troupe.ready,
-      )
+      if (stage && troupe.ready) {
+        // 店と話し手の隙間には入れず、横から来た人も通りへ逃がす。
+        const front = -Math.sign(locationsFor(stage.scene).z)
+        const depth = (p.y - stage.z) * front
+        if (depth >= -1.6)
+          // そろったときに円を広げ、先に来て待っていた人を一度に弾かない。
+          town.push(
+            p,
+            p.x - stage.x,
+            Math.max(depth, 0.48) * front,
+            (stage.scene.cast.length === 3 ? 2.33 : 2.02) * troupe.ready,
+          )
+      }
+      if (festival.visible)
+        for (const post of archPosts)
+          town.push(
+            p,
+            p.x - localX(post.x),
+            p.y - localZ(post.z),
+            post.r + 0.39,
+          )
     },
     draw(m: Models, shown: View, reduced: boolean) {
       view = shown
+      festival.draw(m, view, localX(station.x), localZ(station.z), reduced)
       const scene = troupe.stage
       const site = locationsFor(scene)
       for (const a of troupe.people) {

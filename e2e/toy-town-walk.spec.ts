@@ -6,6 +6,7 @@ import { contains, size, waterfront } from '../src/demos/toy-town/lanes'
 import { animateResidents } from '../src/demos/toy-town/residents'
 import { type Scene, Story } from '../src/demos/toy-town/story'
 import {
+  archPosts,
   footpaths,
   locationsFor,
   streets,
@@ -49,7 +50,15 @@ function rehearsal(
   let walls = land()
   const local = new Vector2()
   let home = town.origin.x
-  const log = { step: 0, turn: 0, slip: 0, people: 9, wall: 9, bike: 9 }
+  const log = {
+    step: 0,
+    turn: 0,
+    slip: 0,
+    people: 9,
+    wall: 9,
+    bike: 9,
+    arch: 9,
+  }
   const player: Point = { x: -15, z: -0.9 }
   const depot = locationsFor({ place: '駅' })
 
@@ -81,6 +90,9 @@ function rehearsal(
           Math.abs((a.stride - before[i].stride) * 0.6 * a.swing - moved),
         )
       if (a.hidden) continue
+      if (troupe.scene.id === 'welcome')
+        for (const post of archPosts)
+          log.arch = Math.min(log.arch, gap(post, a) - post.r)
       if (!talking) {
         const d = gap(player, a)
         if (d < 0.69 && d > 0) {
@@ -160,6 +172,7 @@ function rehearsal(
       expect(log.people).toBeGreaterThan(0.7)
       expect(log.wall).toBeGreaterThan(0.45)
       expect(log.bike).toBeGreaterThan(0.45)
+      expect(log.arch).toBeGreaterThan(0.379)
     },
   }
 }
@@ -460,5 +473,22 @@ test('toy-town では窓の写真を見た主人が店に戻り、ネリダは�
   expect(r.troupe.entering).toBe(true)
   for (let n = 0; n < 180 && r.troupe.entering; n++) r.step(true)
   expect(gap(nerida, spot(scene, nerida.who))).toBeLessThan(0.03)
+  r.check()
+})
+
+test('toy-town で駅に先回りした人をよけても花のアーチの柱にぶつからない', () => {
+  const { scenes } = new Story()
+  const r = rehearsal(scenes)
+  for (let i = 1; i < scenes.length - 1; i++) {
+    r.troupe.aim(scenes[i], scenes[i - 1])
+    r.arrive(follows.ついて行く(r))
+  }
+  r.troupe.aim(scenes.at(-1)!, scenes.at(-2))
+  for (let i = 0; i < 10 / tick; i++) {
+    Object.assign(r.player, { x: -17.9, z: -2.15 })
+    r.step()
+  }
+  expect(r.troupe.arrived).toBe(true)
+  expect(r.log.arch).toBeLessThan(1)
   r.check()
 })

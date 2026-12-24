@@ -317,7 +317,9 @@ function run(renderer: T.WebGLRenderer) {
     motion.subVectors(p, motion)
     player.pose(dt, motion, reduced)
     traces.update(dt)
-    if (!passage.inside) hour = later(hour, motion.length())
+    hour =
+      talk.route?.time(hour, dt) ??
+      (passage.inside ? hour : later(hour, motion.length()))
     if (!passage.inside) {
       // 出てすぐ原点をまたぐときは、再入室を判定する戸口も同じ距離だけ移す。
       passage.boundary.sub(p)
@@ -389,6 +391,7 @@ function run(renderer: T.WebGLRenderer) {
         angle: player.angle,
         step: player.stride,
         speed: player.speed,
+        hour,
         story: talk.route?.troupe,
         squash: player.squash,
         focus: [look.x, look.z],
