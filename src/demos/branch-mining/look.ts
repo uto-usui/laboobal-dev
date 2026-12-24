@@ -216,6 +216,17 @@ export const material = (
     uniforms: { ...shared, uTint: { value: new THREE.Color(tint) } },
   })
 
+/** 角の丸さ。大きいほど箱に近い */
+export const ROCK_POWER = 4.2
+
+/** 角の丸い箱の表面にある点を、いびつにするための倍率 */
+export const rockRadius = (seed: number, x: number, y: number, z: number) =>
+  0.55 *
+  (1 +
+    0.055 *
+      (Math.sin(x * 2.3 + seed * 5.1) * Math.sin(y * 2.9 + seed * 3.7) +
+        Math.sin(z * 3.1 + seed * 1.3) * Math.sin(x * 3.7 - seed * 2.9)))
+
 /** 角の丸い、少しいびつな岩。1 辺がほぼ 1 で、並べると少しめり込む */
 export const rockGeometry = (seed: number, segments: number) => {
   const box = new THREE.BoxGeometry(2, 2, 2, segments, segments, segments)
@@ -226,17 +237,49 @@ export const rockGeometry = (seed: number, segments: number) => {
   const p = new THREE.Vector3()
   for (let i = 0; i < at.count; i++) {
     p.fromBufferAttribute(at, i)
-    const power = 4.2
     p.multiplyScalar(
-      (Math.abs(p.x) ** power +
-        Math.abs(p.y) ** power +
-        Math.abs(p.z) ** power) **
-        (-1 / power),
+      (Math.abs(p.x) ** ROCK_POWER +
+        Math.abs(p.y) ** ROCK_POWER +
+        Math.abs(p.z) ** ROCK_POWER) **
+        (-1 / ROCK_POWER),
     )
-    const lump =
-      Math.sin(p.x * 2.3 + seed * 5.1) * Math.sin(p.y * 2.9 + seed * 3.7) +
-      Math.sin(p.z * 3.1 + seed * 1.3) * Math.sin(p.x * 3.7 - seed * 2.9)
-    p.multiplyScalar(0.55 * (1 + lump * 0.055))
+    p.multiplyScalar(rockRadius(seed, p.x, p.y, p.z))
+    at.setXYZ(i, p.x, p.y, p.z)
+  }
+  geometry.computeVertexNormals()
+  return geometry
+}
+
+/** 崩れたかけら。球を平らな面で何度か切り落とした、角のある形。大きさ 1 で、中心から面までがほぼ 0.5 */
+export const chipGeometry = () => {
+  const box = new THREE.BoxGeometry(2, 2, 2, 4, 4, 4)
+  box.deleteAttribute('uv')
+  box.deleteAttribute('normal')
+  const geometry = mergeVertices(box)
+  const CUTS = 15
+  const cuts = Array.from({ length: CUTS }, (_, i) => {
+    // 球の上にほぼ等間隔に散らした向き
+    const y = 1 - (2 * i + 1) / CUTS
+    const angle = i * 2.4 + Math.sin(i * 7.3) * 0.5
+    const side = Math.sqrt(1 - y * y)
+    return {
+      to: new THREE.Vector3(Math.cos(angle) * side, y, Math.sin(angle) * side),
+      depth: 0.5 + Math.sin(i * 4.7) * 0.05,
+    }
+  })
+  const at = geometry.getAttribute('position')
+  const p = new THREE.Vector3()
+  for (let i = 0; i < at.count; i++) {
+    p.fromBufferAttribute(at, i).normalize()
+    p.multiplyScalar(
+      Math.min(
+        0.6,
+        ...cuts.map(({ to, depth }) => {
+          const along = to.dot(p)
+          return along > 0 ? depth / along : 1
+        }),
+      ),
+    )
     at.setXYZ(i, p.x, p.y, p.z)
   }
   geometry.computeVertexNormals()
