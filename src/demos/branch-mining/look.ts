@@ -36,20 +36,22 @@ attribute vec3 aSeed;
 #endif
 varying vec3 vLocal;
 varying vec3 vGrain;
+varying vec3 vRock;
 varying vec3 vWorld;
 varying vec3 vNormalW;
 varying vec3 vTint;
-varying float vScale;
 flat varying vec3 vCell;
 flat varying vec4 vLamps;
 flat varying int vStone;
+flat varying float vSeed;
+flat varying float vWall;
 
 void main() {
-  vScale = 1.0;
+  float size = 1.0;
   vec4 p = vec4(position, 1.0);
   vec3 n = normal;
   #ifdef USE_INSTANCING
-    vScale = length(instanceMatrix[0].xyz);
+    size = length(instanceMatrix[0].xyz);
     p = instanceMatrix * p;
     n = mat3(instanceMatrix) * n;
     vCell = aCell;
@@ -60,13 +62,19 @@ void main() {
   #endif
   vLocal = position + aSeed.x * 61.0;
   vStone = int(aSeed.y + 0.5);
+  vSeed = aSeed.x;
+  vWall = 0.0;
   // 模様の座標（m）。壁の岩は坑道の座標でそろえ、縞が隣の岩へ続くようにする。
   // 打たれてずれたときに模様が動かないよう、升の真ん中から測る
-  vGrain = position * vScale + aSeed.x * 61.0;
+  vGrain = position * size;
+  // 岩の真ん中から測った場所。向きは坑道にそろえる
+  vRock = position;
   #ifdef USE_INSTANCING
     if (aSeed.z >= 0.0) {
       vec3 center = floor(instanceMatrix[3].xyz) + 0.5;
-      vGrain = mat3(instanceMatrix) * position + vec3(center.xy, -aSeed.z) + aSeed.x * 0.12;
+      vRock = mat3(instanceMatrix) * position;
+      vGrain = vRock + vec3(center.xy, -aSeed.z) + aSeed.x * 0.12;
+      vWall = 1.0;
     }
   #endif
   vTint = vec3(1.0);
@@ -90,13 +98,15 @@ uniform float uFace;
 uniform float uTime;
 varying vec3 vLocal;
 varying vec3 vGrain;
+varying vec3 vRock;
 varying vec3 vWorld;
 varying vec3 vNormalW;
 varying vec3 vTint;
-varying float vScale;
 flat varying vec3 vCell;
 flat varying vec4 vLamps;
 flat varying int vStone;
+flat varying float vSeed;
+flat varying float vWall;
 
 float hash(vec3 p) {
   p = fract(p * 0.3183099 + vec3(0.71, 0.113, 0.419));
@@ -104,29 +114,29 @@ float hash(vec3 p) {
   return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
 }
 
-float noise(vec3 p) {
-  vec3 i = floor(p);
-  vec3 f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  return mix(
-    mix(mix(hash(i), hash(i + vec3(1, 0, 0)), f.x),
-        mix(hash(i + vec3(0, 1, 0)), hash(i + vec3(1, 1, 0)), f.x), f.y),
-    mix(mix(hash(i + vec3(0, 0, 1)), hash(i + vec3(1, 0, 1)), f.x),
-        mix(hash(i + vec3(0, 1, 1)), hash(i + vec3(1, 1, 1)), f.x), f.y),
-    f.z);
-}
-
-vec3 bump(vec3 n, float h, float amount) {
-  vec3 dx = dFdx(vWorld);
-  vec3 dy = dFdy(vWorld);
-  vec3 r1 = cross(dy, n);
-  vec3 r2 = cross(n, dx);
-  float det = dot(dx, r1);
-  vec3 slope = sign(det) * (dFdx(h) * r1 + dFdy(h) * r2);
-  return normalize(abs(det) * n - amount * slope);
-}
-
 #ifdef ROCK
+// なめらかな乱数。xyz が傾き、w が値。画素どうしの差から傾きを求めると、面がざらついて見える
+vec4 wave(vec3 p) {
+  vec3 i = floor(p);
+  vec3 f = p - i;
+  vec3 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+  vec3 du = 30.0 * f * f * (f - 1.0) * (f - 1.0);
+  float a = hash(i);
+  float b = hash(i + vec3(1, 0, 0));
+  float c = hash(i + vec3(0, 1, 0));
+  float d = hash(i + vec3(1, 1, 0));
+  float e = hash(i + vec3(0, 0, 1));
+  float g = hash(i + vec3(1, 0, 1));
+  float h = hash(i + vec3(0, 1, 1));
+  float k = hash(i + vec3(1, 1, 1));
+  vec4 x = mix(vec4(a, c, e, h), vec4(b, d, g, k), u.x);
+  vec2 y = mix(x.xz, x.yw, u.y);
+  vec4 dx = vec4(b - a, d - c, g - e, k - h);
+  vec2 dxy = mix(dx.xz, dx.yw, u.y);
+  vec2 dy = x.yw - x.xz;
+  return vec4(du * vec3(mix(dxy.x, dxy.y, u.z), mix(dy.x, dy.y, u.z), y.y - y.x), mix(y.x, y.y, u.z));
+}
+
 float line(float x) {
   float i = floor(x);
   float f = x - i;
@@ -134,62 +144,58 @@ float line(float x) {
   return mix(hash(vec3(i, 3.7, 1.3)), hash(vec3(i + 1.0, 3.7, 1.3)), f);
 }
 
-// 細かい粒。升目に沿った並びが見えないよう、傾けてから取る。
-// 1 画素より細かくなるとちらつくので、平均の 0.5 に寄せる
-float grain(vec3 p, float size, float pixel) {
-  float seen = 1.0 - smoothstep(0.25, 0.9, pixel * size);
-  if (seen <= 0.0) return 0.5;
-  vec3 q = mat3(0.36, 0.48, -0.8, -0.8, 0.6, 0.0, 0.48, 0.64, 0.6) * p * size + size;
-  return mix(0.5, noise(q), seen);
+// 1 つの岩を、傾きの違う 5 枚ほどの広い面に分ける。丸いだけだと粘土に見える。
+// 面の境目はぼかす。xyz が傾き、w が面ごとに違う値
+vec4 plane(vec3 p) {
+  vec4 sum = vec4(0.0);
+  float total = 0.0;
+  for (int i = 0; i < 6; i++) {
+    vec3 k = vec3(float(i) * 1.37 + 0.31, vSeed * 91.0, 2.7);
+    vec4 g = vec4(hash(k), hash(k + 1.9), hash(k + 4.3), hash(k + 7.1)) - 0.5;
+    float w = exp(dot(p, g.xyz) * 40.0 + g.w * 9.0);
+    sum += g * w;
+    total += w;
+  }
+  return sum / total;
 }
 
-// 石の種類ごとの模様。xyz を色に掛け、w を凹凸に足す。
-// 重いので、3 次元の乱数は 1 画素に 2 つまでにする。big と mid は岩の凹凸に使ったもの
-vec4 stone(float big, float mid, float pixel) {
+// 石の種類ごとの模様。色に掛ける値を返す。
+// 1 つの岩に 1〜3 個のむらか、幅の広い帯だけにする。細かい点や粒は、離れると汚れに見える
+vec3 stone(float cloud, float pixel, inout vec3 tilt) {
   vec3 p = vGrain;
-  float cloud = mid - 0.5;
+  float soft = cloud - 0.5;
   if (vStone == 0) {
-    // 砂岩: うねる薄い縞と、細かい砂粒
-    float bed = dot(p, vec3(0.13, 0.96, 0.2)) + (big - 0.5) * 0.09;
-    float broad = line(bed * 6.0) - 0.5;
-    float thin = (line(bed * 34.0 + 50.0) - 0.5) * (1.0 - smoothstep(0.25, 0.9, pixel * 34.0));
-    float sand = grain(p, 90.0, pixel) - 0.5;
-    return vec4(mix(vec3(1.0, 0.93, 0.85), vec3(1.03, 1.03, 1.02), 0.5 + broad)
-      * (1.0 + broad * 0.26 + thin * 0.18 + sand * 0.42), thin * 0.006);
+    // 砂岩: うねる太い縞
+    float bed = dot(p, vec3(0.13, 0.96, 0.2)) + soft * 0.22;
+    float band = smoothstep(0.15, 0.85, line(bed * 7.0)) - 0.5;
+    float inner = (line(bed * 17.0 + 50.0) - 0.5) * (1.0 - smoothstep(0.2, 0.7, pixel * 17.0));
+    return mix(vec3(0.98, 0.88, 0.78), vec3(1.05, 1.05, 1.04), 0.5 + band)
+      * (1.0 + band * 0.34 + inner * 0.16);
   }
-  if (vStone == 1) {
-    // 安山岩: 緻密な灰色に、白っぽい結晶がまばらに入る
-    float speck = grain(p, 52.0, pixel);
-    float pale = smoothstep(0.74, 0.84, speck);
-    float dark = smoothstep(0.24, 0.14, speck);
-    return vec4(vec3(1.0 + cloud * 0.2) + pale * vec3(0.72, 0.7, 0.64) - dark * 0.35, pale * 0.004);
-  }
-  if (vStone == 2) {
-    // 花崗岩: 白、灰、黒の粒
-    vec3 c = mix(vec3(0.8, 0.8, 0.82), vec3(1.16, 1.14, 1.1), smoothstep(0.38, 0.6, grain(p, 64.0, pixel)));
-    c = mix(c, vec3(0.3, 0.3, 0.31), smoothstep(0.66, 0.78, grain(p + 3.7, 78.0, pixel)));
-    return vec4(c, 0.0);
-  }
+  // 安山岩: むらの少ない灰色
+  if (vStone == 1) return vec3(1.0 + soft * 0.2);
+  // 花崗岩: 大きくぼけた白っぽい濃淡
+  if (vStone == 2)
+    return mix(vec3(0.72, 0.72, 0.75), vec3(1.16, 1.14, 1.1), smoothstep(0.28, 0.66, cloud));
   if (vStone == 3) {
-    // 玄武岩: 暗い地に、泡の抜けた細かい穴
-    float hole = smoothstep(0.7, 0.84, grain(p, 58.0, pixel)) * smoothstep(0.3, 0.7, big);
-    return vec4(vec3(1.0 + cloud * 0.2) * (1.0 - hole * 0.62), -hole * 0.01);
+    // 玄武岩: 広い面ごとに、光の当たり方が大きく変わる
+    tilt *= 1.35;
+    return vec3(1.0 + soft * 0.14);
   }
   if (vStone == 4) {
-    // 凝灰岩: 火山灰の中に、大きさのそろわない石のかけら
-    float large = grain(p, 15.0, pixel);
-    float small = grain(p + 1.3, 38.0, pixel);
-    float dark = smoothstep(0.7, 0.8, large) + smoothstep(0.74, 0.84, small);
-    float pale = smoothstep(0.28, 0.18, large) + smoothstep(0.24, 0.14, small);
-    vec3 c = mix(vec3(0.98 + small * 0.04), vec3(0.66, 0.67, 0.64), min(1.0, dark) * 0.7);
-    return vec4(mix(c, vec3(1.22, 1.19, 1.1), min(1.0, pale) * 0.6), (dark + pale) * 0.004);
+    // 凝灰岩: 幅の広い、ぼけた帯
+    float layer = line(dot(p, vec3(-0.3, 0.85, 0.42)) * 3.4 + soft * 0.9);
+    return mix(vec3(0.74, 0.8, 0.78), vec3(1.12, 1.09, 1.02), smoothstep(0.2, 0.8, layer));
   }
-  // 粘板岩: 斜めに薄く割れた層
-  float leaf = dot(p, vec3(0.5, 0.62, 0.6)) + (big - 0.5) * 0.05;
-  float sheet = line(leaf * 13.0) - 0.5;
-  float crack = smoothstep(0.34, 0.14, line(leaf * 58.0 + 50.0) + (mid - 0.4) * 0.5)
-    * (1.0 - smoothstep(0.25, 0.9, pixel * 58.0));
-  return vec4(vec3(1.0 + sheet * 0.4) * (1.0 - crack * 0.34), sheet * 0.03);
+  // 粘板岩: 広い面が斜めに重なる。1 枚ごとに明るさを変え、重なりの下をぼかして暗くする
+  vec3 across = vec3(0.42, 0.74, 0.52);
+  float leaf = dot(p, across) * 4.2 + soft * 0.5;
+  float at = fract(leaf);
+  float edge = clamp(pixel * 4.2, 0.12, 0.5);
+  float sheet = mix(hash(vec3(floor(leaf) - 1.0, 5.1, 2.3)), hash(vec3(floor(leaf), 5.1, 2.3)), smoothstep(0.0, edge, at));
+  float under = smoothstep(edge, 0.75, at) + 1.0 - smoothstep(0.0, edge, at);
+  tilt += across * (under - 0.5) * 0.3 * vWall;
+  return vec3(0.82 + sheet * 0.3 + (under - 0.5) * 0.16);
 }
 #endif
 
@@ -249,15 +255,16 @@ void main() {
   #ifdef CRYSTAL
     n = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
   #elif defined(ROCK)
-    float big = noise(vLocal * 2.6);
-    float mid = noise(vLocal * 7.0 + 4.0);
-    // すき間の奥はほとんど黒いので、重い模様は省く。fwidth は if の外で取る
+    // 岩ごとに場所をずらして、隣の岩とは別のむらにする
+    vec4 cloud = wave(vGrain * 1.9 + vSeed * 61.0);
+    // すき間の奥はほとんど黒いので、模様は省く。fwidth は if の外で取る
     float pixel = length(fwidth(vGrain));
-    vec4 look = vec4(1.0, 1.0, 1.0, 0.0);
-    if (ao > 0.12) look = stone(big, mid, pixel);
-    n = bump(n, big * 0.10 + mid * 0.055 + look.w, vScale);
-    albedo *= 0.8 + 0.26 * big + 0.14 * mid;
-    albedo *= max(look.xyz, 0.05);
+    if (ao > 0.12) {
+      vec4 cut = plane(vRock);
+      vec3 tilt = (cloud.xyz * 0.1 - cut.xyz * 0.9) * vWall;
+      albedo *= (1.0 + cut.w * 0.34) * stone(cloud.w, pixel, tilt);
+      n = normalize(n - (tilt - n * dot(tilt, n)));
+    }
   #endif
 
   vec3 to = uHead - vWorld;

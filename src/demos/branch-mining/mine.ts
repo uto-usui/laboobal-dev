@@ -144,11 +144,11 @@ export const lampAt = (seed: number, layer: number): Lamp | undefined => {
 
 /** 石の種類。明るい石と暗い石を交互に並べ、隣どうしで混ざっても見分けられるようにする */
 export const STONES = [
-  { id: 'sandstone', name: '砂岩', color: '#aa9a85' },
+  { id: 'sandstone', name: '砂岩', color: '#94836c' },
   { id: 'andesite', name: '安山岩', color: '#7b7a75' },
-  { id: 'granite', name: '花崗岩', color: '#b4b0a9' },
+  { id: 'granite', name: '花崗岩', color: '#a5a19a' },
   { id: 'basalt', name: '玄武岩', color: '#575756' },
-  { id: 'tuff', name: '凝灰岩', color: '#9da096' },
+  { id: 'tuff', name: '凝灰岩', color: '#83897c' },
   { id: 'slate', name: '粘板岩', color: '#626a70' },
 ] as const
 
