@@ -1,4 +1,12 @@
-import { JUNCTION_EVERY, ORES, type OreId, type Path, targetsAt } from './mine'
+import {
+  JUNCTION_EVERY,
+  LAMP_BEHIND,
+  ORES,
+  type OreId,
+  type Path,
+  targetsAt,
+  veinAt,
+} from './mine'
 
 const KEY = 'labobal:branch-mining:2'
 /** 枝道がなかったころの記録。前のコードに戻しても続きから掘れるよう、読むだけにして書き換えない */
@@ -73,22 +81,7 @@ const build = (saved: Saved): MineRecord => {
   return { seed, main, branches, last, found }
 }
 
-export const loadRecord = (): MineRecord => {
-  const saved = read(KEY)
-  if (saved?.v === 2 && saved.main) return build(saved)
-  const old = read(OLD_KEY)
-  if (old?.v === 1)
-    return build({ ...old, main: { len: old.layer, hit: old.hit } })
-  return build({ seed: Math.floor(Math.random() * 2 ** 31) })
-}
-
-export const saveRecord = ({
-  seed,
-  main,
-  branches,
-  last,
-  found,
-}: MineRecord) => {
+const write = ({ seed, main, branches, last, found }: MineRecord) => {
   const state = ({ len, hit, lit }: Path) =>
     lit.length ? { len, hit, lit } : { len, hit }
   try {
@@ -108,4 +101,71 @@ export const saveRecord = ({
       }),
     )
   } catch {}
+}
+
+/** いま残っている記録。ほかのタブが残したものかもしれない */
+const readSaved = () => {
+  const saved = read(KEY)
+  return saved?.v === 2 && saved.main ? build(saved) : undefined
+}
+
+export const loadRecord = (): MineRecord => {
+  const saved = readSaved()
+  if (saved) return saved
+  const old = read(OLD_KEY)
+  if (old?.v === 1)
+    return build({ ...old, main: { len: old.layer, hit: old.hit } })
+  const record = build({ seed: Math.floor(Math.random() * 2 ** 31) })
+  // 掘る前に種を残す。残さないと、続けて開いたタブが別の種で始まり、記録を合わせられない
+  write(record)
+  return record
+}
+
+/** saved に、mine のほうが進んでいる分を足す */
+const merge = (saved: MineRecord, mine: MineRecord): MineRecord => {
+  const { seed } = saved
+  // 石は、足す長さにある分だけを数える。全体を数え直すと、前から残っている数を変えてしまうことがある
+  const found = { ...saved.found }
+  const join = (a: Path | undefined, b: Path): Path => {
+    const from = a?.len ?? 0
+    for (let row = from; row < b.len; row++) {
+      const id = veinAt(seed, row, b)?.ore.id
+      if (id) found[id] = (found[id] ?? 0) + 1
+    }
+    const ahead = b.len > from || (b.len === from && b.hit > (a?.hit ?? 0))
+    const { len, hit } = ahead || !a ? b : a
+    const lit = [...new Set([...(a?.lit ?? []), ...b.lit])].filter(
+      (row) => row > len - LAMP_BEHIND,
+    )
+    return { at: b.at, side: b.side, len, hit, lit }
+  }
+  const same = (a: Path) => (b: Path) => a.at === b.at && a.side === b.side
+  const main = join(saved.main, mine.main)
+  const branches = [...saved.branches]
+  for (const branch of mine.branches) {
+    const i = branches.findIndex(same(branch))
+    const joined = join(branches[i], branch)
+    if (i < 0) branches.push(joined)
+    else branches[i] = joined
+  }
+  const last = [main, ...branches].find(same(mine.last)) ?? main
+  return { seed, main, branches, last, found }
+}
+
+/**
+ * 記録を残す。ほかのタブで掘った分を消さないよう、残っている記録と合わせる。
+ * dug は、掘ったので残すのか。歩いてランプを灯しただけなら、最後に掘っていた道を変えない
+ */
+export const saveRecord = (mine: MineRecord, dug: boolean) => {
+  const saved = readSaved()
+  if (!saved) {
+    write(mine)
+    return
+  }
+  if (saved.seed !== mine.seed) {
+    // 別の坑道とは合わせられない。掘ってあるほうを残す
+    if (!saved.main.len && !saved.main.hit) write(mine)
+    return
+  }
+  write(merge(saved, dug ? mine : { ...mine, last: saved.last }))
 }

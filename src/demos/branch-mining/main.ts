@@ -1019,7 +1019,7 @@ function start(renderer: THREE.WebGLRenderer) {
       fresh.set(lampId(from, row), 0)
     }
     findDark()
-    saveRecord(record)
+    saveRecord(record, false)
     build()
   }
 
@@ -1068,7 +1068,7 @@ function start(renderer: THREE.WebGLRenderer) {
       findDark()
       sound?.step(0.28)
     }
-    saveRecord(record)
+    saveRecord(record, true)
     showRecord()
     build()
     crumble(cell, row, true)

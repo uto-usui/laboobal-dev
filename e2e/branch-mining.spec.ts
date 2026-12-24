@@ -5,7 +5,8 @@ const OLD_KEY = 'labobal:branch-mining'
 const KEY = 'labobal:branch-mining:2'
 
 interface Saved {
-  main: { len: number; hit: number }
+  seed: number
+  main: { len: number; hit: number; lit?: number[] }
   branches: { at: number; side: number; len: number; hit: number }[]
   last: number
   found: Record<string, number>
@@ -53,6 +54,14 @@ const holdUntil = async (page: Page, done: (record: Saved) => boolean) => {
     .toBe(true)
   await page.keyboard.up(' ')
 }
+
+/** 1 打が終わるまで待つ。描画が遅いと 1 フレームで 0.1 秒までしか進まないので、フレームの数も見る */
+const settle = (page: Page) =>
+  page.evaluate(async () => {
+    const from = performance.now()
+    for (let i = 0; i < 12 || performance.now() - from < 500; i++)
+      await new Promise(requestAnimationFrame)
+  })
 
 const meters = (page: Page) => page.locator('.mine .meters')
 const found = (page: Page) => page.locator('.mine .found li')
@@ -149,4 +158,93 @@ test('ただ掘る: 横を向かなければ、長押しで本道を掘り続け
 
   await holdUntil(page, ({ main }) => main.len > 7 || main.hit > 0)
   expect((await saved(page))?.branches).toEqual([])
+})
+
+/** この画面が記録を残した回数。ほかのタブが残した分と見分ける */
+const countSaves = (page: Page) =>
+  page.addInitScript(() => {
+    const setItem = Storage.prototype.setItem
+    Storage.prototype.setItem = function (key, value) {
+      setItem.call(this, key, value)
+      if (key === 'labobal:branch-mining:2')
+        document.documentElement.dataset.saves = String(
+          Number(document.documentElement.dataset.saves ?? 0) + 1,
+        )
+    }
+  })
+const saves = async (page: Page) =>
+  Number((await page.locator('html').getAttribute('data-saves')) ?? 0)
+
+const holdUntilSaved = async (page: Page) => {
+  const before = await saves(page)
+  await page.bringToFront()
+  await page.locator('.mine .view').focus()
+  await page.keyboard.down(' ')
+  await expect
+    .poll(() => saves(page), { timeout: 25_000, intervals: [50] })
+    .toBeGreaterThan(before)
+  await page.keyboard.up(' ')
+}
+
+test('ただ掘る: 2 つのタブで開いていても、もう片方で掘った分を消さない', async ({
+  page: a,
+  context,
+}) => {
+  const old = {
+    v: 1,
+    seed: 7,
+    layer: 13,
+    hit: 0,
+    found: { amber: 1, quartz: 1 },
+  }
+  const b = await context.newPage()
+  await countSaves(b)
+  await openWith(a, OLD_KEY, old)
+  await openWith(b, OLD_KEY, old)
+
+  await a.bringToFront()
+  await a.getByRole('button', { name: '右を向く' }).click()
+  await holdUntil(a, ({ branches }) => branches[0]?.len === 1)
+  await settle(a)
+  const dug = await saved(a)
+
+  // 歩いてランプを灯したとき
+  await b.bringToFront()
+  await b.getByRole('button', { name: '振り返る' }).click()
+  await holdUntilSaved(b)
+  const walked = await saved(b)
+  expect(walked?.main.lit?.length).toBeGreaterThan(0)
+  expect(walked?.branches).toEqual(dug?.branches)
+  expect(walked?.last).toBe(0)
+
+  // 掘ったとき
+  await b.getByRole('button', { name: '振り返る' }).click()
+  await holdUntil(b, ({ main }) => main.hit > 0)
+  const both = await saved(b)
+  expect(both?.branches).toEqual(dug?.branches)
+  expect(both?.found).toEqual(old.found)
+
+  await a.reload()
+  await expect(meters(a)).toHaveText('14')
+})
+
+test('ただ掘る: 初めて開いた 2 つのタブが、同じ坑道から始まる', async ({
+  page: a,
+  context,
+}) => {
+  const b = await context.newPage()
+  await countSaves(b)
+  await a.goto('/branch-mining/')
+  await expect(meters(a)).toHaveText('0')
+  await b.goto('/branch-mining/')
+  await expect(meters(b)).toHaveText('0')
+
+  await a.bringToFront()
+  await holdUntil(a, ({ main }) => main.hit > 1)
+  await settle(a)
+  const first = await saved(a)
+  await holdUntilSaved(b)
+  const second = await saved(b)
+  expect(second?.seed).toBe(first?.seed)
+  expect(second?.main.hit).toBeGreaterThanOrEqual(first?.main.hit ?? 9)
 })
