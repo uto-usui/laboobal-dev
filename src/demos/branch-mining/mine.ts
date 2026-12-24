@@ -29,9 +29,7 @@ export const RING: readonly Cell[] = [-1.5, -0.5, 0.5, 1.5].flatMap((x) =>
     .map((y) => ({ x, y })),
 )
 
-/** ランプを掛ける間隔（m） */
-export const LAMP_EVERY = 6
-/** ランプを掛けるのは、これだけ掘り進んでから（m）。視界のすぐ横に出て眩しくならない距離 */
+/** 石を採ってから、その石のランプが掛かるまでに掘り進む長さ（m）。視界のすぐ横で灯って眩しくならない距離 */
 export const LAMP_BEHIND = 5
 
 /** 0〜1 の乱数。同じ引数なら同じ値 */
@@ -76,4 +74,20 @@ export const veinAt = (seed: number, layer: number): Vein | undefined => {
 export const targetsAt = (seed: number, layer: number) => {
   const vein = veinAt(seed, layer)
   return vein ? [...FACE, vein] : FACE
+}
+
+export interface Lamp {
+  /** 掛ける壁。-1 が左、1 が右 */
+  side: number
+  color: string
+}
+
+/** 採った石で作るランプ。掘り跡の向かいの壁に掛かる。入口より手前には、はじめから橙のランプがある */
+export const lampAt = (seed: number, layer: number): Lamp | undefined => {
+  if (layer < 0)
+    return layer % VEIN_EVERY === -4
+      ? { side: -1, color: '#ff9a45' }
+      : undefined
+  const vein = veinAt(seed, layer)
+  return vein && { side: -Math.sign(vein.x), color: vein.ore.color }
 }

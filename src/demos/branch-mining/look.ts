@@ -1,15 +1,20 @@
 import * as THREE from 'three'
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
-import { LAMP_BEHIND, LAMP_EVERY } from './mine'
+
+/** 描く範囲（後ろ 44 m）に入りうるランプの数 */
+export const MAX_LAMPS = 8
 
 /** 全部の材質が同じ値を見る */
 export const shared = {
   uHead: { value: new THREE.Vector3() },
   uHeadPower: { value: 1 },
-  /** いま崩している 1 m の番号。ランプの左右が入れ替わる周期で割った余り */
-  uOrigin: { value: 0 },
-  /** いちばん新しいランプの明るさ */
-  uFresh: { value: 1 },
+  uLampAt: {
+    value: Array.from({ length: MAX_LAMPS }, () => new THREE.Vector3()),
+  },
+  /** 使っていないランプは黒 */
+  uLampColor: {
+    value: Array.from({ length: MAX_LAMPS }, () => new THREE.Color(0, 0, 0)),
+  },
   uTime: { value: 0 },
 }
 
@@ -46,8 +51,8 @@ const FRAGMENT = /* glsl */ `
 uniform vec3 uTint;
 uniform vec3 uHead;
 uniform float uHeadPower;
-uniform float uOrigin;
-uniform float uFresh;
+uniform vec3 uLampAt[${MAX_LAMPS}];
+uniform vec3 uLampColor[${MAX_LAMPS}];
 uniform float uTime;
 varying vec3 vLocal;
 varying vec3 vWorld;
@@ -94,21 +99,15 @@ float occlusion() {
 }
 
 vec3 lampLight(vec3 n) {
-  float layer = uOrigin - vWorld.z - 0.5;
-  float nearest = floor(layer / ${LAMP_EVERY.toFixed(1)} + 0.5);
   vec3 sum = vec3(0.0);
-  for (int i = -1; i <= 1; i++) {
-    float k = nearest + float(i);
-    float at = k * ${LAMP_EVERY.toFixed(1)};
-    float behind = uOrigin - at;
-    if (behind < ${LAMP_BEHIND.toFixed(1)}) continue;
-    float power = behind < ${(LAMP_EVERY + LAMP_BEHIND).toFixed(1)} ? uFresh : 1.0;
-    float x = mod(k, 2.0) < 0.5 ? -0.66 : 0.66;
-    vec3 to = vec3(x, 1.5, behind - 0.5) - vWorld;
+  for (int i = 0; i < ${MAX_LAMPS}; i++) {
+    vec3 to = uLampAt[i] - vWorld;
     float d2 = dot(to, to);
+    if (d2 > 90.0) continue;
+    float k = float(i);
     float flick = 1.0 + 0.05 * sin(uTime * 7.0 + k * 9.0) * sin(uTime * 3.1 + k);
     float wrap = max(0.0, dot(n, to) / sqrt(d2) * 0.75 + 0.25);
-    sum += vec3(1.0, 0.5, 0.17) * power * flick * wrap * 1.15 / (0.12 + d2);
+    sum += uLampColor[i] * flick * wrap / (0.12 + d2);
   }
   return sum;
 }
@@ -137,7 +136,7 @@ void main() {
   // 頭のランプは正面だけを丸く照らす
   vec2 off = vWorld.xy - uHead.xy + vec2(0.2, 0.55);
   head *= mix(1.0, 0.1, smoothstep(0.3, 1.75, length(off)));
-  vec3 light = vec3(1.0, 0.68, 0.38) * head + lampLight(n);
+  vec3 light = vec3(1.0, 0.68, 0.38) * head;
   // ランプの届かない所は、暗い青に沈める
   light += vec3(0.04, 0.065, 0.15) * (0.65 + 0.35 * n.y);
 
@@ -146,7 +145,9 @@ void main() {
     ao = occlusion();
   #endif
 
-  vec3 color = albedo * light * ao;
+  // 岩の色をそのまま掛けると、青い岩に赤い灯りが沈む。半分は明るさだけで受ける
+  vec3 receive = mix(albedo, vec3(dot(albedo, vec3(0.2, 0.7, 0.1))), 0.5);
+  vec3 color = (albedo * light + receive * lampLight(n)) * ao;
   #ifdef CRYSTAL
     float rim = pow(1.0 - abs(dot(n, view)), 2.0);
     float spark = pow(max(0.0, dot(reflect(-l, n), view)), 24.0);

@@ -8,6 +8,7 @@ import {
   createPickaxe,
   createSpecks,
   instanced,
+  MAX_LAMPS,
   material,
   rockGeometry,
   shared,
@@ -17,7 +18,7 @@ import {
   FACE,
   hash,
   LAMP_BEHIND,
-  LAMP_EVERY,
+  lampAt,
   ORES,
   RING,
   targetsAt,
@@ -98,9 +99,9 @@ function start(renderer: THREE.WebGLRenderer) {
     240,
   )
   const lanternGlass = new THREE.InstancedMesh(
-    new THREE.SphereGeometry(0.055, 12, 10),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 2.6, 0.9) }),
-    12,
+    new THREE.OctahedronGeometry(0.075).scale(0.8, 1.25, 0.8),
+    new THREE.MeshBasicMaterial(),
+    MAX_LAMPS,
   )
   const lanternCap = instanced(
     new THREE.CylinderGeometry(0.03, 0.075, 0.05, 8).translate(0, 0.075, 0),
@@ -218,12 +219,15 @@ function start(renderer: THREE.WebGLRenderer) {
     }
   }
 
-  const glows: { at: THREE.Vector3; color: THREE.Color; lamp: boolean }[] = []
-  const lampColor = new THREE.Color('#ff9a45')
+  const glows: { at: THREE.Vector3; color: THREE.Color }[] = []
+  /** 奥のものほど後ろに並ぶ。最後の 1 つがいちばん新しい */
+  const lamps: { at: THREE.Vector3; color: THREE.Color }[] = []
+  /** いちばん新しいランプの明るさ */
+  let fresh = 1
 
   const build = () => {
     for (const mesh of [...rocks, crystals, tips, lanternCap]) mesh.count = 0
-    lanternGlass.count = 0
+    lamps.length = 0
     rubbleBase = 0
     rubble.count = 0
     glows.length = 0
@@ -245,7 +249,6 @@ function start(renderer: THREE.WebGLRenderer) {
           glows.push({
             at: new THREE.Vector3(vein.x * 0.6, vein.y, now - layer - 0.5),
             color: new THREE.Color(vein.ore.color),
-            lamp: false,
           })
       }
       FACE.forEach((cell, i) => {
@@ -262,24 +265,34 @@ function start(renderer: THREE.WebGLRenderer) {
           rockColor(layer, r(7), color)
           put(rubble, r(8), position, quaternion, scale, color)
         }
-      if (layer % LAMP_EVERY === 0 && layer <= now - LAMP_BEHIND) {
-        const side = Math.abs(layer / LAMP_EVERY) % 2 === 0 ? -1 : 1
-        position.set(side * 0.78, 1.5, now - layer - 0.5)
+      const lamp = layer <= now - LAMP_BEHIND && lampAt(record.seed, layer)
+      if (lamp && lamps.length < MAX_LAMPS) {
+        position.set(lamp.side * 0.78, 1.5, now - layer - 0.5)
         quaternion.identity()
         scale.setScalar(1)
         lanternGlass.setMatrixAt(
-          lanternGlass.count++,
+          lamps.length,
           matrix.compose(position, quaternion, scale),
         )
         put(lanternCap, 0, position, quaternion, scale, color.set('#fff'))
-        glows.push({ at: position.clone(), color: lampColor, lamp: true })
+        // どの石でも同じくらいの明るさで灯るようにする
+        const tone = new THREE.Color(lamp.color)
+        tone.multiplyScalar(
+          1 / (0.35 + tone.r * 0.3 + tone.g * 0.6 + tone.b * 0.1),
+        )
+        shared.uLampAt.value[lamps.length].set(
+          lamp.side * 0.66,
+          1.5,
+          position.z,
+        )
+        lamps.push({ at: position.clone(), color: tone })
       }
     }
     rubbleBase = rubble.count
     for (const mesh of [...rocks, crystals, tips, lanternCap, rubble])
       flush(mesh)
+    lanternGlass.count = lamps.length
     lanternGlass.instanceMatrix.needsUpdate = true
-    shared.uOrigin.value = now % (LAMP_EVERY * 100)
   }
   let rubbleBase = 0
   build()
@@ -439,8 +452,7 @@ function start(renderer: THREE.WebGLRenderer) {
       // 原点を 1 m 奥へ移した分、散らばっているものを手前へずらす
       for (const { at } of [...chips, ...dusts]) at.z += 1
       gemFrom.z += 1
-      if ((record.layer - LAMP_BEHIND) % LAMP_EVERY === 0)
-        shared.uFresh.value = 0
+      if (lampAt(record.seed, record.layer - LAMP_BEHIND)) fresh = 0
       sound?.step()
     }
     saveRecord(record)
@@ -506,7 +518,22 @@ function start(renderer: THREE.WebGLRenderer) {
         ? Math.PI
         : 0
       : damp(yaw, lookBack ? Math.PI : 0, 3.4, dt)
-    shared.uFresh.value = damp(shared.uFresh.value, 1, 1.6, dt)
+    fresh = damp(fresh, 1, 1.6, dt)
+    for (let i = 0; i < MAX_LAMPS; i++) {
+      const target = shared.uLampColor.value[i]
+      if (!lamps[i]) {
+        target.setRGB(0, 0, 0)
+        continue
+      }
+      const power = i === lamps.length - 1 ? fresh : 1
+      target.copy(lamps[i].color).multiplyScalar(power * 1.5)
+      lanternGlass.setColorAt(
+        i,
+        color.copy(lamps[i].color).multiplyScalar(0.2 + power * 1.1),
+      )
+    }
+    if (lanternGlass.instanceColor)
+      lanternGlass.instanceColor.needsUpdate = true
     shared.uTime.value = still ? 0 : elapsed
 
     const bob = still ? 0 : Math.sin(Math.min(1, walk) * Math.PI) * 0.035
@@ -576,15 +603,10 @@ function start(renderer: THREE.WebGLRenderer) {
     flush(rubble)
 
     specks.begin()
-    for (const { at, color: c, lamp } of glows)
-      specks.add(
-        at,
-        c,
-        lamp
-          ? 0.32 * (at.z < LAMP_EVERY + LAMP_BEHIND ? shared.uFresh.value : 1)
-          : 0.05,
-        lamp ? 1.5 : 1.1,
-      )
+    for (const { at, color: c } of glows) specks.add(at, c, 0.05, 1.1)
+    lamps.forEach(({ at, color: c }, i) =>
+      specks.add(at, c, 0.22 * (i === lamps.length - 1 ? fresh : 1), 1.4),
+    )
     for (let i = dusts.length - 1; i >= 0; i--) {
       const dust = dusts[i]
       dust.age += dt
