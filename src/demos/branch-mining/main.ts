@@ -7,6 +7,7 @@ import { onRunningChange } from '../../shared/visibility'
 import { carve, emptyPiece, PIECES, type Piece, planCuts } from './chunks'
 import {
   chipGeometry,
+  BLADE_TIP,
   createPickaxe,
   createSpecks,
   instanced,
@@ -54,6 +55,10 @@ const BEAT = 0.36
 const RAISE = 0.6
 /** 1 拍の中で、振り下ろし始めるところ */
 const STRIKE = 0.8
+/** 当たってから、つるはしが岩で止まっている時刻（拍に対する割合） */
+const STUCK = 0.14
+/** 当たる瞬間の、カメラから刃の先までの奥行き（m） */
+const TIP_DEPTH = 1.9
 /** 押してから最初に当たるまでを短くするため、振りかぶったところから始める */
 const WINDUP = 0.55
 /** 歩いているときに足音を予約する拍の位置 */
@@ -1346,7 +1351,7 @@ function start(renderer: THREE.WebGLRenderer) {
     if (!digging) return lerp(swingAt, 0.55, smooth(rest))
     if (phase >= STRIKE)
       return RAISE * (1 - ((phase - STRIKE) / (1 - STRIKE)) ** 2.2)
-    return RAISE * smooth(clamp((phase - 0.08) / (WINDUP - 0.08), 0, 1))
+    return RAISE * smooth(clamp((phase - STUCK) / (WINDUP - STUCK), 0, 1))
   }
   let swingAt = 0.55
 
@@ -1354,6 +1359,13 @@ function start(renderer: THREE.WebGLRenderer) {
 
   const eye = new THREE.Vector3()
   const speckAt = new THREE.Vector3()
+  const aim = new THREE.Vector3()
+  /** カメラから見た狙いの向き。奥へ 1 m 進むごとの横と縦 */
+  const ray = new THREE.Vector2()
+  /** 刃を振る向き。右の壁の鉱石だけ、右（-1）へ振る */
+  let hand = 1
+  /** 狙いを追う速さ。開いた直後のコマだけは、すぐに合わせる */
+  let follow = 1e3
   const look = { near: 1, glare: 1, stowed: 0 }
 
   const frustum = new THREE.Frustum()
@@ -1495,18 +1507,49 @@ function start(renderer: THREE.WebGLRenderer) {
     shared.uHeadPower.value = 0.25 + 0.75 * glare
     shared.uAim.value.set(eye.x + 0.02 * cos, eye.z - 0.02 * sin, cos, -sin)
 
-    // つるはし。刃の先が、いま崩す岩に届くように柄ごと寄せる
+    // つるはし。当たる瞬間に、刃の先が狙いに重なるように柄ごと動かす
+    const wall = 'ore' in hitAt ? Math.sign(hitAt.x) : 0
+    camera.updateMatrixWorld()
+    camera.worldToLocal(
+      aim.set(
+        hitAt.x - wall * 0.42,
+        hitAt.y,
+        origin - path.len - Math.abs(wall) * 0.5,
+      ),
+    )
+    // 岩で止まっている間に次の狙いへ動くと、当たった所からずれて見える
+    if (aim.z < -0.5 && !(digging && phase < STUCK)) {
+      // 横を向く間は狙いが画面の外にあるので、行きすぎないように抑える
+      ray.x = damp(ray.x, clamp(-aim.x / aim.z, -0.5, 0.5), follow, dt)
+      ray.y = damp(ray.y, clamp(-aim.y / aim.z, -0.5, 0.5), follow, dt)
+      hand = damp(hand, wall > 0 ? -1 : 1, follow, dt)
+      follow = 16
+    }
     const reach = 1 - raised
     const narrow = Math.min(1, aspect)
+    // 刃を横へ振る。まっすぐだと、先が柄の陰に隠れる
+    pickaxe.rotation.set(
+      -0.53 + ray.y * 0.5,
+      0.55 * hand - ray.x * 0.5,
+      0.3 * hand - ray.x * 0.5,
+    )
+    pickaxe.position
+      .set(ray.x, ray.y, -1)
+      .multiplyScalar(TIP_DEPTH)
+      .sub(aim.copy(BLADE_TIP).applyEuler(pickaxe.rotation))
+    // 縦長の画面では、振りかぶったときに横へはみ出さないように寄せる
+    const inside =
+      (Math.max(0, pickaxe.position.x - 0.25) * 1.2 + (1 - hand) * 0.35) *
+      (1 - narrow)
     pickaxe.position.set(
-      lerp(0.6 * narrow - 0.02, 0.34 * narrow + target.x * 0.3, reach),
-      lerp(-0.78, -0.8 + (target.y - 1) * 0.42, reach) - stowed * 1.4,
-      lerp(-0.92, -1.02, reach),
+      lerp(0.6 * narrow - 0.02 - inside, pickaxe.position.x, reach),
+      lerp(-0.78, pickaxe.position.y, reach) - stowed * 1.4,
+      lerp(-0.92, pickaxe.position.z, reach),
     )
     pickaxe.rotation.set(
-      lerp(0.62, -0.72, reach),
-      lerp(-0.16, 0.1, reach),
-      lerp(-0.2, 0.22, reach),
+      lerp(0.62, pickaxe.rotation.x, reach),
+      lerp(-0.16, pickaxe.rotation.y, reach),
+      lerp(-0.2, pickaxe.rotation.z, reach),
     )
     pickaxe.visible = stowed < 0.9
 

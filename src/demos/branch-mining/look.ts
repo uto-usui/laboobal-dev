@@ -435,7 +435,10 @@ export const instanced = (
   return mesh
 }
 
-/** つるはし。柄の下の端が原点で、上へ伸び、刃は奥（-z）を向く */
+/** 刃の先の位置。つるはしの座標 */
+export const BLADE_TIP = new THREE.Vector3(0, 0.8, -0.46)
+
+/** つるはし。握る所が原点で、柄は上へ伸び、刃は奥（-z）を向く */
 export const createPickaxe = () => {
   const group = new THREE.Group()
   const seeded = (geometry: THREE.BufferGeometry) => {
@@ -450,7 +453,8 @@ export const createPickaxe = () => {
   }
   const handle = new THREE.Mesh(
     seeded(
-      new THREE.CylinderGeometry(0.026, 0.034, 1, 10).translate(0, 0.5, 0),
+      // 上の段を打つときも、下の端が画面に出ない長さにする
+      new THREE.CylinderGeometry(0.026, 0.042, 2.3, 10).translate(0, -0.15, 0),
     ),
     material('TOOL', '#5c4134'),
   )
