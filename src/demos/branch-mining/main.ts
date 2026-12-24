@@ -838,6 +838,8 @@ function start(renderer: THREE.WebGLRenderer) {
   let sound: ReturnType<typeof createMineSound> | undefined
   let muted = false
   let holding = false
+  /** 開いてから一度でも押したか */
+  let pressed = false
   /** 拍を刻んでいるか */
   let active = false
   /** 刻んでいる拍が、足音ではなく打つ拍か */
@@ -868,6 +870,7 @@ function start(renderer: THREE.WebGLRenderer) {
       sound.mute(muted)
     }
     sound?.resume()
+    pressed = true
     hint.classList.add('is-hidden')
     holding = true
     if (active) return
@@ -949,6 +952,7 @@ function start(renderer: THREE.WebGLRenderer) {
     advancing = false
     gem.visible = false
     hitAt = targetsAt(seed, path.len, path)[path.hit]
+    if (reduced) target.set(hitAt.x, hitAt.y)
     seats.clear()
     shown = 0
     build()
@@ -1212,7 +1216,7 @@ function start(renderer: THREE.WebGLRenderer) {
     look.glare = glare
     look.stowed = stowed
     for (const [id, level] of fresh) {
-      if (level > 0.995) fresh.delete(id)
+      if (still || level > 0.995) fresh.delete(id)
       else fresh.set(id, damp(level, 1, 1.6, dt))
     }
     for (let i = 0; i < MAX_LAMPS; i++) {
@@ -1444,21 +1448,36 @@ function start(renderer: THREE.WebGLRenderer) {
   const refocus = (e: MouseEvent) => {
     if (e.detail) view.focus({ preventScroll: true })
   }
-  let taught = false
+  const firstHint = hint.textContent
+  const told = new Set<string>()
+  /** 向いている方で長押しすると何が起きるかを、初めてのときだけ出す */
+  const guide = () => {
+    let text = ''
+    if (facing > 0 && path.len - here <= ARRIVE) {
+      if (path.side && !path.len) text = '長押しで別の道を掘る'
+      else if (!pressed) text = firstHint ?? ''
+    } else if (path.side || facing > 0 || path.len > ENTRANCE)
+      text = '長押しで歩く'
+    const show = !!text && (text === firstHint || !told.has(text))
+    if (show) {
+      told.add(text)
+      hint.textContent = text
+    }
+    hint.classList.toggle('is-hidden', !show)
+  }
   backButton.onclick = (e) => {
     turnBack()
+    guide()
     refocus(e)
-    if (taught || facing > 0 || path.len <= ENTRANCE) return
-    taught = true
-    hint.textContent = '長押しで歩く'
-    hint.classList.remove('is-hidden')
   }
   leftButton.onclick = (e) => {
     lookAside(-1)
+    guide()
     refocus(e)
   }
   rightButton.onclick = (e) => {
     lookAside(1)
+    guide()
     refocus(e)
   }
   root.addEventListener('keydown', (e) => {
@@ -1467,6 +1486,7 @@ function start(renderer: THREE.WebGLRenderer) {
     if (!hand || !canLook()) return
     e.preventDefault()
     lookAside(hand)
+    guide()
   })
   soundButton.onclick = (e) => {
     muted = !muted
