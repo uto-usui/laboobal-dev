@@ -99,6 +99,23 @@ export const createMineSound = () => {
   for (let i = 0; i < fade; i++)
     air[i] = air[i] * (i / fade) + air[air.length - fade + i] * (1 - i / fade)
 
+  // 開き直しても靴底が当たる音が変わらないようにする
+  let seed = 187
+  let sole = 0
+  let floor = 0
+  let low = 0
+  const highCut = 1 - Math.exp((-TAU * 1040) / rate)
+  const lowCut = 1 - Math.exp((-TAU * 230) / rate)
+  const walkBuffer = render(0.09, (t) => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+    const noise = (seed / 2 ** 31 - 1) * Math.sqrt(rate / 48000)
+    sole += (noise - sole) * highCut
+    floor += (sole - floor) * highCut
+    low += (floor - low) * lowCut
+    const contact = (floor - low) * 0.53 + 0.055 * Math.sin(TAU * 285 * t)
+    return contact * Math.min(1, t / 0.002) * Math.exp(-t * 73)
+  })
+
   const play = (buffer: AudioBuffer, at: number, dry: number, send: number) => {
     const source = ctx.createBufferSource()
     source.buffer = buffer
@@ -156,9 +173,11 @@ export const createMineSound = () => {
       play(hitBuffer, at, 1.24, 0.61)
       if (breaking) play(breakBuffer, at + 0.026, 0.86, 0.42)
     },
-    /** delay 秒後に踏む。踏む音は 0.12 秒かけて大きくなるので、その分だけ早く鳴らし始める */
+    /** 掘って進むときの「シュッ」は、音が大きくなるまでに 0.12 秒かかる */
     step: (delay: number) =>
       play(stepBuffer, ctx.currentTime + Math.max(0, delay - 0.12), 0.5, 0.15),
+    walk: (delay: number) =>
+      play(walkBuffer, ctx.currentTime + Math.max(0, delay), 1.3, 0.12),
     gem: () => {
       const at = ctx.currentTime + 0.12
       tone(1174.7, 1174.7, at, 0.035, 1.6)

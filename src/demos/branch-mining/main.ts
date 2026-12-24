@@ -55,7 +55,7 @@ const RAISE = 0.6
 const STRIKE = 0.8
 /** 押してから最初に当たるまでを短くするため、振りかぶったところから始める */
 const WINDUP = 0.55
-/** 足音を予約するところ。踏む音は立ち上がりが遅いので、打つ音より早く鳴らし始める */
+/** 歩いているときに足音を予約する拍の位置 */
 const STEP = 0.3
 /** 1 拍に歩く長さ（m）。1 m から始め、押し続けると RAMP 拍かけて伸びる。足音の間隔は変えない */
 const STRIDE =
@@ -733,7 +733,7 @@ function start(renderer: THREE.WebGLRenderer) {
       if (digging && !hitting) rest = 0
       digging = hitting
       if (hitting) sound?.hit((1 - phase) * BEAT, taps + 1 >= TAPS)
-      else sound?.step((1 - phase) * BEAT)
+      else sound?.walk((1 - phase) * BEAT)
     }
     if (phase < 1) return
     phase -= 1
