@@ -141,3 +141,59 @@ export const lampAt = (seed: number, layer: number): Lamp | undefined => {
   const vein = veinAt(seed, layer)
   return vein && { side: -Math.sign(vein.x), color: vein.ore.color }
 }
+
+/** 石の種類。明るい石と暗い石を交互に並べ、隣どうしで混ざっても見分けられるようにする */
+export const STONES = [
+  { id: 'sandstone', name: '砂岩', color: '#aa9a85' },
+  { id: 'andesite', name: '安山岩', color: '#7b7a75' },
+  { id: 'granite', name: '花崗岩', color: '#b4b0a9' },
+  { id: 'basalt', name: '玄武岩', color: '#575756' },
+  { id: 'tuff', name: '凝灰岩', color: '#9da096' },
+  { id: 'slate', name: '粘板岩', color: '#626a70' },
+] as const
+
+/** 主な石が次の石へ入れ替わる長さ（m）。見渡せる長さより長くして、一度に見える種類を 3 つまでにする */
+export const STONE_EVERY = 60
+
+/** 0〜1 の、なめらかに変わる乱数。1 進むと別の値になる */
+const smooth = (seed: number, x: number, y: number, z: number) => {
+  const at = [x, y, z].map(Math.floor)
+  const [u, v, w] = [x, y, z].map((n, i) => {
+    const t = n - at[i]
+    return t * t * (3 - 2 * t)
+  })
+  let sum = 0
+  for (let i = 0; i < 8; i++) {
+    const [a, b, c] = [i & 1, (i >> 1) & 1, i >> 2]
+    sum +=
+      hash(seed, at[0] + a, at[1] + b, at[2] + c) *
+      (a ? u : 1 - u) *
+      (b ? v : 1 - v) *
+      (c ? w : 1 - w)
+  }
+  return sum
+}
+
+/** その升の石の種類（STONES の番号）。升の座標だけで決まる */
+export const stoneAt = (seed: number, x: number, y: number, row: number) => {
+  // 前の石の真ん中から次の石の真ん中までを 1 区切りにして、その 2 種類だけを混ぜる
+  const along = row / STONE_EVERY
+  const block = Math.floor(along)
+  // かたまりと、壁を斜めに横切る帯
+  const lump = smooth(seed ^ 0x51ed, x / 3.2, y / 2.6, row / 4.2)
+  const slope = hash(seed, block, 31) < 0.5 ? 1 : -1
+  const band = smooth(
+    seed ^ 0x2b7e,
+    (row * 0.8 + (x + y) * 0.6 * slope) / 3.4,
+    (row * 0.6 - (x + y) * 0.8 * slope) / 11,
+    (x - y) / 11,
+  )
+  const mixed = ((lump + band) / 2 - 0.25) / 0.5
+  // 次の石の割合。区切りの真ん中で半分になり、端では 1〜2 割のかたまりだけが残る
+  const t = along - block
+  const share = 0.16 + 0.68 * t * t * (3 - 2 * t)
+  const turn = hash(seed, 0, 32) < 0.5 ? 1 : -1
+  const first = Math.floor(hash(seed, 0, 33) * STONES.length)
+  const kind = first + turn * (block + (mixed < share ? 1 : 0))
+  return ((kind % STONES.length) + STONES.length) % STONES.length
+}

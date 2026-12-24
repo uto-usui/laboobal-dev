@@ -25,6 +25,8 @@ import {
   ORES,
   rocksBetween,
   type Spot,
+  STONES,
+  stoneAt,
   targetsAt,
   type Vein,
   veinAt,
@@ -173,15 +175,12 @@ function start(renderer: THREE.WebGLRenderer) {
   const up = new THREE.Vector3(0, 1, 0)
   const direction = new THREE.Vector3()
 
-  // 奥へ進むと、岩の色がゆっくり移る
-  const strata = ['#5f7bb5', '#8a66a6', '#b06f52', '#4f9484', '#97824a'].map(
-    (hex) => new THREE.Color(hex),
-  )
-  const rockColor = (layer: number, shade: number, target: THREE.Color) => {
-    const t = Math.max(0, layer) / 70
-    const from = strata[Math.floor(t) % strata.length]
-    const to = strata[(Math.floor(t) + 1) % strata.length]
-    return target.lerpColors(from, to, t % 1).multiplyScalar(0.72 + shade * 0.5)
+  const stones = STONES.map(({ color: hex }) => new THREE.Color(hex))
+  /** 同じ種類の石でも、1 つずつ明るさと、赤みと青みの寄り方を変える */
+  const stoneColor = (kind: number, shade: number, warmth: number) => {
+    const c = stones[kind].clone().multiplyScalar(0.8 + shade * 0.4)
+    const lean = (warmth - 0.5) * 0.12
+    return c.setRGB(c.r * (1 + lean), c.g, c.b * (1 - lean))
   }
 
   /** 奥のものほど後ろに並ぶ。最後の 1 つがいちばん新しい */
@@ -212,7 +211,7 @@ function start(renderer: THREE.WebGLRenderer) {
 
   const put = (
     mesh: THREE.InstancedMesh,
-    seed: number,
+    look: { seed: number; kind?: number; row?: number },
     p: THREE.Vector3,
     q: THREE.Quaternion,
     s: THREE.Vector3,
@@ -226,7 +225,12 @@ function start(renderer: THREE.WebGLRenderer) {
       string,
       THREE.BufferAttribute
     >
-    aSeed.setX(i, seed)
+    // 番号は折り返す。大きいままだと、模様の細かい所が粗くなる
+    const row =
+      look.row === undefined
+        ? -1
+        : THREE.MathUtils.euclideanModulo(look.row, 64)
+    aSeed.setXYZ(i, look.seed, look.kind ?? 0, row)
     aCell.setXYZ(i, cell.x, cell.z, cell.open)
     aLamps.setXYZW(i, ...cell.lamps.toArray())
     mesh.count++
@@ -239,7 +243,10 @@ function start(renderer: THREE.WebGLRenderer) {
   }
 
   /** 岩の場所と向き。升の座標だけで決まるので、一度求めたら使い回す */
-  const placed = new Map<number, Rock & { seed: number; color: THREE.Color }>()
+  const placed = new Map<
+    number,
+    Rock & { seed: number; kind: number; color: THREE.Color }
+  >()
   const keyOf = (x: number, y: number, row: number) =>
     (row * 8 + x + 3.5) * 8 + y + 1.5
   const placeRock = (x: number, y: number, row: number) => {
@@ -258,6 +265,7 @@ function start(renderer: THREE.WebGLRenderer) {
         quarter() + (r(3) - 0.5) * 0.2,
       ),
     )
+    const kind = stoneAt(record.seed, x, y, row)
     const rock = {
       x: x + (r(4) - 0.5) * 0.12,
       // 床は平らにそろえる
@@ -268,12 +276,19 @@ function start(renderer: THREE.WebGLRenderer) {
       scale: 1.02 + r(6) * 0.12,
       shape: SHAPES[Math.floor(r(7) * SHAPES.length)],
       seed: r(8),
-      color: rockColor(row, r(9), new THREE.Color()),
+      kind,
+      color: stoneColor(kind, r(9), r(10)),
     }
     if (placed.size > 6000) placed.clear()
     placed.set(key, rock)
     return rock
   }
+
+  /** 描く側。1 が奥、-1 が入口の側、0 は振り返る途中で両側 */
+  let shown = 1
+  /** カメラの後ろは描かない。頂点の計算が半分ほどになる。進む向きにしか動かないので、次に並べ直すまで足りなくならない */
+  const inView = (z: number) =>
+    !shown || (z - (origin - here + 2.8)) * shown < 1.3
 
   /** いま置いてある岩。かけらはこれに当たる */
   const standing = new Map<number, Rock>()
@@ -282,26 +297,28 @@ function start(renderer: THREE.WebGLRenderer) {
 
   const putRock = ({ x, y, row }: Spot, cracked: boolean) => {
     inCell(x, row)
-    let rock = placeRock(x, y, row)
+    const look = placeRock(x, y, row)
+    let rock: Rock = look
     // 崩れる前の一打で、少しだけ奥へずれる
     if (cracked) rock = { ...rock, z: -0.05, scale: rock.scale * 0.97 }
     standing.set(keyOf(x, y, row), rock)
     position.set(rock.x, rock.y, origin - row - 0.5 + rock.z)
+    if (!inView(position.z)) return
     const shape = SHAPES.indexOf(rock.shape)
     put(
       rocks[Math.abs(position.z) > COARSE ? shape + SHAPES.length : shape],
-      rock.seed,
+      look,
       position,
       rock.turn,
       scale.setScalar(rock.scale),
-      rock.color,
+      look.color,
     )
   }
 
   /** その 1 m の床に、はじめから落ちている石。at.z は、升の真ん中からのずれで持つ */
   type Litter = Pebble & {
     turn: THREE.Quaternion
-    seed: number
+    look: { seed: number; kind: number }
     color: THREE.Color
   }
   const littered = new Map<number, Litter[]>()
@@ -315,7 +332,7 @@ function start(renderer: THREE.WebGLRenderer) {
       (at === row && hole?.x === x && hole.y === y)
         ? undefined
         : placeRock(x, y, at)
-    const stones: Litter[] = []
+    const litter: Litter[] = []
     for (let i = 0; i < 5; i++) {
       const r = (n: number) => hash(record.seed, row, 70 + i, n)
       const size = 0.07 + r(6) * 0.15
@@ -331,22 +348,24 @@ function start(renderer: THREE.WebGLRenderer) {
         )
         settle(at, radius, walls, row + 0.5)
         if (Math.abs(at.z) > room + 0.01 || at.y > 0.3) continue
-        if (!isFree(at, radius - 0.002, stones, walls, row + 0.5)) continue
-        stones.push({
+        if (!isFree(at, radius - 0.002, litter, walls, row + 0.5)) continue
+        // すぐ横の壁から落ちた石にする
+        const { kind } = placeRock(edge * 1.5, 0.5, row)
+        litter.push({
           at,
           size,
           turn: new THREE.Quaternion().setFromEuler(
             euler.set(r(4) * 6, r(5) * 6, 0),
           ),
-          seed: r(8),
-          color: rockColor(row, r(7), new THREE.Color()),
+          look: { seed: r(8), kind },
+          color: stoneColor(kind, r(7), r(9)),
         })
         break
       }
     }
     if (littered.size > 400) littered.clear()
-    littered.set(row, stones)
-    return stones
+    littered.set(row, litter)
+    return litter
   }
 
   const putCrystals = (layer: number, vein: Vein) => {
@@ -364,8 +383,8 @@ function start(renderer: THREE.WebGLRenderer) {
       quaternion.setFromUnitVectors(up, direction)
       const width = 0.1 + r(5) * 0.11
       scale.set(width, 0.2 + r(6) * 0.24, width)
-      put(crystals, r(7), position, quaternion, scale, color)
-      put(tips, r(7), position, quaternion, scale, color)
+      put(crystals, { seed: r(7) }, position, quaternion, scale, color)
+      put(tips, { seed: r(7) }, position, quaternion, scale, color)
     }
   }
 
@@ -421,7 +440,7 @@ function start(renderer: THREE.WebGLRenderer) {
       quaternion.identity()
       scale.setScalar(1)
       lanternGlass.setMatrixAt(i, matrix.compose(at, quaternion, scale))
-      put(lanternCap, 0, at, quaternion, scale, color.set('#fff'))
+      put(lanternCap, { seed: 0 }, at, quaternion, scale, color.set('#fff'))
     })
 
     const next = targetsAt(record.seed, now)[record.hit]
@@ -456,9 +475,10 @@ function start(renderer: THREE.WebGLRenderer) {
         }
         if (Math.abs(position.z) < 9)
           pebbles.push({ at: position.clone(), size: stone.size })
+        if (!inView(position.z)) continue
         inCell(Math.sign(position.x) * 0.5, row)
         scale.setScalar(stone.size)
-        put(rubble, stone.seed, position, stone.turn, scale, stone.color)
+        put(rubble, stone.look, position, stone.turn, scale, stone.color)
       }
     rubbleBase = rubble.count
     for (const mesh of [...rocks, crystals, tips, lanternCap, rubble])
@@ -498,6 +518,7 @@ function start(renderer: THREE.WebGLRenderer) {
     const side = Math.abs(cell.x) > 1 ? -Math.sign(cell.x) : 0
     const others = [...chips, ...pebbles, ...growing]
     const count = broken ? 13 : 4
+    const { kind } = placeRock(cell.x, cell.y, row)
     if (broken) wakeNear(chips, cell.x, cell.y, z)
     for (let i = 0; i < count; i++) {
       let size = broken ? 0.1 + Math.random() ** 2 * 0.24 : random(0.04, 0.09)
@@ -523,8 +544,9 @@ function start(renderer: THREE.WebGLRenderer) {
         turn: new THREE.Quaternion().random(),
         spin: new THREE.Vector3(random(-7, 7), random(-3, 3), random(-3, 3)),
         size,
-        color: rockColor(row, Math.random(), new THREE.Color()),
+        color: stoneColor(kind, Math.random(), Math.random()),
         seed: Math.random(),
+        kind,
         age: 0,
         calm: 0,
         tight: 0,
@@ -777,12 +799,15 @@ function start(renderer: THREE.WebGLRenderer) {
     move(dt)
     const moved =
       record.layer - SHIFT * Math.round((record.layer - here) / SHIFT)
-    if (moved !== origin) {
-      moveOrigin(moved)
-      build()
-    }
     shake = damp(shake, 0, 14, dt)
     yaw = still ? facingYaw() : damp(yaw, facingYaw(), 3.4, dt)
+    const side =
+      Math.abs(yaw) < 0.05 ? 1 : Math.abs(yaw - Math.PI) < 0.05 ? -1 : 0
+    if (moved !== origin || side !== shown) {
+      shown = side
+      if (moved !== origin) moveOrigin(moved)
+      build()
+    }
     const back = aspect < 1 ? 3 : 2.55
     const left = record.layer - here
     /** 掘る面にどれだけ近いか。離れると、頭のランプを落とし、つるはしを下ろす */
@@ -855,7 +880,7 @@ function start(renderer: THREE.WebGLRenderer) {
       for (const stone of growing) {
         stone.size = stone.full * grown
         scale.setScalar(stone.size)
-        put(rubble, stone.seed, stone.at, stone.turn, scale, stone.color)
+        put(rubble, stone.look, stone.at, stone.turn, scale, stone.color)
       }
     }
     moveChips(
@@ -869,7 +894,7 @@ function start(renderer: THREE.WebGLRenderer) {
     for (const chip of chips)
       put(
         rubble,
-        chip.seed,
+        chip,
         chip.at,
         chip.turn,
         scale.setScalar(chipSize(chip)),

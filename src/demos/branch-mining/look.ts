@@ -26,7 +26,8 @@ export const shared = {
 }
 
 const VERTEX = /* glsl */ `
-attribute float aSeed;
+// x が模様のずれ、y が石の種類、z が奥行きの番号（転がるかけらは -1）
+attribute vec3 aSeed;
 #ifdef USE_INSTANCING
   attribute vec3 aCell;
   attribute vec4 aLamps;
@@ -34,12 +35,14 @@ attribute float aSeed;
   uniform vec4 uLamps;
 #endif
 varying vec3 vLocal;
+varying vec3 vGrain;
 varying vec3 vWorld;
 varying vec3 vNormalW;
 varying vec3 vTint;
 varying float vScale;
 flat varying vec3 vCell;
 flat varying vec4 vLamps;
+flat varying int vStone;
 
 void main() {
   vScale = 1.0;
@@ -55,7 +58,17 @@ void main() {
     vCell = vec3(0.0);
     vLamps = uLamps;
   #endif
-  vLocal = position + aSeed * 61.0;
+  vLocal = position + aSeed.x * 61.0;
+  vStone = int(aSeed.y + 0.5);
+  // 模様の座標（m）。壁の岩は坑道の座標でそろえ、縞が隣の岩へ続くようにする。
+  // 打たれてずれたときに模様が動かないよう、升の真ん中から測る
+  vGrain = position * vScale + aSeed.x * 61.0;
+  #ifdef USE_INSTANCING
+    if (aSeed.z >= 0.0) {
+      vec3 center = floor(instanceMatrix[3].xyz) + 0.5;
+      vGrain = mat3(instanceMatrix) * position + vec3(center.xy, -aSeed.z) + aSeed.x * 0.12;
+    }
+  #endif
   vTint = vec3(1.0);
   #ifdef USE_INSTANCING_COLOR
     vTint = instanceColor;
@@ -76,12 +89,14 @@ uniform vec3 uLampColor[${MAX_LAMPS}];
 uniform float uFace;
 uniform float uTime;
 varying vec3 vLocal;
+varying vec3 vGrain;
 varying vec3 vWorld;
 varying vec3 vNormalW;
 varying vec3 vTint;
 varying float vScale;
 flat varying vec3 vCell;
 flat varying vec4 vLamps;
+flat varying int vStone;
 
 float hash(vec3 p) {
   p = fract(p * 0.3183099 + vec3(0.71, 0.113, 0.419));
@@ -110,6 +125,73 @@ vec3 bump(vec3 n, float h, float amount) {
   vec3 slope = sign(det) * (dFdx(h) * r1 + dFdy(h) * r2);
   return normalize(abs(det) * n - amount * slope);
 }
+
+#ifdef ROCK
+float line(float x) {
+  float i = floor(x);
+  float f = x - i;
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(hash(vec3(i, 3.7, 1.3)), hash(vec3(i + 1.0, 3.7, 1.3)), f);
+}
+
+// 細かい粒。升目に沿った並びが見えないよう、傾けてから取る。
+// 1 画素より細かくなるとちらつくので、平均の 0.5 に寄せる
+float grain(vec3 p, float size, float pixel) {
+  float seen = 1.0 - smoothstep(0.25, 0.9, pixel * size);
+  if (seen <= 0.0) return 0.5;
+  vec3 q = mat3(0.36, 0.48, -0.8, -0.8, 0.6, 0.0, 0.48, 0.64, 0.6) * p * size + size;
+  return mix(0.5, noise(q), seen);
+}
+
+// 石の種類ごとの模様。xyz を色に掛け、w を凹凸に足す。
+// 重いので、3 次元の乱数は 1 画素に 2 つまでにする。big と mid は岩の凹凸に使ったもの
+vec4 stone(float big, float mid, float pixel) {
+  vec3 p = vGrain;
+  float cloud = mid - 0.5;
+  if (vStone == 0) {
+    // 砂岩: うねる薄い縞と、細かい砂粒
+    float bed = dot(p, vec3(0.13, 0.96, 0.2)) + (big - 0.5) * 0.09;
+    float broad = line(bed * 6.0) - 0.5;
+    float thin = (line(bed * 34.0 + 50.0) - 0.5) * (1.0 - smoothstep(0.25, 0.9, pixel * 34.0));
+    float sand = grain(p, 90.0, pixel) - 0.5;
+    return vec4(mix(vec3(1.0, 0.93, 0.85), vec3(1.03, 1.03, 1.02), 0.5 + broad)
+      * (1.0 + broad * 0.26 + thin * 0.18 + sand * 0.42), thin * 0.006);
+  }
+  if (vStone == 1) {
+    // 安山岩: 緻密な灰色に、白っぽい結晶がまばらに入る
+    float speck = grain(p, 52.0, pixel);
+    float pale = smoothstep(0.74, 0.84, speck);
+    float dark = smoothstep(0.24, 0.14, speck);
+    return vec4(vec3(1.0 + cloud * 0.2) + pale * vec3(0.72, 0.7, 0.64) - dark * 0.35, pale * 0.004);
+  }
+  if (vStone == 2) {
+    // 花崗岩: 白、灰、黒の粒
+    vec3 c = mix(vec3(0.8, 0.8, 0.82), vec3(1.16, 1.14, 1.1), smoothstep(0.38, 0.6, grain(p, 64.0, pixel)));
+    c = mix(c, vec3(0.3, 0.3, 0.31), smoothstep(0.66, 0.78, grain(p + 3.7, 78.0, pixel)));
+    return vec4(c, 0.0);
+  }
+  if (vStone == 3) {
+    // 玄武岩: 暗い地に、泡の抜けた細かい穴
+    float hole = smoothstep(0.7, 0.84, grain(p, 58.0, pixel)) * smoothstep(0.3, 0.7, big);
+    return vec4(vec3(1.0 + cloud * 0.2) * (1.0 - hole * 0.62), -hole * 0.01);
+  }
+  if (vStone == 4) {
+    // 凝灰岩: 火山灰の中に、大きさのそろわない石のかけら
+    float large = grain(p, 15.0, pixel);
+    float small = grain(p + 1.3, 38.0, pixel);
+    float dark = smoothstep(0.7, 0.8, large) + smoothstep(0.74, 0.84, small);
+    float pale = smoothstep(0.28, 0.18, large) + smoothstep(0.24, 0.14, small);
+    vec3 c = mix(vec3(0.98 + small * 0.04), vec3(0.66, 0.67, 0.64), min(1.0, dark) * 0.7);
+    return vec4(mix(c, vec3(1.22, 1.19, 1.1), min(1.0, pale) * 0.6), (dark + pale) * 0.004);
+  }
+  // 粘板岩: 斜めに薄く割れた層
+  float leaf = dot(p, vec3(0.5, 0.62, 0.6)) + (big - 0.5) * 0.05;
+  float sheet = line(leaf * 13.0) - 0.5;
+  float crack = smoothstep(0.34, 0.14, line(leaf * 58.0 + 50.0) + (mid - 0.4) * 0.5)
+    * (1.0 - smoothstep(0.25, 0.9, pixel * 58.0));
+  return vec4(vec3(1.0 + sheet * 0.4) * (1.0 - crack * 0.34), sheet * 0.03);
+}
+#endif
 
 // 坑道の内側の面から、岩のすき間へどれだけ引っ込んでいるか。
 // vCell は升の真ん中（x、z）と、まわりの 9 升のうち道になっている所（1 升 1 ビット）
@@ -148,24 +230,30 @@ vec3 lampLight(vec3 n) {
   }
   // 白い灯りは 3 色とも明るく、すぐ横の壁が白く飛ぶ。白さの分だけ、強いところを抑える
   float white = min(sum.r, min(sum.g, sum.b));
-  return sum / (1.0 + white * 1.6);
+  return sum / (1.0 + white * 3.4);
 }
 
 void main() {
   vec3 n = normalize(vNormalW);
   vec3 view = normalize(cameraPosition - vWorld);
   vec3 albedo = vTint * uTint;
-  vec3 glow = vec3(0.0);
+  float ao = 1.0;
+  #ifndef TOOL
+    ao = occlusion();
+  #endif
 
   #ifdef CRYSTAL
     n = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
   #elif defined(ROCK)
     float big = noise(vLocal * 2.6);
     float mid = noise(vLocal * 7.0 + 4.0);
-    float fine = noise(vLocal * 23.0);
-    n = bump(n, big * 0.10 + mid * 0.055 + fine * 0.007, vScale);
-    albedo *= 0.72 + 0.36 * big + 0.2 * mid;
-    albedo *= 0.93 + 0.14 * fine;
+    // すき間の奥はほとんど黒いので、重い模様は省く。fwidth は if の外で取る
+    float pixel = length(fwidth(vGrain));
+    vec4 look = vec4(1.0, 1.0, 1.0, 0.0);
+    if (ao > 0.12) look = stone(big, mid, pixel);
+    n = bump(n, big * 0.10 + mid * 0.055 + look.w, vScale);
+    albedo *= 0.8 + 0.26 * big + 0.14 * mid;
+    albedo *= max(look.xyz, 0.05);
   #endif
 
   vec3 to = uHead - vWorld;
@@ -175,14 +263,9 @@ void main() {
   // 頭のランプは正面だけを丸く照らす
   vec2 off = vWorld.xy - uHead.xy + vec2(0.2, 0.55);
   head *= mix(1.0, 0.1, smoothstep(0.3, 1.75, length(off)));
-  vec3 light = vec3(1.0, 0.68, 0.38) * head;
-  // ランプの届かない所は、暗い青に沈める
-  light += vec3(0.04, 0.065, 0.15) * (0.65 + 0.35 * n.y);
-
-  float ao = 1.0;
-  #ifndef TOOL
-    ao = occlusion();
-  #endif
+  vec3 light = vec3(1.0, 0.79, 0.57) * head;
+  // ランプの届かない所は、わずかに青い暗がりにする
+  light += vec3(0.055, 0.068, 0.1) * (0.65 + 0.35 * n.y);
 
   // 岩の色をそのまま掛けると、青い岩に赤い灯りが沈む。半分は明るさだけで受ける
   vec3 receive = mix(albedo, vec3(dot(albedo, vec3(0.2, 0.7, 0.1))), 0.5);
@@ -286,7 +369,7 @@ export const chipGeometry = () => {
   return geometry
 }
 
-/** aSeed は岩ごとの模様のずれ、aCell はまわりの升、aLamps は照らすランプの番号 */
+/** aSeed は岩ごとの模様のずれと石の種類と奥行きの番号、aCell はまわりの升、aLamps は照らすランプの番号 */
 export const instanced = (
   geometry: THREE.BufferGeometry,
   mat: THREE.Material,
@@ -299,7 +382,7 @@ export const instanced = (
   )
   geometry.setAttribute(
     'aSeed',
-    new THREE.InstancedBufferAttribute(new Float32Array(capacity), 1),
+    new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3),
   )
   geometry.setAttribute(
     'aCell',
@@ -347,7 +430,7 @@ export const createPickaxe = () => {
     )
   }
   head.computeVertexNormals()
-  const blade = new THREE.Mesh(seeded(head), material('TOOL', '#56617a'))
+  const blade = new THREE.Mesh(seeded(head), material('TOOL', '#5a6170'))
   blade.position.y = 0.95
   group.add(handle, blade)
   return group

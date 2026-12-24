@@ -114,6 +114,8 @@ export interface Chip {
   size: number
   color: THREE.Color
   seed: number
+  /** 石の種類。崩れる前の岩と同じ */
+  kind: number
   age: number
   /** 遅い状態が続いている秒数 */
   calm: number
