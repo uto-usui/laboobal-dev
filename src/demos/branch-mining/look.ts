@@ -1,8 +1,8 @@
 import * as THREE from 'three'
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
 
-/** 描く範囲（前後あわせて 90 m ほど）に入りうるランプの数 */
-export const MAX_LAMPS = 16
+/** 描く範囲に入りうるランプの数。枝道が並ぶ交差点で向きを変えるときにいちばん多い */
+export const MAX_LAMPS = 40
 /** 岩 1 つを照らすランプの数。近い順に選ぶ */
 export const LAMPS_PER_ROCK = 4
 
@@ -10,6 +10,10 @@ export const LAMPS_PER_ROCK = 4
 export const shared = {
   uHead: { value: new THREE.Vector3() },
   uHeadPower: { value: 1 },
+  /** 頭のランプの丸い光の真ん中（x、z）と、向いている方から見た右 */
+  uAim: { value: new THREE.Vector4(0, 0, 1, 0) },
+  /** 描いている向きから、本道の向きへ回す。枝道では 90 度回して描いている */
+  uToMine: { value: new THREE.Matrix3() },
   /** xyz が場所、w がゆらぎのずれ */
   uLampAt: {
     value: Array.from({ length: MAX_LAMPS }, () => new THREE.Vector4()),
@@ -26,8 +30,9 @@ export const shared = {
 }
 
 const VERTEX = /* glsl */ `
-// x が模様のずれ、y が石の種類、z が奥行きの番号（転がるかけらは -1）
-attribute vec3 aSeed;
+// x が模様のずれ、y が石の種類、z と w が本道から見た升の横と奥行き（転がるかけらは w が -1）
+attribute vec4 aSeed;
+uniform mat3 uToMine;
 #ifdef USE_INSTANCING
   attribute vec3 aCell;
   attribute vec4 aLamps;
@@ -70,10 +75,9 @@ void main() {
   // 岩の真ん中から測った場所。向きは坑道にそろえる
   vRock = position;
   #ifdef USE_INSTANCING
-    if (aSeed.z >= 0.0) {
-      vec3 center = floor(instanceMatrix[3].xyz) + 0.5;
-      vRock = mat3(instanceMatrix) * position;
-      vGrain = vRock + vec3(center.xy, -aSeed.z) + aSeed.x * 0.12;
+    if (aSeed.w >= 0.0) {
+      vRock = uToMine * mat3(instanceMatrix) * position;
+      vGrain = vRock + vec3(aSeed.z, floor(instanceMatrix[3].y) + 0.5, -aSeed.w) + aSeed.x * 0.12;
       vWall = 1.0;
     }
   #endif
@@ -92,6 +96,8 @@ const FRAGMENT = /* glsl */ `
 uniform vec3 uTint;
 uniform vec3 uHead;
 uniform float uHeadPower;
+uniform vec4 uAim;
+uniform mat3 uToMine;
 uniform vec4 uLampAt[${MAX_LAMPS}];
 uniform vec3 uLampColor[${MAX_LAMPS}];
 uniform float uFace;
@@ -263,6 +269,8 @@ void main() {
       vec4 cut = plane(vRock);
       vec3 tilt = (cloud.xyz * 0.1 - cut.xyz * 0.9) * vWall;
       albedo *= (1.0 + cut.w * 0.34) * stone(cloud.w, pixel, tilt);
+      // 本道の向きで求めた傾きを、描いている向きに戻す
+      tilt = tilt * uToMine;
       n = normalize(n - (tilt - n * dot(tilt, n)));
     }
   #endif
@@ -271,8 +279,8 @@ void main() {
   float d2 = dot(to, to);
   vec3 l = to / sqrt(d2);
   float head = max(0.0, dot(n, l) * 0.85 + 0.15) * uHeadPower * 9.0 / (4.0 + d2);
-  // 頭のランプは正面だけを丸く照らす
-  vec2 off = vWorld.xy - uHead.xy + vec2(0.2, 0.55);
+  // 頭のランプは向いている方だけを丸く照らす
+  vec2 off = vec2(dot(vWorld.xz - uAim.xy, uAim.zw), vWorld.y - uHead.y + 0.55);
   head *= mix(1.0, 0.1, smoothstep(0.3, 1.75, length(off)));
   vec3 light = vec3(1.0, 0.79, 0.57) * head;
   // ランプの届かない所は、わずかに青い暗がりにする
@@ -380,7 +388,7 @@ export const chipGeometry = () => {
   return geometry
 }
 
-/** aSeed は岩ごとの模様のずれと石の種類と奥行きの番号、aCell はまわりの升、aLamps は照らすランプの番号 */
+/** aSeed は岩ごとの模様のずれと石の種類と升の場所、aCell はまわりの升、aLamps は照らすランプの番号 */
 export const instanced = (
   geometry: THREE.BufferGeometry,
   mat: THREE.Material,
@@ -393,7 +401,7 @@ export const instanced = (
   )
   geometry.setAttribute(
     'aSeed',
-    new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3),
+    new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4),
   )
   geometry.setAttribute(
     'aCell',

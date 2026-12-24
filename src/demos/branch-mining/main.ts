@@ -18,16 +18,19 @@ import {
 import {
   AHEAD,
   type Cell,
+  createMine,
   hash,
-  isOpen,
+  JUNCTION_EVERY,
   LAMP_BEHIND,
   lampAt,
   ORES,
-  rocksBetween,
-  type Spot,
+  type Path,
+  pathSeed,
   STONES,
   stoneAt,
   targetsAt,
+  toMine,
+  toPath,
   type Vein,
   veinAt,
 } from './mine'
@@ -72,6 +75,12 @@ const SHIFT = 6
 /** 原点から入口側と奥側へ描く長さ（m） */
 const BEHIND = 47
 const BEYOND = 42
+/** 交差点に立ったとき、真ん中からどれだけ後ろで横の岩を見るか（m） */
+const CORNER = 0.65
+/** 枝道をこれだけ進むまでは、まだ交差点にいるとみなす（m） */
+const MOUTH = 0.9
+/** 横を向くのにかける秒数 */
+const PIVOT = 0.9
 /** これより遠い岩は、分割の粗い形で描く（m） */
 const COARSE = 15
 
@@ -80,20 +89,22 @@ const view = root.querySelector<HTMLButtonElement>('.view')!
 const canvas = root.querySelector('canvas')!
 const hint = root.querySelector<HTMLElement>('.hint')!
 const backButton = root.querySelector<HTMLButtonElement>('.back')!
+const leftButton = root.querySelector<HTMLButtonElement>('.left')!
+const rightButton = root.querySelector<HTMLButtonElement>('.right')!
 const soundButton = root.querySelector<HTMLButtonElement>('.sound')!
 const meters = root.querySelector<HTMLElement>('.meters')!
 const foundList = root.querySelector<HTMLElement>('.found')!
 const news = root.querySelector<HTMLElement>('.news')!
 
 const record = loadRecord()
-record.hit = Math.min(
-  record.hit,
-  targetsAt(record.seed, record.layer).length - 1,
-)
-if (record.layer + record.hit > 0) hint.textContent = '長押しで続きを掘る'
+const { seed, main, branches } = record
+const mine = createMine(seed, main, branches)
+if (main.len + main.hit > 0) hint.textContent = '長押しで続きを掘る'
 
 const showRecord = () => {
-  meters.textContent = String(record.layer)
+  meters.textContent = String(
+    branches.reduce((sum, { len }) => sum + len, main.len),
+  )
   foundList.replaceChildren(
     ...ORES.filter(({ id }) => record.found[id]).map(({ id, name, color }) => {
       const item = document.createElement('li')
@@ -123,10 +134,10 @@ function start(renderer: THREE.WebGLRenderer) {
   // 同じ 3 つの形を、近い岩の細かいものと遠い岩の粗いもので用意する
   const SHAPES = [1, 2, 3]
   const rocks = [
-    ...SHAPES.map((seed) => instanced(rockGeometry(seed, 7), rock, 240)),
-    ...SHAPES.map((seed) => instanced(rockGeometry(seed, 3), rock, 340)),
+    ...SHAPES.map((shape) => instanced(rockGeometry(shape, 7), rock, 400)),
+    ...SHAPES.map((shape) => instanced(rockGeometry(shape, 3), rock, 800)),
   ]
-  const rubble = instanced(chipGeometry(), rock, 640)
+  const rubble = instanced(chipGeometry(), rock, 1500)
   const crystals = instanced(
     new THREE.CylinderGeometry(0.42, 0.5, 1, 6)
       .translate(0, 0.5, 0)
@@ -150,7 +161,7 @@ function start(renderer: THREE.WebGLRenderer) {
     MAX_LAMPS,
   )
   lanternGlass.frustumCulled = false
-  const specks = createSpecks(260)
+  const specks = createSpecks(300)
   scene.add(
     ...rocks,
     rubble,
@@ -183,12 +194,85 @@ function start(renderer: THREE.WebGLRenderer) {
     return c.setRGB(c.r * (1 + lean), c.g, c.b * (1 - lean))
   }
 
-  /** 奥のものほど後ろに並ぶ。最後の 1 つがいちばん新しい */
-  const lamps: { at: THREE.Vector3; color: THREE.Color; row: number }[] = []
-  /** z の近くを照らすランプの番号を、近い順に target へ入れる。なければ -1 */
-  const lampsNear = (z: number, target: THREE.Vector4) => {
+  /** いまいる道。描くときは、この道の奥を -z にする */
+  let path = record.last
+  /** 掘り始めから何 m の所にいるか。掘っている面の前で path.len と同じになる */
+  let here = path.len
+  /** z = 0 に置く奥行きの番号。何千 m 掘っても座標が大きくならないよう、いる所に合わせて移す */
+  let origin = path.len
+
+  /** 1 が奥、-1 が入口の側 */
+  let facing = 1
+  let yaw = 0
+  /** 横を向いている途中か。はじめの向きと場所から、決まった秒数でなめらかに移る */
+  let pivot:
+    | {
+        t: number
+        seconds: number
+        yaw: number
+        x: number
+        z: number
+        near: number
+        glare: number
+        stowed: number
+      }
+    | undefined
+  /** カメラが、道の真ん中のいつもの場所からずれている長さ */
+  const slide = new THREE.Vector2()
+  /** 枝道へ入る前に、本道でどちらを向いていたか。0 は本道ではなく向かいの枝道 */
+  let cameFrom = 0
+  let aspect = 1
+  /** いまの岩を打った回数 */
+  let taps = 0
+
+  const angleOf = ({ side }: Path) => (side * Math.PI) / 2
+  /** ほかの道の中の場所を、描く場所に直す。deep は掘り始めからの長さ */
+  const place = (
+    from: Path,
+    x: number,
+    y: number,
+    deep: number,
+    to: THREE.Vector3,
+  ) => {
+    if (from === path) return to.set(x, y, origin - deep)
+    const cell = toMine(from, x, deep - 0.5)
+    const at = toPath(path, cell.x, cell.row)
+    return to.set(at.x, y, origin - at.row - 0.5)
+  }
+  const spin = new THREE.Quaternion()
+  const spinFrom = (from: Path) =>
+    spin.setFromAxisAngle(up, angleOf(path) - angleOf(from))
+
+  interface LampHere {
+    /** 掛かっている道と奥行きの番号と壁。枝道の口から移したものは、枝道の 0 番 */
+    path: Path
+    row: number
+    side: number
+    at: THREE.Vector3
+    color: THREE.Color
+    id: number
+  }
+  const lamps: LampHere[] = []
+  const lampId = ({ at, side }: Path, row: number) => at * side * 1e6 + row
+  /** ランプのある所までの、道に沿った長さ。岩の向こうの光が届かないよう、口から見える所だけを道の外とつなぐ */
+  const lampDistance = (lamp: LampHere, from: Path, row: number) => {
+    if (lamp.path === from) return Math.abs(lamp.row - row)
+    const atMouth = (branch: Path, i: number) =>
+      i >= branch.at - 2 && i <= branch.at + 1
+    if (!lamp.path.side)
+      return row < 2 || atMouth(from, lamp.row)
+        ? row + 1.5 + Math.abs(lamp.row + 0.5 - from.at)
+        : Number.POSITIVE_INFINITY
+    if (!from.side)
+      return atMouth(lamp.path, row) ? lamp.row + 1.5 : Number.POSITIVE_INFINITY
+    return lamp.path.at === from.at
+      ? lamp.row + row + 3
+      : Number.POSITIVE_INFINITY
+  }
+  /** その 1 m を照らすランプの番号を、近い順に target へ入れる。なければ -1 */
+  const lampsNear = (from: Path, row: number, target: THREE.Vector4) => {
     const near = lamps
-      .map(({ at }, i) => ({ i, d: Math.abs(at.z - z) }))
+      .map((lamp, i) => ({ i, d: lampDistance(lamp, from, row) }))
       .filter(({ d }) => d < 10)
       .sort((a, b) => a.d - b.d)
     for (let i = 0; i < LAMPS_PER_ROCK; i++)
@@ -196,22 +280,41 @@ function start(renderer: THREE.WebGLRenderer) {
     return target
   }
 
-  /** いま置いているものの升。x と z は真ん中、open はまわりの 9 升のうち道になっている所 */
-  const cell = { x: 0, z: 0, open: 0, lamps: new THREE.Vector4() }
-  const inCell = (x: number, row: number) => {
-    const z = origin - row - 0.5
-    if (z !== cell.z) lampsNear(z, cell.lamps)
+  /** いま置いているものの升。x と z は描く場所での真ん中、open はまわりの 9 升のうち道になっている所 */
+  const cell = {
+    from: path,
+    x: Number.NaN,
+    row: 0,
+    /** 本道から見た升 */
+    mine: { x: 0, row: 0 },
+    at: new THREE.Vector3(),
+    open: 0,
+    lamps: new THREE.Vector4(),
+  }
+  const inCell = (from: Path, x: number, row: number) => {
+    if (from === cell.from && x === cell.x && row === cell.row) return
+    if (from !== cell.from || row !== cell.row || Number.isNaN(cell.x))
+      lampsNear(from, row, cell.lamps)
+    cell.from = from
     cell.x = x
-    cell.z = z
+    cell.row = row
+    cell.mine = toMine(from, x, row)
+    place(from, x, 0, row + 0.5, cell.at)
+    const at = toPath(path, cell.mine.x, cell.mine.row)
     cell.open = 0
-    for (let i = 0; i < 9; i++)
-      if (isOpen(record.layer, x + (i % 3) - 1, row - (Math.floor(i / 3) - 1)))
-        cell.open |= 1 << i
+    for (let i = 0; i < 9; i++) {
+      const next = toMine(
+        path,
+        at.x + (i % 3) - 1,
+        at.row + 1 - Math.floor(i / 3),
+      )
+      if (mine.isOpen(next.x, next.row, path)) cell.open |= 1 << i
+    }
   }
 
   const put = (
     mesh: THREE.InstancedMesh,
-    look: { seed: number; kind?: number; row?: number },
+    look: { seed: number; kind?: number; wall?: boolean },
     p: THREE.Vector3,
     q: THREE.Quaternion,
     s: THREE.Vector3,
@@ -226,12 +329,16 @@ function start(renderer: THREE.WebGLRenderer) {
       THREE.BufferAttribute
     >
     // 番号は折り返す。大きいままだと、模様の細かい所が粗くなる
-    const row =
-      look.row === undefined
-        ? -1
-        : THREE.MathUtils.euclideanModulo(look.row, 64)
-    aSeed.setXYZ(i, look.seed, look.kind ?? 0, row)
-    aCell.setXYZ(i, cell.x, cell.z, cell.open)
+    const wrap = (n: number) => THREE.MathUtils.euclideanModulo(n, 64)
+    const { x, row } = cell.mine
+    aSeed.setXYZW(
+      i,
+      look.seed,
+      look.kind ?? 0,
+      wrap(x + 32) - 32,
+      look.wall ? wrap(row) : -1,
+    )
+    aCell.setXYZ(i, cell.at.x, cell.at.z, cell.open)
     aLamps.setXYZW(i, ...cell.lamps.toArray())
     mesh.count++
   }
@@ -242,18 +349,16 @@ function start(renderer: THREE.WebGLRenderer) {
       mesh.geometry.getAttribute(name).needsUpdate = true
   }
 
-  /** 岩の場所と向き。升の座標だけで決まるので、一度求めたら使い回す */
-  const placed = new Map<
-    number,
-    Rock & { seed: number; kind: number; color: THREE.Color }
-  >()
+  type Seat = Rock & { seed: number; kind: number; color: THREE.Color }
   const keyOf = (x: number, y: number, row: number) =>
-    (row * 8 + x + 3.5) * 8 + y + 1.5
+    ((row + 64) * 65536 + x + 32768) * 4 + y + 0.5
+  /** 岩の場所と向き。本道から見た升だけで決まるので、一度求めたら使い回す */
+  const placed = new Map<number, Seat>()
   const placeRock = (x: number, y: number, row: number) => {
     const key = keyOf(x, y, row)
     const known = placed.get(key)
     if (known) return known
-    const r = (n: number) => hash(record.seed, row, x * 8 + y, n)
+    const r = (n: number) => hash(seed, row, x * 8 + y, n)
     // 90 度ずつ回して、同じ形が並んで見えないようにする
     const quarter = () => Math.floor(random01() * 4) * (Math.PI / 2)
     let n = 20
@@ -265,7 +370,7 @@ function start(renderer: THREE.WebGLRenderer) {
         quarter() + (r(3) - 0.5) * 0.2,
       ),
     )
-    const kind = stoneAt(record.seed, x, y, row)
+    const kind = stoneAt(seed, x, y, row)
     const rock = {
       x: x + (r(4) - 0.5) * 0.12,
       // 床は平らにそろえる
@@ -279,12 +384,40 @@ function start(renderer: THREE.WebGLRenderer) {
       kind,
       color: stoneColor(kind, r(9), r(10)),
     }
-    if (placed.size > 6000) placed.clear()
+    if (placed.size > 9000) placed.clear()
     placed.set(key, rock)
     return rock
   }
+  /** 道の中の場所で見た岩。枝道では、本道の岩を 90 度回したものになる */
+  const seatIn = (from: Path, x: number, y: number, row: number): Seat => {
+    const at = toMine(from, x, row)
+    const rock = placeRock(at.x, y, at.row)
+    if (!from.side) return rock
+    return {
+      ...rock,
+      x,
+      z: -from.side * (rock.x - at.x),
+      row,
+      turn: new THREE.Quaternion()
+        .setFromAxisAngle(up, angleOf(from))
+        .multiply(rock.turn),
+    }
+  }
+  /** いまいる枝道から見た岩。道を移るまで使い回す */
+  const seats = new Map<number, Seat>()
+  const seatHere = (x: number, y: number, row: number) => {
+    if (!path.side) return placeRock(x, y, row)
+    const key = keyOf(x, y, row)
+    let seat = seats.get(key)
+    if (!seat) {
+      if (seats.size > 6000) seats.clear()
+      seat = seatIn(path, x, y, row)
+      seats.set(key, seat)
+    }
+    return seat
+  }
 
-  /** 描く側。1 が奥、-1 が入口の側、0 は振り返る途中で両側 */
+  /** 描く側。1 が奥、-1 が入口の側、0 は向きを変える途中で両側 */
   let shown = 1
   /** カメラの後ろは描かない。頂点の計算が半分ほどになる。進む向きにしか動かないので、次に並べ直すまで足りなくならない */
   const inView = (z: number) =>
@@ -295,19 +428,27 @@ function start(renderer: THREE.WebGLRenderer) {
   const rockAt = (x: number, y: number, row: number) =>
     standing.get(keyOf(x, y, row))
 
-  const putRock = ({ x, y, row }: Spot, cracked: boolean) => {
-    inCell(x, row)
-    const look = placeRock(x, y, row)
+  /** 1 回打った岩 */
+  let cracked = Number.NaN
+  const putRock = (from: Path, spot: { x: number; y: number; row: number }) => {
+    inCell(from, spot.x, spot.row)
+    const { x, row } =
+      from === path ? spot : toPath(path, cell.mine.x, cell.mine.row)
+    const { y } = spot
+    const key = keyOf(x, y, row)
+    if (standing.has(key)) return
+    const look = seatHere(x, y, row)
     let rock: Rock = look
     // 崩れる前の一打で、少しだけ奥へずれる
-    if (cracked) rock = { ...rock, z: -0.05, scale: rock.scale * 0.97 }
-    standing.set(keyOf(x, y, row), rock)
+    if (key === cracked) rock = { ...rock, z: -0.05, scale: rock.scale * 0.97 }
+    standing.set(key, rock)
     position.set(rock.x, rock.y, origin - row - 0.5 + rock.z)
     if (!inView(position.z)) return
     const shape = SHAPES.indexOf(rock.shape)
+    const far = Math.max(Math.abs(position.x), Math.abs(position.z)) > COARSE
     put(
-      rocks[Math.abs(position.z) > COARSE ? shape + SHAPES.length : shape],
-      look,
+      rocks[far ? shape + SHAPES.length : shape],
+      { seed: look.seed, kind: look.kind, wall: true },
       position,
       rock.turn,
       scale.setScalar(rock.scale),
@@ -322,19 +463,29 @@ function start(renderer: THREE.WebGLRenderer) {
     color: THREE.Color
   }
   const littered = new Map<number, Litter[]>()
-  const litterAt = (row: number) => {
-    const known = littered.get(row)
+  const litterAt = (from: Path, row: number) => {
+    const id = lampId(from, row)
+    const known = littered.get(id)
     if (known) return known
-    const hole = veinAt(record.seed, row)
+    const own = pathSeed(seed, from)
+    const hole = veinAt(seed, row, from)
     // 掘り終えたあとの壁と床に合わせて置く
-    const walls = (x: number, y: number, at: number) =>
-      (Math.abs(x) < 1 && y > 0 && y < 2) ||
-      (at === row && hole?.x === x && hole.y === y)
-        ? undefined
-        : placeRock(x, y, at)
+    const walls = (x: number, y: number, at: number) => {
+      if (y > 0 && y < 2) {
+        if (Math.abs(x) < 1) return undefined
+        if (at === row && hole?.x === x && hole.y === y) return undefined
+        if (from.side) {
+          // 枝道の口の外は本道で、壁は本道の石を採った穴になっていることもある
+          if (at < 0) return undefined
+          const out = toMine(from, x, at)
+          if (!at && mine.isDug(out.x, y, out.row)) return undefined
+        }
+      }
+      return seatIn(from, x, y, at)
+    }
     const litter: Litter[] = []
     for (let i = 0; i < 5; i++) {
-      const r = (n: number) => hash(record.seed, row, 70 + i, n)
+      const r = (n: number) => hash(own, row, 70 + i, n)
       const size = 0.07 + r(6) * 0.15
       const radius = size * CHIP_RADIUS
       // 隣の 1 m の石と、まだ崩していない正面の岩には届かせない
@@ -350,7 +501,7 @@ function start(renderer: THREE.WebGLRenderer) {
         if (Math.abs(at.z) > room + 0.01 || at.y > 0.3) continue
         if (!isFree(at, radius - 0.002, litter, walls, row + 0.5)) continue
         // すぐ横の壁から落ちた石にする
-        const { kind } = placeRock(edge * 1.5, 0.5, row)
+        const { kind } = seatIn(from, edge * 1.5, 0.5, row)
         litter.push({
           at,
           size,
@@ -364,23 +515,27 @@ function start(renderer: THREE.WebGLRenderer) {
       }
     }
     if (littered.size > 400) littered.clear()
-    littered.set(row, litter)
+    littered.set(id, litter)
     return litter
   }
 
-  const putCrystals = (layer: number, vein: Vein) => {
+  const putCrystals = (from: Path, layer: number, vein: Vein) => {
     const side = Math.sign(vein.x)
-    inCell(vein.x, layer)
+    const own = pathSeed(seed, from)
+    inCell(from, vein.x, layer)
+    spinFrom(from)
     color.set(vein.ore.color)
     for (let i = 0; i < 9; i++) {
-      const r = (n: number) => hash(record.seed, layer, 40 + i, n)
-      position.set(
+      const r = (n: number) => hash(own, layer, 40 + i, n)
+      place(
+        from,
         vein.x - side * 0.42,
         vein.y + (r(1) - 0.5) * 0.62,
-        origin - layer - 0.5 + (r(2) - 0.5) * 0.62,
+        layer + 0.5 - (r(2) - 0.5) * 0.62,
+        position,
       )
       direction.set(-side, (r(3) - 0.4) * 1.3, (r(4) - 0.4) * 1.3).normalize()
-      quaternion.setFromUnitVectors(up, direction)
+      quaternion.setFromUnitVectors(up, direction).premultiply(spin)
       const width = 0.1 + r(5) * 0.11
       scale.set(width, 0.2 + r(6) * 0.24, width)
       put(crystals, { seed: r(7) }, position, quaternion, scale, color)
@@ -389,20 +544,77 @@ function start(renderer: THREE.WebGLRenderer) {
   }
 
   const glows: { at: THREE.Vector3; color: THREE.Color }[] = []
-  /** 灯ったばかりのランプの番号と明るさ */
-  let freshRow = Number.NaN
-  let fresh = 1
-  /** 入口から何 m の所にいるか。掘っている面の前で record.layer と同じになる */
-  let here = record.layer
-  /** z = 0 に置く奥行きの番号。何千 m 掘っても座標が大きくならないよう、いる所に合わせて移す */
-  let origin = record.layer
+  /** 灯ったばかりのランプの明るさ */
+  const fresh = new Map<number, number>()
+  const isLit = (from: Path, row: number) =>
+    row <= from.len - LAMP_BEHIND || from.lit.includes(row)
 
   /** かけらが当たる、床の石 */
   const pebbles: Pebble[] = []
   /** 掘り終えたばかりの 1 m の石。いきなり現れてかけらに重ならないよう、少しずつ大きくする */
   const growing: (Litter & { full: number })[] = []
-  let grownRow = Number.NaN
+  let grownId = Number.NaN
   let grown = 1
+
+  /** 掘る面からカメラまで。交差点では後ろの壁に入らないよう近づけ、枝道を進むと少しずつ離す */
+  const backAt = (from: Path, at: number) => {
+    const full = aspect < 1 ? 3 : 2.55
+    if (!from.side) return full
+    const room = full - 1 - CORNER
+    return full - room * Math.exp(-Math.max(0, at) / room)
+  }
+
+  interface Reach {
+    path: Path
+    from: number
+    to: number
+  }
+  /** いる所から見える道と、その範囲 */
+  const inReach = () => {
+    const near = origin - BEHIND
+    const far = origin + BEYOND
+    if (!path.side) {
+      const eyeAt = here - backAt(path, here)
+      // 横から本道へ向き直っている間は、これから向く側だけでよい
+      const own = {
+        path,
+        from:
+          pivot && facing > 0 ? Math.max(near, Math.floor(eyeAt) - 8) : near,
+        to: pivot && facing < 0 ? Math.min(far, Math.ceil(eyeAt) + 8) : far,
+      }
+      const reach: Reach[] = [own]
+      for (const branch of branches) {
+        if (branch.at < own.from || branch.at > own.to) continue
+        const away = Math.abs(branch.at - eyeAt)
+        // 離れるほど、口から見える所は浅くなる
+        const deep = !shown && away < 4 ? BEYOND : away < 14 ? 5 : 2
+        reach.push({ path: branch, from: 0, to: deep })
+      }
+      return reach
+    }
+    const { at, side } = path
+    const reach: Reach[] = [
+      { path, from: Math.max(0, near), to: far },
+      {
+        path: main,
+        from: at - (!shown && cameFrom < 0 ? BEYOND : 5),
+        to: at + (!shown && cameFrom > 0 ? BEYOND : 5),
+      },
+    ]
+    for (const branch of branches) {
+      if (branch === path) continue
+      if (branch.at === at && branch.side === -side) {
+        if (!shown || facing < 0)
+          reach.push({ path: branch, from: 0, to: BEYOND - Math.min(here, 30) })
+      } else if (!shown && branch.at > reach[1].from && branch.at < reach[1].to)
+        reach.push({
+          path: branch,
+          from: 0,
+          to: Math.abs(branch.at - at) < 14 ? 5 : 2,
+        })
+    }
+    return reach
+  }
 
   const build = () => {
     for (const mesh of [...rocks, crystals, tips, lanternCap]) mesh.count = 0
@@ -411,87 +623,118 @@ function start(renderer: THREE.WebGLRenderer) {
     rubble.count = 0
     glows.length = 0
     growing.length = 0
-    const now = record.layer
-    const from = origin - BEHIND
-    const to = Math.min(now + AHEAD, origin + BEYOND)
-    shared.uFace.value = origin - now
-    cell.z = Number.NaN
+    shared.uFace.value = origin - path.len
+    shared.uToMine.value.setFromMatrix4(matrix.makeRotationY(-angleOf(path)))
+    const reach = inReach()
 
-    for (let row = from; row <= Math.min(now - LAMP_BEHIND, to); row++) {
-      const lamp = lampAt(record.seed, row)
-      if (!lamp || lamps.length >= MAX_LAMPS) continue
-      // どの石でも同じくらいの明るさで灯るようにする
-      const tone = new THREE.Color(lamp.color)
-      tone.multiplyScalar(
-        1 / (0.35 + tone.r * 0.3 + tone.g * 0.6 + tone.b * 0.1),
-      )
-      position.set(lamp.side * 0.78, 1.5, origin - row - 0.5)
-      // ゆらぎは奥行きの番号で決める。並べ直しても明るさが飛ばない
-      shared.uLampAt.value[lamps.length].set(
-        lamp.side * 0.66,
-        1.5,
-        position.z,
-        THREE.MathUtils.euclideanModulo(row, 64),
-      )
-      lamps.push({ at: position.clone(), color: tone, row })
+    // 描かない所に掛かっているランプも、光は届く
+    for (const { path: from, from: start, to } of reach) {
+      const spill = from === path ? 0 : from.side ? Math.min(to, 4) : 10
+      const end = Math.min(from.len, to + spill)
+      for (let row = from.side ? start : start - spill; row < end; row++) {
+        const lamp = lampAt(seed, row, from)
+        if (!lamp || !isLit(from, row) || lamps.length >= MAX_LAMPS) continue
+        // どの石でも同じくらいの明るさで灯るようにする
+        const tone = new THREE.Color(lamp.color)
+        tone.multiplyScalar(
+          1 / (0.35 + tone.r * 0.3 + tone.g * 0.6 + tone.b * 0.1),
+        )
+        const spot = mine.lampSpot(from, row, lamp.side)
+        place(spot.path, spot.side * 0.66, 1.5, spot.row + 0.5, position)
+        // ゆらぎは奥行きの番号で決める。並べ直しても明るさが飛ばない
+        shared.uLampAt.value[lamps.length].set(
+          position.x,
+          position.y,
+          position.z,
+          THREE.MathUtils.euclideanModulo(row, 64),
+        )
+        lamps.push({
+          path: spot.path,
+          row: spot.row,
+          side: spot.side,
+          at: place(
+            spot.path,
+            spot.side * 0.78,
+            1.5,
+            spot.row + 0.5,
+            new THREE.Vector3(),
+          ),
+          color: tone,
+          id: lampId(from, row),
+        })
+      }
     }
-    lamps.forEach(({ at, row }, i) => {
-      inCell(Math.sign(at.x) * 0.5, row)
+    cell.x = Number.NaN
+    lamps.forEach((lamp, i) => {
+      inCell(lamp.path, lamp.side * 0.5, lamp.row)
       quaternion.identity()
       scale.setScalar(1)
-      lanternGlass.setMatrixAt(i, matrix.compose(at, quaternion, scale))
-      put(lanternCap, { seed: 0 }, at, quaternion, scale, color.set('#fff'))
+      lanternGlass.setMatrixAt(i, matrix.compose(lamp.at, quaternion, scale))
+      put(
+        lanternCap,
+        { seed: 0 },
+        lamp.at,
+        quaternion,
+        scale,
+        color.set('#fff'),
+      )
     })
 
-    const next = targetsAt(record.seed, now)[record.hit]
-    for (const spot of rocksBetween(record, from, to))
-      putRock(
-        spot,
-        taps > 0 && spot.row === now && spot.x === next.x && spot.y === next.y,
-      )
-    for (let row = now; row < to; row++) {
-      const vein = veinAt(record.seed, row)
-      if (!vein) continue
-      putCrystals(row, vein)
-      glows.push({
-        at: new THREE.Vector3(vein.x * 0.6, vein.y, origin - row - 0.5),
-        color: new THREE.Color(vein.ore.color),
-      })
-    }
-    pebbles.length = 0
-    for (let row = from; row < Math.min(now, to); row++)
-      for (const stone of litterAt(row)) {
-        position.copy(stone.at)
-        position.z += origin - row - 0.5
-        // 掘り終えたばかりの 1 m の石は、毎フレーム大きくしながら置く
-        if (row === grownRow && grown < 1) {
-          growing.push({
-            ...stone,
-            at: position.clone(),
-            size: 0,
-            full: stone.size,
-          })
-          continue
-        }
-        if (Math.abs(position.z) < 9)
-          pebbles.push({ at: position.clone(), size: stone.size })
-        if (!inView(position.z)) continue
-        inCell(Math.sign(position.x) * 0.5, row)
-        scale.setScalar(stone.size)
-        put(rubble, stone.look, position, stone.turn, scale, stone.color)
+    const next = targetsAt(seed, path.len, path)[path.hit]
+    cracked = taps > 0 ? keyOf(next.x, next.y, path.len) : Number.NaN
+    for (const { path: from, from: start, to } of reach)
+      for (const spot of mine.rocksAlong(from, start, to, from === path))
+        putRock(from, spot)
+    for (const { path: from, from: start, to } of reach)
+      for (
+        let row = Math.max(start, from.len);
+        row < Math.min(to, from.len + AHEAD);
+        row++
+      ) {
+        const vein = veinAt(seed, row, from)
+        if (!vein || (from !== path && !from.hit)) continue
+        putCrystals(from, row, vein)
+        glows.push({
+          at: place(from, vein.x * 0.6, vein.y, row + 0.5, new THREE.Vector3()),
+          color: new THREE.Color(vein.ore.color),
+        })
       }
+    pebbles.length = 0
+    for (const { path: from, from: start, to } of reach) {
+      spinFrom(from)
+      for (let row = start; row < Math.min(from.len, to); row++)
+        for (const stone of litterAt(from, row)) {
+          place(from, stone.at.x, stone.at.y, row + 0.5 - stone.at.z, position)
+          quaternion.multiplyQuaternions(spin, stone.turn)
+          // 掘り終えたばかりの 1 m の石は、毎フレーム大きくしながら置く
+          if (grown < 1 && lampId(from, row) === grownId) {
+            growing.push({
+              ...stone,
+              at: position.clone(),
+              turn: quaternion.clone(),
+              size: 0,
+              full: stone.size,
+            })
+            continue
+          }
+          if (Math.abs(position.z) < 9 && Math.abs(position.x) < 9)
+            pebbles.push({ at: position.clone(), size: stone.size })
+          if (!inView(position.z)) continue
+          inCell(from, Math.sign(stone.at.x) * 0.5, row)
+          scale.setScalar(stone.size)
+          put(rubble, stone.look, position, quaternion, scale, stone.color)
+        }
+    }
     rubbleBase = rubble.count
     for (const mesh of [...rocks, crystals, tips, lanternCap, rubble])
       flush(mesh)
     lanternGlass.count = lamps.length
     lanternGlass.instanceMatrix.needsUpdate = true
     // このあと毎フレーム置くかけらは、面のすぐ手前の升にあるものとして描く
-    inCell(0.5, now - 1)
-    lampsNear(origin - here + 2.5, shared.uLamps.value)
+    inCell(path, 0.5, path.len - 1)
+    lampsNear(path, Math.round(here - 3), shared.uLamps.value)
   }
   let rubbleBase = 0
-  /** いまの岩を打った回数 */
-  let taps = 0
   build()
 
   // --- 崩れたかけらと土ぼこり ---
@@ -518,7 +761,7 @@ function start(renderer: THREE.WebGLRenderer) {
     const side = Math.abs(cell.x) > 1 ? -Math.sign(cell.x) : 0
     const others = [...chips, ...pebbles, ...growing]
     const count = broken ? 13 : 4
-    const { kind } = placeRock(cell.x, cell.y, row)
+    const { kind } = seatHere(cell.x, cell.y, row)
     if (broken) wakeNear(chips, cell.x, cell.y, z)
     for (let i = 0; i < count; i++) {
       let size = broken ? 0.1 + Math.random() ** 2 * 0.24 : random(0.04, 0.09)
@@ -605,9 +848,6 @@ function start(renderer: THREE.WebGLRenderer) {
   let waited = 0
   let rest = 1
   let shake = 0
-  /** 1 が奥、-1 が入口の側 */
-  let facing = 1
-  let yaw = 0
   /** 歩く速さ（m/秒）。入口の側へ歩くとマイナス */
   let speed = 0
   /** 歩き続けている秒数 */
@@ -618,7 +858,7 @@ function start(renderer: THREE.WebGLRenderer) {
   let nextDrip = 3
   let newsTimer = 0
   let reduced = false
-  let hitAt: Cell = targetsAt(record.seed, record.layer)[record.hit]
+  let hitAt: Cell = targetsAt(seed, path.len, path)[path.hit]
   // 開いた直後に視線が動かないよう、はじめから次の岩を向いておく
   const target = new THREE.Vector2(hitAt.x, hitAt.y)
 
@@ -644,10 +884,17 @@ function start(renderer: THREE.WebGLRenderer) {
 
   const facingYaw = () => (facing > 0 ? 0 : Math.PI)
   const atFace = () =>
-    facing > 0 && record.layer - here <= ARRIVE && Math.abs(yaw) < 0.5
+    facing > 0 &&
+    path.len - here <= ARRIVE &&
+    Math.abs(yaw) < 0.5 &&
+    slide.length() < 0.6
   const turn = () => {
     facing = -facing
     walked = 0
+    pivot = undefined
+    // 横を向いている途中なら、近いほうへ回る
+    while (yaw - facingYaw() > Math.PI + 0.01) yaw -= Math.PI * 2
+    while (facingYaw() - yaw > Math.PI + 0.01) yaw += Math.PI * 2
   }
 
   /** 原点を移した分、散らばっているものをずらす */
@@ -657,11 +904,125 @@ function start(renderer: THREE.WebGLRenderer) {
     gemFrom.z += shift
     origin = next
   }
+  const originAt = (at: number) =>
+    path.len - SHIFT * Math.round((path.len - at) / SHIFT)
+
+  /** 別の道へ移る。描く向きを移った先に合わせて回し、カメラは前の場所と向きから寄せていく */
+  const enter = (next: Path, at: number, toward: 1 | -1) => {
+    const from = path
+    const oldOrigin = origin
+    cameFrom = from.side ? 0 : facing
+    const eyeNow = camera.position.clone()
+    path = next
+    here = at
+    origin = originAt(at)
+    const move = (p: THREE.Vector3) => place(from, p.x, p.y, oldOrigin - p.z, p)
+    spinFrom(from)
+    for (const chip of chips) {
+      move(chip.at)
+      for (const v of [chip.speed, chip.spin]) v.applyQuaternion(spin)
+      chip.turn.premultiply(spin)
+    }
+    for (const dust of dusts) {
+      move(dust.at)
+      dust.speed.applyQuaternion(spin)
+    }
+    move(eyeNow)
+    slide.set(eyeNow.x, eyeNow.z - (origin - here + backAt(path, here)))
+    yaw += angleOf(path) - angleOf(from)
+    facing = toward
+    while (yaw - facingYaw() > Math.PI + 0.01) yaw -= Math.PI * 2
+    while (facingYaw() - yaw > Math.PI + 0.01) yaw += Math.PI * 2
+    pivot = {
+      t: 0,
+      // 入口の近くでは交差点まで遠い。同じ秒数で寄ると速すぎる
+      seconds: PIVOT * Math.max(1, slide.length() / 3.5),
+      yaw,
+      x: slide.x,
+      z: slide.y,
+      ...look,
+    }
+    taps = 0
+    walked = 0
+    speed = 0
+    grown = 1
+    advancing = false
+    gem.visible = false
+    hitAt = targetsAt(seed, path.len, path)[path.hit]
+    seats.clear()
+    shown = 0
+    build()
+  }
+  const branchFrom = (at: number, side: -1 | 1): Path =>
+    mine.branchAt(at, side) ?? { at, side, len: 0, hit: 0, lit: [] }
+  /** 交差点の真ん中にカメラが来る所 */
+  const mainAt = (at: number) =>
+    clamp(at + backAt(main, 0), Math.min(ENTRANCE, main.len), main.len)
+
+  /** 枝道の口か本道にいて、横を向けるか */
+  const canLook = () =>
+    main.len > JUNCTION_EVERY && (!path.side || here < MOUTH)
+  /** 左（-1）か右（1）へ 90 度向く */
+  const lookAside = (hand: -1 | 1) => {
+    if (!canLook()) return
+    if (!path.side) {
+      const last = Math.floor((main.len - 1) / JUNCTION_EVERY)
+      const near = Math.round((here - backAt(path, here)) / JUNCTION_EVERY)
+      const at = clamp(near, 1, last) * JUNCTION_EVERY
+      enter(branchFrom(at, facing * hand > 0 ? 1 : -1), 0, 1)
+      return
+    }
+    enter(main, mainAt(path.at), path.side * facing * hand < 0 ? 1 : -1)
+  }
+  const turnBack = () => {
+    // 交差点で横の岩を向いているときは、真後ろにある向かいの岩を向く
+    if (path.side && facing > 0 && here < MOUTH)
+      enter(branchFrom(path.at, path.side > 0 ? -1 : 1), 0, 1)
+    else turn()
+  }
+
+  /** まだ灯っていないランプ。掘っている面のすぐ近くにだけある */
+  const dark: { path: Path; row: number }[] = []
+  const findDark = () => {
+    dark.length = 0
+    for (const from of [main, ...branches]) {
+      from.lit = from.lit.filter((row) => row > from.len - LAMP_BEHIND)
+      for (
+        let row = Math.max(0, from.len - LAMP_BEHIND + 1);
+        row < from.len;
+        row++
+      )
+        if (lampAt(seed, row, from) && !isLit(from, row))
+          dark.push({ path: from, row })
+    }
+  }
+  findDark()
+  /** 歩いて離れたランプを灯す */
+  const lightUp = () => {
+    const away = dark.filter(({ path: from, row }) => {
+      if (from === path) return Math.abs(here - row) >= LAMP_BEHIND
+      const side = path.side ? here + 1 : 0
+      const lampSide = from.side ? row + 1 : 0
+      const mainAtOf = (p: Path, at: number) => (p.side ? p.at : at)
+      const along = Math.abs(
+        mainAtOf(path, here - backAt(path, here)) - mainAtOf(from, row),
+      )
+      return side + lampSide + along >= LAMP_BEHIND
+    })
+    if (!away.length) return
+    for (const { path: from, row } of away) {
+      from.lit.push(row)
+      fresh.set(lampId(from, row), 0)
+    }
+    findDark()
+    saveRecord(record)
+    build()
+  }
 
   const strike = () => {
-    const targets = targetsAt(record.seed, record.layer)
-    const cell = targets[record.hit]
-    const row = record.layer
+    const targets = targetsAt(seed, path.len, path)
+    const cell = targets[path.hit]
+    const row = path.len
     taps++
     if (taps < TAPS) {
       shake = 0.4
@@ -687,25 +1048,27 @@ function start(renderer: THREE.WebGLRenderer) {
         2600,
       )
     }
-    record.hit++
-    if (record.hit >= targets.length) {
-      record.hit = 0
-      record.layer++
+    if (path.side && !branches.includes(path)) branches.push(path)
+    record.last = path
+    path.hit++
+    if (path.hit >= targets.length) {
+      path.hit = 0
+      path.len++
       advancing = true
-      moveOrigin(record.layer)
-      grownRow = row
+      moveOrigin(path.len)
+      grownId = lampId(path, row)
       grown = 0
-      if (lampAt(record.seed, record.layer - LAMP_BEHIND)) {
-        freshRow = record.layer - LAMP_BEHIND
-        fresh = 0
-      }
+      const lit = path.len - LAMP_BEHIND
+      if (lampAt(seed, lit, path) && !path.lit.includes(lit))
+        fresh.set(lampId(path, lit), 0)
+      findDark()
       sound?.step(0.28)
     }
     saveRecord(record)
     showRecord()
     build()
     crumble(cell, row, true)
-    hitAt = targetsAt(record.seed, record.layer)[record.hit]
+    hitAt = targetsAt(seed, path.len, path)[path.hit]
   }
 
   // 掘るときも歩くときも同じ拍で数える。歩いて岩に着いたら、次の足音が鳴るはずのときに打つ
@@ -744,16 +1107,22 @@ function start(renderer: THREE.WebGLRenderer) {
 
   /** いる所を進める */
   const move = (dt: number) => {
-    const { layer } = record
-    if (facing > 0 && layer - here <= ARRIVE) {
+    const { len } = path
+    if (facing > 0 && len - here <= ARRIVE) {
       speed = 0
       walked = 0
-      here = reduced && advancing ? layer : damp(here, layer, 4.2, dt)
+      here = reduced && advancing ? len : damp(here, len, 4.2, dt)
       return
     }
-    const end = Math.min(ENTRANCE, layer)
-    if (facing < 0 && holding && here - end < 0.3) turn()
-    const left = facing > 0 ? layer - here : here - end
+    const end = path.side ? 0 : Math.min(ENTRANCE, len)
+    if (facing < 0 && holding && here - end < 0.3) {
+      if (path.side) {
+        enter(main, mainAt(path.at), 1)
+        return
+      }
+      turn()
+    }
+    const left = facing > 0 ? len - here : here - end
     walked = active ? walked + dt : 0
     const stride = lerp(
       1,
@@ -771,7 +1140,7 @@ function start(renderer: THREE.WebGLRenderer) {
     const quick = goal * speed >= 0 && Math.abs(goal) > Math.abs(speed)
     speed = damp(speed, goal, quick ? 6 : going ? 14 : 5, dt)
     if (!going && Math.abs(speed) < 0.02) speed = 0
-    here = clamp(here + speed * dt, end, layer)
+    here = clamp(here + speed * dt, end, len)
   }
 
   /** 0 が振り下ろしたところ、1 が振りかぶったところ */
@@ -786,9 +1155,9 @@ function start(renderer: THREE.WebGLRenderer) {
 
   // --- 描く ---
 
-  let aspect = 1
   const eye = new THREE.Vector3()
   const speckAt = new THREE.Vector3()
+  const look = { near: 1, glare: 1, stowed: 0 }
 
   const frame = (dt: number, elapsed: number) => {
     beat(dt)
@@ -797,29 +1166,62 @@ function start(renderer: THREE.WebGLRenderer) {
 
     const still = reduced
     move(dt)
-    const moved =
-      record.layer - SHIFT * Math.round((record.layer - here) / SHIFT)
+    const moved = originAt(here)
     shake = damp(shake, 0, 14, dt)
-    yaw = still ? facingYaw() : damp(yaw, facingYaw(), 3.4, dt)
+    let ease = 1
+    if (still) {
+      pivot = undefined
+      yaw = facingYaw()
+      slide.set(0, 0)
+    } else if (pivot) {
+      pivot.t = Math.min(1, pivot.t + dt / pivot.seconds)
+      ease = pivot.t * pivot.t * (3 - 2 * pivot.t)
+      yaw = lerp(pivot.yaw, facingYaw(), ease)
+      slide.set(lerp(pivot.x, 0, ease), lerp(pivot.z, 0, ease))
+    } else {
+      yaw = damp(yaw, facingYaw(), 3.4, dt)
+      slide.multiplyScalar(Math.exp(-3.4 * dt))
+    }
+    const settled = slide.length() < 0.05
     const side =
-      Math.abs(yaw) < 0.05 ? 1 : Math.abs(yaw - Math.PI) < 0.05 ? -1 : 0
+      settled && Math.abs(yaw) < 0.05
+        ? 1
+        : settled && Math.abs(yaw - Math.PI) < 0.05
+          ? -1
+          : 0
     if (moved !== origin || side !== shown) {
       shown = side
       if (moved !== origin) moveOrigin(moved)
       build()
     }
-    const back = aspect < 1 ? 3 : 2.55
-    const left = record.layer - here
+    if (dark.length) lightUp()
+    const back = backAt(path, here)
+    const left = path.len - here
     /** 掘る面にどれだけ近いか。離れると、頭のランプを落とし、つるはしを下ろす */
-    const near = 1 - clamp((left - ARRIVE) / 4, 0, 1) ** 2
-    fresh = damp(fresh, 1, 1.6, dt)
+    let near = 1 - clamp((left - ARRIVE) / 4, 0, 1) ** 2
+    let glare = near * (0.5 + 0.5 * Math.cos(pivot ? facingYaw() : yaw))
+    let stowed = Math.max(Math.abs(Math.sin(yaw / 2)), 1 - near)
+    if (pivot) {
+      const end = facing > 0 ? 1 - near : 1
+      stowed = Math.max(Math.sin(Math.PI * ease), lerp(pivot.stowed, end, ease))
+      near = lerp(pivot.near, near, ease)
+      glare = lerp(pivot.glare, glare, ease)
+      if (pivot.t >= 1) pivot = undefined
+    }
+    look.near = near
+    look.glare = glare
+    look.stowed = stowed
+    for (const [id, level] of fresh) {
+      if (level > 0.995) fresh.delete(id)
+      else fresh.set(id, damp(level, 1, 1.6, dt))
+    }
     for (let i = 0; i < MAX_LAMPS; i++) {
       const light = shared.uLampColor.value[i]
       if (!lamps[i]) {
         light.setRGB(0, 0, 0)
         continue
       }
-      const power = lamps[i].row === freshRow ? fresh : 1
+      const power = fresh.get(lamps[i].id) ?? 1
       light.copy(lamps[i].color).multiplyScalar(power * 1.5)
       lanternGlass.setColorAt(
         i,
@@ -846,7 +1248,7 @@ function start(renderer: THREE.WebGLRenderer) {
       )
     if (still) bob = 0
     const breath = still ? 0 : Math.sin(elapsed * 1.1) * 0.006
-    eye.set(0, 1.2 + bob + breath, origin - here + back)
+    eye.set(slide.x, 1.2 + bob + breath, origin - here + back + slide.y)
     camera.position.copy(eye)
     target.x = damp(target.x, hitAt.x, 5, dt)
     target.y = damp(target.y, hitAt.y, 5, dt)
@@ -855,12 +1257,18 @@ function start(renderer: THREE.WebGLRenderer) {
       yaw - target.x * 0.045 * near,
       0,
     )
-    shared.uHead.value.set(0.22, eye.y + 0.32, eye.z - 0.5 * Math.cos(yaw))
-    shared.uHeadPower.value = 0.25 + 0.75 * near * (0.5 + 0.5 * Math.cos(yaw))
+    const cos = Math.cos(yaw)
+    const sin = Math.sin(yaw)
+    shared.uHead.value.set(
+      eye.x + 0.22 * cos - 0.5 * sin,
+      eye.y + 0.32,
+      eye.z - 0.22 * sin - 0.5 * cos,
+    )
+    shared.uHeadPower.value = 0.25 + 0.75 * glare
+    shared.uAim.value.set(eye.x + 0.02 * cos, eye.z - 0.02 * sin, cos, -sin)
 
     // つるはし。刃の先が、いま崩す岩に届くように柄ごと寄せる
     const reach = 1 - raised
-    const stowed = Math.max(Math.sin(yaw / 2), 1 - near)
     const narrow = Math.min(1, aspect)
     pickaxe.position.set(
       lerp(0.6 * narrow - 0.02, 0.34 * narrow + target.x * 0.3, reach),
@@ -904,10 +1312,17 @@ function start(renderer: THREE.WebGLRenderer) {
 
     specks.begin()
     for (const { at, color: c } of glows) specks.add(at, c, 0.05, 1.1)
-    for (const { at, color: c, row } of lamps) {
+    for (const { at, color: c, id } of lamps) {
       // 描く範囲の端で急に現れないよう、遠くで薄くする
-      const seen = clamp((BEHIND - SHIFT - Math.abs(at.z - eye.z)) / 6, 0, 1)
-      specks.add(at, c, 0.22 * seen * (row === freshRow ? fresh : 1), 1.4)
+      const seen = clamp(
+        (BEHIND -
+          SHIFT -
+          Math.max(Math.abs(at.x - eye.x), Math.abs(at.z - eye.z))) /
+          6,
+        0,
+        1,
+      )
+      specks.add(at, c, 0.22 * seen * (fresh.get(id) ?? 1), 1.4)
     }
     for (let i = dusts.length - 1; i >= 0; i--) {
       const dust = dusts[i]
@@ -931,7 +1346,7 @@ function start(renderer: THREE.WebGLRenderer) {
         // 坑道に対しては動かさず、目の前後 4 m に入るものだけを出す
         const ahead = THREE.MathUtils.euclideanModulo(at.z + origin - eye.z, 8)
         speckAt.set(
-          at.x + Math.sin(elapsed * 0.23 + p) * 0.12,
+          eye.x + at.x + Math.sin(elapsed * 0.23 + p) * 0.12,
           at.y + Math.sin(elapsed * 0.31 + p * 2) * 0.1,
           eye.z + ahead - 4,
         )
@@ -964,6 +1379,13 @@ function start(renderer: THREE.WebGLRenderer) {
     else if (sound && (nextDrip -= dt) < 0) {
       sound.drip()
       nextDrip = random(3.5, 9)
+    }
+    if (leftButton.hidden === canLook()) {
+      const lost = [leftButton, rightButton].includes(
+        document.activeElement as HTMLButtonElement,
+      )
+      leftButton.hidden = rightButton.hidden = !canLook()
+      if (lost && leftButton.hidden) view.focus({ preventScroll: true })
     }
     renderer.render(scene, camera)
   }
@@ -1024,13 +1446,28 @@ function start(renderer: THREE.WebGLRenderer) {
   }
   let taught = false
   backButton.onclick = (e) => {
-    turn()
+    turnBack()
     refocus(e)
-    if (taught || facing > 0 || record.layer <= ENTRANCE) return
+    if (taught || facing > 0 || path.len <= ENTRANCE) return
     taught = true
     hint.textContent = '長押しで歩く'
     hint.classList.remove('is-hidden')
   }
+  leftButton.onclick = (e) => {
+    lookAside(-1)
+    refocus(e)
+  }
+  rightButton.onclick = (e) => {
+    lookAside(1)
+    refocus(e)
+  }
+  root.addEventListener('keydown', (e) => {
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.repeat) return
+    const hand = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0
+    if (!hand || !canLook()) return
+    e.preventDefault()
+    lookAside(hand)
+  })
   soundButton.onclick = (e) => {
     muted = !muted
     soundButton.ariaPressed = String(!muted)

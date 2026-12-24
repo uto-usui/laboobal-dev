@@ -8,6 +8,8 @@
   </button>
   <p class="hint" data-capture-hide>長押しで掘る</p>
   <div class="controls" data-capture-hide>
+    <button class="left" type="button" aria-label="左を向く" hidden>左</button>
+    <button class="right" type="button" aria-label="右を向く" hidden>右</button>
     <button class="back" type="button">振り返る</button>
     <button class="sound" type="button" aria-pressed="true">音</button>
   </div>
@@ -102,6 +104,10 @@
     color: inherit;
     font: inherit;
     cursor: pointer;
+  }
+
+  .controls button[hidden] {
+    display: none;
   }
 
   .controls button:focus-visible {
