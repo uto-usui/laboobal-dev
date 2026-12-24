@@ -1,4 +1,4 @@
-/** 坑道の中身。種と奥行きだけから決まるので、開き直しても同じ壁と同じ掘り跡になる */
+/** 坑道の中身。種と升の座標だけから決まるので、開き直しても同じ壁と同じ掘り跡になる */
 
 export const ORES = [
   { id: 'quartz', name: '水晶', color: '#cfe6ff', weight: 38 },
@@ -14,6 +14,11 @@ export interface Cell {
   y: number
 }
 
+/** 1 m の升。x と y は升の真ん中、row は入口から数えた奥行きの番号 */
+export interface Spot extends Cell {
+  row: number
+}
+
 /** 1 m に崩す 4 つの岩。順番も変えない */
 export const FACE: readonly Cell[] = [
   { x: -0.5, y: 1.5 },
@@ -21,13 +26,6 @@ export const FACE: readonly Cell[] = [
   { x: 0.5, y: 1.5 },
   { x: -0.5, y: 0.5 },
 ]
-
-/** 坑道を囲む岩 */
-export const RING: readonly Cell[] = [-1.5, -0.5, 0.5, 1.5].flatMap((x) =>
-  [-0.5, 0.5, 1.5, 2.5]
-    .filter((y) => Math.abs(x) > 1 || y < 0 || y > 2)
-    .map((y) => ({ x, y })),
-)
 
 /** 石を採ってから、その石のランプが掛かるまでに掘り進む長さ（m）。視界のすぐ横で灯って眩しくならない距離 */
 export const LAMP_BEHIND = 5
@@ -74,6 +72,58 @@ export const veinAt = (seed: number, layer: number): Vein | undefined => {
 export const targetsAt = (seed: number, layer: number) => {
   const vein = veinAt(seed, layer)
   return vein ? [...FACE, vein] : FACE
+}
+
+/** 掘っている面より奥に、先に置いておく長さ（m）。岩を崩したすき間から見える */
+export const AHEAD = 3
+
+/** 道として開いているか。すき間の暗さを決めるのに使う。これから掘る所も、面の暗さは別に付けるので含める */
+export const isOpen = (layer: number, x: number, row: number) =>
+  Math.abs(x) < 1 && row < layer + AHEAD
+
+const NEXT = [-1, 0, 1]
+const around = NEXT.flatMap((x) =>
+  NEXT.flatMap((y) => NEXT.map((row) => ({ x, y, row }))),
+)
+
+/** from 以上 to 未満の番号に置く岩。掘った升に触れている、まだ崩していない升を集める */
+export const rocksBetween = (
+  { seed, layer, hit }: { seed: number; layer: number; hit: number },
+  from: number,
+  to: number,
+) => {
+  const dug = new Set<number>()
+  const rocks = new Map<number, Spot>()
+  const key = ({ x, y, row }: Spot) =>
+    ((row - from + 1) * 8 + x + 3.5) * 8 + y + 1.5
+  const add = (spot: Spot) => {
+    if (spot.row >= from && spot.row < to && !dug.has(key(spot)))
+      rocks.set(key(spot), spot)
+  }
+
+  const path: Spot[] = []
+  for (let row = from; row < Math.min(to, layer); row++)
+    path.push(...FACE.map((cell) => ({ ...cell, row })))
+  if (layer < to)
+    path.push(...FACE.slice(0, hit).map((cell) => ({ ...cell, row: layer })))
+  for (const spot of path) dug.add(key(spot))
+
+  const veins: Spot[] = []
+  for (let row = from; row < Math.min(to, layer + AHEAD); row++) {
+    const vein = veinAt(seed, row)
+    if (!vein) continue
+    veins.push({ x: vein.x, y: vein.y, row })
+    if (row < layer) dug.add(key({ ...vein, row }))
+  }
+
+  for (const { x, y, row } of path)
+    for (const d of around) add({ x: x + d.x, y: y + d.y, row: row + d.row })
+  // 石を採った穴の奥
+  for (const { x, y, row } of veins) add({ x: x + Math.sign(x), y, row })
+  for (let row = Math.max(from, layer); row < layer + AHEAD; row++)
+    for (const x of [-1.5, -0.5, 0.5, 1.5])
+      for (const y of [-0.5, 0.5, 1.5, 2.5]) add({ x, y, row })
+  return [...rocks.values()]
 }
 
 export interface Lamp {

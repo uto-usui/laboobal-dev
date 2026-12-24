@@ -8,19 +8,22 @@ import {
   createPickaxe,
   createSpecks,
   instanced,
+  LAMPS_PER_ROCK,
   MAX_LAMPS,
   material,
   rockGeometry,
   shared,
 } from './look'
 import {
+  AHEAD,
   type Cell,
-  FACE,
   hash,
+  isOpen,
   LAMP_BEHIND,
   lampAt,
   ORES,
-  RING,
+  rocksBetween,
+  type Spot,
   targetsAt,
   type Vein,
   veinAt,
@@ -40,6 +43,8 @@ const STRIKE = 0.8
 const WINDUP = 0.55
 /** 後ろに残して描く長さ（m） */
 const BEHIND = 44
+/** これより遠い岩は、分割の粗い形で描く（m） */
+const COARSE = 15
 
 const root = document.querySelector<HTMLElement>('.mine')!
 const view = root.querySelector<HTMLButtonElement>('.view')!
@@ -86,9 +91,12 @@ function start(renderer: THREE.WebGLRenderer) {
   scene.add(camera)
 
   const rock = material('ROCK')
-  const rocks = [1, 2, 3].map((seed) =>
-    instanced(rockGeometry(seed, 7), rock, 420),
-  )
+  // 同じ 3 つの形を、近い岩の細かいものと遠い岩の粗いもので用意する
+  const SHAPES = [1, 2, 3]
+  const rocks = [
+    ...SHAPES.map((seed) => instanced(rockGeometry(seed, 7), rock, 240)),
+    ...SHAPES.map((seed) => instanced(rockGeometry(seed, 3), rock, 340)),
+  ]
   const rubble = instanced(rockGeometry(4, 3), rock, 460)
   const crystals = instanced(
     new THREE.CylinderGeometry(0.42, 0.5, 1, 6)
@@ -110,7 +118,7 @@ function start(renderer: THREE.WebGLRenderer) {
   const lanternCap = instanced(
     new THREE.CylinderGeometry(0.03, 0.075, 0.05, 8).translate(0, 0.075, 0),
     material('TOOL', '#3a3230'),
-    12,
+    MAX_LAMPS,
   )
   lanternGlass.frustumCulled = false
   const specks = createSpecks(260)
@@ -149,6 +157,32 @@ function start(renderer: THREE.WebGLRenderer) {
     return target.lerpColors(from, to, t % 1).multiplyScalar(0.72 + shade * 0.5)
   }
 
+  /** 奥のものほど後ろに並ぶ。最後の 1 つがいちばん新しい */
+  const lamps: { at: THREE.Vector3; color: THREE.Color }[] = []
+  /** z の近くを照らすランプの番号を、近い順に target へ入れる。なければ -1 */
+  const lampsNear = (z: number, target: THREE.Vector4) => {
+    const near = lamps
+      .map(({ at }, i) => ({ i, d: Math.abs(at.z - z) }))
+      .filter(({ d }) => d < 10)
+      .sort((a, b) => a.d - b.d)
+    for (let i = 0; i < LAMPS_PER_ROCK; i++)
+      target.setComponent(i, near[i]?.i ?? -1)
+    return target
+  }
+
+  /** いま置いているものの升。x と z は真ん中、open はまわりの 9 升のうち道になっている所 */
+  const cell = { x: 0, z: 0, open: 0, lamps: new THREE.Vector4() }
+  const inCell = (x: number, row: number) => {
+    const z = record.layer - row - 0.5
+    if (z !== cell.z) lampsNear(z, cell.lamps)
+    cell.x = x
+    cell.z = z
+    cell.open = 0
+    for (let i = 0; i < 9; i++)
+      if (isOpen(record.layer, x + (i % 3) - 1, row - (Math.floor(i / 3) - 1)))
+        cell.open |= 1 << i
+  }
+
   const put = (
     mesh: THREE.InstancedMesh,
     seed: number,
@@ -161,19 +195,24 @@ function start(renderer: THREE.WebGLRenderer) {
     if (i >= mesh.instanceMatrix.count) return
     mesh.setMatrixAt(i, matrix.compose(p, q, s))
     mesh.setColorAt(i, c)
-    ;(mesh.geometry.getAttribute('aSeed') as THREE.BufferAttribute).setX(
-      i,
-      seed,
-    )
+    const { aSeed, aCell, aLamps } = mesh.geometry.attributes as Record<
+      string,
+      THREE.BufferAttribute
+    >
+    aSeed.setX(i, seed)
+    aCell.setXYZ(i, cell.x, cell.z, cell.open)
+    aLamps.setXYZW(i, ...cell.lamps.toArray())
     mesh.count++
   }
   const flush = (mesh: THREE.InstancedMesh) => {
     mesh.instanceMatrix.needsUpdate = true
     mesh.instanceColor!.needsUpdate = true
-    mesh.geometry.getAttribute('aSeed').needsUpdate = true
+    for (const name of ['aSeed', 'aCell', 'aLamps'])
+      mesh.geometry.getAttribute(name).needsUpdate = true
   }
 
-  const putRock = (layer: number, { x, y }: Cell, cracked = false) => {
+  const putRock = ({ x, y, row: layer }: Spot, cracked: boolean) => {
+    inCell(x, layer)
     const r = (n: number) => hash(record.seed, layer, x * 8 + y, n)
     // 90 度ずつ回して、同じ形が並んで見えないようにする
     const quarter = () => Math.floor(random01() * 4) * (Math.PI / 2)
@@ -199,8 +238,9 @@ function start(renderer: THREE.WebGLRenderer) {
       position.z -= 0.05
       scale.multiplyScalar(0.97)
     }
+    const shape = Math.floor(r(7) * SHAPES.length)
     put(
-      rocks[Math.floor(r(7) * rocks.length)],
+      rocks[position.z > COARSE ? shape + SHAPES.length : shape],
       r(8),
       position,
       quaternion,
@@ -211,6 +251,7 @@ function start(renderer: THREE.WebGLRenderer) {
 
   const putCrystals = (layer: number, vein: Vein) => {
     const side = Math.sign(vein.x)
+    inCell(vein.x, layer)
     color.set(vein.ore.color)
     for (let i = 0; i < 9; i++) {
       const r = (n: number) => hash(record.seed, layer, 40 + i, n)
@@ -229,8 +270,6 @@ function start(renderer: THREE.WebGLRenderer) {
   }
 
   const glows: { at: THREE.Vector3; color: THREE.Color }[] = []
-  /** 奥のものほど後ろに並ぶ。最後の 1 つがいちばん新しい */
-  const lamps: { at: THREE.Vector3; color: THREE.Color }[] = []
   /** いちばん新しいランプの明るさ */
   let fresh = 1
 
@@ -241,67 +280,64 @@ function start(renderer: THREE.WebGLRenderer) {
     rubble.count = 0
     glows.length = 0
     const now = record.layer
-    for (let layer = now - BEHIND; layer <= now + 2; layer++) {
-      const vein = veinAt(record.seed, layer)
-      const veinDug = layer < now
-      for (const cell of RING) {
-        if (vein && cell.x === vein.x && cell.y === vein.y) {
-          if (veinDug) continue
-          putCrystals(layer, vein)
-        }
-        putRock(layer, cell)
-      }
-      if (vein) {
-        // 掘った跡の奥
-        putRock(layer, { x: vein.x + Math.sign(vein.x), y: vein.y })
-        if (!veinDug)
-          glows.push({
-            at: new THREE.Vector3(vein.x * 0.6, vein.y, now - layer - 0.5),
-            color: new THREE.Color(vein.ore.color),
-          })
-      }
-      FACE.forEach((cell, i) => {
-        if (layer > now || (layer === now && i >= record.hit))
-          putRock(layer, cell, taps > 0 && layer === now && i === record.hit)
-      })
-      if (layer < now)
-        for (let i = 0; i < 5; i++) {
-          const r = (n: number) => hash(record.seed, layer, 70 + i, n)
-          const edge = r(1) < 0.5 ? -1 : 1
-          position.set(edge * (0.55 + r(2) * 0.4), 0.05, now - layer - r(3))
-          quaternion.setFromEuler(euler.set(r(4) * 6, r(5) * 6, 0))
-          scale.setScalar(0.07 + r(6) * 0.15)
-          rockColor(layer, r(7), color)
-          put(rubble, r(8), position, quaternion, scale, color)
-        }
-      const lamp = layer <= now - LAMP_BEHIND && lampAt(record.seed, layer)
-      if (lamp && lamps.length < MAX_LAMPS) {
-        position.set(lamp.side * 0.78, 1.5, now - layer - 0.5)
-        quaternion.identity()
-        scale.setScalar(1)
-        lanternGlass.setMatrixAt(
-          lamps.length,
-          matrix.compose(position, quaternion, scale),
-        )
-        put(lanternCap, 0, position, quaternion, scale, color.set('#fff'))
-        // どの石でも同じくらいの明るさで灯るようにする
-        const tone = new THREE.Color(lamp.color)
-        tone.multiplyScalar(
-          1 / (0.35 + tone.r * 0.3 + tone.g * 0.6 + tone.b * 0.1),
-        )
-        shared.uLampAt.value[lamps.length].set(
-          lamp.side * 0.66,
-          1.5,
-          position.z,
-        )
-        lamps.push({ at: position.clone(), color: tone })
-      }
+    const from = now - BEHIND
+    shared.uFace.value = 0
+    cell.z = Number.NaN
+
+    for (let row = from; row <= now - LAMP_BEHIND; row++) {
+      const lamp = lampAt(record.seed, row)
+      if (!lamp || lamps.length >= MAX_LAMPS) continue
+      // どの石でも同じくらいの明るさで灯るようにする
+      const tone = new THREE.Color(lamp.color)
+      tone.multiplyScalar(
+        1 / (0.35 + tone.r * 0.3 + tone.g * 0.6 + tone.b * 0.1),
+      )
+      position.set(lamp.side * 0.78, 1.5, now - row - 0.5)
+      shared.uLampAt.value[lamps.length].set(lamp.side * 0.66, 1.5, position.z)
+      lamps.push({ at: position.clone(), color: tone })
     }
+    lamps.forEach(({ at }, i) => {
+      inCell(Math.sign(at.x) * 0.5, now - at.z - 0.5)
+      quaternion.identity()
+      scale.setScalar(1)
+      lanternGlass.setMatrixAt(i, matrix.compose(at, quaternion, scale))
+      put(lanternCap, 0, at, quaternion, scale, color.set('#fff'))
+    })
+
+    const next = targetsAt(record.seed, now)[record.hit]
+    for (const spot of rocksBetween(record, from, now + AHEAD))
+      putRock(
+        spot,
+        taps > 0 && spot.row === now && spot.x === next.x && spot.y === next.y,
+      )
+    for (let row = now; row < now + AHEAD; row++) {
+      const vein = veinAt(record.seed, row)
+      if (!vein) continue
+      putCrystals(row, vein)
+      glows.push({
+        at: new THREE.Vector3(vein.x * 0.6, vein.y, now - row - 0.5),
+        color: new THREE.Color(vein.ore.color),
+      })
+    }
+    for (let row = from; row < now; row++)
+      for (let i = 0; i < 5; i++) {
+        const r = (n: number) => hash(record.seed, row, 70 + i, n)
+        const edge = r(1) < 0.5 ? -1 : 1
+        inCell(edge * 0.5, row)
+        position.set(edge * (0.55 + r(2) * 0.4), 0.05, now - row - r(3))
+        quaternion.setFromEuler(euler.set(r(4) * 6, r(5) * 6, 0))
+        scale.setScalar(0.07 + r(6) * 0.15)
+        rockColor(row, r(7), color)
+        put(rubble, r(8), position, quaternion, scale, color)
+      }
     rubbleBase = rubble.count
     for (const mesh of [...rocks, crystals, tips, lanternCap, rubble])
       flush(mesh)
     lanternGlass.count = lamps.length
     lanternGlass.instanceMatrix.needsUpdate = true
+    // このあと毎フレーム置くかけらは、面のすぐ手前の升にあるものとして描く
+    inCell(0.5, now - 1)
+    lampsNear(2.5, shared.uLamps.value)
   }
   let rubbleBase = 0
   /** いまの岩を打った回数 */

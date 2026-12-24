@@ -3,6 +3,8 @@ import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
 
 /** 描く範囲（後ろ 44 m）に入りうるランプの数 */
 export const MAX_LAMPS = 8
+/** 岩 1 つを照らすランプの数。近い順に選ぶ */
+export const LAMPS_PER_ROCK = 4
 
 /** 全部の材質が同じ値を見る */
 export const shared = {
@@ -15,16 +17,28 @@ export const shared = {
   uLampColor: {
     value: Array.from({ length: MAX_LAMPS }, () => new THREE.Color(0, 0, 0)),
   },
+  /** 岩でないもの（つるはし）を照らすランプの番号 */
+  uLamps: { value: new THREE.Vector4(-1, -1, -1, -1) },
+  /** 掘っている面の z */
+  uFace: { value: 0 },
   uTime: { value: 0 },
 }
 
 const VERTEX = /* glsl */ `
 attribute float aSeed;
+#ifdef USE_INSTANCING
+  attribute vec3 aCell;
+  attribute vec4 aLamps;
+#else
+  uniform vec4 uLamps;
+#endif
 varying vec3 vLocal;
 varying vec3 vWorld;
 varying vec3 vNormalW;
 varying vec3 vTint;
 varying float vScale;
+flat varying vec3 vCell;
+flat varying vec4 vLamps;
 
 void main() {
   vScale = 1.0;
@@ -34,6 +48,11 @@ void main() {
     vScale = length(instanceMatrix[0].xyz);
     p = instanceMatrix * p;
     n = mat3(instanceMatrix) * n;
+    vCell = aCell;
+    vLamps = aLamps;
+  #else
+    vCell = vec3(0.0);
+    vLamps = uLamps;
   #endif
   vLocal = position + aSeed * 61.0;
   vTint = vec3(1.0);
@@ -53,12 +72,15 @@ uniform vec3 uHead;
 uniform float uHeadPower;
 uniform vec3 uLampAt[${MAX_LAMPS}];
 uniform vec3 uLampColor[${MAX_LAMPS}];
+uniform float uFace;
 uniform float uTime;
 varying vec3 vLocal;
 varying vec3 vWorld;
 varying vec3 vNormalW;
 varying vec3 vTint;
 varying float vScale;
+flat varying vec3 vCell;
+flat varying vec4 vLamps;
 
 float hash(vec3 p) {
   p = fract(p * 0.3183099 + vec3(0.71, 0.113, 0.419));
@@ -88,11 +110,23 @@ vec3 bump(vec3 n, float h, float amount) {
   return normalize(abs(det) * n - amount * slope);
 }
 
-// 坑道の内側の面から、岩のすき間へどれだけ引っ込んでいるか
+// 坑道の内側の面から、岩のすき間へどれだけ引っ込んでいるか。
+// vCell は升の真ん中（x、z）と、まわりの 9 升のうち道になっている所（1 升 1 ビット）
 float occlusion() {
-  float side = max(abs(vWorld.x) - 0.93, max(0.05 - vWorld.y, vWorld.y - 1.93));
+  int open = int(vCell.z + 0.5);
+  float toOpen = 1.0;
+  float toRock = 1.0;
+  for (int i = 0; i < 9; i++) {
+    vec2 center = vCell.xy + vec2(i % 3 - 1, i / 3 - 1);
+    vec2 beyond = abs(vWorld.xz - center) - 0.5;
+    float d = max(0.0, max(beyond.x, beyond.y));
+    if ((open >> i & 1) == 1) toOpen = min(toOpen, d);
+    else toRock = min(toRock, d);
+  }
+  float side = toOpen - toRock + 0.07;
+  side = max(side, max(0.05 - vWorld.y, vWorld.y - 1.93));
   float ao = mix(1.0, 0.07, smoothstep(0.0, 0.3, side));
-  float ahead = -vWorld.z;
+  float ahead = uFace - vWorld.z;
   ao *= mix(1.0, 0.24, smoothstep(0.02, 0.26, ahead));
   ao *= mix(1.0, 0.55, smoothstep(0.3, 1.1, ahead));
   return ao;
@@ -100,7 +134,9 @@ float occlusion() {
 
 vec3 lampLight(vec3 n) {
   vec3 sum = vec3(0.0);
-  for (int i = 0; i < ${MAX_LAMPS}; i++) {
+  for (int j = 0; j < ${LAMPS_PER_ROCK}; j++) {
+    int i = int(vLamps[j]);
+    if (i < 0) break;
     vec3 to = uLampAt[i] - vWorld;
     float d2 = dot(to, to);
     if (d2 > 90.0) continue;
@@ -204,7 +240,7 @@ export const rockGeometry = (seed: number, segments: number) => {
   return geometry
 }
 
-/** aSeed は岩ごとの模様のずれ */
+/** aSeed は岩ごとの模様のずれ、aCell はまわりの升、aLamps は照らすランプの番号 */
 export const instanced = (
   geometry: THREE.BufferGeometry,
   mat: THREE.Material,
@@ -218,6 +254,14 @@ export const instanced = (
   geometry.setAttribute(
     'aSeed',
     new THREE.InstancedBufferAttribute(new Float32Array(capacity), 1),
+  )
+  geometry.setAttribute(
+    'aCell',
+    new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3),
+  )
+  geometry.setAttribute(
+    'aLamps',
+    new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4),
   )
   mesh.frustumCulled = false
   mesh.count = 0
