@@ -895,7 +895,7 @@ function start(renderer: THREE.WebGLRenderer) {
   }
   const chunks: Chunk[] = []
   const dusts: Dust[] = []
-  const dustColor = new THREE.Color('#c99a6c')
+  const dustColor = new THREE.Color('#8d8478')
   const moteColor = new THREE.Color('#ffd9a8')
   const motes = Array.from({ length: 74 }, () => ({
     at: new THREE.Vector3(random(-0.9, 0.9), random(0.1, 1.9), random(0, 8)),
@@ -977,7 +977,9 @@ function start(renderer: THREE.WebGLRenderer) {
         pull: new THREE.Vector3(0, 0, PULL),
       })
     }
-    for (let i = 0; i < (broken ? 13 : 4); i++)
+    // 光を足して描くので、多いと崩した穴が火のように光る
+    const puffs = broken ? 5 : 2
+    for (let i = 0; i < (reduced ? Math.floor(puffs / 2) : puffs); i++)
       dusts.push({
         at: new THREE.Vector3(
           cell.x * 0.8 + random(-0.4, 0.4),
