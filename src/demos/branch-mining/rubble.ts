@@ -21,6 +21,11 @@ export const CHIP_RADIUS = 0.56
 const GRAVITY = 7.5
 /** この角度（タンジェント）より緩い坂では滑らない */
 const GRIP = 0.65
+/** 入口側へ転がっている間のこすれにくさと、触れている間の減速。いつもの値のままだと、面の前に積み上がる */
+const ROLL_GRIP = 0.1
+const ROLL_DRAG = 0.6
+/** 入口側へ流す力（m/秒²）。床が 15 度ほど傾いているのと同じ */
+const ROLL_PULL = 2
 /** 1 回の計算の長さ（秒） */
 const STEP = 1 / 120
 /** これより遅い状態がしばらく続いたら止める（m/秒） */
@@ -122,7 +127,12 @@ export interface Chip {
   /** めり込んだままの秒数 */
   tight: number
   asleep: boolean
+  /** 入口側へ転がり続ける残りの秒数と、その向き */
+  roll: number
+  out: THREE.Vector3
 }
+
+const gripOf = ({ roll }: Chip) => (roll > 0 ? ROLL_GRIP : GRIP)
 
 /** はじめから床にある石。かけらからは動かない球に見える */
 export interface Pebble {
@@ -133,7 +143,7 @@ export interface Pebble {
 /** かけらが消えるまでの秒数と、縮み始めてから消えるまでの秒数 */
 const LIFE = 7
 const SHRINK = 1.2
-export const chipSize = ({ size, age }: Chip) =>
+export const chipSize = ({ size, age }: Pick<Chip, 'size' | 'age'>) =>
   size * Math.min(1, Math.max(0, (LIFE - age) / SHRINK))
 
 const axis = new THREE.Vector3()
@@ -167,6 +177,10 @@ const step = (
       chip.asleep = false
     if (chip.asleep) return
     chip.speed.y -= GRAVITY * h
+    if (chip.roll > 0) {
+      chip.roll -= h
+      chip.speed.addScaledVector(chip.out, ROLL_PULL * h)
+    }
     chip.at.addScaledVector(chip.speed, h)
     const { x, y, z } = chip.at
     planes[i] = touches(rockAt, x, y, z - origin, radius[i], 0.02).map(
@@ -214,6 +228,7 @@ const step = (
     for (let i = 0; i < chips.length; i++) {
       const { at, speed, spin, asleep } = chips[i]
       if (asleep) continue
+      const grip = gripOf(chips[i])
       for (const { gap, nx, ny, nz, px, py, pz } of planes[i]) {
         const now = gap + (at.x - px) * nx + (at.y - py) * ny + (at.z - pz) * nz
         if (now > 0) continue
@@ -230,7 +245,7 @@ const step = (
         let ty = speed.y - into * ny
         let tz = speed.z - into * nz
         const slide = Math.hypot(tx, ty, tz)
-        const keep = slide > 1e-6 ? Math.max(0, 1 - (GRIP * -into) / slide) : 0
+        const keep = slide > 1e-6 ? Math.max(0, 1 - (grip * -into) / slide) : 0
         tx *= keep
         ty *= keep
         tz *= keep
@@ -275,7 +290,7 @@ const step = (
         .sub(b.speed)
       const slide = axis.length()
       if (slide < 1e-6) continue
-      const drag = Math.min(1, (GRIP * -into) / slide)
+      const drag = Math.min(1, (Math.min(gripOf(a), gripOf(b)) * -into) / slide)
       a.speed.addScaledVector(axis, -drag * toA)
       b.speed.addScaledVector(axis, drag * toB)
     }
@@ -283,7 +298,8 @@ const step = (
 
   chips.forEach((chip, i) => {
     if (chip.asleep) return
-    if (touched.has(i)) chip.speed.multiplyScalar(Math.exp(-3 * h))
+    if (touched.has(i))
+      chip.speed.multiplyScalar(Math.exp((chip.roll > 0 ? -ROLL_DRAG : -3) * h))
     chip.tight = deep.has(i) ? chip.tight + h : 0
     // 逃げ場のない所に挟まったら、収まるまで少しずつ小さくする
     if (chip.tight > 0.25) chip.size *= 1 - 1.5 * h

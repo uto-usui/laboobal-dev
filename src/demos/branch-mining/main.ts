@@ -4,6 +4,7 @@ import { createGlStage } from '../../shared/gl'
 import { clamp, damp, lerp, random } from '../../shared/math'
 import { onReducedMotion } from '../../shared/motion'
 import { onRunningChange } from '../../shared/visibility'
+import { carve, emptyPiece, PIECES, type Piece, planCuts } from './chunks'
 import {
   chipGeometry,
   createPickaxe,
@@ -50,8 +51,6 @@ import { createMineSound } from './sound'
 
 /** 1 拍の秒数。最後まで変えない */
 const BEAT = 0.36
-/** 岩 1 つを崩すまでに打つ回数 */
-const TAPS = 2
 /** 振りかぶる高さ。大きく振ると、一打ずつが重い仕事に見える */
 const RAISE = 0.6
 /** 1 拍の中で、振り下ろし始めるところ */
@@ -83,6 +82,22 @@ const MOUTH = 0.9
 const PIVOT = 0.9
 /** これより遠い岩は、分割の粗い形で描く（m） */
 const COARSE = 15
+
+/** 見比べるための指定。開発サーバーでだけ効く */
+const tuning = import.meta.env.DEV
+  ? new URLSearchParams(location.search)
+  : undefined
+/** `?stay=1` で、かたまりを転がさずにその場へ残す */
+const STAY = import.meta.env.DEV && tuning?.get('stay') === '1'
+/** 落ちたかたまりの大きさ。割れる前を 1 とする。`?scale=0.62` のように変えられる */
+const CHUNK_SCALE =
+  (import.meta.env.DEV && Number(tuning?.get('scale'))) || (STAY ? 0.33 : 0.55)
+/** その大きさになるまでの秒数。手前へ近づきながら縮むので、目立ちにくい */
+const CHUNK_SHRINK = 0.3
+/** かたまりが、下から順に離れる時刻（秒）。崩れる音の 1 粒ずつに合わせる */
+const LOOSEN = [0.026, 0.058, 0.099, 0.13]
+/** 入口側へ転がす秒数。ここまでに画面の下へ出る */
+const ROLLING = STAY ? 0 : 2.5
 
 const root = document.querySelector<HTMLElement>('.mine')!
 const view = root.querySelector<HTMLButtonElement>('.view')!
@@ -198,6 +213,8 @@ function start(renderer: THREE.WebGLRenderer) {
   let path = record.last
   /** 掘り始めから何 m の所にいるか。掘っている面の前で path.len と同じになる */
   let here = path.len
+  /** ここまでは明るくする奥行き。掘り終えた 1 m が、1 コマで明るくならないよう、少し遅れて path.len に着く */
+  let bright = path.len
   /** z = 0 に置く奥行きの番号。何千 m 掘っても座標が大きくならないよう、いる所に合わせて移す */
   let origin = path.len
 
@@ -222,11 +239,6 @@ function start(renderer: THREE.WebGLRenderer) {
   /** 枝道へ入る前に、本道でどちらを向いていたか。0 は本道ではなく向かいの枝道 */
   let cameFrom = 0
   let aspect = 1
-  /** 道ごとの、次に崩す岩を打った回数 */
-  const taps = new Map<number, number>()
-  // まだ何も崩していない枝道は、向くたびに作り直すので、場所で見分ける
-  const tapsKey = ({ at, side }: Path) => at * side
-  const tapped = () => taps.get(tapsKey(path)) ?? 0
 
   const angleOf = ({ side }: Path) => (side * Math.PI) / 2
   /** ほかの道の中の場所を、描く場所に直す。deep は掘り始めからの長さ */
@@ -315,6 +327,8 @@ function start(renderer: THREE.WebGLRenderer) {
     }
   }
 
+  /** 模様に使う番号は折り返す。大きいままだと、細かい所が粗くなる */
+  const wrap = (n: number) => THREE.MathUtils.euclideanModulo(n, 64)
   const put = (
     mesh: THREE.InstancedMesh,
     look: { seed: number; kind?: number; wall?: boolean },
@@ -331,8 +345,6 @@ function start(renderer: THREE.WebGLRenderer) {
       string,
       THREE.BufferAttribute
     >
-    // 番号は折り返す。大きいままだと、模様の細かい所が粗くなる
-    const wrap = (n: number) => THREE.MathUtils.euclideanModulo(n, 64)
     const { x, row } = cell.mine
     aSeed.setXYZW(
       i,
@@ -431,8 +443,97 @@ function start(renderer: THREE.WebGLRenderer) {
   const rockAt = (x: number, y: number, row: number) =>
     standing.get(keyOf(x, y, row))
 
-  /** 1 回打った岩 */
-  let cracked = Number.NaN
+  /** 4 つに割った岩 */
+  interface Crack {
+    key: number
+    rock: Seat
+    cuts: ReturnType<typeof planCuts>
+    pieces: Piece[]
+  }
+  /** 1 打目で割れ目の入った岩。本道から見た升で覚えるので、ほかの道へ移っても残る */
+  const cracks = new Map<number, Crack>()
+  /** 次に打つ岩。割る計算は、当たる前に済ませておく */
+  let ready: Crack | undefined
+  const chunkMaterial = material('CHUNK')
+  /** 使い終わったかたまり */
+  const spare: Piece[] = []
+  const takePiece = () => {
+    const piece = spare.pop() ?? emptyPiece(chunkMaterial)
+    if (!piece.mesh.parent) scene.add(piece.mesh)
+    return piece
+  }
+  const putAway = (pieces: Piece[]) => {
+    for (const { mesh } of pieces) mesh.visible = false
+    spare.push(...pieces)
+  }
+  const nextRock = () => {
+    const { x, y } = targetsAt(seed, path.len, path)[path.hit]
+    const at = toMine(path, x, path.len)
+    return { x, y, at, key: keyOf(at.x, y, at.row) }
+  }
+  /** 次に打つ岩を、1 回に 1 つずつかたまりにする */
+  const carveNext = () => {
+    const { x, y, at, key } = nextRock()
+    if (cracks.has(key)) return
+    if (ready?.key !== key) {
+      if (ready) putAway(ready.pieces)
+      // 壁の鉱石の岩は、坑道の側の面を割る
+      const wall = Math.abs(x) > 1 ? (-Math.sign(x) * Math.PI) / 2 : 0
+      const towards = new THREE.Quaternion().setFromAxisAngle(
+        up,
+        wall - angleOf(path),
+      )
+      const rand = (n: number) => hash(seed, at.row, at.x * 8 + y, 60 + n)
+      const rock = placeRock(at.x, y, at.row)
+      ready = { key, rock, cuts: planCuts(towards, rand), pieces: [] }
+    }
+    const { rock, cuts, pieces } = ready
+    if (pieces.length >= PIECES) return
+    const piece = takePiece()
+    carve(piece, rock, cuts[pieces.length])
+    const { mesh } = piece
+    const { aSeed, aHeight } = mesh.geometry.attributes as Record<
+      string,
+      THREE.BufferAttribute
+    >
+    aSeed.setXYZW(0, rock.seed, rock.kind, wrap(at.x + 32) - 32, wrap(at.row))
+    aHeight.setX(0, y)
+    mesh.setColorAt(0, rock.color)
+    aSeed.needsUpdate = aHeight.needsUpdate = true
+    mesh.instanceColor!.needsUpdate = true
+    pieces.push(piece)
+  }
+  const crackNext = () => {
+    do carveNext()
+    while (ready!.pieces.length < PIECES)
+    cracks.set(ready!.key, ready!)
+    ready = undefined
+  }
+  /** at はかたまりの真ん中 */
+  const drawPiece = (
+    { mesh, center }: Piece,
+    at: THREE.Vector3,
+    turn: THREE.Quaternion,
+    size: number,
+  ) => {
+    position.copy(center).multiplyScalar(-size).applyQuaternion(turn).add(at)
+    mesh.setMatrixAt(0, matrix.compose(position, turn, scale.setScalar(size)))
+    const { aCell, aLamps } = mesh.geometry.attributes as Record<
+      string,
+      THREE.BufferAttribute
+    >
+    aCell.setXYZ(0, cell.at.x, cell.at.z, cell.open)
+    aLamps.setXYZW(0, ...cell.lamps.toArray())
+    mesh.instanceMatrix.needsUpdate = true
+    aCell.needsUpdate = aLamps.needsUpdate = true
+    mesh.visible = true
+  }
+  /** 割れる前の岩の中で、かたまりの真ん中がある所。rock は岩の真ん中 */
+  const pieceAt = ({ center }: Piece, rock: THREE.Vector3) => {
+    quaternion.setFromAxisAngle(up, angleOf(path))
+    return center.clone().applyQuaternion(quaternion).add(rock)
+  }
+
   const putRock = (from: Path, spot: { x: number; y: number; row: number }) => {
     inCell(from, spot.x, spot.row)
     const { x, row } =
@@ -440,22 +541,28 @@ function start(renderer: THREE.WebGLRenderer) {
     const { y } = spot
     const key = keyOf(x, y, row)
     if (standing.has(key)) return
-    const look = seatHere(x, y, row)
-    let rock: Rock = look
-    // 崩れる前の一打で、少しだけ奥へずれる
-    if (key === cracked) rock = { ...rock, z: -0.05, scale: rock.scale * 0.97 }
+    const rock = seatHere(x, y, row)
     standing.set(key, rock)
     position.set(rock.x, rock.y, origin - row - 0.5 + rock.z)
     if (!inView(position.z)) return
+    const crack = cracks.get(keyOf(cell.mine.x, y, cell.mine.row))
+    if (crack) {
+      const middle = position.clone()
+      for (const piece of crack.pieces) {
+        const at = pieceAt(piece, middle)
+        drawPiece(piece, at, quaternion, 1)
+      }
+      return
+    }
     const shape = SHAPES.indexOf(rock.shape)
     const far = Math.max(Math.abs(position.x), Math.abs(position.z)) > COARSE
     put(
       rocks[far ? shape + SHAPES.length : shape],
-      { seed: look.seed, kind: look.kind, wall: true },
+      { seed: rock.seed, kind: rock.kind, wall: true },
       position,
       rock.turn,
       scale.setScalar(rock.scale),
-      look.color,
+      rock.color,
     )
   }
 
@@ -626,7 +733,7 @@ function start(renderer: THREE.WebGLRenderer) {
     rubble.count = 0
     glows.length = 0
     growing.length = 0
-    shared.uFace.value = origin - path.len
+    shared.uFace.value = origin - bright
     shared.uToMine.value.setFromMatrix4(matrix.makeRotationY(-angleOf(path)))
     const reach = inReach()
 
@@ -683,8 +790,8 @@ function start(renderer: THREE.WebGLRenderer) {
       )
     })
 
-    const next = targetsAt(seed, path.len, path)[path.hit]
-    cracked = tapped() > 0 ? keyOf(next.x, next.y, path.len) : Number.NaN
+    for (const { pieces } of cracks.values())
+      for (const { mesh } of pieces) mesh.visible = false
     for (const { path: from, from: start, to } of reach)
       for (const spot of mine.rocksAlong(from, start, to, from === path))
         putRock(from, spot)
@@ -733,8 +840,6 @@ function start(renderer: THREE.WebGLRenderer) {
       flush(mesh)
     lanternGlass.count = lamps.length
     lanternGlass.instanceMatrix.needsUpdate = true
-    // このあと毎フレーム置くかけらは、面のすぐ手前の升にあるものとして描く
-    inCell(path, 0.5, path.len - 1)
     lampsNear(path, Math.round(here - 3), shared.uLamps.value)
   }
   let rubbleBase = 0
@@ -750,6 +855,15 @@ function start(renderer: THREE.WebGLRenderer) {
     size: number
   }
   const chips: Chip[] = []
+  /** 割れた岩のかたまり */
+  interface Chunk extends Chip {
+    piece: Piece
+    /** 岩から離れるまでの秒数。それまでは動かず、chips にも入れない */
+    wait: number
+    /** 離れてからの秒数 */
+    loose: number
+  }
+  const chunks: Chunk[] = []
   const dusts: Dust[] = []
   const dustColor = new THREE.Color('#c99a6c')
   const moteColor = new THREE.Color('#ffd9a8')
@@ -758,16 +872,57 @@ function start(renderer: THREE.WebGLRenderer) {
     phase: random(0, 6.28),
   }))
 
-  /** z は、崩した岩の升の真ん中。broken のときは、岩がなくなった升にかけらを詰める */
+  /** 割れ目の入った岩を、かたまりごとに離す */
+  const breakUp = ({ rock, pieces }: Crack, cell: Cell, row: number) => {
+    const seat = seatHere(cell.x, cell.y, row)
+    const middle = new THREE.Vector3(
+      seat.x,
+      seat.y,
+      origin - row - 0.5 + seat.z,
+    )
+    const wall = Math.abs(cell.x) > 1 ? -Math.sign(cell.x) * 0.8 : 0
+    const upward = [...pieces].sort((a, b) => a.center.y - b.center.y)
+    upward.forEach((piece, i) => {
+      const at = pieceAt(piece, middle)
+      // 割れ目から離れる向き。上へは跳ねさせない。爆発したように見える
+      const away = at.clone().sub(middle).setZ(0).normalize()
+      chunks.push({
+        at,
+        speed: new THREE.Vector3(
+          away.x * 0.3 + wall,
+          Math.min(0, away.y) * 0.1,
+          (STAY ? 0.6 : 1.4) - i * 0.08,
+        ),
+        turn: quaternion.clone(),
+        spin: new THREE.Vector3(1.6, 0, -Math.sign(away.x + wall) * 0.6),
+        size: (piece.radius * CHUNK_SCALE) / CHIP_RADIUS,
+        color: rock.color,
+        seed: rock.seed,
+        kind: rock.kind,
+        age: 0,
+        calm: 0,
+        tight: 0,
+        asleep: false,
+        roll: ROLLING,
+        out: new THREE.Vector3(0, 0, 1),
+        piece,
+        wait: LOOSEN[i],
+        loose: 0,
+      })
+    })
+  }
+
+  /** z は、崩した岩の升の真ん中 */
   const crumble = (cell: Cell, row: number, broken: boolean) => {
     const z = origin - row - 0.5
     const side = Math.abs(cell.x) > 1 ? -Math.sign(cell.x) : 0
     const others = [...chips, ...pebbles, ...growing]
-    const count = broken ? 13 : 4
+    // 小石が多いと、床がつぶつぶして見える
+    const count = broken ? 2 : 1
     const { kind } = seatHere(cell.x, cell.y, row)
     if (broken) wakeNear(chips, cell.x, cell.y, z)
     for (let i = 0; i < count; i++) {
-      let size = broken ? 0.1 + Math.random() ** 2 * 0.24 : random(0.04, 0.09)
+      let size = random(0.05, 0.09)
       const at = new THREE.Vector3()
       let free = false
       for (let retry = 0; retry < 24 && !free; retry++) {
@@ -775,7 +930,7 @@ function start(renderer: THREE.WebGLRenderer) {
         at.set(
           cell.x + random(-0.42, 0.42) + side * random(0, 0.5),
           cell.y + random(-0.42, 0.42),
-          z + (broken ? random(-0.2, 0.75) : random(0.5, 0.75)),
+          z + random(0.5, 0.75),
         )
         free = isFree(at, size * CHIP_RADIUS, others, rockAt, origin)
       }
@@ -784,8 +939,8 @@ function start(renderer: THREE.WebGLRenderer) {
         at,
         speed: new THREE.Vector3(
           random(-0.5, 0.5) + side * 0.8,
-          random(-0.2, 0.9),
-          random(0.1, 1.1),
+          0,
+          random(0.3, 0.8),
         ),
         turn: new THREE.Quaternion().random(),
         spin: new THREE.Vector3(random(-7, 7), random(-3, 3), random(-3, 3)),
@@ -797,12 +952,14 @@ function start(renderer: THREE.WebGLRenderer) {
         calm: 0,
         tight: 0,
         asleep: false,
+        roll: ROLLING,
+        out: new THREE.Vector3(0, 0, 1),
       }
       chips.push(chip)
       others.push(chip)
     }
     if (chips.length > 170) chips.splice(0, chips.length - 170)
-    for (let i = 0; i < count; i++)
+    for (let i = 0; i < (broken ? 13 : 4); i++)
       dusts.push({
         at: new THREE.Vector3(
           cell.x * 0.8 + random(-0.4, 0.4),
@@ -905,10 +1062,12 @@ function start(renderer: THREE.WebGLRenderer) {
     while (facingYaw() - yaw > Math.PI + 0.01) yaw += Math.PI * 2
   }
 
+  /** 落ちて転がっている石。まだ岩から離れていないかたまりも含む */
+  const moving = () => [...chips, ...chunks.filter(({ wait }) => wait > 0)]
   /** 原点を移した分、散らばっているものをずらす */
   const moveOrigin = (next: number) => {
     const shift = next - origin
-    for (const { at } of [...chips, ...dusts]) at.z += shift
+    for (const { at } of [...moving(), ...dusts]) at.z += shift
     gemFrom.z += shift
     origin = next
   }
@@ -924,11 +1083,12 @@ function start(renderer: THREE.WebGLRenderer) {
     path = next
     here = at
     origin = originAt(at)
+    bright = next.len
     const move = (p: THREE.Vector3) => place(from, p.x, p.y, oldOrigin - p.z, p)
     spinFrom(from)
-    for (const chip of chips) {
+    for (const chip of moving()) {
       move(chip.at)
-      for (const v of [chip.speed, chip.spin]) v.applyQuaternion(spin)
+      for (const v of [chip.speed, chip.spin, chip.out]) v.applyQuaternion(spin)
       chip.turn.premultiply(spin)
     }
     for (const dust of dusts) {
@@ -1031,15 +1191,17 @@ function start(renderer: THREE.WebGLRenderer) {
     const targets = targetsAt(seed, path.len, path)
     const cell = targets[path.hit]
     const row = path.len
-    const count = tapped() + 1
-    taps.set(tapsKey(path), count % TAPS)
-    if (count < TAPS) {
+    const { key } = nextRock()
+    const crack = cracks.get(key)
+    if (!crack) {
       shake = 0.4
+      crackNext()
       build()
       crumble(cell, row, false)
       return
     }
-    shake = 1
+    cracks.delete(key)
+    shake = 0.6
     if ('ore' in cell) {
       const { id, name, color: hex } = (cell as Vein).ore
       record.found[id] = (record.found[id] ?? 0) + 1
@@ -1075,6 +1237,7 @@ function start(renderer: THREE.WebGLRenderer) {
     saveRecord(record, true)
     showRecord()
     build()
+    breakUp(crack, cell, row)
     crumble(cell, row, true)
     hitAt = targetsAt(seed, path.len, path)[path.hit]
   }
@@ -1104,7 +1267,7 @@ function start(renderer: THREE.WebGLRenderer) {
       if (digging && !hitting) rest = 0
       digging = hitting
       aimed = path
-      if (hitting) sound?.hit((1 - phase) * BEAT, tapped() + 1 >= TAPS)
+      if (hitting) sound?.hit((1 - phase) * BEAT, cracks.has(nextRock().key))
       else sound?.walk((1 - phase) * BEAT)
     }
     if (phase < 1) return
@@ -1243,6 +1406,9 @@ function start(renderer: THREE.WebGLRenderer) {
     if (lanternGlass.instanceColor)
       lanternGlass.instanceColor.needsUpdate = true
     shared.uTime.value = still ? 0 : elapsed
+    bright = damp(bright, path.len, 9, dt)
+    if (path.len - bright < 0.001) bright = path.len
+    shared.uFace.value = origin - bright
 
     if (advancing) {
       bob = Math.sin(Math.min(1, left) * Math.PI) * 0.035
@@ -1303,6 +1469,14 @@ function start(renderer: THREE.WebGLRenderer) {
         put(rubble, stone.look, stone.at, stone.turn, scale, stone.color)
       }
     }
+    for (const chunk of chunks) {
+      if (chunk.wait <= 0) {
+        chunk.loose += dt
+        continue
+      }
+      chunk.wait -= dt
+      if (chunk.wait <= 0) chips.push(chunk)
+    }
     moveChips(
       chips,
       growing.length ? [...pebbles, ...growing] : pebbles,
@@ -1311,7 +1485,22 @@ function start(renderer: THREE.WebGLRenderer) {
       dt,
       growing.length > 0 && grown < 1,
     )
-    for (const chip of chips)
+    for (let i = chunks.length - 1; i >= 0; i--) {
+      const chunk = chunks[i]
+      const { at, turn, piece, wait, loose, size, age } = chunk
+      if (wait <= 0 && !chips.includes(chunk)) {
+        putAway([piece])
+        chunks.splice(i, 1)
+        continue
+      }
+      const t = clamp(loose / CHUNK_SHRINK, 0, 1)
+      const shrunk = lerp(1, CHUNK_SCALE, t * t * (3 - 2 * t))
+      inCell(path, Math.floor(at.x) + 0.5, Math.floor(origin - at.z))
+      drawPiece(piece, at, turn, shrunk * (chipSize({ size, age }) / size))
+    }
+    for (const chip of chips) {
+      if ('piece' in chip) continue
+      inCell(path, Math.floor(chip.at.x) + 0.5, Math.floor(origin - chip.at.z))
       put(
         rubble,
         chip,
@@ -1320,6 +1509,7 @@ function start(renderer: THREE.WebGLRenderer) {
         scale.setScalar(chipSize(chip)),
         chip.color,
       )
+    }
     flush(rubble)
 
     specks.begin()
@@ -1400,6 +1590,7 @@ function start(renderer: THREE.WebGLRenderer) {
       if (lost && leftButton.hidden) view.focus({ preventScroll: true })
     }
     renderer.render(scene, camera)
+    carveNext()
   }
 
   onResize(root, ({ width, height }) => {

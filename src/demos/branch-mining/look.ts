@@ -39,6 +39,12 @@ uniform mat3 uToMine;
 #else
   uniform vec4 uLamps;
 #endif
+#ifdef CHUNK
+  // 割れる前の升の高さ
+  attribute float aHeight;
+  // 割れる前の向きから、いまの向きへ回す
+  flat varying mat3 vTurn;
+#endif
 varying vec3 vLocal;
 varying vec3 vGrain;
 varying vec3 vRock;
@@ -74,7 +80,12 @@ void main() {
   vGrain = position * size;
   // 岩の真ん中から測った場所。向きは坑道にそろえる
   vRock = position;
-  #ifdef USE_INSTANCING
+  #ifdef CHUNK
+    // 割れる前の場所で模様を描く。いまの場所で描くと、回るかたまりの上を模様が流れる
+    vGrain = vRock + vec3(aSeed.z, aHeight, -aSeed.w) + aSeed.x * 0.12;
+    vWall = 1.0;
+    vTurn = mat3(instanceMatrix) / size;
+  #elif defined(USE_INSTANCING)
     if (aSeed.w >= 0.0) {
       vRock = uToMine * mat3(instanceMatrix) * position;
       vGrain = vRock + vec3(aSeed.z, floor(instanceMatrix[3].y) + 0.5, -aSeed.w) + aSeed.x * 0.12;
@@ -113,6 +124,9 @@ flat varying vec4 vLamps;
 flat varying int vStone;
 flat varying float vSeed;
 flat varying float vWall;
+#ifdef CHUNK
+  flat varying mat3 vTurn;
+#endif
 
 float hash(vec3 p) {
   p = fract(p * 0.3183099 + vec3(0.71, 0.113, 0.419));
@@ -270,7 +284,11 @@ void main() {
       vec3 tilt = (cloud.xyz * 0.1 - cut.xyz * 0.9) * vWall;
       albedo *= (1.0 + cut.w * 0.34) * stone(cloud.w, pixel, tilt);
       // 本道の向きで求めた傾きを、描いている向きに戻す
-      tilt = tilt * uToMine;
+      #ifdef CHUNK
+        tilt = vTurn * tilt;
+      #else
+        tilt = tilt * uToMine;
+      #endif
       n = normalize(n - (tilt - n * dot(tilt, n)));
     }
   #endif
@@ -308,13 +326,14 @@ void main() {
 `
 
 export const material = (
-  kind: 'ROCK' | 'CRYSTAL' | 'TOOL',
+  kind: 'ROCK' | 'CHUNK' | 'CRYSTAL' | 'TOOL',
   tint: THREE.ColorRepresentation = '#fff',
 ) =>
   new THREE.ShaderMaterial({
     vertexShader: VERTEX,
     fragmentShader: FRAGMENT,
-    defines: { [kind]: '' },
+    // かたまりは、岩と同じ石の模様で描く
+    defines: kind === 'CHUNK' ? { ROCK: '', CHUNK: '' } : { [kind]: '' },
     uniforms: { ...shared, uTint: { value: new THREE.Color(tint) } },
   })
 
