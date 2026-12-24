@@ -1,5 +1,4 @@
 import * as THREE from 'three'
-import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
 
 /** 描く範囲に入りうるランプの数。枝道が並ぶ交差点で向きを変えるときにいちばん多い */
 export const MAX_LAMPS = 40
@@ -42,12 +41,24 @@ uniform mat3 uToMine;
 #ifdef CHUNK
   // 割れる前の升の高さ
   attribute float aHeight;
-  // 割れる前の向きから、いまの向きへ回す
-  flat varying mat3 vTurn;
+#endif
+#ifdef ROCK
+  // 面の番号。稜線の面取りは -1
+  attribute float aFace;
+  flat varying float vTone;
+
+  // 面ごとの明るさ。頭のランプはほぼ正面から当たるので、光だけだと傾きの違う面が同じ明るさに見える。
+  // 壁の向きからの傾きを、左上から照らしたような濃淡にする。割れて回っても変えない
+  float tone(vec3 n, float seed) {
+    vec3 a = abs(n);
+    vec3 wall = step(max(a.x, max(a.y, a.z)), a) * sign(n);
+    float own = aFace < 0.0 ? 0.6 : fract(sin(aFace * 12.9898 + seed * 78.233) * 43758.5453);
+    float lean = dot(n - wall, vec3(0.6, 0.9, 0.45));
+    return clamp(1.0 + lean + sign(lean) * 0.1 + (own - 0.5) * 0.24, 0.5, 1.4);
+  }
 #endif
 varying vec3 vLocal;
 varying vec3 vGrain;
-varying vec3 vRock;
 varying vec3 vWorld;
 varying vec3 vNormalW;
 varying vec3 vTint;
@@ -55,7 +66,6 @@ flat varying vec3 vCell;
 flat varying vec4 vLamps;
 flat varying int vStone;
 flat varying float vSeed;
-flat varying float vWall;
 
 void main() {
   float size = 1.0;
@@ -74,22 +84,22 @@ void main() {
   vLocal = position + aSeed.x * 61.0;
   vStone = int(aSeed.y + 0.5);
   vSeed = aSeed.x;
-  vWall = 0.0;
+  #ifdef ROCK
+    vTone = tone(normal, aSeed.x);
+  #endif
   // 模様の座標（m）。壁の岩は坑道の座標でそろえ、縞が隣の岩へ続くようにする。
   // 打たれてずれたときに模様が動かないよう、升の真ん中から測る
   vGrain = position * size;
-  // 岩の真ん中から測った場所。向きは坑道にそろえる
-  vRock = position;
   #ifdef CHUNK
     // 割れる前の場所で模様を描く。いまの場所で描くと、回るかたまりの上を模様が流れる
-    vGrain = vRock + vec3(aSeed.z, aHeight, -aSeed.w) + aSeed.x * 0.12;
-    vWall = 1.0;
-    vTurn = mat3(instanceMatrix) / size;
+    vGrain = position + vec3(aSeed.z, aHeight, -aSeed.w) + aSeed.x * 0.12;
   #elif defined(USE_INSTANCING)
     if (aSeed.w >= 0.0) {
-      vRock = uToMine * mat3(instanceMatrix) * position;
-      vGrain = vRock + vec3(aSeed.z, floor(instanceMatrix[3].y) + 0.5, -aSeed.w) + aSeed.x * 0.12;
-      vWall = 1.0;
+      vGrain = uToMine * mat3(instanceMatrix) * position
+        + vec3(aSeed.z, floor(instanceMatrix[3].y) + 0.5, -aSeed.w) + aSeed.x * 0.12;
+      #ifdef ROCK
+        vTone = tone(uToMine * mat3(instanceMatrix) * normal / size, aSeed.x);
+      #endif
     }
   #endif
   vTint = vec3(1.0);
@@ -108,14 +118,12 @@ uniform vec3 uTint;
 uniform vec3 uHead;
 uniform float uHeadPower;
 uniform vec4 uAim;
-uniform mat3 uToMine;
 uniform vec4 uLampAt[${MAX_LAMPS}];
 uniform vec3 uLampColor[${MAX_LAMPS}];
 uniform float uFace;
 uniform float uTime;
 varying vec3 vLocal;
 varying vec3 vGrain;
-varying vec3 vRock;
 varying vec3 vWorld;
 varying vec3 vNormalW;
 varying vec3 vTint;
@@ -123,9 +131,8 @@ flat varying vec3 vCell;
 flat varying vec4 vLamps;
 flat varying int vStone;
 flat varying float vSeed;
-flat varying float vWall;
-#ifdef CHUNK
-  flat varying mat3 vTurn;
+#ifdef ROCK
+  flat varying float vTone;
 #endif
 
 float hash(vec3 p) {
@@ -135,26 +142,17 @@ float hash(vec3 p) {
 }
 
 #ifdef ROCK
-// なめらかな乱数。xyz が傾き、w が値。画素どうしの差から傾きを求めると、面がざらついて見える
-vec4 wave(vec3 p) {
+// なめらかな乱数
+float wave(vec3 p) {
   vec3 i = floor(p);
   vec3 f = p - i;
-  vec3 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-  vec3 du = 30.0 * f * f * (f - 1.0) * (f - 1.0);
-  float a = hash(i);
-  float b = hash(i + vec3(1, 0, 0));
-  float c = hash(i + vec3(0, 1, 0));
-  float d = hash(i + vec3(1, 1, 0));
-  float e = hash(i + vec3(0, 0, 1));
-  float g = hash(i + vec3(1, 0, 1));
-  float h = hash(i + vec3(0, 1, 1));
-  float k = hash(i + vec3(1, 1, 1));
-  vec4 x = mix(vec4(a, c, e, h), vec4(b, d, g, k), u.x);
-  vec2 y = mix(x.xz, x.yw, u.y);
-  vec4 dx = vec4(b - a, d - c, g - e, k - h);
-  vec2 dxy = mix(dx.xz, dx.yw, u.y);
-  vec2 dy = x.yw - x.xz;
-  return vec4(du * vec3(mix(dxy.x, dxy.y, u.z), mix(dy.x, dy.y, u.z), y.y - y.x), mix(y.x, y.y, u.z));
+  f = f * f * (3.0 - 2.0 * f);
+  vec4 x = mix(
+    vec4(hash(i), hash(i + vec3(0, 1, 0)), hash(i + vec3(0, 0, 1)), hash(i + vec3(0, 1, 1))),
+    vec4(hash(i + vec3(1, 0, 0)), hash(i + vec3(1, 1, 0)), hash(i + vec3(1, 0, 1)), hash(i + vec3(1, 1, 1))),
+    f.x);
+  vec2 y = mix(x.xz, x.yw, f.y);
+  return mix(y.x, y.y, f.z);
 }
 
 float line(float x) {
@@ -164,24 +162,9 @@ float line(float x) {
   return mix(hash(vec3(i, 3.7, 1.3)), hash(vec3(i + 1.0, 3.7, 1.3)), f);
 }
 
-// 1 つの岩を、傾きの違う 5 枚ほどの広い面に分ける。丸いだけだと粘土に見える。
-// 面の境目はぼかす。xyz が傾き、w が面ごとに違う値
-vec4 plane(vec3 p) {
-  vec4 sum = vec4(0.0);
-  float total = 0.0;
-  for (int i = 0; i < 6; i++) {
-    vec3 k = vec3(float(i) * 1.37 + 0.31, vSeed * 91.0, 2.7);
-    vec4 g = vec4(hash(k), hash(k + 1.9), hash(k + 4.3), hash(k + 7.1)) - 0.5;
-    float w = exp(dot(p, g.xyz) * 40.0 + g.w * 9.0);
-    sum += g * w;
-    total += w;
-  }
-  return sum / total;
-}
-
 // 石の種類ごとの模様。色に掛ける値を返す。
 // 1 つの岩に 1〜3 個のむらか、幅の広い帯だけにする。細かい点や粒は、離れると汚れに見える
-vec3 stone(float cloud, float pixel, inout vec3 tilt) {
+vec3 stone(float cloud, float pixel) {
   vec3 p = vGrain;
   float soft = cloud - 0.5;
   if (vStone == 0) {
@@ -193,29 +176,22 @@ vec3 stone(float cloud, float pixel, inout vec3 tilt) {
       * (1.0 + band * 0.34 + inner * 0.16);
   }
   // 安山岩: むらの少ない灰色
-  if (vStone == 1) return vec3(1.0 + soft * 0.2);
+  if (vStone == 1) return vec3(1.0 + soft * 0.1);
   // 花崗岩: 大きくぼけた白っぽい濃淡
   if (vStone == 2)
-    return mix(vec3(0.72, 0.72, 0.75), vec3(1.16, 1.14, 1.1), smoothstep(0.28, 0.66, cloud));
-  if (vStone == 3) {
-    // 玄武岩: 広い面ごとに、光の当たり方が大きく変わる
-    tilt *= 1.35;
-    return vec3(1.0 + soft * 0.14);
-  }
+    return mix(vec3(0.86, 0.86, 0.88), vec3(1.1, 1.08, 1.05), smoothstep(0.28, 0.66, cloud));
+  // 玄武岩: むらのない暗い灰色
+  if (vStone == 3) return vec3(1.0);
   if (vStone == 4) {
     // 凝灰岩: 幅の広い、ぼけた帯
     float layer = line(dot(p, vec3(-0.3, 0.85, 0.42)) * 3.4 + soft * 0.9);
     return mix(vec3(0.74, 0.8, 0.78), vec3(1.12, 1.09, 1.02), smoothstep(0.2, 0.8, layer));
   }
-  // 粘板岩: 広い面が斜めに重なる。1 枚ごとに明るさを変え、重なりの下をぼかして暗くする
-  vec3 across = vec3(0.42, 0.74, 0.52);
-  float leaf = dot(p, across) * 4.2 + soft * 0.5;
-  float at = fract(leaf);
-  float edge = clamp(pixel * 4.2, 0.12, 0.5);
-  float sheet = mix(hash(vec3(floor(leaf) - 1.0, 5.1, 2.3)), hash(vec3(floor(leaf), 5.1, 2.3)), smoothstep(0.0, edge, at));
-  float under = smoothstep(edge, 0.75, at) + 1.0 - smoothstep(0.0, edge, at);
-  tilt += across * (under - 0.5) * 0.3 * vWall;
-  return vec3(0.82 + sheet * 0.3 + (under - 0.5) * 0.16);
+  // 粘板岩: 斜めに重なる層。1 枚ごとに明るさを変える
+  float leaf = dot(p, vec3(0.42, 0.74, 0.52)) * 4.2 + soft * 0.3;
+  float edge = clamp(pixel * 4.2, 0.08, 0.5);
+  float sheet = mix(hash(vec3(floor(leaf) - 1.0, 5.1, 2.3)), hash(vec3(floor(leaf), 5.1, 2.3)), smoothstep(0.0, edge, fract(leaf)));
+  return vec3(0.82 + sheet * 0.36);
 }
 #endif
 
@@ -234,9 +210,9 @@ float occlusion() {
   }
   float side = toOpen - toRock + 0.07;
   side = max(side, max(0.05 - vWorld.y, vWorld.y - 1.93));
-  float ao = mix(1.0, 0.07, smoothstep(0.0, 0.3, side));
+  float ao = mix(1.0, 0.07, smoothstep(0.15, 0.2, side));
   float ahead = uFace - vWorld.z;
-  ao *= mix(1.0, 0.24, smoothstep(0.02, 0.26, ahead));
+  ao *= mix(1.0, 0.24, smoothstep(0.13, 0.2, ahead));
   ao *= mix(1.0, 0.55, smoothstep(0.3, 1.1, ahead));
   return ao;
 }
@@ -275,21 +251,11 @@ void main() {
   #ifdef CRYSTAL
     n = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
   #elif defined(ROCK)
-    // 岩ごとに場所をずらして、隣の岩とは別のむらにする
-    vec4 cloud = wave(vGrain * 1.9 + vSeed * 61.0);
     // すき間の奥はほとんど黒いので、模様は省く。fwidth は if の外で取る
     float pixel = length(fwidth(vGrain));
     if (ao > 0.12) {
-      vec4 cut = plane(vRock);
-      vec3 tilt = (cloud.xyz * 0.1 - cut.xyz * 0.9) * vWall;
-      albedo *= (1.0 + cut.w * 0.34) * stone(cloud.w, pixel, tilt);
-      // 本道の向きで求めた傾きを、描いている向きに戻す
-      #ifdef CHUNK
-        tilt = vTurn * tilt;
-      #else
-        tilt = tilt * uToMine;
-      #endif
-      n = normalize(n - (tilt - n * dot(tilt, n)));
+      // 岩ごとに場所をずらして、隣の岩とは別のむらにする
+      albedo *= vTone * stone(wave(vGrain * 1.9 + vSeed * 61.0), pixel);
     }
   #endif
 
@@ -336,76 +302,6 @@ export const material = (
     defines: kind === 'CHUNK' ? { ROCK: '', CHUNK: '' } : { [kind]: '' },
     uniforms: { ...shared, uTint: { value: new THREE.Color(tint) } },
   })
-
-/** 角の丸さ。大きいほど箱に近い */
-export const ROCK_POWER = 4.2
-
-/** 角の丸い箱の表面にある点を、いびつにするための倍率 */
-export const rockRadius = (seed: number, x: number, y: number, z: number) =>
-  0.55 *
-  (1 +
-    0.055 *
-      (Math.sin(x * 2.3 + seed * 5.1) * Math.sin(y * 2.9 + seed * 3.7) +
-        Math.sin(z * 3.1 + seed * 1.3) * Math.sin(x * 3.7 - seed * 2.9)))
-
-/** 角の丸い、少しいびつな岩。1 辺がほぼ 1 で、並べると少しめり込む */
-export const rockGeometry = (seed: number, segments: number) => {
-  const box = new THREE.BoxGeometry(2, 2, 2, segments, segments, segments)
-  box.deleteAttribute('uv')
-  box.deleteAttribute('normal')
-  const geometry = mergeVertices(box)
-  const at = geometry.getAttribute('position')
-  const p = new THREE.Vector3()
-  for (let i = 0; i < at.count; i++) {
-    p.fromBufferAttribute(at, i)
-    p.multiplyScalar(
-      (Math.abs(p.x) ** ROCK_POWER +
-        Math.abs(p.y) ** ROCK_POWER +
-        Math.abs(p.z) ** ROCK_POWER) **
-        (-1 / ROCK_POWER),
-    )
-    p.multiplyScalar(rockRadius(seed, p.x, p.y, p.z))
-    at.setXYZ(i, p.x, p.y, p.z)
-  }
-  geometry.computeVertexNormals()
-  return geometry
-}
-
-/** 崩れたかけら。球を平らな面で何度か切り落とした、角のある形。大きさ 1 で、中心から面までがほぼ 0.5 */
-export const chipGeometry = () => {
-  const box = new THREE.BoxGeometry(2, 2, 2, 4, 4, 4)
-  box.deleteAttribute('uv')
-  box.deleteAttribute('normal')
-  const geometry = mergeVertices(box)
-  const CUTS = 15
-  const cuts = Array.from({ length: CUTS }, (_, i) => {
-    // 球の上にほぼ等間隔に散らした向き
-    const y = 1 - (2 * i + 1) / CUTS
-    const angle = i * 2.4 + Math.sin(i * 7.3) * 0.5
-    const side = Math.sqrt(1 - y * y)
-    return {
-      to: new THREE.Vector3(Math.cos(angle) * side, y, Math.sin(angle) * side),
-      depth: 0.5 + Math.sin(i * 4.7) * 0.05,
-    }
-  })
-  const at = geometry.getAttribute('position')
-  const p = new THREE.Vector3()
-  for (let i = 0; i < at.count; i++) {
-    p.fromBufferAttribute(at, i).normalize()
-    p.multiplyScalar(
-      Math.min(
-        0.6,
-        ...cuts.map(({ to, depth }) => {
-          const along = to.dot(p)
-          return along > 0 ? depth / along : 1
-        }),
-      ),
-    )
-    at.setXYZ(i, p.x, p.y, p.z)
-  }
-  geometry.computeVertexNormals()
-  return geometry
-}
 
 /** aSeed は岩ごとの模様のずれと石の種類と升の場所、aCell はまわりの升、aLamps は照らすランプの番号 */
 export const instanced = (

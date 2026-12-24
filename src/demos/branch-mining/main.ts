@@ -6,7 +6,6 @@ import { onReducedMotion } from '../../shared/motion'
 import { onRunningChange } from '../../shared/visibility'
 import { carve, emptyPiece, PIECES, type Piece, planCuts } from './chunks'
 import {
-  chipGeometry,
   BLADE_TIP,
   createPickaxe,
   createSpecks,
@@ -14,7 +13,6 @@ import {
   LAMPS_PER_ROCK,
   MAX_LAMPS,
   material,
-  rockGeometry,
   shared,
 } from './look'
 import {
@@ -47,6 +45,7 @@ import {
   settle,
   wakeNear,
 } from './rubble'
+import { chipGeometry, rockGeometry, WALL_SHAPES } from './shape'
 import { createMineSound } from './sound'
 
 /** 1 拍の秒数。最後まで変えない */
@@ -161,11 +160,11 @@ function start(renderer: THREE.WebGLRenderer) {
   scene.add(camera)
 
   const rock = material('ROCK')
-  // 同じ 3 つの形を、近い岩の細かいものと遠い岩の粗いもので用意する
-  const SHAPES = [1, 2, 3]
+  // 同じ形を、近い岩の細かいものと遠い岩の粗いもので用意する
+  const SHAPES = WALL_SHAPES
   const rocks = [
-    ...SHAPES.map((shape) => instanced(rockGeometry(shape, 7), rock, 400)),
-    ...SHAPES.map((shape) => instanced(rockGeometry(shape, 3), rock, 800)),
+    ...SHAPES.map((shape) => instanced(rockGeometry(shape, false), rock, 400)),
+    ...SHAPES.map((shape) => instanced(rockGeometry(shape, true), rock, 800)),
   ]
   const rubble = instanced(chipGeometry(), rock, 1500)
   const crystals = instanced(
@@ -409,7 +408,7 @@ function start(renderer: THREE.WebGLRenderer) {
       row,
       turn,
       scale: 1.02 + r(6) * 0.12,
-      shape: SHAPES[Math.floor(r(7) * SHAPES.length)],
+      shape: WALL_SHAPES[Math.floor(r(7) * WALL_SHAPES.length)],
       seed: r(8),
       kind,
       color: stoneColor(kind, r(9), r(10)),

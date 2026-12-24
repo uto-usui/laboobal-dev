@@ -1,6 +1,6 @@
-/** 崩れたかけらと床の石の当たり判定。かけらは球、岩は look.ts の rockGeometry と同じ式の形として扱う */
+/** 崩れたかけらと床の石の当たり判定。かけらは球、岩は描いている形と同じ面で扱う */
 import * as THREE from 'three'
-import { ROCK_POWER, rockRadius } from './look'
+import { rockPlanes } from './shape'
 
 /** 置いた岩。z だけは、奥行きの番号 row の升の真ん中からのずれで持つ */
 export interface Rock {
@@ -35,6 +35,7 @@ const PUSH = 1.2
 
 const local = new THREE.Vector3()
 const back = new THREE.Quaternion()
+const up = new THREE.Vector3(0, 1, 0)
 export interface Touch {
   /** 表面までの長さ。めり込むとマイナス */
   gap: number
@@ -47,26 +48,17 @@ export interface Touch {
 const toRock = (rock: Rock, x: number, y: number, z: number): Touch => {
   local.set(x - rock.x, y - rock.y, z - rock.z).divideScalar(rock.scale)
   local.applyQuaternion(back.copy(rock.turn).conjugate())
-  const { x: a, y: b, z: c } = local
-  const size = Math.max(
-    1e-3,
-    (Math.abs(a) ** ROCK_POWER +
-      Math.abs(b) ** ROCK_POWER +
-      Math.abs(c) ** ROCK_POWER) **
-      (1 / ROCK_POWER),
-  )
-  const surface = rockRadius(rock.shape, a / size, b / size, c / size)
-  const slope = (v: number) =>
-    Math.sign(v) * (Math.abs(v) / size) ** (ROCK_POWER - 1)
-  local.set(slope(a), slope(b), slope(c))
-  const steep = local.length()
-  local.divideScalar(steep).applyQuaternion(rock.turn)
-  return {
-    gap: ((size - surface) / steep) * rock.scale,
-    nx: local.x,
-    ny: local.y,
-    nz: local.z,
+  let gap = Number.NEGATIVE_INFINITY
+  let near = up
+  for (const plane of rockPlanes(rock.shape)) {
+    const out = plane.n.dot(local) - plane.d
+    if (out <= gap) continue
+    gap = out
+    near = plane.n
   }
+  local.copy(near)
+  local.applyQuaternion(rock.turn)
+  return { gap: gap * rock.scale, nx: local.x, ny: local.y, nz: local.z }
 }
 
 /** 岩は升から少しはみ出すので、その分だけ広く探す */
@@ -94,7 +86,7 @@ export const touches = (
         const touch = toRock(rock, x, y, deep - (k + 0.5))
         touch.gap -= radius
         if (touch.gap < margin) found.push(touch)
-        // 角の丸い岩の継ぎ目には奥にすき間がある。小さなかけらが挟まらないよう、升の境目でも止める
+        // 角の欠けた岩の継ぎ目には奥にすき間がある。小さなかけらが挟まらないよう、升の境目でも止める
         const from = [x - i, y - j, deep - k].map((v) =>
           v < 0 ? v : v > 1 ? v - 1 : 0,
         )
