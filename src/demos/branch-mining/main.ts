@@ -222,8 +222,11 @@ function start(renderer: THREE.WebGLRenderer) {
   /** 枝道へ入る前に、本道でどちらを向いていたか。0 は本道ではなく向かいの枝道 */
   let cameFrom = 0
   let aspect = 1
-  /** いまの岩を打った回数 */
-  let taps = 0
+  /** 道ごとの、次に崩す岩を打った回数 */
+  const taps = new Map<number, number>()
+  // まだ何も崩していない枝道は、向くたびに作り直すので、場所で見分ける
+  const tapsKey = ({ at, side }: Path) => at * side
+  const tapped = () => taps.get(tapsKey(path)) ?? 0
 
   const angleOf = ({ side }: Path) => (side * Math.PI) / 2
   /** ほかの道の中の場所を、描く場所に直す。deep は掘り始めからの長さ */
@@ -681,7 +684,7 @@ function start(renderer: THREE.WebGLRenderer) {
     })
 
     const next = targetsAt(seed, path.len, path)[path.hit]
-    cracked = taps > 0 ? keyOf(next.x, next.y, path.len) : Number.NaN
+    cracked = tapped() > 0 ? keyOf(next.x, next.y, path.len) : Number.NaN
     for (const { path: from, from: start, to } of reach)
       for (const spot of mine.rocksAlong(from, start, to, from === path))
         putRock(from, spot)
@@ -846,6 +849,8 @@ function start(renderer: THREE.WebGLRenderer) {
   let digging = false
   let committed = false
   let booked = false
+  /** 打つ音を予約したときの道 */
+  let aimed = path
   let phase = 0
   let waited = 0
   let rest = 1
@@ -945,7 +950,6 @@ function start(renderer: THREE.WebGLRenderer) {
       z: slide.y,
       ...look,
     }
-    taps = 0
     walked = 0
     speed = 0
     grown = 1
@@ -1027,14 +1031,14 @@ function start(renderer: THREE.WebGLRenderer) {
     const targets = targetsAt(seed, path.len, path)
     const cell = targets[path.hit]
     const row = path.len
-    taps++
-    if (taps < TAPS) {
+    const count = tapped() + 1
+    taps.set(tapsKey(path), count % TAPS)
+    if (count < TAPS) {
       shake = 0.4
       build()
       crumble(cell, row, false)
       return
     }
-    taps = 0
     shake = 1
     if ('ore' in cell) {
       const { id, name, color: hex } = (cell as Vein).ore
@@ -1099,14 +1103,16 @@ function start(renderer: THREE.WebGLRenderer) {
       booked = true
       if (digging && !hitting) rest = 0
       digging = hitting
-      if (hitting) sound?.hit((1 - phase) * BEAT, taps + 1 >= TAPS)
+      aimed = path
+      if (hitting) sound?.hit((1 - phase) * BEAT, tapped() + 1 >= TAPS)
       else sound?.walk((1 - phase) * BEAT)
     }
     if (phase < 1) return
     phase -= 1
     booked = false
     committed = false
-    if (digging) strike()
+    // 当たる前に別の道へ向いたら、向いた先の岩は打たない
+    if (digging && aimed === path) strike()
   }
 
   /** いる所を進める */
@@ -1116,6 +1122,8 @@ function start(renderer: THREE.WebGLRenderer) {
       speed = 0
       walked = 0
       here = reduced && advancing ? len : damp(here, len, 4.2, dt)
+      // ぴったりにならないと、ちょうど 5 m 離れたはずのランプが灯らない
+      if (len - here < 0.001) here = len
       return
     }
     const end = path.side ? 0 : Math.min(ENTRANCE, len)

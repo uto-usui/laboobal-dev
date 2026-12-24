@@ -248,3 +248,72 @@ test('ただ掘る: 初めて開いた 2 つのタブが、同じ坑道から始
   expect(second?.seed).toBe(first?.seed)
   expect(second?.main.hit).toBeGreaterThanOrEqual(first?.main.hit ?? 9)
 })
+
+/** 打つ音を予約してから当たるまでの 0.16 秒を、フレームの数で狙う。音がないと、押した次のフレームで予約する */
+const openStill = async (page: Page) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.addInitScript(() => {
+    Reflect.deleteProperty(window, 'AudioContext')
+  })
+  await openWith(page, OLD_KEY, { v: 1, seed: 777, layer: 7, hit: 0 })
+  await expect(meters(page)).toHaveText('7')
+  await settle(page)
+}
+
+/** 1 回だけ打つ。button を渡すと、予約してから当たるまでの間に押す */
+const tap = async (page: Page, button?: string) => {
+  await page.evaluate(async (button) => {
+    const view = document.querySelector<HTMLElement>('.mine .view')
+    view?.focus()
+    for (const type of ['keydown', 'keyup'])
+      view?.dispatchEvent(
+        new KeyboardEvent(type, { key: ' ', code: 'Space', bubbles: true }),
+      )
+    await new Promise(requestAnimationFrame)
+    if (button)
+      document.querySelector<HTMLButtonElement>(`.mine ${button}`)?.click()
+  }, button)
+  await settle(page)
+}
+
+test('ただ掘る: 当たる前に横を向いたら、向いた先の岩は打たない', async ({
+  page,
+}) => {
+  await openStill(page)
+  await tap(page, '.right')
+  await tap(page)
+  expect((await saved(page))?.branches ?? []).toEqual([])
+  await tap(page)
+  expect((await saved(page))?.branches).toMatchObject([
+    { at: 6, side: 1, len: 0, hit: 1 },
+  ])
+
+  // 枝道の口から、向かいの岩と本道へ向き直ったとき
+  await tap(page, '.back')
+  await tap(page)
+  expect((await saved(page))?.branches).toHaveLength(1)
+  await tap(page, '.right')
+  await tap(page)
+  expect((await saved(page))?.main.hit).toBe(0)
+  await tap(page)
+  expect((await saved(page))?.main.hit).toBe(1)
+})
+
+test('ただ掘る: 1 回打った岩は、横を向いて戻っても打った回数を覚えている', async ({
+  page,
+}) => {
+  await openStill(page)
+  await tap(page)
+  await page.locator('.mine .right').click()
+  await settle(page)
+  // まだ 1 つも崩していない枝道の岩も同じ
+  await tap(page)
+  await page.locator('.mine .left').click()
+  await settle(page)
+  await tap(page)
+  expect((await saved(page))?.main.hit).toBe(1)
+  await page.locator('.mine .right').click()
+  await settle(page)
+  await tap(page)
+  expect((await saved(page))?.branches).toMatchObject([{ len: 0, hit: 1 }])
+})
