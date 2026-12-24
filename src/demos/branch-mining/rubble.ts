@@ -24,8 +24,6 @@ const GRIP = 0.65
 /** 入口側へ転がっている間のこすれにくさと、触れている間の減速。いつもの値のままだと、面の前に積み上がる */
 const ROLL_GRIP = 0.1
 const ROLL_DRAG = 0.6
-/** 入口側へ流す力（m/秒²）。床が 15 度ほど傾いているのと同じ */
-const ROLL_PULL = 2
 /** 1 回の計算の長さ（秒） */
 const STEP = 1 / 120
 /** これより遅い状態がしばらく続いたら止める（m/秒） */
@@ -121,15 +119,12 @@ export interface Chip {
   seed: number
   /** 石の種類。崩れる前の岩と同じ */
   kind: number
-  age: number
   /** 遅い状態が続いている秒数 */
   calm: number
-  /** めり込んだままの秒数 */
-  tight: number
   asleep: boolean
-  /** 入口側へ転がり続ける残りの秒数と、その向き */
+  /** 入口側へ転がり続ける残りの秒数と、流す力（m/s²） */
   roll: number
-  out: THREE.Vector3
+  pull: THREE.Vector3
 }
 
 const gripOf = ({ roll }: Chip) => (roll > 0 ? ROLL_GRIP : GRIP)
@@ -139,12 +134,6 @@ export interface Pebble {
   at: THREE.Vector3
   size: number
 }
-
-/** かけらが消えるまでの秒数と、縮み始めてから消えるまでの秒数 */
-const LIFE = 7
-const SHRINK = 1.2
-export const chipSize = ({ size, age }: Pick<Chip, 'size' | 'age'>) =>
-  size * Math.min(1, Math.max(0, (LIFE - age) / SHRINK))
 
 const axis = new THREE.Vector3()
 const roll = new THREE.Quaternion()
@@ -160,26 +149,15 @@ const step = (
   origin: number,
   h: number,
 ) => {
-  const radius = chips.map((chip) => chipSize(chip) * CHIP_RADIUS)
+  const radius = chips.map((chip) => chip.size * CHIP_RADIUS)
   const planes: (Touch & { px: number; py: number; pz: number })[][] = []
   chips.forEach((chip, i) => {
     planes[i] = []
-    // 縮んでいる間は、支えをなくさないように動かし続ける
-    if (chip.age > LIFE - SHRINK) chip.asleep = false
-    // 大きくなっている途中の石に押されたら起きる
-    if (
-      chip.asleep &&
-      pebbles.some(
-        ({ at, size }) =>
-          at.distanceTo(chip.at) < radius[i] + size * CHIP_RADIUS - DEEP,
-      )
-    )
-      chip.asleep = false
     if (chip.asleep) return
     chip.speed.y -= GRAVITY * h
     if (chip.roll > 0) {
       chip.roll -= h
-      chip.speed.addScaledVector(chip.out, ROLL_PULL * h)
+      chip.speed.addScaledVector(chip.pull, h)
     }
     chip.at.addScaledVector(chip.speed, h)
     const { x, y, z } = chip.at
@@ -214,9 +192,6 @@ const step = (
       const dx = a.at.x - b.at.x
       const dy = a.at.y - b.at.y
       if (dx * dx + dy * dy + dz * dz > reach * reach) continue
-      // 支えが縮んでいくときは、上に乗っているものも起こす
-      if (a.age > LIFE - SHRINK) b.asleep = false
-      if (b.age > LIFE - SHRINK) a.asleep = false
       pairs.push([i, j])
     }
 
@@ -300,9 +275,6 @@ const step = (
     if (chip.asleep) return
     if (touched.has(i))
       chip.speed.multiplyScalar(Math.exp((chip.roll > 0 ? -ROLL_DRAG : -3) * h))
-    chip.tight = deep.has(i) ? chip.tight + h : 0
-    // 逃げ場のない所に挟まったら、収まるまで少しずつ小さくする
-    if (chip.tight > 0.25) chip.size *= 1 - 1.5 * h
     const slow =
       touched.has(i) && !deep.has(i) && chip.speed.lengthSq() < CALM * CALM
     chip.calm = slow ? chip.calm + h : 0
@@ -329,18 +301,8 @@ export const moveChips = (
   rockAt: RockAt,
   origin: number,
   dt: number,
-  /** 床の石が大きくなっている途中か */
-  growing: boolean,
 ) => {
-  for (let i = chips.length - 1; i >= 0; i--) {
-    chips[i].age += dt
-    if (chips[i].age >= LIFE) chips.splice(i, 1)
-  }
-  if (
-    !growing &&
-    !chips.some(({ asleep, age }) => !asleep || age > LIFE - SHRINK)
-  )
-    return
+  if (chips.every(({ asleep }) => asleep)) return
   const steps = Math.min(6, Math.ceil(dt / STEP - 0.01))
   for (let i = 0; i < steps; i++)
     step(chips, pebbles, rockAt, origin, Math.min(dt / steps, STEP * 1.5))

@@ -39,7 +39,6 @@ import { loadRecord, saveRecord } from './record'
 import {
   CHIP_RADIUS,
   type Chip,
-  chipSize,
   isFree,
   moveChips,
   type Pebble,
@@ -98,6 +97,17 @@ const CHUNK_SHRINK = 0.3
 const LOOSEN = [0.026, 0.058, 0.099, 0.13]
 /** 入口側へ転がす秒数。ここまでに画面の下へ出る */
 const ROLLING = STAY ? 0 : 2.5
+/** 縮めないと足元に詰まるので、見比べるときだけ速く流す */
+const WHOLE = import.meta.env.DEV && CHUNK_SCALE > 0.9
+/** 手前への初速（m/s）と、入口側へ流す力（m/s²）。床が約 15 度傾いているのと同じ */
+const THROW = STAY ? 0.6 : WHOLE ? 2.4 : 1.4
+const PULL = WHOLE ? 8 : 2
+/** 目の真下から奥へこの長さまでは、いつも画面の下に隠れている（m） */
+const UNDERFOOT = 1
+/** 採った鉱石が、浮かぶ石へ集まる秒数 */
+const GATHER = 0.12
+/** 離れた所に残る石の数の上限 */
+const MAX_LEFT = 120
 
 const root = document.querySelector<HTMLElement>('.mine')!
 const view = root.querySelector<HTMLButtonElement>('.view')!
@@ -438,10 +448,21 @@ function start(renderer: THREE.WebGLRenderer) {
   const inView = (z: number) =>
     !shown || (z - (origin - here + 2.8)) * shown < 1.3
 
-  /** いま置いてある岩。かけらはこれに当たる */
-  const standing = new Map<number, Rock>()
-  const rockAt = (x: number, y: number, row: number) =>
-    standing.get(keyOf(x, y, row))
+  /** もう置いた岩 */
+  const standing = new Set<number>()
+  /** 転がる石が当たる岩。横を向いて描かなくなった所でも、床の下へ抜けないようにする */
+  const solid = new Map<number, Rock | undefined>()
+  const rockAt = (x: number, y: number, row: number) => {
+    const key = keyOf(x, y, row)
+    if (!solid.has(key)) {
+      const at = toMine(path, x, row)
+      solid.set(
+        key,
+        mine.isDug(at.x, y, at.row) ? undefined : seatHere(x, y, row),
+      )
+    }
+    return solid.get(key)
+  }
 
   /** 4 つに割った岩 */
   interface Crack {
@@ -542,7 +563,7 @@ function start(renderer: THREE.WebGLRenderer) {
     const key = keyOf(x, y, row)
     if (standing.has(key)) return
     const rock = seatHere(x, y, row)
-    standing.set(key, rock)
+    standing.add(key)
     position.set(rock.x, rock.y, origin - row - 0.5 + rock.z)
     if (!inView(position.z)) return
     const crack = cracks.get(keyOf(cell.mine.x, y, cell.mine.row))
@@ -629,7 +650,14 @@ function start(renderer: THREE.WebGLRenderer) {
     return litter
   }
 
-  const putCrystals = (from: Path, layer: number, vein: Vein) => {
+  /** gather は、採れた石へ集まる割合 */
+  const putCrystals = (
+    from: Path,
+    layer: number,
+    vein: Vein,
+    gather = 0,
+    to?: THREE.Vector3,
+  ) => {
     const side = Math.sign(vein.x)
     const own = pathSeed(seed, from)
     inCell(from, vein.x, layer)
@@ -648,6 +676,8 @@ function start(renderer: THREE.WebGLRenderer) {
       quaternion.setFromUnitVectors(up, direction).premultiply(spin)
       const width = 0.1 + r(5) * 0.11
       scale.set(width, 0.2 + r(6) * 0.24, width)
+      if (to) position.lerp(to, gather)
+      scale.multiplyScalar(1 - gather)
       put(crystals, { seed: r(7) }, position, quaternion, scale, color)
       put(tips, { seed: r(7) }, position, quaternion, scale, color)
     }
@@ -661,10 +691,14 @@ function start(renderer: THREE.WebGLRenderer) {
 
   /** かけらが当たる、床の石 */
   const pebbles: Pebble[] = []
-  /** 掘り終えたばかりの 1 m の石。いきなり現れてかけらに重ならないよう、少しずつ大きくする */
-  const growing: (Litter & { full: number })[] = []
-  let grownId = Number.NaN
-  let grown = 1
+  /** 道ごとの、床の石を置いてある長さ。目の前で増えないよう、画面の下に隠れてから置く */
+  const strewn = new Map<number, number>()
+  const strewnIn = (from: Path) =>
+    strewn.get(lampId(from, 0)) ?? Math.max(0, from.len - 2)
+
+  /** 掘り進んでも、いる道の床の石がすぐに増えないようにする */
+  const keepStrewn = () => strewn.set(lampId(path, 0), strewnIn(path))
+  keepStrewn()
 
   /** 掘る面からカメラまで。交差点では後ろの壁に入らないよう近づけ、枝道を進むと少しずつ離す */
   const backAt = (from: Path, at: number) => {
@@ -730,9 +764,9 @@ function start(renderer: THREE.WebGLRenderer) {
     for (const mesh of [...rocks, crystals, tips, lanternCap]) mesh.count = 0
     lamps.length = 0
     standing.clear()
+    solid.clear()
     rubble.count = 0
     glows.length = 0
-    growing.length = 0
     shared.uFace.value = origin - bright
     shared.uToMine.value.setFromMatrix4(matrix.makeRotationY(-angleOf(path)))
     const reach = inReach()
@@ -812,21 +846,10 @@ function start(renderer: THREE.WebGLRenderer) {
     pebbles.length = 0
     for (const { path: from, from: start, to } of reach) {
       spinFrom(from)
-      for (let row = start; row < Math.min(from.len, to); row++)
+      for (let row = start; row < Math.min(strewnIn(from), to); row++)
         for (const stone of litterAt(from, row)) {
           place(from, stone.at.x, stone.at.y, row + 0.5 - stone.at.z, position)
           quaternion.multiplyQuaternions(spin, stone.turn)
-          // 掘り終えたばかりの 1 m の石は、毎フレーム大きくしながら置く
-          if (grown < 1 && lampId(from, row) === grownId) {
-            growing.push({
-              ...stone,
-              at: position.clone(),
-              turn: quaternion.clone(),
-              size: 0,
-              full: stone.size,
-            })
-            continue
-          }
           if (Math.abs(position.z) < 9 && Math.abs(position.x) < 9)
             pebbles.push({ at: position.clone(), size: stone.size })
           if (!inView(position.z)) continue
@@ -836,6 +859,7 @@ function start(renderer: THREE.WebGLRenderer) {
         }
     }
     rubbleBase = rubble.count
+    crystalBase = crystals.count
     for (const mesh of [...rocks, crystals, tips, lanternCap, rubble])
       flush(mesh)
     lanternGlass.count = lamps.length
@@ -843,6 +867,7 @@ function start(renderer: THREE.WebGLRenderer) {
     lampsNear(path, Math.round(here - 3), shared.uLamps.value)
   }
   let rubbleBase = 0
+  let crystalBase = 0
   build()
 
   // --- 崩れたかけらと土ぼこり ---
@@ -882,16 +907,16 @@ function start(renderer: THREE.WebGLRenderer) {
     )
     const wall = Math.abs(cell.x) > 1 ? -Math.sign(cell.x) * 0.8 : 0
     const upward = [...pieces].sort((a, b) => a.center.y - b.center.y)
-    upward.forEach((piece, i) => {
+    const loose = upward.map((piece, i): Chunk => {
       const at = pieceAt(piece, middle)
       // 割れ目から離れる向き。上へは跳ねさせない。爆発したように見える
       const away = at.clone().sub(middle).setZ(0).normalize()
-      chunks.push({
+      return {
         at,
         speed: new THREE.Vector3(
           away.x * 0.3 + wall,
           Math.min(0, away.y) * 0.1,
-          (STAY ? 0.6 : 1.4) - i * 0.08,
+          THROW - i * 0.08,
         ),
         turn: quaternion.clone(),
         spin: new THREE.Vector3(1.6, 0, -Math.sign(away.x + wall) * 0.6),
@@ -899,44 +924,37 @@ function start(renderer: THREE.WebGLRenderer) {
         color: rock.color,
         seed: rock.seed,
         kind: rock.kind,
-        age: 0,
         calm: 0,
-        tight: 0,
         asleep: false,
         roll: ROLLING,
-        out: new THREE.Vector3(0, 0, 1),
+        pull: new THREE.Vector3(0, 0, PULL),
         piece,
         wait: LOOSEN[i],
         loose: 0,
-      })
+      }
     })
+    chunks.push(...loose)
+    return loose
   }
 
-  /** z は、崩した岩の升の真ん中 */
-  const crumble = (cell: Cell, row: number, broken: boolean) => {
+  /** z は、打った岩の升の真ん中 */
+  const crumble = (cell: Cell, row: number, broken?: Chunk[]) => {
     const z = origin - row - 0.5
     const side = Math.abs(cell.x) > 1 ? -Math.sign(cell.x) : 0
-    const others = [...chips, ...pebbles, ...growing]
-    // 小石が多いと、床がつぶつぶして見える
-    const count = broken ? 2 : 1
     const { kind } = seatHere(cell.x, cell.y, row)
     if (broken) wakeNear(chips, cell.x, cell.y, z)
-    for (let i = 0; i < count; i++) {
-      let size = random(0.05, 0.09)
-      const at = new THREE.Vector3()
-      let free = false
-      for (let retry = 0; retry < 24 && !free; retry++) {
-        if (retry === 12) size *= 0.6
-        at.set(
-          cell.x + random(-0.42, 0.42) + side * random(0, 0.5),
-          cell.y + random(-0.42, 0.42),
-          z + random(0.5, 0.75),
-        )
-        free = isFree(at, size * CHIP_RADIUS, others, rockAt, origin)
-      }
-      if (!free) continue
-      const chip: Chip = {
-        at,
+    // 小石が多いと、床がつぶつぶして見える
+    for (let i = 0; i < (broken ? 2 : 1); i++) {
+      // 岩やかたまりの中に置くと、当たり判定で表へ押し出される。空中に急に現れない
+      const along = random(-0.24, 0.24)
+      chips.push({
+        at:
+          broken?.[i].at.clone() ??
+          new THREE.Vector3(
+            cell.x + (side ? side * 0.36 : along),
+            cell.y + random(-0.24, 0.24),
+            z + (side ? along : 0.36),
+          ),
         speed: new THREE.Vector3(
           random(-0.5, 0.5) + side * 0.8,
           0,
@@ -944,21 +962,16 @@ function start(renderer: THREE.WebGLRenderer) {
         ),
         turn: new THREE.Quaternion().random(),
         spin: new THREE.Vector3(random(-7, 7), random(-3, 3), random(-3, 3)),
-        size,
+        size: random(0.05, 0.09),
         color: stoneColor(kind, Math.random(), Math.random()),
         seed: Math.random(),
         kind,
-        age: 0,
         calm: 0,
-        tight: 0,
         asleep: false,
         roll: ROLLING,
-        out: new THREE.Vector3(0, 0, 1),
-      }
-      chips.push(chip)
-      others.push(chip)
+        pull: new THREE.Vector3(0, 0, PULL),
+      })
     }
-    if (chips.length > 170) chips.splice(0, chips.length - 170)
     for (let i = 0; i < (broken ? 13 : 4); i++)
       dusts.push({
         at: new THREE.Vector3(
@@ -992,6 +1005,11 @@ function start(renderer: THREE.WebGLRenderer) {
   scene.add(gem)
   const gemFrom = new THREE.Vector3()
   let gemAge = 0
+  /** 道を移ったときに、浮かぶ途中だった所。そこから続けて動かす */
+  let gemBase = 0
+  const gemTime = () => clamp((gemAge - 0.1) / 1.7, 0, 1)
+  /** 採ったばかりの鉱石。1 コマで消さず、浮かぶ石へ集める */
+  let picked: { path: Path; row: number; vein: Vein } | undefined
 
   // --- 拍 ---
 
@@ -1069,6 +1087,7 @@ function start(renderer: THREE.WebGLRenderer) {
     const shift = next - origin
     for (const { at } of [...moving(), ...dusts]) at.z += shift
     gemFrom.z += shift
+    gem.position.z += shift
     origin = next
   }
   const originAt = (at: number) =>
@@ -1083,12 +1102,14 @@ function start(renderer: THREE.WebGLRenderer) {
     path = next
     here = at
     origin = originAt(at)
+    keepStrewn()
     bright = next.len
     const move = (p: THREE.Vector3) => place(from, p.x, p.y, oldOrigin - p.z, p)
     spinFrom(from)
     for (const chip of moving()) {
       move(chip.at)
-      for (const v of [chip.speed, chip.spin, chip.out]) v.applyQuaternion(spin)
+      for (const v of [chip.speed, chip.spin, chip.pull])
+        v.applyQuaternion(spin)
       chip.turn.premultiply(spin)
     }
     for (const dust of dusts) {
@@ -1112,9 +1133,10 @@ function start(renderer: THREE.WebGLRenderer) {
     }
     walked = 0
     speed = 0
-    grown = 1
     advancing = false
-    gem.visible = false
+    move(gem.position)
+    gemFrom.copy(gem.position)
+    gemBase = gemTime()
     hitAt = targetsAt(seed, path.len, path)[path.hit]
     if (reduced) target.set(hitAt.x, hitAt.y)
     seats.clear()
@@ -1197,7 +1219,7 @@ function start(renderer: THREE.WebGLRenderer) {
       shake = 0.4
       crackNext()
       build()
-      crumble(cell, row, false)
+      crumble(cell, row)
       return
     }
     cracks.delete(key)
@@ -1208,7 +1230,10 @@ function start(renderer: THREE.WebGLRenderer) {
       ;(gem.material as THREE.ShaderMaterial).uniforms.uTint.value.set(hex)
       gemFrom.set(cell.x * 0.62, cell.y, -0.5)
       gemAge = 0
+      gemBase = 0
+      gem.position.copy(gemFrom)
       gem.visible = true
+      picked = { path, row, vein: cell as Vein }
       sound?.gem()
       news.textContent = name
       news.classList.add('is-shown')
@@ -1226,8 +1251,6 @@ function start(renderer: THREE.WebGLRenderer) {
       path.len++
       advancing = true
       moveOrigin(path.len)
-      grownId = lampId(path, row)
-      grown = 0
       const lit = path.len - LAMP_BEHIND
       if (lampAt(seed, lit, path) && !path.lit.includes(lit))
         fresh.set(lampId(path, lit), 0)
@@ -1237,8 +1260,7 @@ function start(renderer: THREE.WebGLRenderer) {
     saveRecord(record, true)
     showRecord()
     build()
-    breakUp(crack, cell, row)
-    crumble(cell, row, true)
+    crumble(cell, row, breakUp(crack, cell, row))
     hitAt = targetsAt(seed, path.len, path)[path.hit]
   }
 
@@ -1334,6 +1356,29 @@ function start(renderer: THREE.WebGLRenderer) {
   const speckAt = new THREE.Vector3()
   const look = { near: 1, glare: 1, stowed: 0 }
 
+  const frustum = new THREE.Frustum()
+  const ball = new THREE.Sphere()
+  /** 足元を過ぎて画面の外へ出た石だけを片付ける。映っているものは、止まっていても残す */
+  const clearPassed = () => {
+    if (!chips.length) return
+    camera.updateMatrixWorld()
+    frustum.setFromProjectionMatrix(
+      matrix.multiplyMatrices(
+        camera.projectionMatrix,
+        camera.matrixWorldInverse,
+      ),
+    )
+    for (let i = chips.length - 1; i >= 0; i--) {
+      const { at, pull, size } = chips[i]
+      const x = at.x - eye.x
+      const z = at.z - eye.z
+      const passed = (x * pull.x + z * pull.z) / PULL > -UNDERFOOT
+      const left = chips.length - i > MAX_LEFT || Math.hypot(x, z) > BEHIND
+      if ((passed || left) && !frustum.intersectsSphere(ball.set(at, size)))
+        chips.splice(i, 1)
+    }
+  }
+
   const frame = (dt: number, elapsed: number) => {
     beat(dt)
     const raised = swing()
@@ -1371,6 +1416,11 @@ function start(renderer: THREE.WebGLRenderer) {
     }
     if (dark.length) lightUp()
     const back = backAt(path, here)
+    const hidden = Math.floor(here - back + UNDERFOOT + 1e-6)
+    if (facing > 0 && settled && hidden > strewnIn(path)) {
+      strewn.set(lampId(path, 0), hidden)
+      build()
+    }
     const left = path.len - here
     /** 掘る面にどれだけ近いか。離れると、頭のランプを落とし、つるはしを下ろす */
     let near = 1 - clamp((left - ARRIVE) / 4, 0, 1) ** 2
@@ -1461,14 +1511,6 @@ function start(renderer: THREE.WebGLRenderer) {
     pickaxe.visible = stowed < 0.9
 
     rubble.count = rubbleBase
-    if (growing.length) {
-      grown = Math.min(1, grown + dt / 0.6)
-      for (const stone of growing) {
-        stone.size = stone.full * grown
-        scale.setScalar(stone.size)
-        put(rubble, stone.look, stone.at, stone.turn, scale, stone.color)
-      }
-    }
     for (const chunk of chunks) {
       if (chunk.wait <= 0) {
         chunk.loose += dt
@@ -1477,17 +1519,11 @@ function start(renderer: THREE.WebGLRenderer) {
       chunk.wait -= dt
       if (chunk.wait <= 0) chips.push(chunk)
     }
-    moveChips(
-      chips,
-      growing.length ? [...pebbles, ...growing] : pebbles,
-      rockAt,
-      origin,
-      dt,
-      growing.length > 0 && grown < 1,
-    )
+    moveChips(chips, pebbles, rockAt, origin, dt)
+    clearPassed()
     for (let i = chunks.length - 1; i >= 0; i--) {
       const chunk = chunks[i]
-      const { at, turn, piece, wait, loose, size, age } = chunk
+      const { at, turn, piece, wait, loose } = chunk
       if (wait <= 0 && !chips.includes(chunk)) {
         putAway([piece])
         chunks.splice(i, 1)
@@ -1496,7 +1532,7 @@ function start(renderer: THREE.WebGLRenderer) {
       const t = clamp(loose / CHUNK_SHRINK, 0, 1)
       const shrunk = lerp(1, CHUNK_SCALE, t * t * (3 - 2 * t))
       inCell(path, Math.floor(at.x) + 0.5, Math.floor(origin - at.z))
-      drawPiece(piece, at, turn, shrunk * (chipSize({ size, age }) / size))
+      drawPiece(piece, at, turn, shrunk)
     }
     for (const chip of chips) {
       if ('piece' in chip) continue
@@ -1506,7 +1542,7 @@ function start(renderer: THREE.WebGLRenderer) {
         chip,
         chip.at,
         chip.turn,
-        scale.setScalar(chipSize(chip)),
+        scale.setScalar(chip.size),
         chip.color,
       )
     }
@@ -1564,16 +1600,30 @@ function start(renderer: THREE.WebGLRenderer) {
 
     if (gem.visible) {
       gemAge += dt
-      const t = clamp((gemAge - 0.1) / 1.7, 0, 1)
-      const ease = t * t * (3 - 2 * t)
+      const t = gemTime()
+      const smooth = (v: number) => v * v * (3 - 2 * v)
+      const began = smooth(gemBase)
+      const ease = gemBase < 1 ? (smooth(t) - began) / (1 - began) : 1
+      const lift = (v: number) => Math.sin(v * Math.PI) * 0.22
       gem.position.set(
         lerp(gemFrom.x, -0.5 * narrow, ease),
-        lerp(gemFrom.y, 0.62, ease) + Math.sin(t * Math.PI) * 0.22,
+        lerp(gemFrom.y, 0.62, ease) + lift(t) - lift(gemBase) * (1 - ease),
         lerp(gemFrom.z, eye.z - 0.9, ease),
       )
       gem.rotation.y += dt * 1.6
-      gem.scale.setScalar(1 - clamp((t - 0.8) / 0.2, 0, 1))
+      gem.scale.setScalar(
+        Math.min(1, gemAge / GATHER) * (1 - clamp((t - 0.8) / 0.2, 0, 1)),
+      )
       if (t >= 1) gem.visible = false
+    }
+    if (picked) {
+      crystals.count = tips.count = crystalBase
+      const gather = Math.min(1, gemAge / GATHER)
+      const { path: from, row, vein } = picked
+      if (gather < 1) putCrystals(from, row, vein, gather, gem.position)
+      else picked = undefined
+      flush(crystals)
+      flush(tips)
     }
 
     // 手を止めて少し経つと、水の滴る音だけがする
