@@ -146,7 +146,9 @@ vec3 lampLight(vec3 n) {
     float wrap = max(0.0, dot(n, to) / sqrt(d2) * 0.75 + 0.25);
     sum += uLampColor[i] * flick * wrap / (0.12 + d2);
   }
-  return sum;
+  // 白い灯りは 3 色とも明るく、すぐ横の壁が白く飛ぶ。白さの分だけ、強いところを抑える
+  float white = min(sum.r, min(sum.g, sum.b));
+  return sum / (1.0 + white * 1.6);
 }
 
 void main() {

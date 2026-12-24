@@ -47,7 +47,7 @@ const STEP = 0.3
 const STRIDE =
   (import.meta.env.DEV &&
     Number(new URLSearchParams(location.search).get('stride'))) ||
-  3
+  2
 const RAMP = 12
 /** 掘っている面にこれだけ近づいたら、歩くのをやめて掘る（m）。1 m 掘り進んだ直後も含める */
 const ARRIVE = 1.2
