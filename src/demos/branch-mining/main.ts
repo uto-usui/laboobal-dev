@@ -1703,6 +1703,11 @@ function start(renderer: THREE.WebGLRenderer) {
   onReducedMotion((value) => {
     reduced = value
   })
+  // かたまりを 1 打目で初めて描くと、シェーダーの用意で 1 コマが長く止まる。開いたときから、大きさ 0 で描いておく
+  carveNext()
+  const { mesh: first } = ready!.pieces[0]
+  first.setMatrixAt(0, matrix.makeScale(0, 0, 0))
+  first.visible = true
   loop(frame)
 
   // --- 操作 ---
