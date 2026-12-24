@@ -400,8 +400,9 @@ function start(renderer: THREE.WebGLRenderer) {
   let nextDrip = 3
   let newsTimer = 0
   let reduced = false
-  const target = new THREE.Vector2(0, 1)
   let hitAt: Cell = targetsAt(record.seed, record.layer)[record.hit]
+  // 開いた直後に視線が動かないよう、はじめから次の岩を向いておく
+  const target = new THREE.Vector2(hitAt.x, hitAt.y)
 
   const press = () => {
     if (!sound && window.AudioContext) {
@@ -520,13 +521,13 @@ function start(renderer: THREE.WebGLRenderer) {
       : damp(yaw, lookBack ? Math.PI : 0, 3.4, dt)
     fresh = damp(fresh, 1, 1.6, dt)
     for (let i = 0; i < MAX_LAMPS; i++) {
-      const target = shared.uLampColor.value[i]
+      const light = shared.uLampColor.value[i]
       if (!lamps[i]) {
-        target.setRGB(0, 0, 0)
+        light.setRGB(0, 0, 0)
         continue
       }
       const power = i === lamps.length - 1 ? fresh : 1
-      target.copy(lamps[i].color).multiplyScalar(power * 1.5)
+      light.copy(lamps[i].color).multiplyScalar(power * 1.5)
       lanternGlass.setColorAt(
         i,
         color.copy(lamps[i].color).multiplyScalar(0.2 + power * 1.1),
