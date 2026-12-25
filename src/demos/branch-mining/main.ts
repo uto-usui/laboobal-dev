@@ -507,7 +507,8 @@ function start(renderer: THREE.WebGLRenderer) {
     const { rock, cuts, pieces } = ready
     if (pieces.length >= PIECES) return
     const piece = takePiece()
-    carve(piece, rock, cuts[pieces.length])
+    const whole = rocks[SHAPES.indexOf(rock.shape)].geometry
+    carve(piece, rock, whole, cuts[pieces.length])
     const { mesh } = piece
     const { aSeed, aHeight } = mesh.geometry.attributes as Record<
       string,
