@@ -91,13 +91,6 @@ export const createMineSound = () => {
     step += (n - step) * 0.09
     return step * Math.sin(Math.PI * Math.min(1, t / 0.24)) ** 2 * 0.8
   })
-  let brown = 0
-  const airBuffer = render(6, (_, n) => (brown = (brown + n * 0.02) / 1.02))
-  // 頭と尻をつないで、くり返しの継ぎ目を消す
-  const air = airBuffer.getChannelData(0)
-  const fade = rate / 2
-  for (let i = 0; i < fade; i++)
-    air[i] = air[i] * (i / fade) + air[air.length - fade + i] * (1 - i / fade)
 
   // 開き直しても靴底が当たる音が変わらないようにする
   let seed = 187
@@ -148,15 +141,6 @@ export const createMineSound = () => {
     osc.start(at)
     osc.stop(at + length)
   }
-
-  const hum = ctx.createBufferSource()
-  hum.buffer = airBuffer
-  hum.loop = true
-  hum.loopEnd = 6 - 0.5
-  const humGain = ctx.createGain()
-  humGain.gain.value = 0.16
-  hum.connect(humGain).connect(out)
-  hum.start()
 
   return {
     // 始まった直後は、running になっても時計がしばらく止まっている。実際に進み出すまで待つ
