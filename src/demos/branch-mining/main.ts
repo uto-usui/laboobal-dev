@@ -86,26 +86,17 @@ const PIVOT = 0.9
 /** これより遠い岩は、分割の粗い形で描く（m） */
 const COARSE = 15
 
-/** 見比べるための指定。開発サーバーでだけ効く */
-const tuning = import.meta.env.DEV
-  ? new URLSearchParams(location.search)
-  : undefined
-/** `?stay=1` で、かたまりを転がさずにその場へ残す */
-const STAY = import.meta.env.DEV && tuning?.get('stay') === '1'
-/** 落ちたかたまりの大きさ。割れる前を 1 とする。`?scale=0.62` のように変えられる */
-const CHUNK_SCALE =
-  (import.meta.env.DEV && Number(tuning?.get('scale'))) || (STAY ? 0.33 : 0.55)
+/** 落ちたかたまりの大きさ。割れる前を 1 とする。もとの大きさのままだと足元に詰まる */
+const CHUNK_SCALE = 0.55
 /** その大きさになるまでの秒数。手前へ近づきながら縮むので、目立ちにくい */
 const CHUNK_SHRINK = 0.3
 /** かたまりが、下から順に離れる時刻（秒）。崩れる音の 1 粒ずつに合わせる */
 const LOOSEN = [0.026, 0.058, 0.099, 0.13]
 /** 入口側へ転がす秒数。ここまでに画面の下へ出る */
-const ROLLING = STAY ? 0 : 2.5
-/** 縮めないと足元に詰まるので、見比べるときだけ速く流す */
-const WHOLE = import.meta.env.DEV && CHUNK_SCALE > 0.9
+const ROLLING = 2.5
 /** 手前への初速（m/s）と、入口側へ流す力（m/s²）。床が約 15 度傾いているのと同じ */
-const THROW = STAY ? 0.6 : WHOLE ? 2.4 : 1.4
-const PULL = WHOLE ? 8 : 2
+const THROW = 1.4
+const PULL = 2
 /** 目の真下から奥へこの長さまでは、いつも画面の下に隠れている（m） */
 const UNDERFOOT = 1
 /** 採った鉱石が、浮かぶ石へ集まる秒数 */
