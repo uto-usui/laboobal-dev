@@ -1,27 +1,15 @@
-/** 岩を太い溝で 4 つのかたまりに分ける。外側は割れる前の岩の面をそのまま使うので、別の石に入れ替わって見えない */
+/** 岩を太い溝でいくつかのかたまりに分ける。外側は割れる前の岩の面をそのまま使うので、別の石に入れ替わって見えない */
 import * as THREE from 'three'
+import type { Cut } from './cuts'
 import { instanced } from './look'
 import type { Rock } from './rubble'
 
-export const PIECES = 4
-/** 溝の幅の半分（m） */
-const GROOVE = 0.011
 /** 割れ口の縁を落とす幅（m）。岩の角よりずっと狭くして、割れたばかりの硬さを出す */
 const EDGE = 0.014
-/** 割れ口のうねりの深さ（m） */
-const SWELL = 0.02
 /** 当たり判定の球を、同じ体積の球よりどれだけ大きくするか。角のぶん */
-const SPARE = 1.02
+const SPARE = 1.04
 /** かたまり 1 つの頂点の数の上限 */
-const VERTICES = 4200
-
-/** n の向きに d まで残す面。swell だけ浅くうねる。まっすぐな平面で切ると、包丁で切ったように見える */
-interface Cut {
-  n: THREE.Vector3
-  d: number
-  swell: number
-  phase: number
-}
+const VERTICES = 5400
 
 const LONG = new THREE.Vector3(9, 7, -8)
 const SHORT = new THREE.Vector3(-17, 15, 13)
@@ -31,53 +19,6 @@ const over = ({ n, d, swell, phase }: Cut, p: THREE.Vector3) =>
   d -
   swell *
     (Math.sin(LONG.dot(p) + phase) + 0.4 * Math.sin(SHORT.dot(p) + phase * 2))
-
-/**
- * 割れ目を決める。1 本目が岩を渡り、2 本目と 3 本目は 1 本目に突き当たって止まる。
- * towards は、手前（+z）を岩の見えている側へ向ける回転
- */
-export const planCuts = (
-  towards: THREE.Quaternion,
-  rand: (n: number) => number,
-): Cut[][] => {
-  const lean = (n: number, spread: number) => (rand(n) - 0.5) * spread
-  const cut = (angle: number, d: number, tilt: number): Cut => ({
-    n: new THREE.Vector3(Math.cos(angle), Math.sin(angle), tilt).normalize(),
-    d,
-    swell: SWELL,
-    phase: rand(11) * 6 + angle,
-  })
-  const flip = (cut: Cut): Cut => ({
-    n: cut.n.clone().negate(),
-    d: -cut.d,
-    swell: -cut.swell,
-    phase: cut.phase,
-  })
-  const first = (rand(2) < 0.5 ? 0 : Math.PI / 2) + lean(1, 0.9)
-  const main = cut(first, lean(3, 0.16), lean(4, 0.3))
-  const across = first + Math.PI / 2
-  const one = cut(across + lean(5, 0.7), 0.05 + rand(6) * 0.1, lean(7, 0.3))
-  const two = cut(across + lean(8, 0.7), -0.05 - rand(9) * 0.1, lean(10, 0.3))
-  // 奥の半分は見えないので作らない
-  const back: Cut = {
-    n: new THREE.Vector3(0, 0, -1),
-    d: 0,
-    swell: SWELL,
-    phase: rand(12) * 6,
-  }
-  return [
-    [main, one, back],
-    [main, flip(one), back],
-    [flip(main), two, back],
-    [flip(main), flip(two), back],
-  ].map((cuts) =>
-    cuts.map((cut) => ({
-      ...cut,
-      n: cut.n.clone().applyQuaternion(towards),
-      d: cut.d - GROOVE,
-    })),
-  )
-}
 
 /** 描くためのかたまり。形は、割れる前の岩の真ん中から測る */
 export interface Piece {
@@ -177,7 +118,7 @@ const slice = (faces: Corner[][], cut: Cut) => {
 }
 
 const cross = new THREE.Vector3()
-/** かたまり 1 つの形を作る。whole は割れる前の岩の形。4 つをまとめて作ると、遅い端末でコマが落ちる */
+/** かたまり 1 つの形を作る。whole は割れる前の岩の形。全部をまとめて作ると、遅い端末でコマが落ちる */
 export const carve = (
   piece: Piece,
   rock: Rock,

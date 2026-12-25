@@ -4,7 +4,8 @@ import { createGlStage } from '../../shared/gl'
 import { clamp, damp, lerp, random } from '../../shared/math'
 import { onReducedMotion } from '../../shared/motion'
 import { onRunningChange } from '../../shared/visibility'
-import { carve, emptyPiece, PIECES, type Piece, planCuts } from './chunks'
+import { carve, emptyPiece, type Piece } from './chunks'
+import { planCuts } from './cuts'
 import {
   chipGeometry,
   BLADE_TIP,
@@ -88,9 +89,12 @@ const PIVOT = 0.9
 /** これより遠い岩は、分割の粗い形で描く（m） */
 const COARSE = 15
 
-/** かたまりが CHUNK_SCALE の大きさになるまでの秒数。手前へ近づきながら縮むので、目立ちにくい */
+/** 落ちたかたまりの半径の上限（m）。2 つに割れた大きいかたまりが、通路をふさいだり床に刺さったりしないようにする */
+const CHUNK_MAX = 0.22
+const fallen = ({ radius }: Piece) => Math.min(CHUNK_SCALE, CHUNK_MAX / radius)
+/** かたまりが fallen の大きさになるまでの秒数。手前へ近づきながら縮むので、目立ちにくい */
 const CHUNK_SHRINK = 0.3
-/** かたまりが、下から順に離れる時刻（秒）。崩れる音の 1 粒ずつに合わせる */
+/** かたまりが、下から順に離れる時刻（秒）。崩れる音の 1 粒ずつに合わせ、いくつに割れても最初と最後の粒を使う */
 const LOOSEN = [0.026, 0.058, 0.099, 0.13]
 /** 入口側へ転がす秒数。ここまでに画面の下へ出る */
 const ROLLING = 2.5
@@ -459,7 +463,7 @@ function start(renderer: THREE.WebGLRenderer) {
     return solid.get(key)
   }
 
-  /** 4 つに割った岩 */
+  /** 割った岩 */
   interface Crack {
     key: number
     rock: Seat
@@ -501,10 +505,14 @@ function start(renderer: THREE.WebGLRenderer) {
       )
       const rand = (n: number) => hash(seed, at.row, at.x * 8 + y, 60 + n)
       const rock = placeRock(at.x, y, at.row)
-      ready = { key, rock, cuts: planCuts(towards, rand), pieces: [] }
+      // 道ごとに違う所から数え始める
+      const order =
+        path.len * 5 + path.hit + hash(seed, path.at, path.side, 59) * 89
+      const cuts = planCuts(towards, rock.kind, order, rand)
+      ready = { key, rock, cuts, pieces: [] }
     }
     const { rock, cuts, pieces } = ready
-    if (pieces.length >= PIECES) return
+    if (pieces.length >= cuts.length) return
     const piece = takePiece()
     const whole = rocks[SHAPES.indexOf(rock.shape)].geometry
     carve(piece, rock, whole, cuts[pieces.length])
@@ -522,7 +530,7 @@ function start(renderer: THREE.WebGLRenderer) {
   }
   const crackNext = () => {
     do carveNext()
-    while (ready!.pieces.length < PIECES)
+    while (ready!.pieces.length < ready!.cuts.length)
     cracks.set(ready!.key, ready!)
     ready = undefined
   }
@@ -916,7 +924,7 @@ function start(renderer: THREE.WebGLRenderer) {
         ),
         turn: quaternion.clone(),
         spin: new THREE.Vector3(1.6, 0, -Math.sign(away.x + wall) * 0.6),
-        size: (piece.radius * CHUNK_SCALE) / CHIP_RADIUS,
+        size: (piece.radius * fallen(piece)) / CHIP_RADIUS,
         color: rock.color,
         seed: rock.seed,
         kind: rock.kind,
@@ -925,7 +933,9 @@ function start(renderer: THREE.WebGLRenderer) {
         roll: ROLLING,
         pull: new THREE.Vector3(0, 0, PULL),
         piece,
-        wait: LOOSEN[i],
+        wait: LOOSEN[
+          Math.round((i / (pieces.length - 1)) * (LOOSEN.length - 1))
+        ],
         loose: 0,
       }
     })
@@ -1566,7 +1576,7 @@ function start(renderer: THREE.WebGLRenderer) {
         continue
       }
       const t = clamp(loose / CHUNK_SHRINK, 0, 1)
-      const shrunk = lerp(1, CHUNK_SCALE, t * t * (3 - 2 * t))
+      const shrunk = lerp(1, fallen(piece), t * t * (3 - 2 * t))
       inCell(path, Math.floor(at.x) + 0.5, Math.floor(origin - at.z))
       drawPiece(piece, at, turn, shrunk)
     }
