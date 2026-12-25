@@ -8,6 +8,7 @@ import { carve, emptyPiece, PIECES, type Piece, planCuts } from './chunks'
 import {
   chipGeometry,
   BLADE_TIP,
+  CHUNK_SCALE,
   createPickaxe,
   createSpecks,
   instanced,
@@ -87,9 +88,7 @@ const PIVOT = 0.9
 /** これより遠い岩は、分割の粗い形で描く（m） */
 const COARSE = 15
 
-/** 落ちたかたまりの大きさ。割れる前を 1 とする。もとの大きさのままだと足元に詰まる */
-const CHUNK_SCALE = 0.55
-/** その大きさになるまでの秒数。手前へ近づきながら縮むので、目立ちにくい */
+/** かたまりが CHUNK_SCALE の大きさになるまでの秒数。手前へ近づきながら縮むので、目立ちにくい */
 const CHUNK_SHRINK = 0.3
 /** かたまりが、下から順に離れる時刻（秒）。崩れる音の 1 粒ずつに合わせる */
 const LOOSEN = [0.026, 0.058, 0.099, 0.13]

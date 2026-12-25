@@ -10,9 +10,6 @@ const GROOVE = 0.011
 const EDGE = 0.014
 /** 割れ口のうねりの深さ（m） */
 const SWELL = 0.02
-/** とがった角を丸め始める所と、いちばん遠い所。かたまりと同じ体積の球の半径を 1 とする。長い角は、転がるときに床へ刺さる */
-const BLUNT = 1.08
-const REACH = 1.34
 /** 当たり判定の球を、同じ体積の球よりどれだけ大きくするか。角のぶん */
 const SPARE = 1.02
 /** かたまり 1 つの頂点の数の上限 */
@@ -101,10 +98,14 @@ export const emptyPiece = (material: THREE.Material): Piece => {
       name,
       new THREE.BufferAttribute(new Float32Array(VERTICES * size), size),
     )
-  geometry.setAttribute(
-    'aHeight',
-    new THREE.InstancedBufferAttribute(new Float32Array(1), 1),
-  )
+  for (const [name, size] of [
+    ['aHeight', 1],
+    ['aHeart', 4],
+  ] as const)
+    geometry.setAttribute(
+      name,
+      new THREE.InstancedBufferAttribute(new Float32Array(size), size),
+    )
   const mesh = instanced(geometry, material, 1)
   mesh.count = 1
   mesh.visible = false
@@ -208,7 +209,7 @@ export const carve = (
   const faces = cuts.reduce(slice, triangles)
 
   const { geometry } = piece.mesh
-  const { position, normal, aCut } = geometry.attributes as Record<
+  const { position, normal, aCut, aHeart } = geometry.attributes as Record<
     string,
     THREE.BufferAttribute
   >
@@ -233,14 +234,7 @@ export const carve = (
   center.divideScalar(volume)
   const radius = ((volume * 3) / 4 / Math.PI) ** (1 / 3)
   piece.radius = radius * SPARE
-  for (let i = 0; i < count; i++) {
-    cross.fromBufferAttribute(position, i).sub(center)
-    const far = cross.length() / radius - BLUNT
-    if (far <= 0) continue
-    const room = REACH - BLUNT
-    cross.setLength(radius * (BLUNT + room * (1 - Math.exp(-far / room))))
-    position.setXYZ(i, ...cross.add(center).toArray())
-  }
-  position.needsUpdate = normal.needsUpdate = aCut.needsUpdate = true
+  aHeart.setXYZW(0, ...center.toArray(), radius)
+  for (const each of [position, normal, aCut, aHeart]) each.needsUpdate = true
   geometry.setDrawRange(0, count)
 }

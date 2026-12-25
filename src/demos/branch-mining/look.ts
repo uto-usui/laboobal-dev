@@ -29,6 +29,12 @@ export const shared = {
   uTime: { value: 0 },
 }
 
+/** 落ちたかたまりの大きさ。割れる前を 1 とする。もとの大きさのままだと足元に詰まる */
+export const CHUNK_SCALE = 0.55
+/** とがった角を丸め始める所と、いちばん遠い所。かたまりと同じ体積の球の半径を 1 とする。長い角は、転がるときに床へ刺さる */
+const BLUNT = 1.08
+const REACH = 1.3
+
 const VERTEX = /* glsl */ `
 // x が模様のずれ、y が石の種類、z と w が本道から見た升の横と奥行き（転がるかけらは w が -1）
 attribute vec4 aSeed;
@@ -44,6 +50,8 @@ uniform mat3 uToMine;
   attribute float aHeight;
   // 割れ口なら 1
   attribute float aCut;
+  // かたまりの真ん中と、同じ体積の球の半径
+  attribute vec4 aHeart;
 #endif
 #ifdef ROCK
   // 模様の向きから、いま描いている向きへ回す
@@ -66,6 +74,16 @@ void main() {
   vec3 n = normal;
   #ifdef USE_INSTANCING
     size = length(instanceMatrix[0].xyz);
+    #ifdef CHUNK
+      // 割れた瞬間は元の岩の形のままにし、縮みながら角を丸める
+      vec3 arm = position - aHeart.xyz;
+      float far = length(arm) / aHeart.w;
+      float spike = max(0.0, far - ${BLUNT.toFixed(2)});
+      float room = ${(REACH - BLUNT).toFixed(2)};
+      float cutOff = spike - room * (1.0 - exp(-spike / room));
+      float loose = clamp((1.0 - size) / ${(1 - CHUNK_SCALE).toFixed(2)}, 0.0, 1.0);
+      p.xyz -= arm * loose * cutOff / max(far, 0.01);
+    #endif
     p = instanceMatrix * p;
     n = mat3(instanceMatrix) * n;
     vCell = aCell;
