@@ -317,3 +317,67 @@ test('ただ掘る: 1 回打った岩は、横を向いて戻っても打った�
   await tap(page)
   expect((await saved(page))?.branches).toMatchObject([{ len: 0, hit: 1 }])
 })
+
+test('ただ掘る: 記録の長さが壊れて大きな数になっていても、固まらずに開ける', async ({
+  page,
+}) => {
+  await openWith(page, KEY, {
+    v: 2,
+    seed: 777,
+    main: { len: Number.MAX_SAFE_INTEGER, hit: 0 },
+  })
+  await expect(meters(page)).toHaveText('1000000')
+  await holdUntil(page, ({ main }) => main.hit > 0)
+})
+
+test('ただ掘る: 音の準備に失敗しても、音なしで掘れる', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  await page.addInitScript(() => {
+    window.AudioContext = class {
+      constructor() {
+        throw new DOMException('no device', 'NotSupportedError')
+      }
+    } as unknown as typeof AudioContext
+  })
+  await openWith(page, OLD_KEY, { v: 1, seed: 777, layer: 7, hit: 0 })
+  await holdUntil(page, ({ main }) => main.hit > 0)
+  expect(errors).toEqual([])
+})
+
+test('ただ掘る: 記事をスクロールして画面の外へ出たら、キーを押しても音が戻らない', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const Native = window.AudioContext
+    window.AudioContext = class extends Native {
+      constructor() {
+        super()
+        const show = () => {
+          document.documentElement.dataset.audio = this.state
+        }
+        this.addEventListener('statechange', show)
+        show()
+      }
+    }
+  })
+  await page.route('**/article', (route) =>
+    route.fulfill({
+      contentType: 'text/html',
+      body: '<iframe src="/branch-mining/" style="width:100%;height:280px"></iframe><div style="height:3000px"></div>',
+    }),
+  )
+  await page.goto('/article')
+  const frame = page.frameLocator('iframe')
+  const html = frame.locator('html')
+  const view = frame.locator('.mine .view')
+  await view.click()
+  await expect(html).toHaveAttribute('data-audio', 'running')
+
+  await page.evaluate(() => window.scrollTo(0, 1000))
+  await expect(html).toHaveAttribute('data-audio', 'suspended')
+  await view.evaluate((el) => el.focus({ preventScroll: true }))
+  await page.keyboard.press(' ')
+  await page.waitForTimeout(500)
+  await expect(html).toHaveAttribute('data-audio', 'suspended')
+})

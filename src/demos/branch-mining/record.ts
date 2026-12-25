@@ -21,6 +21,9 @@ export interface MineRecord {
   found: Partial<Record<OreId, number>>
 }
 
+/** 掘った長さの上限（m）。壊れた大きな数をそのまま使うと、岩を並べる計算が終わらず、開くたびに固まる */
+const FARTHEST = 1_000_000
+
 const count = (value: unknown) =>
   Number.isSafeInteger(value) && (value as number) >= 0 ? (value as number) : 0
 
@@ -43,7 +46,13 @@ const readPath = (
   at: number,
   side: Path['side'],
 ) => {
-  const path: Path = { at, side, len: count(saved?.len), hit: 0, lit: [] }
+  const path: Path = {
+    at,
+    side,
+    len: Math.min(count(saved?.len), FARTHEST),
+    hit: 0,
+    lit: [],
+  }
   path.hit = Math.min(
     count(saved?.hit),
     targetsAt(seed, path.len, path).length - 1,

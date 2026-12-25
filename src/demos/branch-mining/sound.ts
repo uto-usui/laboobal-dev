@@ -149,9 +149,11 @@ export const createMineSound = () => {
     // 始まった直後は、running になっても時計がしばらく止まっている。実際に進み出すまで待つ
     ready: () => ctx.state === 'running' && ctx.currentTime > 0.04,
     resume: () => {
-      if (ctx.state !== 'running') void ctx.resume()
+      if (ctx.state !== 'running') ctx.resume().catch(() => {})
     },
-    suspend: () => void ctx.suspend(),
+    suspend: () => {
+      ctx.suspend().catch(() => {})
+    },
     mute: (muted: boolean) => {
       muteMusic(muted)
       out.gain.setTargetAtTime(muted ? 0 : 1, ctx.currentTime, 0.04)

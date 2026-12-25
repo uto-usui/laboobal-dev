@@ -3,7 +3,7 @@ import { loop, onResize } from '../../shared/dom'
 import { createGlStage } from '../../shared/gl'
 import { clamp, damp, lerp, random } from '../../shared/math'
 import { onReducedMotion } from '../../shared/motion'
-import { onRunningChange } from '../../shared/visibility'
+import { isRunning, onRunningChange } from '../../shared/visibility'
 import { carve, emptyPiece, type Piece } from './chunks'
 import { planCuts } from './cuts'
 import {
@@ -472,6 +472,8 @@ function start(renderer: THREE.WebGLRenderer) {
   }
   /** 1 打目で割れ目の入った岩。本道から見た升で覚えるので、ほかの道へ移っても残る */
   const cracks = new Map<number, Crack>()
+  /** 割りかけのまま覚えておく岩の数。形を 1 つずつ持つので、増やしすぎるとメモリを使う */
+  const CRACKS = 12
   /** 次に打つ岩。割る計算は、当たる前に済ませておく */
   let ready: Crack | undefined
   const chunkMaterial = material('CHUNK')
@@ -533,6 +535,10 @@ function start(renderer: THREE.WebGLRenderer) {
     while (ready!.pieces.length < ready!.cuts.length)
     cracks.set(ready!.key, ready!)
     ready = undefined
+    if (cracks.size <= CRACKS) return
+    const [oldest] = cracks.values()
+    putAway(oldest.pieces)
+    cracks.delete(oldest.key)
   }
   /** at はかたまりの真ん中 */
   const drawPiece = (
@@ -1022,6 +1028,7 @@ function start(renderer: THREE.WebGLRenderer) {
   // --- 拍 ---
 
   let sound: ReturnType<typeof createMineSound> | undefined
+  let silent = !window.AudioContext
   let muted = false
   let holding = false
   /** 開いてから一度でも押したか */
@@ -1053,9 +1060,14 @@ function start(renderer: THREE.WebGLRenderer) {
   const target = new THREE.Vector2(hitAt.x, hitAt.y)
 
   const press = () => {
-    if (!sound && window.AudioContext) {
-      sound = createMineSound()
-      sound.mute(muted)
+    if (!sound && !silent) {
+      try {
+        sound = createMineSound()
+        sound.mute(muted)
+      } catch {
+        // 音の装置が使えない端末でも、音なしで掘れるようにする
+        silent = true
+      }
     }
     sound?.resume()
     pressed = true
@@ -1738,6 +1750,8 @@ function start(renderer: THREE.WebGLRenderer) {
   )
   view.addEventListener('keydown', (e) => {
     if (e.key !== ' ' && e.key !== 'Enter') return
+    // 記事をスクロールして画面の外へ出ても、フォーカスは残る。受け付けると、見えない所で音楽だけが鳴る
+    if (!isRunning()) return
     e.preventDefault()
     if (!e.repeat) press()
   })
