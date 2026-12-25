@@ -94,6 +94,15 @@ export async function readStory(page: Page, mobile: boolean) {
       await outside()
       await expect(dialog).toBeHidden()
     }
+    if (scene.id === 'welcome') {
+      await touch(listen)
+      await expect(dialog.locator('p')).toHaveText(scene.lines[0].text)
+      await next()
+      await expect(dialog.locator('p')).toHaveText(scene.lines[1].text)
+      await page.keyboard.press('Escape')
+      await expect(listen).toBeVisible()
+      await expect(guide).toContainText('5/5')
+    }
     await touch(listen)
     await expect(dialog.locator('.chapter')).toHaveText(scene.when)
     const check = async (line: Line) => {
@@ -145,6 +154,7 @@ export async function readStory(page: Page, mobile: boolean) {
     await expect(dialog.locator('.turn')).toHaveAccessibleName('会話を閉じる')
     if (scene.item) {
       await outside()
+      await expect(dialog.locator('.received')).toBeVisible()
       await expect(dialog.locator('.received')).toHaveText(
         '百日草を1本、ポケットに入れた',
       )
@@ -160,6 +170,17 @@ export async function readStory(page: Page, mobile: boolean) {
   }
   expect(count).toBe(70)
   await expect(guide).toBeHidden()
+  await expect(listen).toBeHidden()
+  await outside()
+  await expect(dialog).toBeHidden()
+  // 駅から少し離れ、同じ道を戻っても、最後の会話は始まらない。
+  await page.keyboard.press('ArrowLeft', { delay: 550 })
+  await page.keyboard.press('ArrowRight', { delay: 700 })
+  await expect(listen).toBeHidden()
+  for (const key of ['e', 'Enter']) {
+    await page.keyboard.press(key)
+    await expect(dialog).toBeHidden()
+  }
   await pocket()
   await expect(dialog.locator('p')).toHaveText(
     'ラクランからもらった百日草　1本',
@@ -174,6 +195,17 @@ export async function readStory(page: Page, mobile: boolean) {
   await expect(cue).toBeHidden()
   await outside()
   await expect(dialog.locator('.history button')).toHaveCount(5)
+  await touch(dialog.locator('.history button').last())
+  for (const [i, line] of scenes.at(-1)!.lines.entries()) {
+    if (i) await next()
+    await expect(dialog.locator('p')).toHaveText(line.text)
+    await expect(dialog.locator('.received')).toBeHidden()
+  }
+  await next()
+  await expect(dialog.locator('.history button')).toHaveCount(5)
+  await expect(dialog.locator('p')).toHaveText(
+    'ラクランからもらった百日草　1本',
+  )
   await pocket()
   await expect(dialog).toBeHidden()
   expect(errors).toEqual([])

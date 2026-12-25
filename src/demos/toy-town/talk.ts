@@ -136,6 +136,8 @@ export function conversation(
   function close() {
     request++
     panel?.clear()
+    // 次の描画までにキーを続けて押しても、直前の場面を開き直さない。
+    if (current?.topic === 'story') prompt.hidden = true
     dialog.close()
     if (dialog.contains(pocket)) dialog.before(pocket)
     pocket.setAttribute('aria-expanded', 'false')

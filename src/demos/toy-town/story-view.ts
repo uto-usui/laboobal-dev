@@ -160,6 +160,8 @@ export function startStory(
         stage = { topic: 'story', scene, x: 0, z: 0, height: 0 }
       stage.x = localX(site.x)
       stage.z = localZ(site.z)
+      // 終幕後も人をよけるため、立ち位置は原点に合わせて更新する。
+      if (!story.next) return
       stage.height = scene.cast.length === 3 ? 3.43 : 2.58
       const leader = troupe.leader
       const on = leader ?? scene.place
