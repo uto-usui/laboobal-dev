@@ -159,8 +159,8 @@ export const createMineSound = () => {
     /** delay 秒後にちょうど当たるように予約する。フレームの揺れでリズムがよれないようにするため */
     hit: (delay: number, breaking: boolean) => {
       const at = ctx.currentTime + Math.max(0, delay)
-      play(hitBuffer, at, 1.24, 0.61)
-      if (breaking) play(breakBuffer, at + 0.026, 0.86, 0.42)
+      play(hitBuffer, at, 1.24, 0.06)
+      if (breaking) play(breakBuffer, at + 0.026, 0.86, 0.04)
     },
     /** 掘って進むときの「シュッ」は、音が大きくなるまでに 0.12 秒かかる */
     step: (delay: number) =>
