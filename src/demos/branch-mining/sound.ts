@@ -1,6 +1,9 @@
+import { createMusic } from './music'
+
 /** 坑道の音。打つ音と崩れる音は 1 つずつだけ作り、何度でも同じものを鳴らす */
 export const createMineSound = () => {
   const ctx = new AudioContext()
+  const muteMusic = createMusic(ctx)
   const rate = ctx.sampleRate
   const out = ctx.createGain()
   const limit = ctx.createDynamicsCompressor()
@@ -149,8 +152,10 @@ export const createMineSound = () => {
       if (ctx.state !== 'running') void ctx.resume()
     },
     suspend: () => void ctx.suspend(),
-    mute: (muted: boolean) =>
-      out.gain.setTargetAtTime(muted ? 0 : 1, ctx.currentTime, 0.04),
+    mute: (muted: boolean) => {
+      muteMusic(muted)
+      out.gain.setTargetAtTime(muted ? 0 : 1, ctx.currentTime, 0.04)
+    },
     /** delay 秒後にちょうど当たるように予約する。フレームの揺れでリズムがよれないようにするため */
     hit: (delay: number, breaking: boolean) => {
       const at = ctx.currentTime + Math.max(0, delay)
