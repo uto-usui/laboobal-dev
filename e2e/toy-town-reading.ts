@@ -174,8 +174,8 @@ export async function readStory(page: Page, mobile: boolean) {
   await outside()
   await expect(dialog).toBeHidden()
   // 駅から少し離れ、同じ道を戻っても、最後の会話は始まらない。
-  await page.keyboard.press('ArrowLeft', { delay: 550 })
-  await page.keyboard.press('ArrowRight', { delay: 700 })
+  await page.keyboard.press('ArrowDown', { delay: 550 })
+  await page.keyboard.press('ArrowUp', { delay: 700 })
   await expect(listen).toBeHidden()
   for (const key of ['e', 'Enter']) {
     await page.keyboard.press(key)

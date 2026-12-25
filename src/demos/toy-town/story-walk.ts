@@ -11,6 +11,7 @@ import {
 } from './story-route'
 
 const pace = 2.6
+const jog = 4.5
 /** 一歩の長さ。靴はこの半分ずつ前後に出る。 */
 export const step = 0.6
 const girth = 0.38
@@ -48,6 +49,7 @@ export class Person {
   private marks: number[] = []
   private s = 0
   private side = 0
+  private catchUp = 0
   /** 前がふさがっている秒数と、待つのをやめて進む残りの秒数。 */
   private stuck = 0
   private jammed = 0
@@ -78,7 +80,7 @@ export class Person {
   walk(path: Point[]) {
     this.path = path
     this.lost = false
-    this.s = this.side = 0
+    this.s = this.side = this.catchUp = 0
     this.marks = [0]
     for (let k = 1; k < path.length; k++)
       this.marks.push(this.marks[k - 1] + gap(path[k - 1], path[k]))
@@ -110,7 +112,15 @@ export class Person {
     const sin = Math.sin(course),
       cos = Math.cos(course)
     this.turn(course, dt)
-    let top = pace * (quick ? 3 : this.hurry)
+    // 同じ方向に先回りされたときだけ、少しずつ小走りに移る。
+    const goal = this.path.at(-1)!
+    const lead =
+      player && this.hurry === 1 && length > 10
+        ? gap(this, goal) - gap(player, goal)
+        : 0
+    const chase = lead > 4 || (this.catchUp > 0 && lead > 0.8)
+    this.catchUp = approach(this.catchUp, chase ? 1 : 0, dt * 0.85)
+    let top = quick ? pace * 3 : pace * this.hurry + (jog - pace) * this.catchUp
     // 先に向きを変えてから足を出す。
     top *= clamp(Math.cos(course - this.angle) * 1.6 - 0.5, 0, 1)
     top = Math.min(top, Math.sqrt(8 * left) + 0.12)
@@ -122,7 +132,7 @@ export class Person {
     const straight = this.legs[0].straight
     this.force = Math.max(0, this.force - dt)
     // 着く場所に立たれていたら、待っても空かないので、足を緩めて入る。
-    const taken = !!player && gap(player, this.path.at(-1)!) < 1.25
+    const taken = !!player && gap(player, goal) < 1.25
     if ((taken || this.force) && player && gap(player, this) < 1.3)
       top = Math.min(top, taken ? 1.2 : 1.85)
     const patient = !this.force && !taken
@@ -195,7 +205,7 @@ export class Person {
     }
     const was = { x: this.x, z: this.z, s: this.s, side: this.side }
     // 画面外で進めた速さを、画面に戻る最初の一歩に持ち越さない。
-    if (!quick) this.speed = Math.min(this.speed, pace * this.hurry)
+    if (!quick) this.speed = Math.min(this.speed, jog)
     this.speed = approach(this.speed, top, (top > this.speed ? 7 : 11) * dt)
     this.s = Math.min(length, this.s + this.speed * dt)
     const rest = (length - this.s) * 0.6
@@ -206,7 +216,8 @@ export class Person {
     // よけながら角を曲がると横へ大きくずれるので、動ける速さまでに抑える。
     const share = Math.min(
       1,
-      (Math.max(1.5, this.speed * 1.2) * dt) / (Math.hypot(x, z) || 1),
+      (clamp(this.speed * 1.2, 1.5, quick ? Infinity : 4.7) * dt) /
+        (Math.hypot(x, z) || 1),
     )
     this.x = was.x + x * share
     this.z = was.z + z * share
@@ -239,7 +250,7 @@ export class Person {
       if (this.tries++ % 3 < 2 && !straight) this.lost = true
       else this.force = 1.5
     }
-    return length - this.s < 0.02 && gap(this, this.path.at(-1)!) < 0.025
+    return length - this.s < 0.02 && gap(this, goal) < 0.025
   }
 
   turn(to: number, dt: number) {

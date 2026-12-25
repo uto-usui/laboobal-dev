@@ -14,6 +14,7 @@ import {
 import { route } from '../src/demos/toy-town/story-route'
 import {
   passing,
+  Person,
   type Phases,
   spot,
   Troupe,
@@ -216,6 +217,8 @@ for (const option of [0, 1])
         const time = r.arrive(follow(r))
         if (name !== '遠くへ行って戻る') {
           const park = scene.id === 'nobody' || scene.id === 'welcome'
+          if (park && name === '先回りする') expect(time).toBeLessThan(14)
+          if (park && name === 'ついて行く') expect(time).toBeGreaterThan(14)
           const blocked = name === '前に立ってふさぐ'
           expect(time).toBeLessThan(
             park ? (blocked ? 36 : 23) : blocked ? 14 : 10,
@@ -234,6 +237,31 @@ for (const option of [0, 1])
       }
       r.check()
     })
+
+test('toy-town で公園を歩く人は先回りしたときだけ徐々に速くなり、追いつくと歩きに戻る', () => {
+  const actor = new Person('客', 0, 0, 0)
+  const to = { x: 0, z: 40 }
+  actor.legs = [{ to }]
+  actor.walk([{ x: 0, z: 0 }, to])
+  const player = { x: 0, z: -2, r: 0.39, vx: 0, vz: 0 }
+  const move = () => actor.advance(tick, false, [], player, () => true)
+  for (let i = 0; i < 120; i++) move()
+  expect(actor.speed).toBeCloseTo(2.6)
+  player.z = 18
+  player.x = 2
+  let peak = 0,
+    change = 0
+  for (let i = 0; i < 300; i++) {
+    const previous = actor.speed
+    move()
+    peak = Math.max(peak, actor.speed)
+    change = Math.max(change, Math.abs(actor.speed - previous))
+  }
+  expect(peak).toBeGreaterThan(4)
+  expect(peak).toBeLessThan(run)
+  expect(change).toBeLessThan(2 * tick)
+  expect(actor.speed).toBeCloseTo(2.6)
+})
 
 test('toy-town の祭を途中で閉じても、改札から来た人は歩いて戻り、また歩いて来る', () => {
   const { scenes } = new Story()
