@@ -6,6 +6,7 @@ import { onReducedMotion } from '../../shared/motion'
 import { onRunningChange } from '../../shared/visibility'
 import { carve, emptyPiece, PIECES, type Piece, planCuts } from './chunks'
 import {
+  chipGeometry,
   BLADE_TIP,
   createPickaxe,
   createSpecks,
@@ -13,6 +14,7 @@ import {
   LAMPS_PER_ROCK,
   MAX_LAMPS,
   material,
+  rockGeometry,
   shared,
 } from './look'
 import {
@@ -45,7 +47,6 @@ import {
   settle,
   wakeNear,
 } from './rubble'
-import { chipGeometry, FLOOR_SHAPE, rockGeometry, WALL_SHAPES } from './shape'
 import { createMineSound } from './sound'
 
 /** 1 拍の秒数。最後まで変えない */
@@ -151,11 +152,11 @@ function start(renderer: THREE.WebGLRenderer) {
   scene.add(camera)
 
   const rock = material('ROCK')
-  // 同じ形を、近い岩の細かいものと遠い岩の粗いもので用意する
-  const SHAPES = [...WALL_SHAPES, FLOOR_SHAPE]
+  // 同じ 3 つの形を、近い岩の細かいものと遠い岩の粗いもので用意する
+  const SHAPES = [1, 2, 3]
   const rocks = [
-    ...SHAPES.map((shape) => instanced(rockGeometry(shape, false), rock, 400)),
-    ...SHAPES.map((shape) => instanced(rockGeometry(shape, true), rock, 800)),
+    ...SHAPES.map((shape) => instanced(rockGeometry(shape, 7), rock, 400)),
+    ...SHAPES.map((shape) => instanced(rockGeometry(shape, 3), rock, 800)),
   ]
   const rubble = instanced(chipGeometry(), rock, 1500)
   const crystals = instanced(
@@ -383,27 +384,23 @@ function start(renderer: THREE.WebGLRenderer) {
     const quarter = () => Math.floor(random01() * 4) * (Math.PI / 2)
     let n = 20
     const random01 = () => r(n++)
-    // 床は平らにそろえる。段があると、転がるかたまりが引っかかって残る
-    const uneven = y < 0 ? 0.25 : 1
     const turn = new THREE.Quaternion().setFromEuler(
       euler.set(
-        quarter() + (r(1) - 0.5) * 0.2 * uneven,
-        quarter() + (r(2) - 0.5) * 0.2 * uneven,
-        quarter() + (r(3) - 0.5) * 0.2 * uneven,
+        quarter() + (r(1) - 0.5) * 0.2,
+        quarter() + (r(2) - 0.5) * 0.2,
+        quarter() + (r(3) - 0.5) * 0.2,
       ),
     )
     const kind = stoneAt(seed, x, y, row)
     const rock = {
       x: x + (r(4) - 0.5) * 0.12,
-      y: y + (r(5) - 0.5) * 0.12 * uneven - (y < 0 ? 0.04 : 0),
+      // 床は平らにそろえる
+      y: y < 0 ? y - 0.04 + (r(5) - 0.5) * 0.05 : y + (r(5) - 0.5) * 0.12,
       z: 0,
       row,
       turn,
-      scale: 1.08 + (r(6) - 0.5) * 0.12 * uneven,
-      shape:
-        y < 0
-          ? FLOOR_SHAPE
-          : WALL_SHAPES[Math.floor(r(7) * WALL_SHAPES.length)],
+      scale: 1.02 + r(6) * 0.12,
+      shape: SHAPES[Math.floor(r(7) * SHAPES.length)],
       seed: r(8),
       kind,
       color: stoneColor(kind, r(9), r(10)),
