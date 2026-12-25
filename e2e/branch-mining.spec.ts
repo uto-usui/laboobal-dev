@@ -14,7 +14,10 @@ interface Saved {
 
 // GPU のないブラウザでは 1 枚ごとの描画が重い。小さくして、待つ時間を短くする
 test.use({ viewport: { width: 480, height: 300 } })
-test.describe.configure({ timeout: 60_000 })
+// CI の機械では 1 コマに 0.5 秒ほどかかる
+const SLOW = process.env.CI ? 3 : 1
+const HOLD = { timeout: 25_000 * SLOW, intervals: [50] }
+test.describe.configure({ timeout: 60_000 * SLOW })
 test.skip(
   skipOnCi('branch-mining'),
   'CI では飛ばす（e2e/meta.ts の SKIP_ON_CI）',
@@ -44,13 +47,10 @@ const holdUntil = async (page: Page, done: (record: Saved) => boolean) => {
   await page.locator('.mine .view').focus()
   await page.keyboard.down(' ')
   await expect
-    .poll(
-      async () => {
-        const record = await saved(page)
-        return !!record && done(record)
-      },
-      { timeout: 25_000, intervals: [50] },
-    )
+    .poll(async () => {
+      const record = await saved(page)
+      return !!record && done(record)
+    }, HOLD)
     .toBe(true)
   await page.keyboard.up(' ')
 }
@@ -180,9 +180,7 @@ const holdUntilSaved = async (page: Page) => {
   await page.bringToFront()
   await page.locator('.mine .view').focus()
   await page.keyboard.down(' ')
-  await expect
-    .poll(() => saves(page), { timeout: 25_000, intervals: [50] })
-    .toBeGreaterThan(before)
+  await expect.poll(() => saves(page), HOLD).toBeGreaterThan(before)
   await page.keyboard.up(' ')
 }
 
