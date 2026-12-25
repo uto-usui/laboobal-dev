@@ -38,7 +38,11 @@ export type Target = {
   z: number
   height: number
 }
-export type Pages = Record<'a' | 'b', Record<'first' | 'again', string[][]>>
+type Voice = Record<'first' | 'again', string[][]>
+// 立ち話、遊び場の子、動物と物は a と b だけを持つ。
+export type Pages =
+  | Record<'a' | 'b', Voice>
+  | Record<'a' | 'b' | 'c' | 'd', Voice>
 
 // 通行人が移動したり原点がずれたりしても同じ人を見分けられるよう、出発位置を使う。
 function hash(x: number, z: number, seed = 0) {

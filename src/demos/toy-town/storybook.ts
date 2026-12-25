@@ -5,12 +5,14 @@ export function storybook() {
   const last = new Map<string, number>()
   return ({ topic, seed }: Target, data: Pages) => {
     const id = topic + seed
-    const voice = seed % 2 ? 'a' : 'b'
+    const voices =
+      'c' in data ? [data.b, data.a, data.d, data.c] : [data.b, data.a]
+    const voice = seed % voices.length
     const remaining = seen.get(id)
     const visit = remaining ? 'again' : 'first'
-    const pool = data[voice][visit]
+    const pool = voices[voice][visit]
     const group = topic + voice + visit
-    const start = (seed >>> 1) % pool.length
+    const start = Math.floor(seed / voices.length) % pool.length
     let index: number
     if (!remaining) {
       index = start === last.get(group) ? (start + 1) % pool.length : start
