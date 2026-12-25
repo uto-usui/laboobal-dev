@@ -89,8 +89,7 @@ export function scenery(
         for (const s of b.ground.surfaces)
           if (s.kind === 2) {
             const { x, z } = mix(s.poly[0], s.poly[s.poly.length >> 1], 0.5)
-            if (view.sees(b.x + x, b.z + z, 10))
-              keep(s, b, () => lawn(m, s.poly))
+            if (view.sees(b.x + x, b.z + z, 10)) keep(s, b, () => lawn(m, s))
           }
         for (const home of b.houses) {
           if (!view.sees(b.x + home.p.x, b.z + home.p.z, 7, 9, 5)) continue

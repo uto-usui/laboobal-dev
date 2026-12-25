@@ -183,7 +183,19 @@ export class Person {
       }
     // 横を抜けきるまでは、よけた幅を保つ。
     if (!want && beside) want = this.side
+    // 横によけた先に木や壁があれば、行き過ぎる前に元の道へ戻る。
+    if (want) {
+      for (let d = 0; d <= 2.6 && d < left; d += 0.2) {
+        const q = this.at(this.s + d)
+        if (!open(q.x + cos * want, q.z - sin * want)) {
+          want = 0
+          break
+        }
+      }
+    }
     const was = { x: this.x, z: this.z, s: this.s, side: this.side }
+    // 画面外で進めた速さを、画面に戻る最初の一歩に持ち越さない。
+    if (!quick) this.speed = Math.min(this.speed, pace * this.hurry)
     this.speed = approach(this.speed, top, (top > this.speed ? 7 : 11) * dt)
     this.s = Math.min(length, this.s + this.speed * dt)
     const rest = (length - this.s) * 0.6

@@ -75,7 +75,7 @@ const locations: Site[] = [
   station,
   {
     name: '印刷屋',
-    x: -26.32,
+    x: 24.55,
     z: -3.28,
     shop: {
       z: -3.6,
@@ -89,7 +89,7 @@ const locations: Site[] = [
   {
     name: 'クリーニング',
     inside: { mouth: { x: 1.84, z: 0.68 }, hide: { x: 1.84, z: 6 } },
-    x: -26.72,
+    x: 25.42,
     z: 2.96,
     shop: {
       z: 3.6,
@@ -116,7 +116,12 @@ export function streets(
 ) {
   const seen = new WeakSet<object>()
   /** 土地に店の間口を空け、店の壁を足す。 */
-  function clear(b: Pick<Block, 'i' | 'j' | 'trees' | 'items' | 'fixtures'>) {
+  function clear(
+    b: Pick<
+      Block,
+      'i' | 'j' | 'trees' | 'items' | 'fixtures' | 'population' | 'ground'
+    >,
+  ) {
     for (const site of locations) {
       const { shop } = site
       if (!shop) continue
@@ -129,6 +134,19 @@ export function streets(
       if (!shop.extension) {
         const vacant = (point: Point) =>
           Math.abs(point.x - x) > 2.77 || Math.abs(point.z - z) > 4.35
+        // 公園の向かいを歩く人はネリダの店の手前で折り返す。
+        for (const a of b.population)
+          if (a.role === 'shopper' && Math.abs(a.base.z - top) < 1)
+            a.range = Math.min(
+              a.range,
+              Math.max(0, Math.abs(x - a.base.x) - 2.5),
+            )
+        // 店が後から建つので、敷石にかかる芝だけ描画用の控えを作り直す。
+        b.ground.surfaces = b.ground.surfaces.map((s) =>
+          s.kind === 2 && s.poly.some((p) => !vacant(p))
+            ? { ...s, plant: vacant }
+            : s,
+        )
         b.trees = b.trees.filter(vacant)
         b.items = b.items.filter((o) => vacant(o.p))
         b.fixtures = b.fixtures.filter(vacant)

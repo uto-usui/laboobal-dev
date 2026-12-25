@@ -214,6 +214,14 @@ export function route(
       const g = a.g + c * Math.hypot(di, dj),
         key = id(i, j)
       if (g >= (best.get(key) ?? Infinity)) continue
+      // 斜めに角をかすめると、道を直線にまとめるときの累積コストが無限大になる。
+      if (
+        di &&
+        dj &&
+        (weigh(a.i * cell, j * cell) === Infinity ||
+          weigh(i * cell, a.j * cell) === Infinity)
+      )
+        continue
       best.set(key, g)
       push({ i, j, g, f: g + guess(i, j), from: a })
     }

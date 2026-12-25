@@ -31,6 +31,10 @@ test('toy-town の写真館、駅と向かいの二軒は遠くから戻って�
   expect(visit(0, 0)).toEqual(first)
   const press = locationsFor(scenes[1]),
     cleaners = locationsFor(scenes[2])
+  expect(press).toMatchObject({ x: 24.55, z: -3.28 })
+  expect(cleaners).toMatchObject({ x: 25.42, z: 2.96 })
+  expect(first).toContainEqual([press.x, press.z + press.shop!.wall.z])
+  expect(first).toContainEqual([cleaners.x, cleaners.z + cleaners.shop!.wall.z])
   expect(press.z * cleaners.z).toBeLessThan(0)
   expect(Math.abs(press.x - cleaners.x)).toBeLessThan(1)
 })

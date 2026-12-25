@@ -201,7 +201,7 @@ const follows = {
     return { x, z: z - Math.sign(z) * 0.3 }
   },
   遠くへ行って戻る: (r: ReturnType<typeof rehearsal>) => (time: number) =>
-    time < 14 ? { x: 40, z: 0 } : locationsFor(r.troupe.scene),
+    time < 17 ? { x: 72, z: 0 } : locationsFor(r.troupe.scene),
 }
 
 for (const option of [0, 1])
@@ -214,8 +214,13 @@ for (const option of [0, 1])
       while (story.next) {
         const scene = story.next
         const time = r.arrive(follow(r))
-        if (name !== '遠くへ行って戻る')
-          expect(time).toBeLessThan(name === '前に立ってふさぐ' ? 14 : 10)
+        if (name !== '遠くへ行って戻る') {
+          const park = scene.id === 'nobody' || scene.id === 'welcome'
+          const blocked = name === '前に立ってふさぐ'
+          expect(time).toBeLessThan(
+            park ? (blocked ? 36 : 23) : blocked ? 14 : 10,
+          )
+        }
         for (let page = 0; page < story.read(scene).length; page++) {
           r.troupe.turn(page, story.read(scene))
           r.wait(1, true)
@@ -374,15 +379,20 @@ test('toy-town の物語の人は、遊ぶ人が通り道に立っていても�
       r.troupe.aim(scenes[i], scenes[i - 1])
       r.arrive(follows.ついて行く(r))
     }
-    Object.assign(r.player, { x: -25.4, z })
+    const shop = locationsFor(scenes[index - 1])
+    Object.assign(r.player, { x: shop.x - 0.92, z })
     r.troupe.aim(scenes[index], scenes[index - 1])
-    let west = 0
+    let east = 0,
+      west = 0
     const stay = { ...r.player }
-    for (let time = 0; time < 14; time += tick) {
+    for (let time = 0; time < 24; time += tick) {
       Object.assign(r.player, stay)
       r.step()
-      west = Math.min(west, ...r.troupe.people.map((p) => p.x))
+      const xs = r.troupe.people.map((p) => p.x)
+      east = Math.max(east, ...xs)
+      west = Math.min(west, ...xs)
     }
+    expect(east).toBeLessThan(shop.x + 2.68)
     expect(west).toBeGreaterThan(-29)
     expect(r.troupe.arrived).toBe(true)
   }
@@ -419,7 +429,8 @@ test('toy-town の物語の人は、遊ぶ人が家の中にいる間に次の�
     let time = 0
     for (; !troupe.arrived && time < 20; time += tick)
       troupe.step(tick, undefined, [], () => false)
-    expect(time, scenes[i].id).toBeLessThan(6)
+    const park = scenes[i].id === 'nobody' || scenes[i].id === 'welcome'
+    expect(time, scenes[i].id).toBeLessThan(park ? 10 : 6)
   }
 })
 
@@ -484,7 +495,7 @@ test('toy-town で駅に先回りした人をよけても花のアーチの柱�
     r.arrive(follows.ついて行く(r))
   }
   r.troupe.aim(scenes.at(-1)!, scenes.at(-2))
-  for (let i = 0; i < 10 / tick; i++) {
+  for (let i = 0; i < 23 / tick; i++) {
     Object.assign(r.player, { x: -17.9, z: -2.15 })
     r.step()
   }
