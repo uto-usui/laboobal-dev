@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { drag, readStory } from './toy-town-reading'
+import { drag, finish, readStory } from './toy-town-reading'
 import { Vector2 } from 'three'
 import script from '../src/demos/toy-town/assets/kawazoe-v3.json' with {
   type: 'json',
@@ -119,6 +119,5 @@ test('toy-town は物語の読み込みが失敗しても歩いて住人と話�
   await bench.click()
   await expect(page.locator('#words')).toHaveAttribute('aria-label', /.+/)
   await expect(page.locator('#speaker')).toHaveText('ベンチの人')
-  await page.keyboard.press('Space')
-  await expect(page.getByRole('dialog')).toBeHidden()
+  await finish(page, () => page.keyboard.press('Space'))
 })

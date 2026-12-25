@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs'
 import { devices, expect, test, webkit } from '@playwright/test'
-import { readStory } from './toy-town-reading'
+import { finish, readStory } from './toy-town-reading'
 
 test.use({
   ...devices['iPhone 14'],
@@ -35,8 +35,7 @@ test('toy-town の札の文字を WebKit でタップすると会話が開き、
   await expect(dialog).toBeVisible()
   await expect(dialog.locator('strong')).toHaveText('ベンチの人')
   await expect(dialog.locator('#words')).toHaveAttribute('aria-label', /.+/)
-  await page.touchscreen.tap(120, 120)
-  await expect(dialog).toBeHidden()
+  await finish(page, () => page.touchscreen.tap(120, 120))
   await expect(prompt).toBeVisible()
   await page.mouse.move(x, y)
   await page.mouse.down()

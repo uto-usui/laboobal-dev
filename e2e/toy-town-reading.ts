@@ -17,6 +17,17 @@ export async function drag(page: Page, x: number, y: number, until: Locator) {
   }
 }
 
+/** 雑談のページ数は人によって違うので、最後のページを出してから押して閉じる。 */
+export async function finish(page: Page, press: () => Promise<void>) {
+  const dialog = page.getByRole('dialog')
+  const turn = dialog.locator('.turn')
+  await expect(turn).toHaveAccessibleName(/次のページを読む|会話を閉じる/)
+  while ((await turn.getAttribute('aria-label')) !== '会話を閉じる')
+    await press()
+  await press()
+  await expect(dialog).toBeHidden()
+}
+
 /** 矢印の向きへ歩き、二人が着いて「聞く」が出たら止まる。 */
 async function follow(page: Page, listen: Locator) {
   const arrow = page.locator('.story-arrow')
