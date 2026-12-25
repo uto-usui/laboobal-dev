@@ -86,6 +86,11 @@ const CORNER = 0.65
 const MOUTH = 0.9
 /** 横を向くのにかける秒数 */
 const PIVOT = 0.9
+/** ワープで、暗くなる秒数と明るくなる秒数 */
+const DARKEN = 0.25
+const BRIGHTEN = 0.35
+/** 移る先がこれより近いときは、ワープを出さない（m）。本道が 7 m に届き、左右のボタンが出るのと同時に出る */
+const NEARBY = 3.5
 /** これより遠い岩は、分割の粗い形で描く（m） */
 const COARSE = 15
 
@@ -115,6 +120,7 @@ const hint = root.querySelector<HTMLElement>('.hint')!
 const backButton = root.querySelector<HTMLButtonElement>('.back')!
 const leftButton = root.querySelector<HTMLButtonElement>('.left')!
 const rightButton = root.querySelector<HTMLButtonElement>('.right')!
+const warpButton = root.querySelector<HTMLButtonElement>('.warp')!
 const soundButton = root.querySelector<HTMLButtonElement>('.sound')!
 const meters = root.querySelector<HTMLElement>('.meters')!
 const foundList = root.querySelector<HTMLElement>('.found')!
@@ -1073,7 +1079,7 @@ function start(renderer: THREE.WebGLRenderer) {
     pressed = true
     hint.classList.add('is-hidden')
     holding = true
-    if (active) return
+    if (active || leaving) return
     active = true
     digging = atFace()
     committed = true
@@ -1174,7 +1180,7 @@ function start(renderer: THREE.WebGLRenderer) {
     main.len > JUNCTION_EVERY && (!path.side || here < MOUTH)
   /** 左（-1）か右（1）へ 90 度向く */
   const lookAside = (hand: -1 | 1) => {
-    if (!canLook()) return
+    if (!canLook() || leaving) return
     if (!path.side) {
       const last = Math.floor((main.len - 1) / JUNCTION_EVERY)
       const near = Math.round((here - backAt(path, here)) / JUNCTION_EVERY)
@@ -1185,10 +1191,100 @@ function start(renderer: THREE.WebGLRenderer) {
     enter(main, mainAt(path.at), path.side * facing * hand < 0 ? 1 : -1)
   }
   const turnBack = () => {
+    if (leaving) return
     // 交差点で横の岩を向いているときは、真後ろにある向かいの岩を向く
     if (path.side && facing > 0 && here < MOUTH)
       enter(branchFrom(path.at, path.side > 0 ? -1 : 1), 0, 1)
     else turn()
+  }
+
+  // --- ワープ ---
+
+  interface Place {
+    label: string
+    path: Path
+    at: number
+    toward: 1 | -1
+  }
+  const entrance = (): Place => ({
+    label: '入口へ',
+    path: main,
+    at: Math.min(ENTRANCE, main.len),
+    toward: 1,
+  })
+  const workplace = (): Place => ({
+    label: '掘る所へ',
+    path: record.last,
+    at: record.last.len,
+    toward: 1,
+  })
+  /** いる所からの、道に沿った長さ */
+  const distanceTo = (to: Place) => {
+    const eyeOf = (p: Path, at: number) => {
+      const deep = at - backAt(p, at)
+      return p.side ? { row: p.at, x: deep + 1 } : { row: deep, x: 0 }
+    }
+    const a = eyeOf(path, here)
+    const b = eyeOf(to.path, to.at)
+    const aside =
+      path === to.path ? Math.abs(a.x - b.x) : Math.abs(a.x) + Math.abs(b.x)
+    return aside + Math.abs(a.row - b.row)
+  }
+  /** ワープの行き先。掘る所の近くにいれば入口、それ以外では掘る所 */
+  const warpTo = () => {
+    const work = workplace()
+    const to = distanceTo(work) > NEARBY ? work : entrance()
+    return distanceTo(to) > NEARBY ? to : undefined
+  }
+
+  /** 暗くなり切ったら移る先 */
+  let leaving: Place | undefined
+  /** 0 がいつもの明るさ、1 が真っ暗 */
+  let darkness = 0
+  const warp = () => {
+    if (leaving) return
+    leaving = warpTo()
+    if (!leaving) return
+    // 打つ途中でも、そこでやめる。暗くなってから崩れると、移った先の音に聞こえる
+    sound?.cancel()
+    if (digging) rest = 0
+    active = digging = booked = committed = false
+  }
+  const arrive = ({ path: next, at, toward }: Place) => {
+    leaving = undefined
+    chips.length = dusts.length = 0
+    for (const { piece } of chunks.splice(0)) putAway([piece])
+    gem.visible = false
+    picked = undefined
+
+    path = next
+    here = at
+    origin = originAt(at)
+    facing = toward
+    yaw = facingYaw()
+    pivot = undefined
+    slide.set(0, 0)
+    cameFrom = 0
+    speed = walked = shake = bob = 0
+    advancing = false
+    bright = next.len
+    keepStrewn()
+    hitAt = targetsAt(seed, next.len, next)[next.hit]
+    target.set(hitAt.x, hitAt.y)
+    follow = 1e3
+    seats.clear()
+    // このあと frame が、向きが決まったものとして並べ直す
+    shown = 0
+    guide()
+    if (holding) press()
+  }
+  const fade = (dt: number) => {
+    if (leaving) {
+      darkness = Math.min(1, darkness + dt / DARKEN)
+      if (darkness === 1) arrive(leaving)
+    } else if (darkness) darkness = Math.max(0, darkness - dt / BRIGHTEN)
+    else return
+    canvas.style.opacity = String(1 - darkness * darkness * (3 - 2 * darkness))
   }
 
   /** まだ灯っていないランプ。掘っている面のすぐ近くにだけある */
@@ -1406,7 +1502,15 @@ function start(renderer: THREE.WebGLRenderer) {
     }
   }
 
+  const showButtons = (buttons: HTMLButtonElement[], shown: boolean) => {
+    if (buttons[0].hidden !== shown) return
+    const lost = buttons.includes(document.activeElement as HTMLButtonElement)
+    for (const button of buttons) button.hidden = !shown
+    if (lost && !shown) view.focus({ preventScroll: true })
+  }
+
   const frame = (dt: number, elapsed: number) => {
+    fade(dt)
     beat(dt)
     const raised = swing()
     if (digging) swingAt = raised
@@ -1690,12 +1794,12 @@ function start(renderer: THREE.WebGLRenderer) {
       sound.drip()
       nextDrip = random(3.5, 9)
     }
-    if (leftButton.hidden === canLook()) {
-      const lost = [leftButton, rightButton].includes(
-        document.activeElement as HTMLButtonElement,
-      )
-      leftButton.hidden = rightButton.hidden = !canLook()
-      if (lost && leftButton.hidden) view.focus({ preventScroll: true })
+    showButtons([leftButton, rightButton], canLook())
+    if (!leaving) {
+      const to = warpTo()
+      if (to && warpButton.textContent !== to.label)
+        warpButton.textContent = to.label
+      showButtons([warpButton], !!to)
     }
     renderer.render(scene, camera)
     carveNext()
@@ -1792,6 +1896,10 @@ function start(renderer: THREE.WebGLRenderer) {
   rightButton.onclick = (e) => {
     lookAside(1)
     guide()
+    refocus(e)
+  }
+  warpButton.onclick = (e) => {
+    warp()
     refocus(e)
   }
   root.addEventListener('keydown', (e) => {

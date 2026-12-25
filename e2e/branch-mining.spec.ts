@@ -143,6 +143,41 @@ test('ただ掘る: 枝道の奥で振り返って押し続けると、本道の
   await expect(page.getByRole('button', { name: '左を向く' })).toBeVisible()
 })
 
+test('ただ掘る: 枝道の奥から入口へ移り、掘る所へ戻って続きを掘れる', async ({
+  page,
+}) => {
+  const branch = { at: 12, side: 1, len: 5, hit: 1 }
+  const main = { len: 40, hit: 2 }
+  await openWith(page, KEY, {
+    v: 2,
+    seed: 777,
+    main,
+    branches: [branch],
+    last: 0,
+    found: { amber: 2 },
+  })
+  const left = page.getByRole('button', { name: '左を向く' })
+  await expect(left).toBeHidden()
+  await page.getByRole('button', { name: '入口へ' }).click()
+  const back = page.getByRole('button', { name: '掘る所へ' })
+  await expect(back).toBeVisible(HOLD)
+  await expect(left).toBeVisible()
+  await expect(page.locator('.mine .view')).toBeFocused()
+
+  // 暗くなる途中に押したものは、移る先と向きを変えない
+  await back.evaluate((warp: HTMLElement) => {
+    warp.click()
+    for (const name of ['back', 'left', 'warp', 'right'])
+      document.querySelector<HTMLElement>(`.mine .${name}`)?.click()
+  })
+  await holdUntil(page, ({ branches }) => branches[0].hit > 1)
+  await expect(page.getByRole('button', { name: '入口へ' })).toBeVisible()
+  const record = await saved(page)
+  expect(record?.main).toMatchObject(main)
+  expect(record?.branches).toMatchObject([{ at: 12, side: 1, len: 5 }])
+  expect(record?.found).toEqual({ amber: 2 })
+})
+
 test('ただ掘る: 横を向かなければ、長押しで本道を掘り続ける', async ({
   page,
 }) => {
@@ -151,10 +186,14 @@ test('ただ掘る: 横を向かなければ、長押しで本道を掘り続け
   await expect(meters(page)).toHaveText('6')
   // 本道が 7 m に届くまでは、ボタンを出さず、← も受け取らない
   await expect(left).toBeHidden()
+  // 入口がすぐ近くにあるうちは、ワープも出さない
+  const warp = page.locator('.mine .warp')
+  await expect(warp).toBeHidden()
   await page.locator('.mine .view').press('ArrowLeft')
   await holdUntil(page, ({ main }) => main.len > 6)
   await expect(meters(page)).toHaveText('7')
   await expect(left).toBeVisible()
+  await expect(warp).toBeVisible()
 
   await holdUntil(page, ({ main }) => main.len > 7 || main.hit > 0)
   expect((await saved(page))?.branches).toEqual([])

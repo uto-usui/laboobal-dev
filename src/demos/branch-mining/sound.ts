@@ -112,9 +112,13 @@ export const createMineSound = () => {
     return contact * Math.min(1, t / 0.002) * Math.exp(-t * 73)
   })
 
+  /** 予約して、まだ鳴り始めていないかもしれない音 */
+  const booked = new Map<AudioBufferSourceNode, number>()
   const play = (buffer: AudioBuffer, at: number, dry: number, send: number) => {
     const source = ctx.createBufferSource()
     source.buffer = buffer
+    booked.set(source, at)
+    source.onended = () => booked.delete(source)
     const a = ctx.createGain()
     a.gain.value = dry
     const b = ctx.createGain()
@@ -163,6 +167,10 @@ export const createMineSound = () => {
       const at = ctx.currentTime + Math.max(0, delay)
       play(hitBuffer, at, 1.24, 0.06)
       if (breaking) play(breakBuffer, at + 0.026, 0.86, 0.04)
+    },
+    /** 予約した音のうち、まだ鳴っていないものを取り消す */
+    cancel: () => {
+      for (const [source, at] of booked) if (at > ctx.currentTime) source.stop()
     },
     /** 掘って進むときの「シュッ」は、音が大きくなるまでに 0.12 秒かかる */
     step: (delay: number) =>

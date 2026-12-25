@@ -10,6 +10,7 @@
   <div class="controls" data-capture-hide>
     <button class="left" type="button" aria-label="左を向く" hidden>左</button>
     <button class="right" type="button" aria-label="右を向く" hidden>右</button>
+    <button class="warp" type="button" hidden>入口へ</button>
     <button class="back" type="button">振り返る</button>
     <button class="sound" type="button" aria-pressed="true">音</button>
   </div>
@@ -112,6 +113,11 @@
 
   .controls button:focus-visible {
     outline: 2px solid #ffce93;
+  }
+
+  /* 文言が入れ替わっても、左右のボタンの位置を動かさない */
+  .controls .warp {
+    min-width: 6em;
   }
 
   .sound[aria-pressed="false"] {
