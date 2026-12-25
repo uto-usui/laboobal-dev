@@ -221,6 +221,21 @@ const TUNE = {
       await page.keyboard.up('KeyW')
     },
   },
+  // 始めの場所は毎回変わる。壁の鉱石が見える所から長押しで掘り続け、岩が割れて転がるところをポスターにする
+  'branch-mining': {
+    storage: {
+      'labobal:branch-mining:2':
+        '{"v":2,"seed":17,"main":{"len":14,"hit":0},"branches":[],"last":-1,"found":{}}',
+    },
+    warmup: 2000,
+    poster: 2.4,
+    act: async (page) => {
+      await page.mouse.move(VIEW.width / 2, VIEW.height / 2)
+      await page.mouse.down()
+      await wait(page, LENGTH)
+      await page.mouse.up()
+    },
+  },
   // HTML-in-Canvas（Chrome 157〜）のデモ。Playwright の Chromium にはまだないので、手元の Google Chrome で撮る（chrome: true）
   'html-cloth': { chrome: true },
   // 開くときの再生が終わってから撮る
@@ -394,6 +409,12 @@ for (const demo of targets) {
     recordVideo: { dir, size: VIEW },
   })
   const started = Date.now()
+  // 記録の続きから始まるデモに、決まった記録を持たせる
+  if (tune.storage)
+    await context.addInitScript((storage) => {
+      for (const [key, value] of Object.entries(storage))
+        localStorage.setItem(key, value)
+    }, tune.storage)
   const page = await context.newPage()
   await page.goto(`${BASE}/${demo.slug}/`)
   // info のボタンとパネル、組の切り替えのボタン、lil-gui のパネルは一覧のサムネイルには要らない
