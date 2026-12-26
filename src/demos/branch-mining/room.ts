@@ -12,23 +12,28 @@ export interface Beam {
   seed: number
 }
 
-/** 道をまたぐ木枠。柱 2 本と、上に渡した 1 本。half は道の真ん中から柱の真ん中まで、tall は柱の高さ */
-export const frameBeams = (d: number, half: number, tall: number): Beam[] => [
+/** 道をまたぐ木枠。柱 2 本と、上に渡した 1 本。half は道の真ん中から柱の真ん中まで、tall は柱の高さ、thick は太さの倍率 */
+const frameBeams = (
+  d: number,
+  half: number,
+  tall: number,
+  thick = 1,
+): Beam[] => [
   {
     at: [-half, tall / 2, d],
-    size: [0.24, tall, 0.24],
+    size: [0.24 * thick, tall, 0.24 * thick],
     turn: [0, 0.05, 0.02],
     seed: 0.13,
   },
   {
     at: [half, tall / 2, d],
-    size: [0.25, tall, 0.23],
+    size: [0.25 * thick, tall, 0.23 * thick],
     turn: [0, Math.PI - 0.04, -0.02],
     seed: 0.57,
   },
   {
     at: [0.03, tall + 0.12, d],
-    size: [0.27, half * 2 + 0.75, 0.27],
+    size: [0.27 * thick, half * 2 + 0.75, 0.27 * thick],
     turn: [0, 0, Math.PI / 2 + 0.012],
     seed: 0.81,
   },
@@ -49,7 +54,7 @@ export const BEAMS: Beam[] = [
 const HEARTH = { x: -1, d: 0.95, r: 0.42 }
 
 /** 角材を囲む箱。角材は削り跡の分だけ太い所がある */
-export const BEAM_BOXES: Block[] = BEAMS.map(({ at, size, turn }) => {
+const boxOf = ({ at, size, turn }: Beam): Block => {
   const e = new THREE.Matrix4().makeRotationFromEuler(
     new THREE.Euler(...turn),
   ).elements
@@ -59,7 +64,13 @@ export const BEAM_BOXES: Block[] = BEAMS.map(({ at, size, turn }) => {
       0.02,
   )
   return { at: new THREE.Vector3(...at), half: new THREE.Vector3(...half) }
-})
+}
+export const BEAM_BOXES = BEAMS.map(boxOf)
+
+/** 掘った道に立てる木枠。d は 0 で、立てる所を原点にする */
+export const PASSAGE_BEAMS = frameBeams(0, 0.95, 1.8, 0.83)
+export const PASSAGE_BOXES = PASSAGE_BEAMS.map(boxOf)
+
 /** 炉。石を積んだ山の大きさ */
 export const HEARTH_BOX: Block = {
   at: new THREE.Vector3(HEARTH.x, 0.2, HEARTH.d),

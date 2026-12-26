@@ -27,6 +27,7 @@ import {
   type Cell,
   createMine,
   hash,
+  framesIn,
   JUNCTION_EVERY,
   LAMP_BEHIND,
   lampAt,
@@ -50,6 +51,8 @@ import {
   HEARTH_BOX,
   hearthGems,
   outdoors,
+  PASSAGE_BEAMS,
+  PASSAGE_BOXES,
   PILE,
   ROOM_LIGHTS,
   evenOut,
@@ -67,6 +70,7 @@ import {
   type Pebble,
   type Rock,
   settle,
+  toBlock,
   wakeNear,
 } from './rubble'
 import { createMineSound } from './sound'
@@ -203,7 +207,11 @@ function start(renderer: THREE.WebGLRenderer) {
     // 始まりの部屋の岩
     ...rockMeshes(material('ROOM'), 200, 200),
   ]
-  const beams = instanced(beamGeometry(), material('WOOD'), BEAMS.length)
+  const beams = instanced(
+    beamGeometry(),
+    material('WOOD'),
+    BEAMS.length + PASSAGE_BEAMS.length * 6,
+  )
   const sky = createSky()
   const rubble = instanced(chipGeometry(), rock, 1500)
   const crystals = instanced(
@@ -720,6 +728,13 @@ function start(renderer: THREE.WebGLRenderer) {
       }
       return seatIn(from, x, y, at)
     }
+    /** すぐ前後に立つ柱。まだ立っていないうちから、石を置かずに空けておく */
+    const posts = framesIn(seed, from, row, row + 2).flatMap((deep) =>
+      PASSAGE_BOXES.map(({ at, half }) => ({
+        at: at.clone().setZ(row + 0.5 - deep + at.z),
+        half,
+      })),
+    )
     const litter: Litter[] = []
     for (let i = 0; i < 5; i++) {
       const r = (n: number) => hash(own, row, 70 + i, n)
@@ -737,6 +752,7 @@ function start(renderer: THREE.WebGLRenderer) {
         settle(at, radius, walls, row + 0.5)
         if (Math.abs(at.z) > room + 0.01 || at.y > 0.3) continue
         if (!isFree(at, radius - 0.002, litter, walls, row + 0.5)) continue
+        if (posts.some((post) => toBlock(post, at, radius).gap < 0)) continue
         // すぐ横の壁から落ちた石にする
         const { kind } = seatIn(from, edge * 1.5, 0.5, row)
         litter.push({
@@ -813,10 +829,11 @@ function start(renderer: THREE.WebGLRenderer) {
 
   /** かけらが当たる角材と、炉に積んだ石 */
   const blocks: Block[] = []
-  const placeBox = ({ at, half }: Block): Block => {
-    const turned = path.side ? half.clone().set(half.z, half.y, half.x) : half
+  const placeBox = ({ at, half }: Block, from: Path, deep: number): Block => {
+    const across = !path.side !== !from.side
+    const turned = across ? half.clone().set(half.z, half.y, half.x) : half
     return {
-      at: place(main, at.x, at.y, -at.z, new THREE.Vector3()),
+      at: place(from, at.x, at.y, deep - at.z, new THREE.Vector3()),
       half: turned,
     }
   }
@@ -850,13 +867,34 @@ function start(renderer: THREE.WebGLRenderer) {
         color,
       )
     }
-    blocks.push(...BEAM_BOXES.map(placeBox))
-    if (gems.length) blocks.push(placeBox(HEARTH_BOX))
+    blocks.push(...BEAM_BOXES.map((box) => placeBox(box, main, 0)))
+    if (gems.length) blocks.push(placeBox(HEARTH_BOX, main, 0))
     for (const [i, { at, half }] of [...BEAM_BOXES, HEARTH_BOX]
-      .map(placeBox)
+      .map((box) => placeBox(box, main, 0))
       .entries()) {
       shared.uBoxAt.value[i].copy(at)
       shared.uBoxHalf.value[i].copy(half)
+    }
+  }
+  /** 掘った道の木枠。ランプと同じ長さだけ掘り進むと、カメラの後ろに立つ */
+  const putFrames = (from: Path, start: number, to: number) => {
+    const end = Math.min(to, from.len - LAMP_BEHIND + 1)
+    for (const deep of framesIn(seed, from, start, end)) {
+      spinFrom(from)
+      for (const { at, size, turn, seed: own } of PASSAGE_BEAMS) {
+        place(from, at[0], at[1], deep, position)
+        if (!inView(position.z)) continue
+        inCell(from, Math.floor(at[0]) + 0.5, deep)
+        quaternion.setFromEuler(euler.set(...turn)).premultiply(spin)
+        scale.set(...size)
+        color.set('#75604a').multiplyScalar(0.85)
+        // 木目だけを、場所ごとにずらす
+        const look = { seed: (own + deep * 0.31) % 1 }
+        put(beams, look, position, quaternion, scale, color)
+      }
+      place(from, 0, 0, deep, position)
+      if (Math.abs(position.z) < 9 && Math.abs(position.x) < 9)
+        blocks.push(...PASSAGE_BOXES.map((box) => placeBox(box, from, deep)))
     }
   }
   const putRoomLights = () => {
@@ -1034,6 +1072,8 @@ function start(renderer: THREE.WebGLRenderer) {
         putRock(from, spot)
     if (reach.some(({ path: from, from: start }) => !from.side && start < 0))
       putRoom()
+    for (const { path: from, from: start, to } of reach)
+      putFrames(from, start, to)
     for (const { path: from, from: start, to } of reach)
       for (
         let row = Math.max(start, from.len);

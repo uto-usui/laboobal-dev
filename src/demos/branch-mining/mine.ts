@@ -109,6 +109,45 @@ export const veinAt = (
   }
 }
 
+/** 掘った道に木枠を立てる間隔（m） */
+const FRAME_EVERY = 50
+
+/**
+ * n 番目の木枠を立てる所（m）。岩と岩の境目に立てる。
+ * 本道では、枝道の口と重ならないよう、交差点どうしの真ん中へ寄せる。鉱石があれば 1 m ずらす
+ */
+const frameAt = (seed: number, path: Path, n: number) => {
+  const middle = JUNCTION_EVERY / 2
+  const base = path.side
+    ? n * FRAME_EVERY
+    : Math.ceil((n * FRAME_EVERY - middle) / JUNCTION_EVERY - 0.5) *
+        JUNCTION_EVERY +
+      middle
+  const isClear = (at: number) =>
+    !veinAt(seed, at - 1, path) && !veinAt(seed, at, path)
+  return [base, base - 1, base + 1].find(isClear) ?? base
+}
+
+/** 道の from 以上 to 未満で、木枠を立てる所（m） */
+export const framesIn = (
+  seed: number,
+  path: Path,
+  from: number,
+  to: number,
+) => {
+  const found: number[] = []
+  // 立てる所は、50 m の倍数から 4 m までしかずれない
+  for (
+    let n = Math.max(1, Math.ceil((from - 4) / FRAME_EVERY));
+    n * FRAME_EVERY - 4 < to;
+    n++
+  ) {
+    const at = frameAt(seed, path, n)
+    if (at >= from && at < to) found.push(at)
+  }
+  return found
+}
+
 /** その 1 m で崩すものを、崩す順に並べる。鉱石があれば最後に 1 拍だけ増える */
 export const targetsAt = (
   seed: number,

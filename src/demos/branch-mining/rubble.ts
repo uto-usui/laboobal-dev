@@ -143,7 +143,11 @@ export interface Block {
 }
 const near = new THREE.Vector3()
 /** 箱の表面から球までの長さと向き */
-const toBlock = ({ at, half }: Block, p: THREE.Vector3, radius: number) => {
+export const toBlock = (
+  { at, half }: Block,
+  p: THREE.Vector3,
+  radius: number,
+) => {
   near.subVectors(p, at)
   const { x, y, z } = near
   near.set(
