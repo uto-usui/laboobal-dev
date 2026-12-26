@@ -161,7 +161,8 @@ test('ただ掘る: 枝道の奥から入口へ移り、掘る所へ戻って続
   await page.getByRole('button', { name: '入口へ' }).click()
   const back = page.getByRole('button', { name: '掘る所へ' })
   await expect(back).toBeVisible(HOLD)
-  await expect(left).toBeVisible()
+  // 着くのは始まりの部屋で、横を向ける交差点は遠い
+  await expect(left).toBeHidden()
   await expect(page.locator('.mine .view')).toBeFocused()
 
   // 暗くなる途中に押したものは、移る先と向きを変えない
@@ -176,6 +177,25 @@ test('ただ掘る: 枝道の奥から入口へ移り、掘る所へ戻って続
   expect(record?.main).toMatchObject(main)
   expect(record?.branches).toMatchObject([{ at: 12, side: 1, len: 5 }])
   expect(record?.found).toEqual({ amber: 2 })
+})
+
+test('ただ掘る: 始まりの部屋から掘り始め、歩いて部屋へ戻ると向き直って続きを掘れる', async ({
+  page,
+}) => {
+  await page.goto('/branch-mining/')
+  await expect(meters(page)).toHaveText('0')
+  await holdUntil(page, ({ main }) => main.hit > 0)
+  await settle(page)
+  const before = await saved(page)
+  // 外を向いて押し続けても外へは出ず、部屋の中で奥へ向き直る
+  await page.getByRole('button', { name: '振り返る' }).click()
+  await holdUntil(
+    page,
+    ({ main }) => main.len * 9 + main.hit > (before?.main.hit ?? 0),
+  )
+  const after = await saved(page)
+  expect(after?.seed).toBe(before?.seed)
+  expect(after?.main.len).toBeLessThanOrEqual(1)
 })
 
 test('ただ掘る: 横を向かなければ、長押しで本道を掘り続ける', async ({

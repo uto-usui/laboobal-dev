@@ -134,6 +134,20 @@ export const AHEAD = 3
 const RING = [-1.5, -0.5, 0.5, 1.5]
 const HEIGHTS = [-0.5, 0.5, 1.5, 2.5]
 
+/** 始まりの部屋の奥行き、外へ出る所、その先に続く足元（m）。0 m より手前へ測る */
+export const ROOM = 4
+export const OUTSIDE = 8
+const LEDGE = 3
+
+/** 0 m より手前の升が空いているか。部屋は幅 4 m で、天井は真ん中が 3 m、両側が 2 m。その後ろが幅 2 m の通路と外 */
+const isHollow = (x: number, y: number, row: number) => {
+  if (y < 0) return false
+  if (row < -OUTSIDE) return true
+  const wide = Math.abs(x)
+  if (row < -ROOM) return wide < 1 && y < 2
+  return wide < 2 && y < (wide < 1 ? 3 : 2)
+}
+
 /** 本道のその 1 m が、どの交差点のどこにあたるか。to を足すと交差点の m になる。inside は枝道の中、でなければ枝道の壁 */
 const crossing = (row: number) => {
   const step = (((row + 1) % JUNCTION_EVERY) + JUNCTION_EVERY) % JUNCTION_EVERY
@@ -166,6 +180,7 @@ export const createMine = (seed: number, main: Path, branches: Path[]) => {
 
   /** 崩した岩、または採った石の升か */
   const isDug = (x: number, y: number, row: number) => {
+    if (row < 0) return isHollow(x, y, row)
     if (y < 0 || y > 2) return false
     const wide = Math.abs(x)
     if (wide < 1)
@@ -192,6 +207,7 @@ export const createMine = (seed: number, main: Path, branches: Path[]) => {
    * 掘っている道だけは、これから掘る所も含める。面の暗さは別に付ける
    */
   const isOpen = (x: number, row: number, digging: Path) => {
+    if (row < 0) return isHollow(x, 0.5, row)
     const wide = Math.abs(x)
     if (wide < 1) return row < main.len + (digging === main ? AHEAD : 0)
     const near = crossing(row)
@@ -202,6 +218,28 @@ export const createMine = (seed: number, main: Path, branches: Path[]) => {
     const branch = find(row + near.to, Math.sign(x))
     return !!branch && wide - 1.5 < branch.len
   }
+
+  /** 部屋の岩のまわりで、その升が空いているか。isOpen と違い、高さも分ける */
+  const isOpenAt = (x: number, y: number, row: number, digging: Path) =>
+    row < 0 ? isHollow(x, y, row) : y > 0 && y < 2 && isOpen(x, row, digging)
+
+  /** 部屋と通路のまわりの岩と、外の足元の岩の升 */
+  const roomRocks: Spot[] = []
+  for (let row = -OUTSIDE - LEDGE; row <= 0; row++)
+    for (let x = -3.5; x < 4; x++)
+      for (let y = -0.5; y < 4; y++) {
+        const tunnel = !row && Math.abs(x) < 2 && y < 3
+        if (tunnel || (row < 0 && isHollow(x, y, row))) continue
+        let near = row < -OUTSIDE
+        for (let i = 0; i < 27 && !near; i++) {
+          const beside = row + Math.floor(i / 9) - 1
+          near =
+            beside < 0 &&
+            beside >= -OUTSIDE &&
+            isHollow(x + (i % 3) - 1, y + (Math.floor(i / 3) % 3) - 1, beside)
+        }
+        if (near) roomRocks.push({ x, y, row })
+      }
 
   /**
    * 道の from 以上 to 未満のまわりに置く岩の升。道の中の場所で返す。
@@ -214,7 +252,9 @@ export const createMine = (seed: number, main: Path, branches: Path[]) => {
       if (!isDug(cell.x, y, cell.row)) spots.push({ x, y, row })
     }
     const end = Math.min(to, path.len + (ahead || path.hit ? AHEAD : 1))
-    for (let row = path.side ? Math.max(1, from) : from; row < end; row++) {
+    if (!path.side)
+      spots.push(...roomRocks.filter(({ row }) => row >= from && row < to))
+    for (let row = Math.max(path.side ? 1 : 0, from); row < end; row++) {
       for (const x of RING)
         for (const y of HEIGHTS)
           if (row >= path.len || Math.abs(x) > 1 || y < 0 || y > 2)
@@ -244,7 +284,7 @@ export const createMine = (seed: number, main: Path, branches: Path[]) => {
     return { path, row, side }
   }
 
-  return { branchAt, isDug, isOpen, rocksAlong, lampSpot }
+  return { branchAt, isDug, isOpen, isOpenAt, rocksAlong, lampSpot }
 }
 
 export interface Lamp {
@@ -253,16 +293,12 @@ export interface Lamp {
   color: string
 }
 
-/** 採った石で作るランプ。掘り跡の向かいの壁に掛かる。入口より手前には、はじめから橙のランプがある */
+/** 採った石で作るランプ。掘り跡の向かいの壁に掛かる */
 export const lampAt = (
   seed: number,
   layer: number,
   path?: Path,
 ): Lamp | undefined => {
-  if (layer < 0)
-    return layer % VEIN_EVERY === -4
-      ? { side: -1, color: '#ff9a45' }
-      : undefined
   const vein = veinAt(seed, layer, path)
   return vein && { side: -Math.sign(vein.x), color: vein.ore.color }
 }

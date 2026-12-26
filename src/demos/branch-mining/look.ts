@@ -5,6 +5,10 @@ import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
 export const MAX_LAMPS = 40
 /** 岩 1 つを照らすランプの数。近い順に選ぶ */
 export const LAMPS_PER_ROCK = 4
+/** 始まりの部屋の光の数。部屋が近いときは、ランプの先頭に入る */
+export const ROOM_LAMPS = 4
+/** 部屋の岩に影を落とす物の数 */
+export const MAX_BOXES = 8
 
 /** 全部の材質が同じ値を見る */
 export const shared = {
@@ -22,10 +26,19 @@ export const shared = {
   uLampColor: {
     value: Array.from({ length: MAX_LAMPS }, () => new THREE.Color(0, 0, 0)),
   },
+  /** 始まりの部屋の光（はじめの ROOM_LAMPS 個）の強さ。部屋の光がなければ 1 */
+  uRoomGain: { value: 1 },
   /** 岩でないもの（つるはし）を照らすランプの番号 */
   uLamps: { value: new THREE.Vector4(-1, -1, -1, -1) },
   /** 掘っている面の z */
   uFace: { value: 0 },
+  /** 部屋に置いた物を囲む箱の、真ん中と、真ん中から面まで */
+  uBoxAt: {
+    value: Array.from({ length: MAX_BOXES }, () => new THREE.Vector3()),
+  },
+  uBoxHalf: {
+    value: Array.from({ length: MAX_BOXES }, () => new THREE.Vector3()),
+  },
   uTime: { value: 0 },
 }
 
@@ -58,6 +71,14 @@ uniform mat3 uToMine;
   flat varying mat3 vTurn;
   varying float vCut;
 #endif
+#ifdef ROOM
+  // x と y が、まわりの 27 升のうち空いている所（13 升と 14 升）、z が升の高さ
+  attribute vec3 aRoom;
+  flat varying vec3 vRoom;
+#endif
+#ifdef WOOD
+  flat varying mat3 vTurn;
+#endif
 varying vec3 vLocal;
 varying vec3 vGrain;
 varying vec3 vWorld;
@@ -84,6 +105,11 @@ void main() {
       float loose = clamp((1.0 - size) / ${(1 - CHUNK_SCALE).toFixed(2)}, 0.0, 1.0);
       p.xyz -= arm * loose * cutOff / max(far, 0.01);
     #endif
+    #if defined(WOOD) || defined(TOOL)
+      // 長さと太さで倍率が違うので、面の向きは逆の倍率で直す
+      vec3 spread = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
+      n /= spread * spread;
+    #endif
     p = instanceMatrix * p;
     n = mat3(instanceMatrix) * n;
     vCell = aCell;
@@ -93,6 +119,13 @@ void main() {
     vLamps = uLamps;
   #endif
   vLocal = position + aSeed.x * 61.0;
+  #ifdef ROOM
+    vRoom = aRoom;
+  #endif
+  #ifdef WOOD
+    vLocal = position * spread + aSeed.x * 61.0;
+    vTurn = mat3(instanceMatrix[0].xyz / spread.x, instanceMatrix[1].xyz / spread.y, instanceMatrix[2].xyz / spread.z);
+  #endif
   vStone = int(aSeed.y + 0.5);
   vSeed = aSeed.x;
   // 模様の座標（m）。壁の岩は坑道の座標でそろえ、縞が隣の岩へ続くようにする。
@@ -137,6 +170,7 @@ uniform float uHeadPower;
 uniform vec4 uAim;
 uniform vec4 uLampAt[${MAX_LAMPS}];
 uniform vec3 uLampColor[${MAX_LAMPS}];
+uniform float uRoomGain;
 uniform float uFace;
 uniform float uTime;
 varying vec3 vLocal;
@@ -148,9 +182,16 @@ flat varying vec3 vCell;
 flat varying vec4 vLamps;
 flat varying int vStone;
 flat varying float vSeed;
-#ifdef ROCK
+#if defined(ROCK) || defined(WOOD)
   flat varying mat3 vTurn;
+#endif
+#ifdef ROCK
   varying float vCut;
+#endif
+#ifdef ROOM
+  flat varying vec3 vRoom;
+  uniform vec3 uBoxAt[${MAX_BOXES}];
+  uniform vec3 uBoxHalf[${MAX_BOXES}];
 #endif
 
 float hash(vec3 p) {
@@ -159,7 +200,7 @@ float hash(vec3 p) {
   return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
 }
 
-#ifdef ROCK
+#if defined(ROCK) || defined(WOOD)
 // なめらかな乱数。xyz が傾き、w が値。画素どうしの差から傾きを求めると、面がざらついて見える
 vec4 wave(vec3 p) {
   vec3 i = floor(p);
@@ -182,6 +223,9 @@ vec4 wave(vec3 p) {
   return vec4(du * vec3(mix(dxy.x, dxy.y, u.z), mix(dy.x, dy.y, u.z), y.y - y.x), mix(y.x, y.y, u.z));
 }
 
+#endif
+
+#ifdef ROCK
 float line(float x) {
   float i = floor(x);
   float f = x - i;
@@ -229,6 +273,32 @@ vec3 stone(float cloud, float pixel, inout vec3 tilt) {
 }
 #endif
 
+#ifdef ROOM
+// 部屋は場所ごとに天井の高さが違うので、縦も含めたまわりの 27 升から求める
+float occlusion() {
+  int low = int(vRoom.x + 0.5);
+  int high = int(vRoom.y + 0.5);
+  float toOpen = 1.0;
+  float toRock = 1.0;
+  // 暗さは 0.3 m で頭打ちなので、点が寄っている側の 8 升だけを見ればよい
+  vec3 middle = vec3(vCell.x, vRoom.z, vCell.y);
+  ivec3 toward = ivec3(mix(vec3(-1.0), vec3(1.0), step(middle, vWorld)));
+  for (int k = 0; k < 8; k++) {
+    ivec3 beside = toward * ivec3(k & 1, k >> 1 & 1, k >> 2);
+    vec3 beyond = abs(vWorld - middle - vec3(beside)) - 0.5;
+    float d = max(0.0, max(beyond.x, max(beyond.y, beyond.z)));
+    int i = beside.x + 1 + (beside.z + 1) * 3 + (beside.y + 1) * 9;
+    if (((i < 13 ? low >> i : high >> (i - 13)) & 1) == 1) toOpen = min(toOpen, d);
+    else toRock = min(toRock, d);
+  }
+  float ao = mix(1.0, 0.07, smoothstep(0.0, 0.3, toOpen - toRock + 0.07));
+  if (ao < 0.12) return ao;
+  // 影の代わりに、置いた物のまわりを暗くする。ないと、物が浮いて見える
+  for (int i = 0; i < ${MAX_BOXES}; i++)
+    ao *= mix(0.35, 1.0, smoothstep(0.0, 0.32, length(max(abs(vWorld - uBoxAt[i]) - uBoxHalf[i], 0.0))));
+  return ao;
+}
+#else
 // 坑道の内側の面から、岩のすき間へどれだけ引っ込んでいるか。
 // vCell は升の真ん中（x、z）と、まわりの 9 升のうち道になっている所（1 升 1 ビット）
 float occlusion() {
@@ -250,9 +320,11 @@ float occlusion() {
   ao *= mix(1.0, 0.55, smoothstep(0.3, 1.1, ahead));
   return ao;
 }
+#endif
 
 vec3 lampLight(vec3 n) {
   vec3 sum = vec3(0.0);
+  float room = 0.0;
   for (int j = 0; j < ${LAMPS_PER_ROCK}; j++) {
     int i = int(vLamps[j]);
     if (i < 0) break;
@@ -260,17 +332,24 @@ vec3 lampLight(vec3 n) {
     float d2 = dot(to, to);
     if (d2 > 90.0) continue;
     float k = uLampAt[i].w;
-    float flick = 1.0 + 0.05 * sin(uTime * 7.0 + k * 9.0) * sin(uTime * 3.1 + k);
+    // 炉と外の光はゆらさない
+    float flick = 1.0 + (k < 0.0 ? 0.0 : 0.05) * sin(uTime * 7.0 + k * 9.0) * sin(uTime * 3.1 + k);
     float wrap = max(0.0, dot(n, to) / sqrt(d2) * 0.75 + 0.25);
-    sum += uLampColor[i] * flick * wrap / (0.12 + d2);
+    vec3 add = uLampColor[i] * flick * wrap / (0.12 + d2);
+    sum += add;
+    if (i < ${ROOM_LAMPS}) room += dot(add, vec3(0.45, 0.75, 0.2));
   }
+  // 石の暗い部屋では光を強める。下の 2 つの抑えも同じだけ緩めないと、強めた分が消える
+  float lift = 1.0 + (uRoomGain - 1.0) * room / max(dot(sum, vec3(0.45, 0.75, 0.2)), 1e-4);
+  sum *= lift;
   // 白い灯りは 3 色とも明るく、すぐ横の壁が白く飛ぶ。白さの分だけ、強いところを抑える
   float white = min(sum.r, min(sum.g, sum.b));
-  sum /= 1.0 + white * 3.4;
+  sum /= 1.0 + white * 3.4 / lift;
   // 色の付いた灯りも、すぐ横では岩の模様が飛ぶ。ある明るさから先だけを、色合いを変えずに抑える
   float peak = dot(sum, vec3(0.45, 0.75, 0.2));
-  float over = max(0.0, peak - 0.45);
-  return sum * (min(peak, 0.45) + over / (1.0 + over / 0.45)) / max(peak, 1e-4);
+  float limit = 0.45 * lift;
+  float over = max(0.0, peak - limit);
+  return sum * (min(peak, limit) + over / (1.0 + over / limit)) / max(peak, 1e-4);
 }
 
 void main() {
@@ -278,7 +357,9 @@ void main() {
   vec3 view = normalize(cameraPosition - vWorld);
   vec3 albedo = vTint * uTint;
   float ao = 1.0;
-  #ifndef TOOL
+  #ifdef WOOD
+    ao = mix(0.35, 1.0, smoothstep(0.0, 0.35, vWorld.y));
+  #elif !defined(TOOL)
     ao = occlusion();
   #endif
 
@@ -302,6 +383,13 @@ void main() {
       tilt = vTurn * tilt * mix(0.55, 1.0, smoothstep(0.1, 0.7, dot(n, view)));
       n = normalize(n - (tilt - n * dot(tilt, n)));
     }
+  #elif defined(WOOD)
+    // 木目は長い向きにだけ伸ばし、手おのの跡は幅の広い浅い起伏にする。節や傷は描かない
+    vec4 hew = wave(vLocal * vec3(5.0, 2.6, 5.0));
+    vec4 grain = wave(vLocal * vec3(26.0, 0.9, 26.0));
+    albedo *= 0.72 + 0.34 * grain.w + 0.2 * hew.w;
+    vec3 tilt = vTurn * (hew.xyz * 0.3 + vec3(grain.x, 0.0, grain.z) * 0.1);
+    n = normalize(n - (tilt - n * dot(tilt, n)));
   #endif
 
   vec3 to = uHead - vWorld;
@@ -324,6 +412,15 @@ void main() {
     float inner = 0.5 + 0.5 * sin(dot(vLocal, vec3(5.0, 3.0, 4.0)) + uTime * 0.7);
     color = albedo * (0.16 + 0.12 * inner + head * 0.55) + albedo * rim * 0.45
       + mix(albedo, vec3(1.0), 0.6) * spark * head * 1.3;
+    if (vStone == 1) {
+      // 炉に積んだ石。山の芯から光が漏れるように、下ほど明るく、先は暗く透かす。色は、何の石かがかすかに分かるだけ残す
+      float luma = dot(albedo, vec3(0.3, 0.6, 0.1));
+      vec3 ember = mix(luma * vec3(1.2, 0.95, 0.72), albedo, 0.36) * 0.5 / (0.15 + luma);
+      float core = smoothstep(0.62, 0.1, vWorld.y);
+      float thick = 0.6 + 0.4 * abs(dot(n, view));
+      color = ember * mix(vec3(0.13, 0.105, 0.085), vec3(1.25, 0.76, 0.42), core * core) * thick * (0.85 + 0.3 * inner)
+        + ember * rim * 0.12;
+    }
   #elif defined(TOOL)
     color += light * pow(max(0.0, dot(reflect(-l, n), view)), 18.0) * 0.25;
   #endif
@@ -337,14 +434,17 @@ void main() {
 `
 
 export const material = (
-  kind: 'ROCK' | 'CHUNK' | 'CRYSTAL' | 'TOOL',
+  kind: 'ROCK' | 'ROOM' | 'CHUNK' | 'CRYSTAL' | 'TOOL' | 'WOOD',
   tint: THREE.ColorRepresentation = '#fff',
 ) =>
   new THREE.ShaderMaterial({
     vertexShader: VERTEX,
     fragmentShader: FRAGMENT,
-    // かたまりは、岩と同じ石の模様で描く
-    defines: kind === 'CHUNK' ? { ROCK: '', CHUNK: '' } : { [kind]: '' },
+    // かたまりと部屋の岩は、坑道の岩と同じ石の模様で描く
+    defines: {
+      [kind]: '',
+      ...((kind === 'CHUNK' || kind === 'ROOM') && { ROCK: '' }),
+    },
     uniforms: { ...shared, uTint: { value: new THREE.Color(tint) } },
   })
 
@@ -418,6 +518,87 @@ export const chipGeometry = () => {
   return geometry
 }
 
+/** 手おので角を落とした角材。太さも長さも 1 で、長さは y の向き */
+export const beamGeometry = () => {
+  const box = new THREE.BoxGeometry(2, 2, 2, 6, 14, 6)
+  box.deleteAttribute('uv')
+  box.deleteAttribute('normal')
+  const geometry = mergeVertices(box)
+  const at = geometry.getAttribute('position')
+  for (let i = 0; i < at.count; i++) {
+    const x = at.getX(i)
+    const y = at.getY(i)
+    const z = at.getZ(i)
+    const edge = Math.max(Math.abs(x), Math.abs(z), 1e-6)
+    const round = edge / ((Math.abs(x) ** 9 + Math.abs(z) ** 9) ** (1 / 9) || 1)
+    const angle = Math.atan2(z, x)
+    const girth =
+      (1 +
+        0.035 * Math.sin(y * 6.3 + angle) +
+        0.02 * Math.sin(y * 14.7 - 2 * angle)) *
+      (Math.abs(y) > 0.999 ? 0.93 : 1)
+    at.setXYZ(
+      i,
+      (x * round * girth) / 2 + Math.sin(y * 1.7 + 1.2) * 0.1,
+      y / 2,
+      (z * round * girth) / 2,
+    )
+  }
+  geometry.computeVertexNormals()
+  return geometry
+}
+
+/** 部屋の口から見える、外の空と重なる山 */
+export const createSky = () => {
+  const uniforms = {
+    /** 空の下、中、上、遠い山、近い山 */
+    uSky: { value: Array.from({ length: 5 }, () => new THREE.Color()) },
+    uNight: { value: 0 },
+    /** 坑道の奥から見たときに、暗がりへ溶かす */
+    uSeen: { value: 1 },
+  }
+  const mesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(90, 50).rotateY(Math.PI),
+    new THREE.ShaderMaterial({
+      uniforms,
+      vertexShader: /* glsl */ `
+        varying vec2 vAt;
+        void main() {
+          vAt = vec2(-position.x, position.y);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }`,
+      fragmentShader: /* glsl */ `
+        uniform vec3 uSky[5];
+        uniform float uNight;
+        uniform float uSeen;
+        varying vec2 vAt;
+        float hash(float n) { return fract(sin(n * 127.1) * 43758.5); }
+        float line(float x) {
+          float f = fract(x);
+          return mix(hash(floor(x)), hash(floor(x) + 1.0), f * f * (3.0 - 2.0 * f));
+        }
+        void main() {
+          float high = clamp((vAt.y + 3.0) / 20.0, 0.0, 1.0);
+          vec3 color = mix(mix(uSky[0], uSky[1], smoothstep(0.0, 0.4, high)), uSky[2], smoothstep(0.25, 1.0, high));
+          vec2 cell = floor(vAt * 1.1);
+          float star = hash(cell.x * 3.7 + cell.y * 91.3);
+          vec2 off = fract(vAt * 1.1) - 0.5 - (vec2(hash(star * 31.0), hash(star * 77.0)) - 0.5) * 0.7;
+          color += step(0.9, star) * smoothstep(0.075, 0.0, length(off)) * (0.35 + 0.65 * hash(star * 13.0))
+            * uNight * smoothstep(0.05, 0.4, high);
+          for (float i = 0.0; i < 4.0; i++) {
+            float x = vAt.x + i * 31.0;
+            float s = i * 11.0 + 2.0;
+            float ridge = line(x * 0.11 + s) * 4.2 + line(x * 0.31 + s * 3.0) * 1.3 + line(x * 0.9 + s * 7.0) * 0.3;
+            color = mix(color, mix(uSky[3], uSky[4], (i + 0.4) / 3.6), smoothstep(0.05, -0.05, vAt.y + 0.6 + i * 1.7 - ridge));
+          }
+          gl_FragColor = vec4(mix(vec3(0.006, 0.007, 0.015), color, uSeen), 1.0);
+          #include <colorspace_fragment>
+        }`,
+    }),
+  )
+  return { mesh, uniforms }
+}
+
 /** aSeed は岩ごとの模様のずれと石の種類と升の場所、aCell はまわりの升、aLamps は照らすランプの番号 */
 export const instanced = (
   geometry: THREE.BufferGeometry,
@@ -441,6 +622,11 @@ export const instanced = (
     'aLamps',
     new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4),
   )
+  if ((mat as THREE.ShaderMaterial).defines.ROOM === '')
+    geometry.setAttribute(
+      'aRoom',
+      new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3),
+    )
   mesh.frustumCulled = false
   mesh.count = 0
   return mesh

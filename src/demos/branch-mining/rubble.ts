@@ -1,5 +1,6 @@
 /** 崩れたかけらと床の石の当たり判定。かけらは球、岩は look.ts の rockGeometry と同じ式の形として扱う */
 import * as THREE from 'three'
+import { clamp } from '../../shared/math'
 import { ROCK_POWER, rockRadius } from './look'
 
 /** 置いた岩。z だけは、奥行きの番号 row の升の真ん中からのずれで持つ */
@@ -135,6 +136,33 @@ export interface Pebble {
   size: number
 }
 
+/** 動かない角材。向きのそろった箱として扱う */
+export interface Block {
+  at: THREE.Vector3
+  half: THREE.Vector3
+}
+const near = new THREE.Vector3()
+/** 箱の表面から球までの長さと向き */
+const toBlock = ({ at, half }: Block, p: THREE.Vector3, radius: number) => {
+  near.subVectors(p, at)
+  const { x, y, z } = near
+  near.set(
+    x - clamp(x, -half.x, half.x),
+    y - clamp(y, -half.y, half.y),
+    z - clamp(z, -half.z, half.z),
+  )
+  const d = near.length()
+  if (d > 1e-4) {
+    near.divideScalar(d)
+    return { gap: d - radius, nx: near.x, ny: near.y, nz: near.z }
+  }
+  // 球の真ん中が箱の中にあるときは、いちばん近い面へ出す
+  const room = [x, y, z].map((v, i) => half.getComponent(i) - Math.abs(v))
+  const side = room.indexOf(Math.min(...room))
+  near.set(0, 0, 0).setComponent(side, Math.sign([x, y, z][side]) || 1)
+  return { gap: -room[side] - radius, nx: near.x, ny: near.y, nz: near.z }
+}
+
 const axis = new THREE.Vector3()
 const roll = new THREE.Quaternion()
 
@@ -145,6 +173,7 @@ const share = (a: number, b: number, bFixed: boolean) =>
 const step = (
   chips: Chip[],
   pebbles: readonly Pebble[],
+  blocks: readonly Block[],
   rockAt: RockAt,
   origin: number,
   h: number,
@@ -177,6 +206,10 @@ const step = (
         py: y,
         pz: z,
       })
+    }
+    for (const block of blocks) {
+      const touch = toBlock(block, chip.at, radius[i])
+      if (touch.gap < 0.02) planes[i].push({ ...touch, px: x, py: y, pz: z })
     }
   })
 
@@ -298,6 +331,7 @@ const step = (
 export const moveChips = (
   chips: Chip[],
   pebbles: readonly Pebble[],
+  blocks: readonly Block[],
   rockAt: RockAt,
   origin: number,
   dt: number,
@@ -305,7 +339,14 @@ export const moveChips = (
   if (chips.every(({ asleep }) => asleep)) return
   const steps = Math.min(6, Math.ceil(dt / STEP - 0.01))
   for (let i = 0; i < steps; i++)
-    step(chips, pebbles, rockAt, origin, Math.min(dt / steps, STEP * 1.5))
+    step(
+      chips,
+      pebbles,
+      blocks,
+      rockAt,
+      origin,
+      Math.min(dt / steps, STEP * 1.5),
+    )
 }
 
 /** 岩がなくなった升のまわりで、止まっていたかけらを起こす */
