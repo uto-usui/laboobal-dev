@@ -14,6 +14,7 @@ import {
   createPickaxe,
   createSky,
   createSpecks,
+  emberGeometry,
   instanced,
   LAMPS_PER_ROCK,
   MAX_LAMPS,
@@ -49,9 +50,12 @@ import {
   HEARTH_BOX,
   hearthGems,
   outdoors,
+  PILE,
   ROOM_LIGHTS,
+  evenOut,
   roomGain,
   roomLights,
+  roomMean,
   roomStones,
 } from './room'
 import {
@@ -94,8 +98,12 @@ const ARRIVE = 1.2
  * どちらも、押してから 2 歩で岩に着き、3 拍目に最初の一打が当たる
  */
 const HOME = { wide: -1.8, tall: -2.2 }
-/** 歩いて戻るとき、向き直る所をこれだけ越えた先をめがける（m）。手前で遅くなりすぎない */
-const TURNING = 0.3
+/** 歩いて戻るとき、立つ所のこれだけ手前で向き直り始める（m） */
+const TURNING = 0.15
+/** 向き直りながら、立つ所へ寄る速さ。大きいほど早く着く。行きすぎない大きさにする */
+const SETTLE = 8
+/** 奥を向いたとみなす角度（ラジアン） */
+const FACING = 0.5
 /** 原点を移して岩を並べ直す間隔（m）。1 m ごとだと、速く歩くときに毎秒 8 回になる */
 const SHIFT = 6
 /** 原点から入口側と奥側へ描く長さ（m） */
@@ -210,6 +218,12 @@ function start(renderer: THREE.WebGLRenderer) {
     crystals.material as THREE.Material,
     240,
   )
+  /** 炉に積んだ石 */
+  const embers = instanced(
+    emberGeometry(),
+    crystals.material as THREE.Material,
+    PILE,
+  )
   const lanternGlass = new THREE.InstancedMesh(
     new THREE.OctahedronGeometry(0.075).scale(0.8, 1.25, 0.8),
     new THREE.MeshBasicMaterial(),
@@ -225,10 +239,11 @@ function start(renderer: THREE.WebGLRenderer) {
   scene.add(
     ...rocks,
     beams,
-    sky.mesh,
+    sky.group,
     rubble,
     crystals,
     tips,
+    embers,
     lanternGlass,
     lanternCap,
     specks.points,
@@ -660,7 +675,7 @@ function start(renderer: THREE.WebGLRenderer) {
       position,
       rock.turn,
       scale.setScalar(rock.scale),
-      rock.color,
+      room ? evenOut(rock.color, mean) : rock.color,
     )
   }
 
@@ -671,6 +686,7 @@ function start(renderer: THREE.WebGLRenderer) {
     color: THREE.Color
   }
   const littered = new Map<number, Litter[]>()
+  const mean = roomMean(seed)
   const furniture = roomStones(seed).map((stone) => {
     const row = Math.floor(-stone.d)
     return {
@@ -679,7 +695,7 @@ function start(renderer: THREE.WebGLRenderer) {
       size: stone.size,
       turn: new THREE.Quaternion().setFromEuler(stone.turn),
       look: stone,
-      color: stoneColor(stone.kind, stone.shade, stone.warmth),
+      color: evenOut(stoneColor(stone.kind, stone.shade, stone.warmth), mean),
     }
   })
   const litterAt = (from: Path, row: number) => {
@@ -776,7 +792,7 @@ function start(renderer: THREE.WebGLRenderer) {
   // --- 始まりの部屋 ---
 
   /** 部屋の光の色。急に変わって見えないよう、少しずつ目標へ近づける */
-  const gain = roomGain(seed)
+  const gain = roomGain(mean)
   const roomGlow = ROOM_LIGHTS.map(() => new THREE.Color())
   let roomGoal = roomGlow
   let gems: ReturnType<typeof hearthGems> = []
@@ -822,18 +838,17 @@ function start(renderer: THREE.WebGLRenderer) {
       place(main, x, y, -d, position)
       if (!inView(position.z)) continue
       inCell(main, Math.floor(x) + 0.5, Math.floor(-d))
-      quaternion.setFromUnitVectors(up, gem.lean).premultiply(spin)
-      scale.set(0.113, 0.19, 0.113).multiplyScalar(gem.size)
+      quaternion.setFromEuler(gem.turn).premultiply(spin)
+      scale.set(0.15, 0.12, 0.18).multiplyScalar(gem.size)
       color.set(gem.color)
-      for (const mesh of [crystals, tips])
-        put(
-          mesh,
-          { seed: gem.seed, kind: 1 },
-          position,
-          quaternion,
-          scale,
-          color,
-        )
+      put(
+        embers,
+        { seed: gem.seed, kind: 1 },
+        position,
+        quaternion,
+        scale,
+        color,
+      )
     }
     blocks.push(...BEAM_BOXES.map(placeBox))
     if (gems.length) blocks.push(placeBox(HEARTH_BOX))
@@ -940,7 +955,7 @@ function start(renderer: THREE.WebGLRenderer) {
   }
 
   const build = () => {
-    for (const mesh of [...rocks, beams, crystals, tips, lanternCap])
+    for (const mesh of [...rocks, beams, crystals, tips, embers, lanternCap])
       mesh.count = 0
     lamps.length = blocks.length = 0
     standing.clear()
@@ -1050,7 +1065,15 @@ function start(renderer: THREE.WebGLRenderer) {
     }
     rubbleBase = rubble.count
     crystalBase = crystals.count
-    for (const mesh of [...rocks, beams, crystals, tips, lanternCap, rubble])
+    for (const mesh of [
+      ...rocks,
+      beams,
+      crystals,
+      tips,
+      embers,
+      lanternCap,
+      rubble,
+    ])
       flush(mesh)
     lanternGlass.count = lamps.length
     lanternGlass.instanceMatrix.needsUpdate = true
@@ -1225,6 +1248,11 @@ function start(renderer: THREE.WebGLRenderer) {
   let waited = 0
   /** 音の準備を待っているか。その間に歩き出すと、最初の一打までの歩数が毎回変わる */
   let waiting = false
+  /** 歩いて部屋へ戻り、向き直りながら立つ所へ寄っているところか */
+  let homing = false
+  const atHome = () => path === main && (homing || here === home())
+  /** 部屋で奥を向き切る前に押したか。向き切るまで待つと、最初の一打までの歩数が毎回そろう */
+  let early = false
   let rest = 1
   let shake = 0
   /** 歩く速さ（m/秒）。入口の側へ歩くとマイナス */
@@ -1255,7 +1283,8 @@ function start(renderer: THREE.WebGLRenderer) {
     pressed = true
     hint.classList.add('is-hidden')
     holding = true
-    if (active || leaving) return
+    early = facing > 0 && atHome()
+    if ((active && !early) || leaving) return
     active = true
     digging = atFace()
     committed = true
@@ -1271,11 +1300,12 @@ function start(renderer: THREE.WebGLRenderer) {
   const atFace = () =>
     facing > 0 &&
     path.len - here <= ARRIVE &&
-    Math.abs(yaw) < 0.5 &&
+    Math.abs(yaw) < FACING &&
     slide.length() < 0.6
   const turn = () => {
     facing = -facing
     walked = 0
+    homing = early = false
     pivot = undefined
     // 横を向いている途中なら、近いほうへ回る
     while (yaw - facingYaw() > Math.PI + 0.01) yaw -= Math.PI * 2
@@ -1335,7 +1365,7 @@ function start(renderer: THREE.WebGLRenderer) {
     }
     walked = 0
     speed = 0
-    advancing = false
+    homing = early = advancing = false
     move(gem.position)
     gemFrom.copy(gem.position)
     gemBase = gemTime()
@@ -1411,12 +1441,12 @@ function start(renderer: THREE.WebGLRenderer) {
     // 左右のボタンが出る長さまでは、歩けばすぐ着くので出さない
     if (main.len <= JUNCTION_EVERY) return
     const work = workplace()
-    const to = distanceTo(work) > NEARBY ? work : entrance()
-    return distanceTo(to) > NEARBY ? to : undefined
+    const to = distanceTo(work) > NEARBY ? workplace : entrance
+    return distanceTo(to()) > NEARBY ? to : undefined
   }
 
-  /** 暗くなり切ったら移る先 */
-  let leaving: Place | undefined
+  /** 暗くなり切ったら移る先。暗くなる間に画面の向きが変わると場所も変わるので、着くときに求める */
+  let leaving: (() => Place) | undefined
   /** 0 がいつもの明るさ、1 が真っ暗 */
   let darkness = 0
   const warp = () => {
@@ -1444,7 +1474,7 @@ function start(renderer: THREE.WebGLRenderer) {
     slide.set(0, 0)
     cameFrom = 0
     speed = walked = shake = bob = 0
-    advancing = false
+    homing = early = advancing = false
     bright = next.len
     keepStrewn()
     hitAt = targetsAt(seed, next.len, next)[next.hit]
@@ -1459,7 +1489,7 @@ function start(renderer: THREE.WebGLRenderer) {
   const fade = (dt: number) => {
     if (leaving) {
       darkness = Math.min(1, darkness + dt / DARKEN)
-      if (darkness === 1) arrive(leaving)
+      if (darkness === 1) arrive(leaving())
     } else if (darkness) darkness = Math.max(0, darkness - dt / BRIGHTEN)
     else return
     canvas.style.opacity = String(1 - darkness * darkness * (3 - 2 * darkness))
@@ -1564,6 +1594,11 @@ function start(renderer: THREE.WebGLRenderer) {
     waiting = false
     if (!digging) rest = Math.min(1, rest + dt / 0.5)
     if (!active) return
+    early &&= homing || Math.abs(yaw) >= FACING
+    if (early) {
+      waiting = true
+      return
+    }
     phase += dt / BEAT
     if (!holding && !committed && !booked && phase < WINDUP) {
       active = false
@@ -1600,6 +1635,21 @@ function start(renderer: THREE.WebGLRenderer) {
   /** いる所を進める */
   const move = (dt: number) => {
     const { len } = path
+    if (homing) {
+      // 歩いてきた速さのまま寄せる。すぐに止めると、がくっと見える
+      const off = here - home()
+      const push = (speed + SETTLE * off) * dt
+      const fade = Math.exp(-SETTLE * dt)
+      here = home() + (off + push) * fade
+      speed = (speed - SETTLE * push) * fade
+      if (Math.abs(here - home()) > 0.002 || Math.abs(speed) > 0.02) return
+      here = home()
+      speed = 0
+      homing = false
+      // 押したまま戻ってきたときは、短押しの 1 歩を数えない。すぐ放したら、ここに立ち止まる
+      walked = early ? 0 : BEAT
+      return
+    }
     if (facing > 0 && len - here <= ARRIVE) {
       speed = 0
       walked = 0
@@ -1608,16 +1658,18 @@ function start(renderer: THREE.WebGLRenderer) {
       if (len - here < 0.001) here = len
       return
     }
-    const end = path.side ? 0 : home() - TURNING
-    if (facing < 0 && holding && here - end < TURNING + 0.01) {
+    const end = path.side ? 0 : home()
+    if (facing < 0 && holding && here - end < (path.side ? 0.3 : TURNING)) {
       if (path.side) {
         enter(main, mainAt(path.at), 1)
         return
       }
       turn()
+      homing = true
+      return
     }
     const left = facing > 0 ? len - here : here - end
-    walked = active ? walked + dt : 0
+    walked = active ? walked + (waiting ? 0 : dt) : 0
     const stride = lerp(
       1,
       reduced ? Math.min(1.5, STRIDE) : STRIDE,
@@ -1753,13 +1805,6 @@ function start(renderer: THREE.WebGLRenderer) {
       else fresh.set(id, damp(level, 1, 1.6, dt))
     }
     roomGlow.forEach((c, i) => c.lerp(roomGoal[i], 1 - Math.exp(-1.6 * dt)))
-    const mouth = place(main, 0, 1.2, -OUTSIDE, speckAt)
-    // 岩を描く範囲の端で急に現れないよう、遠くで暗くする
-    const seen = clamp((34 - mouth.distanceTo(eye)) / 12, 0, 1)
-    sky.mesh.visible = seen > 0 && (path === main || !shown)
-    sky.uniforms.uSeen.value = seen
-    place(main, 0, 1, -34, sky.mesh.position)
-    sky.mesh.quaternion.copy(spinFrom(main))
     for (let i = 0; i < MAX_LAMPS; i++) {
       const light = shared.uLampColor.value[i]
       if (!lamps[i]) {
@@ -1798,6 +1843,13 @@ function start(renderer: THREE.WebGLRenderer) {
     const breath = still ? 0 : Math.sin(elapsed * 1.1) * 0.006
     eye.set(slide.x, 1.2 + bob + breath, origin - here + back + slide.y)
     camera.position.copy(eye)
+    const mouth = place(main, 0, 1.2, -OUTSIDE, speckAt)
+    // 岩を描く範囲の端で急に現れないよう、遠くで暗くする
+    const seen = clamp((34 - mouth.distanceTo(eye)) / 12, 0, 1)
+    sky.group.visible = seen > 0 && (path === main || !shown)
+    sky.uniforms.uSeen.value = seen
+    place(main, 0, 0, 0, sky.group.position)
+    sky.group.quaternion.copy(spinFrom(main))
     target.x = damp(target.x, hitAt.x, 5, dt)
     target.y = damp(target.y, hitAt.y, 5, dt)
     camera.rotation.set(
@@ -1993,7 +2045,7 @@ function start(renderer: THREE.WebGLRenderer) {
     }
     showButtons([leftButton, rightButton], canLook())
     if (!leaving) {
-      const to = warpTo()
+      const to = warpTo()?.()
       if (to && warpButton.textContent !== to.label)
         warpButton.textContent = to.label
       showButtons([warpButton], !!to)
@@ -2005,9 +2057,9 @@ function start(renderer: THREE.WebGLRenderer) {
   onResize(root, ({ width, height }) => {
     if (!width || !height) return
     renderer.setSize(width, height, false)
-    const atHome = path === main && here === home()
+    const stay = atHome() && !homing
     aspect = width / height
-    if (atHome) {
+    if (stay) {
       here = home()
       build()
     }

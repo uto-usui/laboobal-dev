@@ -1,7 +1,7 @@
 /** 始まりの部屋に置くものと、その光。d は、0 m の岩の面から手前へ測った長さ（m） */
 import * as THREE from 'three'
 import type { MineRecord } from './record'
-import { hash, ORES, OUTSIDE, STONES, stoneAt } from './mine'
+import { hash, ORES, OUTSIDE, ROOM, STONES, stoneAt } from './mine'
 import type { Block } from './rubble'
 
 /** 角材。長さは回す前の y の向き */
@@ -36,7 +36,7 @@ export const frameBeams = (d: number, half: number, tall: number): Beam[] => [
 
 const BENCH = { x: 1.5, d: 1.95 }
 export const BEAMS: Beam[] = [
-  ...frameBeams(0.24, 1.17, 2.02),
+  ...frameBeams(0.24, 0.96, 1.9),
   ...frameBeams(OUTSIDE - 0.2, 0.93, 1.78),
   {
     at: [BENCH.x, 0.42, BENCH.d],
@@ -46,22 +46,24 @@ export const BEAMS: Beam[] = [
   },
 ]
 
-const HEARTH = { x: -1.12, d: 1.08, r: 0.42 }
+const HEARTH = { x: -1, d: 0.95, r: 0.42 }
 
-/** 角材を囲む箱 */
+/** 角材を囲む箱。角材は削り跡の分だけ太い所がある */
 export const BEAM_BOXES: Block[] = BEAMS.map(({ at, size, turn }) => {
   const e = new THREE.Matrix4().makeRotationFromEuler(
     new THREE.Euler(...turn),
   ).elements
   const half = [0, 1, 2].map(
-    (i) => size.reduce((sum, s, k) => sum + Math.abs(e[k * 4 + i]) * s, 0) / 2,
+    (i) =>
+      size.reduce((sum, s, k) => sum + Math.abs(e[k * 4 + i]) * s, 0) / 2 +
+      0.02,
   )
   return { at: new THREE.Vector3(...at), half: new THREE.Vector3(...half) }
 })
 /** 炉。石を積んだ山の大きさ */
 export const HEARTH_BOX: Block = {
-  at: new THREE.Vector3(HEARTH.x, 0.12, HEARTH.d),
-  half: new THREE.Vector3(0.24, 0.16, 0.24),
+  at: new THREE.Vector3(HEARTH.x, 0.2, HEARTH.d),
+  half: new THREE.Vector3(0.26, 0.25, 0.26),
 }
 
 /** 炉を囲む石と、腰かけの足。床の石と同じ形で描く */
@@ -77,6 +79,12 @@ export interface RoomStone {
   warmth: number
 }
 export const roomStones = (seed: number): RoomStone[] => {
+  // 部屋の壁でいちばん多い種類にそろえる
+  const counts = STONES.map(() => 0)
+  for (let row = -ROOM; row < 0; row++)
+    for (const x of [-2.5, 2.5])
+      for (const y of [0.5, 1.5]) counts[stoneAt(seed, x, y, row)]++
+  const kind = counts.indexOf(Math.max(...counts))
   const stone = (i: number, x: number, y: number, d: number, size: number) => {
     const r = (n: number) => hash(33, i, n)
     return {
@@ -86,8 +94,7 @@ export const roomStones = (seed: number): RoomStone[] => {
       size,
       turn: new THREE.Euler(r(5) * 6, r(6) * 6, r(10) * 6),
       seed: r(4),
-      // すぐ横の壁と同じ種類にする
-      kind: stoneAt(seed, Math.sign(x) * 2.5, 0.5 + (i % 2), -1 - (i % 4)),
+      kind,
       shade: r(8),
       warmth: r(11),
     }
@@ -110,21 +117,21 @@ export const roomStones = (seed: number): RoomStone[] => {
   ]
 }
 
-/** 炉に積む段。はじめの 3 つは、囲む石に隠れない高さに置く */
+/** 炉に積む段。はじめの 5 つは、囲む石に隠れない高さに置く */
 const LAYERS = [
-  { n: 3, r: 0.09, y: 0.12 },
-  { n: 9, r: 0.23, y: 0.06 },
-  { n: 10, r: 0.17, y: 0.15 },
-  { n: 8, r: 0.11, y: 0.23 },
-  { n: 5, r: 0.06, y: 0.31 },
-  { n: 1, r: 0, y: 0.37 },
+  { n: 1, r: 0, y: 0.2 },
+  { n: 4, r: 0.13, y: 0.14 },
+  { n: 11, r: 0.26, y: 0.12 },
+  { n: 9, r: 0.2, y: 0.2 },
+  { n: 6, r: 0.13, y: 0.28 },
+  { n: 4, r: 0.07, y: 0.35 },
+  { n: 1, r: 0.02, y: 0.39 },
 ]
-const PILE = LAYERS.reduce((sum, { n }) => sum + n, 0)
+export const PILE = LAYERS.reduce((sum, { n }) => sum + n, 0)
 
 export interface HearthGem {
   at: THREE.Vector3Tuple
-  /** 先の向き */
-  lean: THREE.Vector3
+  turn: THREE.Euler
   size: number
   seed: number
   color: string
@@ -156,13 +163,15 @@ export const hearthGems = (found: MineRecord['found']): HearthGem[] => {
   )
   return picked.map(({ color }, i) => {
     const { r, y, angle } = spots[i]
-    const lean = 0.4 + hash(92, i, 6) * 0.7
-    const x = Math.cos(angle)
-    const d = Math.sin(angle)
     return {
-      at: [HEARTH.x + x * r, y, HEARTH.d + d * r],
-      lean: new THREE.Vector3(x * lean, 1, d * lean).normalize(),
-      size: 0.8 + hash(92, i, 4) * 0.5,
+      at: [HEARTH.x + Math.cos(angle) * r, y, HEARTH.d + Math.sin(angle) * r],
+      turn: new THREE.Euler(
+        hash(92, i, 7) * 6,
+        hash(92, i, 8) * 6,
+        hash(92, i, 9) * 6,
+      ),
+      // 上に載る石は小さくする
+      size: (0.8 + hash(92, i, 4) * 0.5) * (1 - Math.max(0, y - 0.2) * 1.2),
       seed: hash(92, i, 5),
       color,
     }
@@ -221,32 +230,38 @@ export const ROOM_LIGHTS: {
   halo?: { y: number; size: number; power: number }
 }[] = [
   // 柱に掛けたランプ
-  { at: [1.17, 1.52, 0.62], halo: { y: 1.52, size: 1, power: 0.16 } },
+  { at: [0.96, 1.5, 0.45], halo: { y: 1.5, size: 1, power: 0.16 } },
   // 炉
   {
     at: [HEARTH.x + 0.1, 0.95, HEARTH.d + 0.15],
     halo: { y: 0.2, size: 1.3, power: 0.1 },
   },
   // 部屋全体の弱い光。なくすと、ランプが斜めに当たる天井に黒いまだらが出る
-  { at: [0, 1.65, 2.2] },
+  { at: [0, 1, 2.2] },
   // 外の光
-  { at: [-0.3, 2.4, OUTSIDE + 2.2] },
+  { at: [-0.3, 1.3, OUTSIDE + 2.2] },
 ]
 
 const lumaOf = ({ r, g, b }: THREE.Color) => r * 0.2 + g * 0.7 + b * 0.1
 
-/** 壁の石が暗いほど光を強める倍率。どの石の部屋も、同じくらいの明るさに見せる */
-export const roomGain = (seed: number) => {
+/** 部屋の石の明るさの平均 */
+export const roomMean = (seed: number) => {
   let sum = 0
   let n = 0
-  for (let row = -4; row < 0; row++)
+  for (let row = -ROOM; row < 0; row++)
     for (const x of [-2.5, -1.5, -0.5, 0.5, 1.5, 2.5]) {
       const y = Math.abs(x) > 2 ? 0.5 + (row & 1) : Math.abs(x) > 1 ? 2.5 : -0.5
       sum += lumaOf(new THREE.Color(STONES[stoneAt(seed, x, y, row)].color))
       n++
     }
-  return THREE.MathUtils.clamp(0.24 / (sum / n), 0.7, 2.6)
+  return sum / n
 }
+/** 壁の石が暗いほど光を強める倍率。どの石の部屋も、同じくらいの明るさに見せる */
+export const roomGain = (mean: number) =>
+  THREE.MathUtils.clamp(0.24 / mean, 0.7, 2.6)
+/** 種類の違う石が混ざる部屋で、一部だけが黒や白に見えないよう、平均の明るさへ寄せる */
+export const evenOut = (color: THREE.Color, mean: number) =>
+  color.clone().multiplyScalar((mean / lumaOf(color)) ** 0.65)
 
 export const roomLights = (
   found: MineRecord['found'],

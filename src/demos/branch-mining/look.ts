@@ -413,13 +413,14 @@ void main() {
     color = albedo * (0.16 + 0.12 * inner + head * 0.55) + albedo * rim * 0.45
       + mix(albedo, vec3(1.0), 0.6) * spark * head * 1.3;
     if (vStone == 1) {
-      // 炉に積んだ石。山の芯から光が漏れるように、下ほど明るく、先は暗く透かす。色は、何の石かがかすかに分かるだけ残す
+      // 炉に積んだ石。山の芯から光が漏れるように、下のほうと、石のふちを明るくする。色は、何の石かがかすかに分かるだけ残す
       float luma = dot(albedo, vec3(0.3, 0.6, 0.1));
-      vec3 ember = mix(luma * vec3(1.2, 0.95, 0.72), albedo, 0.36) * 0.5 / (0.15 + luma);
-      float core = smoothstep(0.62, 0.1, vWorld.y);
-      float thick = 0.6 + 0.4 * abs(dot(n, view));
-      color = ember * mix(vec3(0.13, 0.105, 0.085), vec3(1.25, 0.76, 0.42), core * core) * thick * (0.85 + 0.3 * inner)
-        + ember * rim * 0.12;
+      vec3 ember = mix(luma * vec3(1.2, 0.95, 0.72), albedo, 0.2) * 0.5 / (0.15 + luma);
+      float core = 1.0 - smoothstep(0.05, 0.5, vWorld.y);
+      float leak = 1.0 - abs(dot(n, view));
+      float heat = clamp(core * 0.75 + leak * (0.25 + core), 0.0, 1.0);
+      color = ember * mix(vec3(0.44, 0.31, 0.21), vec3(1.25, 0.76, 0.42), heat * heat)
+        * (0.8 + 0.25 * n.y) * (0.75 + 0.5 * vSeed);
     }
   #elif defined(TOOL)
     color += light * pow(max(0.0, dot(reflect(-l, n), view)), 18.0) * 0.25;
@@ -518,6 +519,22 @@ export const chipGeometry = () => {
   return geometry
 }
 
+/** 炉に積む石。角ばったかたまりにする。とがった水晶のまま積むと、花びらに見える */
+export const emberGeometry = () => {
+  const geometry = new THREE.DodecahedronGeometry(0.5)
+  const at = geometry.getAttribute('position')
+  const p = new THREE.Vector3()
+  for (let i = 0; i < at.count; i++) {
+    p.fromBufferAttribute(at, i)
+    // 角ごとに出っ張りを変えて、正五角形の面を崩す
+    p.multiplyScalar(
+      1 + 0.14 * Math.sin(p.x * 9 + 1) * Math.sin(p.y * 11 + p.z * 7),
+    )
+    at.setXYZ(i, p.x, p.y, p.z)
+  }
+  return geometry
+}
+
 /** 手おので角を落とした角材。太さも長さも 1 で、長さは y の向き */
 export const beamGeometry = () => {
   const box = new THREE.BoxGeometry(2, 2, 2, 6, 14, 6)
@@ -548,7 +565,7 @@ export const beamGeometry = () => {
   return geometry
 }
 
-/** 部屋の口から見える、外の空と重なる山 */
+/** 部屋の口から見える、外の空と重なる山。原点は 0 m の床で、手前（外の側）が +z */
 export const createSky = () => {
   const uniforms = {
     /** 空の下、中、上、遠い山、近い山 */
@@ -583,20 +600,38 @@ export const createSky = () => {
           vec2 cell = floor(vAt * 1.1);
           float star = hash(cell.x * 3.7 + cell.y * 91.3);
           vec2 off = fract(vAt * 1.1) - 0.5 - (vec2(hash(star * 31.0), hash(star * 77.0)) - 0.5) * 0.7;
-          color += step(0.9, star) * smoothstep(0.075, 0.0, length(off)) * (0.35 + 0.65 * hash(star * 13.0))
+          color += step(0.8, star) * (1.0 - smoothstep(0.0, 0.075, length(off))) * (0.35 + 0.65 * hash(star * 13.0))
             * uNight * smoothstep(0.05, 0.4, high);
           for (float i = 0.0; i < 4.0; i++) {
             float x = vAt.x + i * 31.0;
             float s = i * 11.0 + 2.0;
             float ridge = line(x * 0.11 + s) * 4.2 + line(x * 0.31 + s * 3.0) * 1.3 + line(x * 0.9 + s * 7.0) * 0.3;
-            color = mix(color, mix(uSky[3], uSky[4], (i + 0.4) / 3.6), smoothstep(0.05, -0.05, vAt.y + 0.6 + i * 1.7 - ridge));
+            color = mix(color, mix(uSky[3], uSky[4], (i + 0.4) / 3.6), 1.0 - smoothstep(-0.05, 0.05, vAt.y + 0.6 + i * 1.7 - ridge));
           }
           gl_FragColor = vec4(mix(vec3(0.006, 0.007, 0.015), color, uSeen), 1.0);
           #include <colorspace_fragment>
         }`,
     }),
   )
-  return { mesh, uniforms }
+  mesh.position.set(0, 1, 34)
+  // 木枠のまわりの岩のすき間から空が漏れないよう、口の形に抜いた暗い板を立てる。穴は床の下まで開ける
+  const outline = [
+    [-2.4, -1],
+    [-1, -1],
+    [-1, 1.98],
+    [1, 1.98],
+    [1, -1],
+    [2.4, -1],
+    [2.4, 3.4],
+    [-2.4, 3.4],
+  ].map(([x, y]) => new THREE.Vector2(x, y))
+  const surround = new THREE.Mesh(
+    new THREE.ShapeGeometry(new THREE.Shape(outline)),
+    new THREE.MeshBasicMaterial({ color: '#050506', side: THREE.BackSide }),
+  )
+  surround.position.z = 7.75
+  const group = new THREE.Group().add(mesh, surround)
+  return { group, uniforms }
 }
 
 /** aSeed は岩ごとの模様のずれと石の種類と升の場所、aCell はまわりの升、aLamps は照らすランプの番号 */
