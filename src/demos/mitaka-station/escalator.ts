@@ -8,7 +8,7 @@ import {
 } from './belt'
 import { escalator, height, ramps } from './layout'
 import { entrance, upperBelt } from './atrium-layout'
-import { belts } from './temporal'
+import { belts } from './moving'
 
 // 本体は上端を原点に +X へ下る。乗り場の平板の下に、折り返した段が戻る空間を残す。
 function machine(

@@ -5,7 +5,7 @@ import { detail, hairLayers } from './detail'
 import { westLight } from './light'
 import { inMirror, transient } from '../reflection'
 import { height } from '../layout'
-import { skipHistory } from '../temporal'
+import { skipHistory } from '../moving'
 
 type Library = {
   create(

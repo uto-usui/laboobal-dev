@@ -11,13 +11,8 @@ import {
   reflection,
   sunDepth,
 } from './reflection'
-import {
-  depthGLSL,
-  depthType,
-  fullscreen,
-  prepareCamera,
-  reversedDepth,
-} from './depth'
+import { depthGLSL, depthType, prepareCamera, reversedDepth } from './depth'
+import { fullscreen } from './fullscreen'
 import { probeOrigin, probeSize } from './irradiance'
 import { scuffs, surface, surfaceGLSL } from './surface'
 import { shadeGLSL } from './bridge'

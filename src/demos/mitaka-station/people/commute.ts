@@ -3,7 +3,7 @@ import { clamp, damp, lerp } from '../../../shared/math'
 import { strapGrip, toteClearance } from './luggage'
 import { attachPhone, handsetSize, rightFingers } from './hands'
 import { height, nearestIsland } from '../layout'
-import { skipHistory } from '../temporal'
+import { skipHistory } from '../moving'
 import type { Passenger } from '../passengers'
 import type { gait } from '../gait'
 

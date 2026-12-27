@@ -1,5 +1,4 @@
 import * as T from 'three'
-import { createFullscreenScene } from '../../shared/gl'
 
 const near = 0.045
 const far = 365
@@ -37,13 +36,6 @@ export function withPlainDepth(renderer: T.WebGLRenderer, draw: () => void) {
   } finally {
     depth.setReversed(true)
   }
-}
-
-// 画面いっぱいの板のカメラには投影行列がないので、three に作り直させない。
-export function fullscreen(material: T.Material) {
-  const pass = createFullscreenScene(material)
-  Object.assign(pass.camera, { _reversedDepth: true })
-  return pass
 }
 
 const clip = new T.Vector4()

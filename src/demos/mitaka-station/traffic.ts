@@ -4,7 +4,7 @@ import { clamp } from '../../shared/math'
 import { inMirror, transient } from './reflection'
 import { liftDisplays } from './lift-displays'
 import { departures } from './departures'
-import { trains } from './temporal'
+import { trains } from './moving'
 import { halfWidth, islands, height } from './layout'
 import type { Walker } from './movement'
 

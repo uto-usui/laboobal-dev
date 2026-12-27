@@ -1,5 +1,6 @@
 import * as T from 'three'
-import { depthGLSL, fullscreen } from './depth'
+import { depthGLSL } from './depth'
+import { fullscreen } from './fullscreen'
 import { FULLSCREEN_VERTEX } from '../../shared/gl'
 
 // 描き終えた奥行きから、天井や周りの面の光がどれだけ遮られるかを求める。

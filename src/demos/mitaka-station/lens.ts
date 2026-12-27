@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { FULLSCREEN_VERTEX } from '../../shared/gl'
-import { fullscreen } from './depth'
+import { fullscreen } from './fullscreen'
 
 // 画面中央を重めに測光し、発光する看板や黒い柱が入っても一瞬で明るさが変わらないようにする。
 // テクスチャを読み戻さず、1画素のバッファを交互に使って前の露出を保持する。
