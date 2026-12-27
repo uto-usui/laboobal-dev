@@ -48,6 +48,7 @@ import {
   HalfFloatType,
   type WebGLRenderer,
 } from 'three'
+import { prepareCamera } from '../src/demos/mitaka-station/depth'
 import { follow } from '../src/demos/mitaka-station/camera'
 import {
   escalator,
@@ -375,45 +376,48 @@ test('mitaka-station の東通路で各エレベーターの扉まで進み、�
   }
 })
 
-test('mitaka-station は床が映るときだけ反射を描き、通常の描画に表示を引き継がない', () => {
-  const scene = new Scene()
-  const camera = new PerspectiveCamera(55, 1.6, 0.045, 365)
-  camera.position.y = height + 1.57
-  const train = new Group()
-  const hidden = new Group()
-  hidden.visible = false
-  scene.add(train, hidden)
-  for (const group of [train, hidden]) {
-    inMirror.set(group, (active) => {
-      group.visible = !active
-    })
-  }
-  let calls = 0
-  const renderer = {
-    domElement: { width: 1280, height: 800 },
-    setRenderTarget() {},
-    render() {
-      calls++
-      expect(train.visible).toBe(false)
-      if (calls === 2) throw new Error('描画中断')
-    },
-  } as unknown as WebGLRenderer
-  const draw = reflection(renderer, scene, camera, HalfFloatType)
-  camera.rotation.x = Math.PI / 3
-  expect(draw()).toBeNull()
-  expect(calls).toBe(0)
-  // 少し上を向いても、画面の下に床が残る。
-  camera.rotation.x = Math.PI / 12
-  expect(draw()).not.toBeNull()
-  expect(train.visible).toBe(true)
-  expect(hidden.visible).toBe(false)
-  expect(draw).toThrow('描画中断')
-  expect(train.visible).toBe(true)
-  expect(hidden.visible).toBe(false)
-  camera.position.y = 1.57
-  expect(draw()).toBeNull()
-  expect(calls).toBe(2)
-})
+for (const reversedDepthBuffer of [false, true])
+  test(`mitaka-station は床が映るときだけ反射を描き、通常の描画に表示を引き継がない（奥行きの反転: ${reversedDepthBuffer}）`, () => {
+    const scene = new Scene()
+    const camera = new PerspectiveCamera(55, 1.6, 0.045, 365)
+    camera.position.y = height + 1.57
+    const train = new Group()
+    const hidden = new Group()
+    hidden.visible = false
+    scene.add(train, hidden)
+    for (const group of [train, hidden]) {
+      inMirror.set(group, (active) => {
+        group.visible = !active
+      })
+    }
+    let calls = 0
+    const renderer = {
+      capabilities: { reversedDepthBuffer },
+      domElement: { width: 1280, height: 800 },
+      setRenderTarget() {},
+      render() {
+        calls++
+        expect(train.visible).toBe(false)
+        if (calls === 2) throw new Error('描画中断')
+      },
+    } as unknown as WebGLRenderer
+    prepareCamera(renderer, camera)
+    const draw = reflection(renderer, scene, camera, HalfFloatType)
+    camera.rotation.x = Math.PI / 3
+    expect(draw()).toBeNull()
+    expect(calls).toBe(0)
+    // 少し上を向いても、画面の下に床が残る。
+    camera.rotation.x = Math.PI / 12
+    expect(draw()).not.toBeNull()
+    expect(train.visible).toBe(true)
+    expect(hidden.visible).toBe(false)
+    expect(draw).toThrow('描画中断')
+    expect(train.visible).toBe(true)
+    expect(hidden.visible).toBe(false)
+    camera.position.y = 1.57
+    expect(draw()).toBeNull()
+    expect(calls).toBe(2)
+  })
 
 test('mitaka-station の昇降路で別のシーンにガラスを加えても発車標が同じ区画に付く', () => {
   const scene = new Scene()
