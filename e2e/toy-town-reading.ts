@@ -1,10 +1,14 @@
-import { expect, type Page, type Locator } from '@playwright/test'
+import { expect as base, type Page, type Locator } from '@playwright/test'
 import type { Scene, Line } from '../src/demos/toy-town/story'
 import script from '../src/demos/toy-town/assets/kawazoe-v3.json' with {
   type: 'json',
 }
 
 const scenes: Scene[] = script
+
+// GPU のない CI では 1 コマに 0.1 秒より長くかかり、街の時間が実時間より遅く進む。
+const slow = !!process.env.CI
+const expect = base.configure({ timeout: slow ? 20000 : 5000 })
 
 export async function drag(page: Page, x: number, y: number, until: Locator) {
   await page.mouse.move(180, 400)
@@ -43,7 +47,7 @@ async function follow(page: Page, listen: Locator) {
         400 + 100 * Math.sin(turn),
       )
       expect(await listen.isVisible()).toBe(true)
-    }).toPass({ timeout: 40000, intervals: [60] })
+    }).toPass({ timeout: slow ? 150000 : 40000, intervals: [60] })
   } finally {
     await page.mouse.up()
   }

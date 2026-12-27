@@ -97,7 +97,7 @@ test('toy-town は選んだあとに中断しても、びらを頼む場面の�
 test('toy-town の街で最後まで話を聞いてポケットから読み返す', async ({
   page,
 }) => {
-  test.setTimeout(180000)
+  test.setTimeout(process.env.CI ? 600000 : 180000)
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await readStory(page, false)
 })
