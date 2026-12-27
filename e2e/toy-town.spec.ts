@@ -17,11 +17,8 @@ import { plan } from '../src/demos/toy-town/district'
 import { Walker } from '../src/demos/toy-town/walker'
 import { Passage, Room } from '../src/demos/toy-town/rooms'
 import { distance } from '../src/demos/toy-town/fixtures'
-import {
-  nearest,
-  storybook,
-  type Target,
-} from '../src/demos/toy-town/encounters'
+import { nearest, type Target } from '../src/demos/toy-town/encounters'
+import { storybook } from '../src/demos/toy-town/storybook'
 import { Town } from '../src/demos/toy-town/town'
 
 test('toy-town は遠くから引き返すと同じ街に戻る', () => {
@@ -545,6 +542,25 @@ test('toy-town の会話は語り手を保ち、初回と再訪で話が変わ�
   expect(choose({ ...person, seed: 4 }, data)).toEqual(['緑'])
 })
 
+test('toy-town の会話は四人分あれば四人に分かれ、同じ人の話し手は変わらない', () => {
+  const voice = (name: string) => ({ first: [[name]], again: [[name]] })
+  const data = {
+    a: voice('a'),
+    b: voice('b'),
+    c: voice('c'),
+    d: voice('d'),
+  }
+  const person: Target = { topic: 'shopper', seed: 0, x: 0, z: 0, height: 2 }
+  const seeds = [0, 1, 2, 3, 4, 5, 6, 7]
+  const choose = storybook()
+  const round = () => seeds.map((seed) => choose({ ...person, seed }, data)[0])
+  const first = round()
+  expect(new Set(first.slice(0, 4))).toEqual(new Set(['a', 'b', 'c', 'd']))
+  expect(first.slice(4)).toEqual(first.slice(0, 4))
+  expect(round()).toEqual(first)
+  expect(round()).toEqual(first)
+})
+
 test('toy-town で同じ人に5回話しかけると、2〜5回目は一周するまで話が重ならない', () => {
   const choose = storybook()
   const voice = { first: [['初対面']], again: [['春'], ['夏'], ['秋'], ['冬']] }
@@ -620,12 +636,9 @@ test('toy-town は調べた相手の会話だけを読み、閉じたあとま�
   expect(await words.textContent()).not.toBe(first)
   expect(files).toHaveLength(1)
   const dialog = page.getByRole('dialog')
-  const close = dialog.getByRole('button', { name: '会話を閉じる' })
-  await expect(close).toHaveText('×')
-  await expect(dialog.getByRole('button')).toHaveCount(1)
+  await expect(dialog.locator('.turn')).toHaveAccessibleName('会話を閉じる')
+  await expect(dialog.locator('.cue')).toBeHidden()
   await words.click()
-  await expect(dialog).toBeVisible()
-  await close.click()
   await expect(dialog).not.toBeVisible()
   await page.keyboard.press('e')
   await expect(words).toHaveAttribute('aria-label', /.+/)
@@ -676,7 +689,9 @@ test.describe('toy-town のスマホ操作', () => {
     await prompt.tap()
     await expect(dialog).toBeVisible()
     await expect(mark).toBeVisible()
-    await dialog.getByRole('button', { name: '会話を閉じる' }).tap()
+    await expect(dialog.locator('#words')).toHaveAttribute('aria-label', /.+/)
+    await page.touchscreen.tap(85, 160)
+    await expect(dialog).toBeHidden()
     await expect(mark).toBeHidden()
     const box = (await prompt.boundingBox())!
     const x = box.x + box.width / 2

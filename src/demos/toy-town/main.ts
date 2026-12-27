@@ -74,10 +74,20 @@ function run(renderer: T.WebGLRenderer) {
       traces.step(p, y, player.angle, player.velocity.length(), ground)
     if (cue === 'land') traces.land(p, y, player.impact, ground)
   }
-  const talk = conversation(canvas, audio.play, audio.unlock, () => {
-    player.velocity.set(0, 0)
-    dirty = true
-  })
+  const talk = conversation(
+    canvas,
+    audio.play,
+    audio.unlock,
+    () => {
+      player.velocity.set(0, 0)
+      dirty = true
+    },
+    town,
+    passage,
+    () => {
+      dirty = true
+    },
+  )
   const input = controls(
     canvas,
     audio.unlock,
@@ -186,7 +196,7 @@ function run(renderer: T.WebGLRenderer) {
   function drawOutside() {
     frame(exterior, false)
     view.center.copy(exterior)
-    town3d.settle(town, view, passage)
+    town3d.settle(town, view, passage, talk.route?.build)
     if (air.uNight.value > 0) {
       town3d.kindle(air.uLamps.value, exterior)
       air.uLamps.value[0].set(actor.x, 2.4, actor.y, 0.3)
@@ -203,6 +213,7 @@ function run(renderer: T.WebGLRenderer) {
         input.pull.length(),
       )
 
+    talk.route?.draw(art, view, reduced)
     actorBase = passage.inside ? 0 : town.level(p)
     hero.lift(actorBase)
     actor.copy(p)
@@ -248,8 +259,8 @@ function run(renderer: T.WebGLRenderer) {
         dirty = false
         if (passage.inside) drawInside()
         else drawOutside()
-        talk.pointAtSpeaker(camera, viewport)
       }
+      talk.pointAtSpeaker(camera, viewport)
       return
     }
     const goal = input.read()
@@ -257,7 +268,12 @@ function run(renderer: T.WebGLRenderer) {
       ? false
       : town.neighbors(p, dt, reduced, player.landed && !goal.lengthSq())
     elapsedIdle += dt
-    if (goal.lengthSq() || !player.landed || traces.active) {
+    if (
+      goal.lengthSq() ||
+      !player.landed ||
+      traces.active ||
+      talk.route?.moving
+    ) {
       settling = 1
       if (goal.lengthSq() && !hint.hidden) hint.hidden = true
     } else if (
@@ -292,6 +308,7 @@ function run(renderer: T.WebGLRenderer) {
       }
       player.fall(tick, town.floor(p, player.height))
       town.update(p, player.height, tick, reduced)
+      talk.route?.avoid(p)
       if (town.launch) {
         town.launch = false
         player.jump(true)
@@ -300,7 +317,9 @@ function run(renderer: T.WebGLRenderer) {
     motion.subVectors(p, motion)
     player.pose(dt, motion, reduced)
     traces.update(dt)
-    if (!passage.inside) hour = later(hour, motion.length())
+    hour =
+      talk.route?.time(hour, dt) ??
+      (passage.inside ? hour : later(hour, motion.length()))
     if (!passage.inside) {
       // 出てすぐ原点をまたぐときは、再入室を判定する戸口も同じ距離だけ移す。
       passage.boundary.sub(p)
@@ -325,6 +344,7 @@ function run(renderer: T.WebGLRenderer) {
       settling = 1
     }
     passage.advance(dt, reduced)
+    talk.route?.update(p, dt, reduced)
     // 窓の縁が人を横切る間も、両方の絵で同じ画素に人を描く。
     exterior.copy(outsideFocus)
     interior.copy(insideFocus)
@@ -341,7 +361,9 @@ function run(renderer: T.WebGLRenderer) {
     else if (passage.inside) drawInside()
     else drawOutside()
     talk.mark(
-      player.landed ? nearest(town, passage, p) : undefined,
+      player.landed
+        ? (talk.route?.nearby ?? nearest(town, passage, p))
+        : undefined,
       camera,
       viewport,
       actor,
@@ -369,6 +391,8 @@ function run(renderer: T.WebGLRenderer) {
         angle: player.angle,
         step: player.stride,
         speed: player.speed,
+        hour,
+        story: talk.route?.troupe,
         squash: player.squash,
         focus: [look.x, look.z],
         population: town.blocks.flatMap((b) =>
