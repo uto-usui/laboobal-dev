@@ -6,6 +6,9 @@ const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
 const euler = new Euler()
 const turn = new Quaternion()
 
+// 浮いた足の行き先。収録の足、次に着く位置、もう片方の足に寄せた位置。
+export type Toward = 'clip' | 'landing' | 'near'
+
 export interface Foot {
   planted: boolean
   // 床に固定している点の世界座標と、踵なら heel、母指球なら ball。
@@ -31,8 +34,7 @@ export interface Foot {
   early: boolean
   // 急いで下ろしている割合。
   fall: number
-  // 収録の足ではなく、次に着く位置へ向かっている。
-  ahead: boolean
+  toward: Toward
 }
 
 export const foot = (): Foot => ({
@@ -54,7 +56,7 @@ export const foot = (): Foot => ({
   forced: 0,
   early: false,
   fall: 0,
-  ahead: false,
+  toward: 'clip',
 })
 
 export const orient = (f: Foot, out: Quaternion) =>
@@ -77,7 +79,8 @@ const clearance = 0.022
 export function clear(f: Foot) {
   f.offset.set(0, 0, 0)
   f.turn = f.tip = f.lean = f.step = f.held = f.fall = 0
-  f.planted = f.early = f.ahead = false
+  f.planted = f.early = false
+  f.toward = 'clip'
 }
 
 // wanted は収録どおりに置いたときの足首。contact は収録で足が床に着いているか。
@@ -89,7 +92,7 @@ export function place(
   // 収録で次に足が着くまでの秒数。
   landing: number,
   hurry: boolean,
-  ahead: boolean,
+  toward: Toward,
   floor: number,
   dt: number,
 ) {
@@ -99,8 +102,8 @@ export function place(
   f.wanted.copy(wanted)
   f.aim = { pitch, yaw, roll }
   // 向かう先が変わったら、今の足の位置から改めて寄せる。
-  if (!f.planted && (leap || ahead !== f.ahead)) aside(f)
-  f.ahead = ahead
+  if (!f.planted && (leap || toward !== f.toward)) aside(f)
+  f.toward = toward
   if (!contact) f.early = false
   if (f.planted && !contact && f.held > 0.08) release(f)
   if (!f.planted) {

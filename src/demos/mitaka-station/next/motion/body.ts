@@ -585,7 +585,8 @@ export function body(
       }
       // 収録には足を大きく開いて立つものがある。もう片方の足に寄せて着く。
       const other = feet[1 - i]
-      if (stand && !reset && !planted && other.planted) {
+      const near = stand && !reset && !planted && other.planted
+      if (near) {
         const side = i ? 1 : -1
         const dx = world[i].x - other.position.x,
           dz = world[i].z - other.position.z
@@ -606,7 +607,7 @@ export function body(
         contact[i][f] === 1 || hurry || step > 0 || (planted && wait),
         hurry ? 0.05 : Math.max(feet[i].step, (n - f) / fps / rate),
         hurry,
-        ahead,
+        near ? 'near' : ahead ? 'landing' : 'clip',
         root.y,
         dt,
       )
