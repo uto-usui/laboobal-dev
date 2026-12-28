@@ -58,8 +58,12 @@ for name in names:
     name, _, mode = name.partition(":")
     S = np.load(pose.WORK / f"sim-{name}.npz")
     M = np.load(pose.WORK / f"{S['mesh']}.npz")
+    hand = [i for i, n in enumerate(pose.NAMES) if n.startswith(("lowerarm", "hand"))]
+    shown = (M["body_w"][:, hand].sum(1) > 0.5) | ((M["body_v"][:, 1] > 1.36) & (abs(M["body_v"][:, 0]) < 0.12))
     obs = {
-        "body": add("body", M["body_v"], M["body_f"], (0.75, 0.55, 0.45)),
+        # 配布中のモデルと同じく、上着の下の胴と上腕は描かない
+        "body": add("body", M["body_v"], M["body_f"][shown[M["body_f"]].all(1)], (0.75, 0.55, 0.45)),
+        "tee": add("tee", M["tee_v"], M["tee_f"], (0.8, 0.8, 0.78)),
         "pants": add("pants", M["pants_v"], M["pants_f"], (0.12, 0.12, 0.13)),
         "cloth": add("cloth", M["v"], M["quads"], (0.42, 0.42, 0.33)),
     }
@@ -68,7 +72,7 @@ for name in names:
         for f in frames:
             f = min(f, len(S["x"]) - 1)
             RT = S["R"][f : f + 1], S["T"][f : f + 1]
-            for k in ("body", "pants"):
+            for k in ("body", "tee", "pants"):
                 move(obs[k], pose.skin(M[f"{k}_v"], M[f"{k}_w"], *RT)[0])
             move(obs["cloth"], pose.skin(M["v"], M["w"], *RT)[0] if mode else S["x"][f])
             pel = pose.NAMES.index("spine_02")

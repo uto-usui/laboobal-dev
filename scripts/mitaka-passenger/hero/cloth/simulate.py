@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["numpy"]
+# dependencies = ["numpy", "scipy"]
 # ///
 """収録に合わせて布を計算する。solve.c を clang でコンパイルして使う。
 
@@ -18,6 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
+from scipy.spatial import cKDTree
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pose
@@ -80,6 +81,41 @@ def layers(M):
     out[J:] = 4
     hit = (M["body_w"][:, arm].sum(1) > 0.6)[M["body_f"]].mean(1) > 0.5
     return out, np.r_[hit.astype(np.int32), np.zeros(len(M["tee_f"]), np.int32), np.full(len(M["pants_f"]), 2, np.int32)]
+
+
+def room(x, f, layer, thickness, gap, every=3):
+    """体から布を離しておく距離（コマ、頂点）。腕と胴が向かい合う所では、間に 2 枚の布が入るように隙間を分け合う"""
+    out = np.full(x.shape[:2], thickness, np.float32)
+    side = [np.unique(f[(layer == 1) == k]) for k in (False, True)]
+    e = np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]])
+    n = np.bincount(e.ravel(), minlength=x.shape[1])
+    look = np.unique(np.r_[np.arange(0, len(x), every), len(x) - 1])
+    part = np.empty((len(look), x.shape[1]), np.float32)
+    for i, at in enumerate(look):
+        p = x[at].astype(float)
+        c = np.cross(p[f[:, 1]] - p[f[:, 0]], p[f[:, 2]] - p[f[:, 0]])
+        N = np.zeros_like(p)
+        for k in range(3):
+            np.add.at(N, f[:, k], c)
+        N /= np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-12)
+        r = np.full(len(p), thickness)
+        for a, b in (side, side[::-1]):
+            _, near = cKDTree(p[b]).query(p[a], k=16)
+            near = b[near]
+            d = p[a][:, None] - p[near]
+            along = (d * N[near]).sum(2)
+            slip = np.linalg.norm(d - along[..., None] * N[near], axis=2)
+            ok = ((N[a][:, None] * N[near]).sum(2) < -0.3) & (slip < 0.02) & (along > -0.05)
+            r[a] = np.minimum(r[a], (np.where(ok, along, 1).min(1) - gap) / 2)
+        for _ in range(3):
+            total = np.bincount(e[:, 0], r[e[:, 1]], len(r)) + np.bincount(e[:, 1], r[e[:, 0]], len(r))
+            r = np.where(n > 0, np.minimum(r, 0.5 * r + 0.5 * total / np.maximum(n, 1)), r)
+        part[i] = r
+    for v in np.nonzero((part < thickness - 1e-6).any(0))[0]:
+        out[:, v] = np.interp(np.arange(len(x)), look, part[:, v])
+    # 初めの形は体に近すぎる所がある。一度に押し出すと布がすれ違うので、助走の間に離していく
+    out -= 0.01 * (1 - ease(np.arange(len(x)) / 30))[:, None]
+    return np.ascontiguousarray(out)
 
 
 def garment(M, opt):
@@ -165,6 +201,7 @@ def run(lib, mesh, name, given):
         len(M["v"]), len(g["edge"]), len(g["hinge"]), len(g["tri"]), len(at), hit.shape[1], len(hit_tri), opt["substeps"],
         1 / pose.FPS, *(opt[k] for k in "gravity drag viscosity friction thickness gap untangle".split()),
     )  # fmt: skip
+    space = room(hit, hit_tri, hit_layer, opt["thickness"], opt["gap"])
     x = goal[0].copy()
     out = np.empty((len(at), len(x), 3), np.float32)
     ptr = lambda a: a.ctypes.data_as(ctypes.c_void_p)
@@ -172,7 +209,7 @@ def run(lib, mesh, name, given):
     t0, wall = time.thread_time(), time.time()
     bad = lib.solve(
         ctypes.byref(info), ptr(x), *(ptr(g[k]) for k in keys), ptr(layer), ptr(g["hold"]), ptr(goal), ptr(hit_tri),
-        ptr(hit_layer), ptr(hit), ptr(out),
+        ptr(hit_layer), ptr(hit), ptr(space), ptr(out),
     )  # fmt: skip
     sec, wall = time.thread_time() - t0, time.time() - wall
     if bad:

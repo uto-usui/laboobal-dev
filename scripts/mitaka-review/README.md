@@ -1,6 +1,6 @@
 # 三鷹駅を同じ画角で撮り、目標の作品と見比べる
 
-デモと同じ駅、電車、乗客、主人公、操作のコードを読み込み、時刻を 1 コマずつ進めて撮る。直す前と後を、同じカメラ、時刻、操作で比べるための道具。画角と操作の意味、直す前の画像は[今のデモの記録](../../src/demos/mitaka-station/progress/r51-baseline/README.md)、合否の条件は[計画の「確かめ方」](../../docs/mitaka-realism.md#確かめ方)にある。
+デモと同じ駅、電車、乗客、主人公、操作のコードを読み込み、時刻を 1 コマずつ進めて撮る。直す前と後を、同じカメラ、時刻、操作で比べるための道具。画角と操作の意味、直す前の画像は[今のデモの記録](../../src/demos/mitaka-station/progress/r51-baseline/README.md)、合否の条件は[計画の「確かめ方」](../../docs/mitaka-realism.md#確かめ方)、アートディレクターの判定のしかたは[判定の手引き](judging.md)にある。
 
 ## 撮る
 
@@ -56,6 +56,9 @@ node scripts/mitaka-review/shoot.mjs videos G1 G2 --out .work/mitaka-review/afte
 ```sh
 # 明るさ。動画は「ファイル@秒」で 1 コマを指定する
 uv run scripts/mitaka-review/luminance.py .work/mitaka-review/after/L1.jpg 見本.mp4@34
+
+# 一部の明るさと色。-- の後ろに、左上の x,左上の y,幅,高さ を並べる
+uv run scripts/mitaka-review/region.py .work/mitaka-review/after/S1.jpg -- 1000,850,100,40
 
 # 名前を付けて 2 列に並べる。#x,y,幅,高さ で一部を切り出せる
 uv run scripts/mitaka-review/sheet.py .work/mitaka-review/compare.jpg 2 960 \
