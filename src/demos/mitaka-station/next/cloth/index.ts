@@ -1,5 +1,5 @@
 import * as T from 'three'
-import type { HeroOptions, Rig } from '../hero'
+import type { HeroOptions } from '../hero'
 import type { Clip } from '../types'
 import { decode, type Info, type Library } from './library'
 import { push } from './push'
@@ -127,43 +127,8 @@ function surface(library: Library) {
   }
 }
 
-// 描く時刻は 2 回の更新の間に来る。hero.ts の view(t) が骨に使った t を、骨の値から求める。
-function between(rig: Rig) {
-  const parts = ['pelvis', 'spine_03', 'upperarm_l', 'upperarm_r', 'thigh_l']
-    .map((name) => rig.bones.get(name))
-    .filter((b) => b !== undefined)
-  const read = (out: Float64Array) => {
-    rig.actor.root.position.toArray(out, 0)
-    parts.forEach((b, i) => {
-      b.quaternion.toArray(out, 3 + i * 4)
-    })
-    return out
-  }
-  const size = 3 + parts.length * 4
-  let last = read(new Float64Array(size)),
-    now = read(new Float64Array(size))
-  const shown = new Float64Array(size)
-  return {
-    keep() {
-      ;[last, now] = [now, last]
-      read(now)
-    },
-    t() {
-      read(shown)
-      let along = 0,
-        whole = 0
-      for (let i = 0; i < size; i++) {
-        const d = now[i] - last[i]
-        along += (shown[i] - last[i]) * d
-        whole += d * d
-      }
-      return whole < 1e-10 ? 1 : Math.min(1, Math.max(0, along / whole))
-    },
-  }
-}
-
 export async function setup(): Promise<
-  Pick<HeroOptions, 'prepare' | 'cloth' | 'vertex'>
+  Pick<HeroOptions, 'prepare' | 'cloth' | 'view' | 'vertex'>
 > {
   const library = await load()
   if (!library) return {}
@@ -180,23 +145,21 @@ export async function setup(): Promise<
   let from = 0,
     mixing = 1,
     leaving = 0
-  let track: ReturnType<typeof between> | undefined
   let fix: ReturnType<typeof push> | undefined
   let drawn = -1,
-    tick = 0
+    tick = 0,
+    at = 1
 
   return {
     prepare: (root) => bind(root, library),
     cloth(frame, rig) {
-      if (!track) {
-        track = between(rig)
+      if (!fix) {
         for (const mesh of rig.materials.keys())
           if (isJacket(mesh)) {
             mesh.onBeforeRender = paint
             fix = push(library, mesh)
           }
       }
-      track.keep()
       tick++
       ;[last, now] = [now, last]
       const clip = frame.fallback ? null : frame.current
@@ -237,17 +200,19 @@ export async function setup(): Promise<
       for (let k = 0; k < components; k++)
         now[k] = target[k] + rest[k] * Math.min(1, left)
     },
+    // 形を求めるのは描くときだけにし、ここでは時刻を受け取る。
+    view(t) {
+      at = t
+    },
     vertex: (mesh) => (isJacket(mesh) ? skin.patch : undefined),
   }
 
   function paint() {
-    if (!track) return
-    const t = track.t()
     // 影、反射、画面で同じ形を使うので、1 回の描画では 1 度だけ求める。
-    if (drawn === tick + t) return
-    drawn = tick + t
+    if (drawn === tick + at) return
+    drawn = tick + at
     for (let k = 0; k < components; k++)
-      mixed[k] = last[k] + (now[k] - last[k]) * t
-    skin.draw(mixed, amounts[0] + (amounts[1] - amounts[0]) * t, fix)
+      mixed[k] = last[k] + (now[k] - last[k]) * at
+    skin.draw(mixed, amounts[0] + (amounts[1] - amounts[0]) * at, fix)
   }
 }

@@ -28,6 +28,8 @@ uv run $C/measure.py walk walk-m
 uv run $C/pack.py 112 src/demos/mitaka-station/next/cloth walk walk-m --check 64,112
 ```
 
+計算とブラウザでの撮影は、[計画のロック](../../../../docs/mitaka-platform-plan.md#gpu-と-cpu-を順番に使うためのルール)を取ってから実行します。
+
 確かめるための道具:
 
 | ファイル                  | 内容                                                                                 |
