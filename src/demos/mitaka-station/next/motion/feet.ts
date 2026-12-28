@@ -27,7 +27,7 @@ export interface Foot {
   // 踏み直しの残り（秒）。
   step: number
   forced: number
-  // 収録より早く離した。収録の足が離れるまで、着き直さない。
+  // 収録より早く離した。急いで下ろすとき以外は、収録の足が離れるまで着き直さない。
   early: boolean
   // 急いで下ろしている割合。
   fall: number
@@ -179,7 +179,9 @@ export function place(
     f.pitch = pitch + f.tip
     f.roll = roll + f.lean
     f.position.y += lift(f) + f.rise
-    f.fall = hurry ? Math.min(1, f.fall + dt / 0.1) : 0
+    // 立ち姿の収録には、靴底が床から 2 cm ほど浮いたものがあり、下ろさないと着かない。
+    const down = hurry || (near && contact && !waiting && !f.step)
+    f.fall = down ? Math.min(1, f.fall + dt / 0.1) : 0
     // 収録と靴の厚さが違うので、振り出しの間は靴底を床から離しておく。
     const above = level + clearance * Math.sin(Math.PI * swing) ** 0.7
     let low = Math.min(sole(f, shoe.heel, heel).y, sole(f, shoe.ball, ball).y)
@@ -199,6 +201,7 @@ export function place(
       Math.abs(level - here) < 0.02
     ) {
       f.planted = true
+      f.early = false
       f.held = 0
       f.end = heel.y < ball.y ? shoe.heel : shoe.ball
       f.pivot.copy(f.end === shoe.heel ? heel : ball)

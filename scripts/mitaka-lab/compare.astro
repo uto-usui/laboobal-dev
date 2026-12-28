@@ -40,8 +40,16 @@ import Workbench from './Workbench.astro'
           三鷹駅
         </a>
         <nav aria-label="見比べる項目"></nav>
+        <select id="chapters" aria-label="見比べる項目"></select>
       </header>
-      <div id="pace" hidden></div>
+      <div id="pace" hidden>
+        <p></p>
+        <fieldset
+          id="response-options"
+          aria-label="動きを切り替える"
+          hidden
+        ></fieldset>
+      </div>
       <main>
         <div id="walk">
           <iframe title="三鷹駅のホームを歩く"></iframe>
@@ -84,8 +92,8 @@ import Workbench from './Workbench.astro'
       <footer>
         <fieldset id="choices" aria-label="表示する場面"></fieldset>
         <div id="hint">方向キーで歩く<span>ドラッグで見回す</span></div>
-        <a id="continue" href="#train">
-          <span>光を見比べる</span>
+        <a id="continue" href="#face">
+          <span>動きを見比べる</span>
           <svg
             width="20"
             height="20"

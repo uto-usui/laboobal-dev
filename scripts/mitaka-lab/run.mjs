@@ -27,9 +27,14 @@ url.searchParams.set('mode', output ? 'manual' : 'bench')
 if (smoke) url.searchParams.set('smoke', '1')
 else url.searchParams.delete('smoke')
 if (directory) {
-  if (new URL(address).search)
-    throw Error('--suite には引数のない URL を指定してください')
-  url.searchParams.set('speed', '1.7')
+  const query = new URL(address).searchParams
+  const speed = query.get('speed') ?? '1.4'
+  if (
+    [...query.keys()].some((key) => key !== 'speed') ||
+    !['1.4', '1.7'].includes(speed)
+  )
+    throw Error('--suite は speed=1.4 または speed=1.7 のみ指定できます')
+  url.searchParams.set('speed', speed)
   for (const part of parts)
     if (
       !existsSync(
@@ -161,7 +166,7 @@ async function measure({ side, pair, enabled }) {
       throw Error('計測条件が違います')
     if (
       directory &&
-      (data.speed !== 1.7 ||
+      (data.speed !== Number(url.searchParams.get('speed')) ||
         /SwiftShader|llvmpipe|software rasterizer/i.test(data.device))
     )
       throw Error('歩行速度か描画環境が違います')
@@ -200,6 +205,7 @@ async function runSuite() {
     }).trim(),
     cpu: cpus()[0].model,
     chrome: browser.version(),
+    speed: Number(url.searchParams.get('speed')),
     preflight,
   }
   const results = await suite(measure, async (result) => {

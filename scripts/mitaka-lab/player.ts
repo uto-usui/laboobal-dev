@@ -40,7 +40,7 @@ export function player(
   function position(t: number) {
     time = t
     seek.value = String(t / end)
-    for (const v of videos) v.currentTime = t
+    for (const v of videos) if (v.currentTime !== t) v.currentTime = t
   }
   function sync() {
     const [first, ...rest] = videos
@@ -52,7 +52,8 @@ export function player(
       return
     }
     for (const v of rest)
-      if (Math.abs(v.currentTime - time) > 1 / 30) v.currentTime = time
+      if (!v.seeking && Math.abs(v.currentTime - time) > 1 / 30)
+        v.currentTime = time
     seek.value = String(time / end)
     raf = requestAnimationFrame(sync)
   }
@@ -76,6 +77,7 @@ export function player(
     let ready = 0
     for (const [i, v] of videos.entries()) {
       v.onended = () => {
+        if (!playing) return
         pause()
         position(end)
       }
