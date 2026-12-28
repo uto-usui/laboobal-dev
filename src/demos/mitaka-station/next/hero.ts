@@ -15,6 +15,8 @@ export interface Rig {
   shoe: typeof shoe
   // 右足、左足が床に着いているか。
   contact: readonly [boolean, boolean]
+  // 階段などで、今の足運びを左右反転して使っている。actor.state の左右と逆になる。
+  flipped: boolean
 }
 type Stage = (frame: MotionFrame, rig: Rig) => void
 export interface Motion {
@@ -157,6 +159,7 @@ export function createHero(
     materials: new Map(),
     shoe,
     contact: [true, true],
+    flipped: false,
   }
   actor.root.traverse((node) => {
     if (node instanceof T.Bone) rig.bones.set(node.name, node)

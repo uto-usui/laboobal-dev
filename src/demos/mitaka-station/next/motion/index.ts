@@ -4,12 +4,19 @@ import type { Clip, Frame } from '../types'
 import { body, type Shown } from './body'
 import { drive, type Drive } from './drive'
 import { inertia } from './ease'
-import { orient } from './feet'
-import { handoff, resume } from './handoff'
+import { handoff, resume, unflip } from './handoff'
 import { legs } from './legs'
-import { decode, forward, placed, type Info, type Skeleton } from './library'
+import {
+  decode,
+  forward,
+  placed,
+  twins,
+  type Info,
+  type Skeleton,
+} from './library'
 import { plant } from './plant'
 import { database } from './search'
+import { displaced } from '../../gait'
 import info from './matching.json'
 import dataUrl from './matching.bin?url'
 
@@ -85,6 +92,7 @@ function connect(
   const elbows = ['lowerarm_r', 'lowerarm_l'].map((n) =>
     skeleton.bones.indexOf(n),
   )
+  const twin = twins(skeleton.bones)
   const make = (): Shown => ({
     root: { x: 0, y: 0, z: 0, yaw: 0 },
     pose: new Float32Array(count * 4 + 3),
@@ -95,12 +103,19 @@ function connect(
   const out = make()
   const planted = [true, true]
   const toes = [0, 0]
+  // 画面に出している足首。
+  const ankles = [0, 1].map(() => ({
+    place: new Vector3(),
+    turn: new Quaternion(),
+  }))
   const ease = inertia(count, 0.09)
   // 今の足運びへ移ったときの、根・足首・つま先の差。
   const shift = { x: 0, z: 0, yaw: 0 }
   const reach = [0, 1].map(() => ({
     turn: new Quaternion(),
     toe: 0,
+    // 階段で合わせ直す前のつま先。
+    last: 0,
   }))
   const joints = placed(skeleton)
   const heading = new Quaternion(),
@@ -110,14 +125,17 @@ function connect(
     up = new Vector3(0, 1, 0),
     ankle = new Vector3()
   let matching = false,
-    // 切り替えてからの秒数。
+    // 切り替えてからの秒数。階段で足を合わせ直すときにも 0 に戻す。
     since = Infinity,
+    // 収録から今の足運びへ移ってからの秒数。
+    gone = Infinity,
     // 走りや斜面を終えてからの秒数。
     calm = Infinity,
     look = 0,
     turning = 0,
     left: Clip | null = null,
     ready = false,
+    climbing = false,
     folds: { set(v: number): void }[][] | undefined
 
   const swap = (pair: Shown[]) => {
@@ -159,6 +177,7 @@ function connect(
             z: state.z,
             yaw: state.heading,
           })
+      mark(rig)
       ready = true
     }
     const speed = Math.hypot(control.x, control.z)
@@ -174,7 +193,8 @@ function connect(
     const settled = !busy && !control.state.turn && (resting || goal > 0.5)
     calm = settled ? calm + dt : 0
     since += dt
-    const jumped = Math.hypot(frame.x - state.x, frame.z - state.z) > 0.8
+    gone += dt
+    const jumped = displaced(state, frame.x, frame.z, dt)
     // 移動する前の姿勢から収録を始めないように、着いてから待つ。
     if (jumped) calm = 0
 
@@ -182,11 +202,25 @@ function connect(
     if (matching && (busy || jumped)) {
       matching = false
       started = true
-      since = 0
+      since = gone = 0
       left = clip()
       if (!jumped) handoff(state, person.feet, person.root.y)
     }
+    // 階段の足運びは、どの段にどちらの足を置くかが位置だけで決まる。
+    // 途中で動きを減らす設定になっても、合わせた足のまま階段を終える。
+    const stairs =
+      Boolean(frame.ramp && !frame.ramp.belt) &&
+      ((climbing && !jumped) || !control.reduced)
+    // 曲がるときの体の傾きまで逆になるので、平地の走りでは反転したままにしない。
+    const upright =
+      rig.flipped &&
+      !stairs &&
+      !jumped &&
+      (goal > running || speed > running || control.reduced)
+    if (upright) unflip(state)
+    if (upright || jumped || matching) rig.flipped = false
     if (!matching) resume(state, dt)
+    const before = state.legs.map((leg) => [leg.worldX, leg.worldZ])
     actor.update(
       frame.x,
       frame.y,
@@ -196,17 +230,38 @@ function connect(
       frame.ramp ?? undefined,
       frame.travel,
     )
+    // 入るときや上り下りを変えるときに、画面の足と合うほうを選ぶ。
+    const leap = state.legs.some(
+      (leg, i) =>
+        Math.hypot(leg.worldX - before[i][0], leg.worldZ - before[i][1]) >
+        0.1 + 3 * state.speed * dt,
+    )
+    const align = stairs && !jumped && (!climbing || leap)
+    // 平地では足を留める処理が引き継ぐ。それが無いところでは、床に残した足を離す。
+    const loose = climbing && !stairs && (frame.ramp || control.reduced)
+    climbing = stairs
+    if (align) rig.flipped = crossed(rig, frame.heading)
+    if (rig.flipped) flip(rig)
     read(swap(plain), {
       x: frame.x,
       y: frame.y,
       z: frame.z,
       yaw: frame.heading,
     })
+    if (align || ((upright || loose) && !started)) {
+      since = 0
+      started = true
+    }
     if (jumped) {
-      since = Infinity
-      left = null
+      since = gone = Infinity
       hold.reset()
-    } else if (started) leave(actor.feet, rig)
+    } else if (started) leave(actor.feet, rig, upright)
+    if (align) {
+      hold.align(ankles.map((a, i) => ({ ...a, planted: planted[i] })))
+      reach.forEach((r, i) => {
+        r.last = toes[i]
+      })
+    }
     if (!matching && !busy && calm > 0.3 && since > fade) {
       matching = true
       since = 0
@@ -215,29 +270,71 @@ function connect(
     if (matching) person.select(frame, dt)
     return {
       current: matching ? clip() : null,
-      previous: matching ? person.info.previous : since < fade ? left : null,
-      blend: matching ? person.info.blend : Math.min(1, since / fade),
+      previous: matching ? person.info.previous : gone < fade ? left : null,
+      blend: matching ? person.info.blend : Math.min(1, gone / fade),
       fallback: !matching,
     }
   }
 
+  const stances = (rig: Rig) => {
+    const [right, left] = rig.actor.state.legs
+    return rig.flipped ? [left, right] : [right, left]
+  }
+  // 左右反転したほうが、画面に出している足に近いか。
+  function crossed(rig: Rig, yaw: number) {
+    const { feet, state, root } = rig.actor
+    const at = feet.map((f) => f.getWorldPosition(new Vector3()))
+    const sin = Math.sin(yaw),
+      cos = Math.cos(yaw)
+    const cost = (swapped: boolean) =>
+      ankles.reduce((sum, { place }, i) => {
+        const k = swapped ? 1 - i : i
+        ankle.copy(at[k])
+        if (swapped) {
+          const { x, z } = root.position
+          const side = (ankle.x - x) * cos - (ankle.z - z) * sin
+          ankle.x -= 2 * side * cos
+          ankle.z += 2 * side * sin
+        }
+        const same = state.legs[k].planted === planted[i]
+        return (
+          sum +
+          ankle.distanceTo(place) * (planted[i] ? 2 : 1) +
+          (same ? 0 : 0.15)
+        )
+      }, 0)
+    return cost(true) < cost(false)
+  }
+  // 今の足運びの姿勢を左右反転する。
+  function flip(rig: Rig) {
+    const turns = bones.map((b) => b.quaternion.clone())
+    bones.forEach((b, i) => {
+      b.quaternion.copy(turns[twin[i]])
+      b.quaternion.y *= -1
+      b.quaternion.z *= -1
+    })
+    bones[0].position.x *= -1
+    const [right, left] = [0, 1].map((i) => toe(rig, i).rotation)
+    ;[right.x, left.x] = [left.x, right.x]
+  }
+
   // 画面に出していた姿勢と、今の足運びの姿勢の差を取る。
-  function leave(ends: readonly Bone[], rig: Rig) {
+  function leave(ends: readonly Bone[], rig: Rig, turned: boolean) {
     const [now, before] = shown
     const [next, last] = plain
     // 階段に入ると今の足運びの位相が飛ぶので、飛んだあとの姿勢だけを見る。
-    const from = control.state.ramp ? next : last
+    const from = control.state.ramp || turned ? next : last
     ease.start(now.pose, before.pose, from.pose, next.pose, dt)
     shift.x = now.root.x - last.root.x
     shift.z = now.root.z - last.root.z
     shift.yaw = wrap(now.root.yaw - last.root.yaw)
     reach.forEach((r, i) => {
-      const f = person.feet[i]
+      const last = ankles[i]
       ends[i].getWorldPosition(ankle)
       ends[i].getWorldQuaternion(spin)
-      const { planted: down, swing } = rig.actor.state.legs[i]
-      hold.start(i, ankle.subVectors(f.position, ankle), down ? 0 : swing)
-      orient(f, r.turn).multiply(spin.invert())
+      const { planted: down, swing } = stances(rig)[i]
+      hold.start(i, ankle.subVectors(last.place, ankle), down ? 0 : swing)
+      r.turn.copy(last.turn).multiply(spin.invert())
       r.toe = toes[i] - toe(rig, i).rotation.x
     })
   }
@@ -305,16 +402,24 @@ function connect(
       read(swap(shown), person.root)
     } else {
       const root = { ...plain[0].root }
-      rig.actor.state.legs.forEach((leg, i) => {
+      stances(rig).forEach((leg, i) => {
         planted[i] = leg.planted
       })
       const steady = control.reduced || Boolean(frame.ramp)
-      if (since < fade || !steady || hold.busy()) settle(frame, rig, root)
+      if (since < fade || !steady || rig.flipped || hold.busy())
+        settle(frame, rig, root)
       else hold.reset()
       read(swap(shown), root)
     }
-    for (const i of [0, 1]) toes[i] = toe(rig, i).rotation.x
+    mark(rig)
     return [planted[0], planted[1]]
+  }
+  function mark(rig: Rig) {
+    rig.actor.feet.forEach((f, i) => {
+      toes[i] = toe(rig, i).rotation.x
+      f.getWorldPosition(ankles[i].place)
+      f.getWorldQuaternion(ankles[i].turn)
+    })
   }
 
   // 今の足運びの姿勢に、切り替えの残りと、足を床に留める補正を加える。
@@ -325,6 +430,22 @@ function connect(
       place: f.getWorldPosition(new Vector3()),
       turn: f.getWorldQuaternion(new Quaternion()),
     }))
+    // passenger.ts は、階段に入ってから 0.22 秒かけて足首を段まで寄せる。その間に
+    // 着いた足が滑らないように、寄せ終わる場所を足運びの計算から読む。
+    if (climbing && since < 0.3) {
+      const early = 1 - smooth(clamp((since - 0.22) / 0.08, 0, 1))
+      const sin = Math.sin(root.yaw),
+        cos = Math.cos(root.yaw)
+      stances(rig).forEach((leg, i) => {
+        const side = rig.flipped ? -leg.x : leg.x
+        ankle.set(
+          root.x + side * cos + leg.z * sin,
+          root.y + leg.y,
+          root.z + leg.z * cos - side * sin,
+        )
+        ends[i].place.lerp(ankle, early)
+      })
+    }
     root.x += shift.x * left
     root.z += shift.z * left
     root.yaw += shift.yaw * left
@@ -338,14 +459,14 @@ function connect(
     ends.forEach((end, i) => {
       end.turn.premultiply(still.identity().slerp(reach[i].turn, quick))
     })
-    const { sink, raise, ...held } = hold.step(
+    const { sink, raise, follow, ...held } = hold.step(
       ends,
-      actor.state.legs,
+      stances(rig),
       joints,
       root,
       heading,
       frame.y,
-      !frame.ramp && !control.reduced
+      !frame.ramp && (!control.reduced || since < fade)
         ? null
         : quick
           ? quick / rest(since - dt)
@@ -366,8 +487,11 @@ function connect(
     write(rig, root, pose)
     for (const i of [0, 1]) {
       planted[i] = held.planted[i]
-      toe(rig, i).rotation.x +=
-        reach[i].toe * quick - raise[i] * (planted[i] ? 1 : 0.35)
+      const { rotation } = toe(rig, i)
+      if (follow[i] < 1)
+        rotation.x = reach[i].last + (rotation.x - reach[i].last) * follow[i]
+      else
+        rotation.x += reach[i].toe * quick - raise[i] * (planted[i] ? 1 : 0.35)
     }
     crease(bends)
   }

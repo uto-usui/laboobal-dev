@@ -14,6 +14,16 @@ export const limits = {
   tiptoe: 1.05,
   speed: 12,
 }
+// 階段で足を合わせ直す一歩の、平均の速さ（m/s）、短いときと長いときの時間（秒）、
+// 0.24 秒かけるときに足を上げる高さ、踏み直さずに待つ距離、
+// 床に残した足のために腰を下げてよい量（m）。
+const catching = {
+  speed: 3.2,
+  span: [0.1, 0.24],
+  rise: 0.07,
+  near: 0.1,
+  sink: 0.06,
+}
 
 export interface End {
   place: Vector3
@@ -44,6 +54,11 @@ export function plant({ full, limbs }: ReturnType<typeof legs>) {
     free: false,
     swing: 0,
     raise: 0,
+    // 階段の足に合わせ直す一歩の残り。hold は、もう片方が着くまで床に残している。
+    catch: null as null | 'hold' | 'step',
+    time: 0,
+    span: 0,
+    from: { place: new Vector3(), turn: new Quaternion() },
   }))
   const flat = new Vector3(),
     hip = new Vector3(),
@@ -66,7 +81,19 @@ export function plant({ full, limbs }: ReturnType<typeof legs>) {
       f.last = null
       f.down = f.free = false
       f.swing = f.raise = 0
+      f.catch = null
     }
+  }
+  // 階段では、どの段にどちらの足を置くかが位置で決まる。歩いてきた足と左右が逆のときや
+  // 遠いときは、浮いた足から順に一歩ずつ合わせる。now は画面に出している足。
+  function align(now: (End & { planted: boolean })[]) {
+    now.forEach((end, i) => {
+      const f = feet[i]
+      f.from.place.copy(end.place)
+      f.from.turn.copy(end.turn)
+      f.catch = end.planted ? 'hold' : 'step'
+      f.time = 0
+    })
   }
   // 別の姿勢から移るとき、その足首との差から始める。
   function start(i: number, gap: Vector3, swing: number) {
@@ -76,6 +103,7 @@ export function plant({ full, limbs }: ReturnType<typeof legs>) {
     f.down = f.free = false
     f.swing = swing
     f.raise = 0
+    f.catch = null
     sink = 0
   }
 
@@ -97,6 +125,12 @@ export function plant({ full, limbs }: ReturnType<typeof legs>) {
     // 今の足運びは、離した足にも届くように腰を下げている。その分を戻す。
     let low = hold ? clamp(-waist, 0, limits.drop) : 0
     const planted = [false, false]
+    // 合わせ直す足が、今の足運びの足にどれだけ寄ったか。
+    const follow = [1, 1]
+    const away = feet.map(({ from }, i) => {
+      flat.subVectors(from.place, ends[i].place)
+      return Math.hypot(flat.x, flat.z) + Math.abs(flat.y)
+    })
     ends.forEach(({ place, turn }, i) => {
       const f = feet[i],
         stance = stances[i]
@@ -134,6 +168,7 @@ export function plant({ full, limbs }: ReturnType<typeof legs>) {
         const ahead = flat.x * fore.x + flat.z * fore.z
         if (ahead > 0 && need() > 0) f.free = false
       }
+      if (hold) f.catch = null
       const before = f.raise
       let on = stance.planted && !f.free
       if (on && hold) {
@@ -182,7 +217,48 @@ export function plant({ full, limbs }: ReturnType<typeof legs>) {
           turn.copy(sole)
         }
       }
-      if (!on || !hold) {
+      if (!hold && f.catch) {
+        const other = feet[1 - i],
+          { from } = f
+        follow[i] = 0
+        if (f.catch === 'hold') {
+          const far = away[i] > catching.near
+          const first = other.catch !== 'hold' || away[i] >= away[1 - i]
+          place.copy(from.place)
+          if (
+            (other.catch !== 'step' && first && (far || !stance.planted)) ||
+            need() < -catching.sink
+          )
+            f.catch = 'step'
+          else {
+            turn.copy(from.turn)
+            low = Math.min(low, need())
+          }
+        }
+        on = f.catch === 'hold'
+        if (f.catch === 'step') {
+          f.time += dt
+          if (f.time === dt)
+            f.span = clamp(
+              from.place.distanceTo(base) / catching.speed,
+              catching.span[0],
+              catching.span[1],
+            )
+          const u = Math.min(1, f.time / f.span),
+            k = smooth(u)
+          follow[i] = k
+          place.copy(from.place).lerp(base, k)
+          place.y +=
+            catching.rise * (f.span / catching.span[1]) * Math.sin(Math.PI * u)
+          tip.copy(turn)
+          turn.copy(from.turn).slerp(tip, k)
+          if (u === 1) {
+            f.catch = null
+            on = stance.planted
+          }
+        }
+        f.raise = 0
+      } else if (!on || !hold) {
         if (!hold) f.gap.multiplyScalar(keep)
         else if (f.free) {
           const slow = Math.exp(-6 * dt)
@@ -224,11 +300,11 @@ export function plant({ full, limbs }: ReturnType<typeof legs>) {
     if (low < sink) sink = Math.max(low, sink - 1.5 * dt)
     else sink += (low - sink) * (1 - Math.exp(-12 * dt))
     if (hold) sink = Math.max(sink, -drop)
-    return { sink, planted, raise: feet.map((f) => f.raise) }
+    return { sink, planted, follow, raise: feet.map((f) => f.raise) }
   }
   // 今の足運びの足との差が残っている。
   const busy = () =>
     Math.abs(sink) > 1e-4 ||
-    feet.some((f) => f.gap.length() > 1e-4 || f.raise > 1e-3)
-  return { reset, start, step, busy }
+    feet.some((f) => f.catch || f.gap.length() > 1e-4 || f.raise > 1e-3)
+  return { reset, start, align, step, busy }
 }
