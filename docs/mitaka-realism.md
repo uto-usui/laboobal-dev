@@ -7,7 +7,7 @@
 作者の希望は次のとおりです。
 
 - 人物のモデルと動きを、もっと美しくリアルにしたい。今は、SNS で見かける作品にかなり及ばないと感じている
-- 大作ゲーム（AAA）に並び、専門家が見て驚き、感動する質を目指したい
+- 大作ゲーム（AAA）に並ぶ質にしたい。基準は、AAA を作っているプロのエンジニアが見て感動するかどうか。浅い、汚い、リアリティがないと感じるものなら、作る意味がない
 - 一部の場所だけでなく、駅全体をその質にしたい
 
 Unreal Engine などで作り直す案も考えましたが、URL を開けばすぐ歩けることを残したいので、今の Web のデモのまま進める前提にします。
@@ -63,7 +63,17 @@ Unreal Engine などで作り直す案も考えましたが、URL を開けば�
 
 ## これから決めること
 
-- 目標にする作品。SNS の投稿などを 1〜2 本選び、同じ画角で比べる
+- 目標にする作品。作者からの指定はなく、作業する側が探して選ぶ（SNS の投稿に限らない）。下の候補から始める
 - 最初の場面をホームの 10 秒にしてよいか
 - 見本にする実際の動画を撮るか
 - 素材にお金をかけるか。かけるなら、いくらまでか
+
+## 目標にする作品の候補
+
+2026-12-28 に検索で見つけたものです。ページの中身と画面はまだ確かめていません。人物の服と肌の見本は、まだ見つかっていません。
+
+- 駅の空間と光: [越中大門駅](https://www.unrealengine.com/ja/tech-blog/environment-artist-explains-how-he-created-near-photo-realistic-train-station-using-ue5)（Lorenzo Drago、Unreal Engine 5）。日本の駅を写真に近い見た目で作った作品
+- 人の動き: [The Last of Us Part II の motion matching](https://gdcvault.com/play/1027118/Motion-Matching-in-The-Last)（GDC 2021）。[スライドの案内](https://naughtydog.com/blog/naughty_dog_at_gdc_2021)もある
+- 立っている人のしぐさ: [Remember to Relax](https://gdcvault.com/play/1022230/Remember-to-Relax-Realizing-Relaxed)（GDC 2015）
+- 光の事前計算: [UberBake](https://www.activision.com/cdn/research/The_design_and_evolution_of_the_UberBake_light_baking_system_FINAL.pdf)（Activision）
+- ブラウザでの写実: [Afterlight](https://developers.openai.com/blog/building-afterlight-with-astra)（OpenAI）。three.js で描き、光の跳ね返りを事前に計算している
