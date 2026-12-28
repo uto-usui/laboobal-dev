@@ -10,7 +10,10 @@ import {
   shoe,
   swap,
   clear,
+  seat,
 } from './feet'
+import { inertia } from './ease'
+import { legs } from './legs'
 import { forward, placed, type Skeleton } from './library'
 import { horizons, size, type Database, type Feature } from './search'
 
@@ -50,6 +53,15 @@ export interface Input {
   y: number
   z: number
   target: { x: number; z: number }
+  // 壁や人に当たったあとの、実際の速度。
+  vx: number
+  vz: number
+}
+
+// 画面に出した姿勢。回転と腰の位置は shown と同じ並び。
+export interface Shown {
+  root: { x: number; y: number; z: number; yaw: number }
+  pose: Float32Array
 }
 
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
@@ -69,30 +81,13 @@ export function body(
 ) {
   const o = { ...defaults, ...options }
   const count = skeleton.bones.length
-  const index = (name: string) => skeleton.bones.indexOf(name)
-  const limbs = ['r', 'l'].map((s) => {
-    const [thigh, calf, foot] = ['thigh', 'calf', 'foot'].map((n) =>
-      index(`${n}_${s}`),
-    )
-    return {
-      thigh,
-      calf,
-      foot,
-      down: skeleton.rest[calf].clone().normalize(),
-      shin: skeleton.rest[foot].clone().normalize(),
-    }
-  })
-  const upper = skeleton.rest[limbs[0].calf].length()
-  const lower = skeleton.rest[limbs[0].foot].length()
-  const full = upper + lower
+  const { limbs, full, solve } = legs(skeleton)
 
   const root = { x: 0, y: 0, z: 0, yaw: 0 }
   const rotations = new Float32Array(count * 4)
   const hips = new Vector3(0, 0.9, 0)
   const feet = [foot(), foot()]
-  // 切り替え前との差（回転は軸と角度の積、最後の 3 つは腰の位置）と、その速さ。
-  const gap = new Float32Array(count * 3 + 3)
-  const slope = new Float32Array(count * 3 + 3)
+  const gap = inertia(count, o.half)
   const shown = [
     new Float32Array(count * 4 + 3),
     new Float32Array(count * 4 + 3),
@@ -108,6 +103,8 @@ export function body(
     at = 0,
     since = Infinity,
     fresh = true,
+    // 位置が飛んだコマ。差を消さずに置き直す。
+    settling = false,
     rate = 1,
     stride = 1,
     drop = 0,
@@ -115,7 +112,22 @@ export function body(
     hurry = false,
     cost = 0,
     previous: { clip: number; at: number; rate: number } | undefined,
-    blend = 1
+    blend = 1,
+    // 収録を切り替えてからの秒数。
+    passed = Infinity,
+    // 別の動きから移ってきたときの、足と体の特徴。
+    entry: Feature | undefined
+  // 当たって進めない向き。
+  const wall = { x: 0, z: 0 }
+
+  // 壁や人に当たっている間は、進めない向きの分を除いた、先の位置。
+  function path(input: Input, times: number[]) {
+    const { x, z } = input.target
+    return drive.predict(x, z, times).map((p) => {
+      const over = Math.max(0, p.x * wall.x + p.z * wall.z)
+      return { x: p.x - wall.x * over, z: p.z - wall.z * over, yaw: p.yaw }
+    })
+  }
 
   function sample(c: number, f: number, out: Float32Array) {
     const { rotations: q, hips: h, frames } = db.clips[c]
@@ -147,61 +159,26 @@ export function body(
     return out
   }
 
-  const qa = new Quaternion(),
-    qb = new Quaternion()
-  // a を b に対する差として、軸と角度の積で返す。
-  function difference(
-    a: Float32Array,
-    b: Float32Array,
-    k: number,
-    out: number[],
-  ) {
-    qa.fromArray(a, k).multiply(qb.fromArray(b, k).invert())
-    if (qa.w < 0) qa.set(-qa.x, -qa.y, -qa.z, -qa.w)
-    const n = Math.hypot(qa.x, qa.y, qa.z)
-    const s = n > 1e-7 ? (2 * Math.atan2(n, qa.w)) / n : 2
-    out[0] = qa.x * s
-    out[1] = qa.y * s
-    out[2] = qa.z * s
-  }
-
   function change(c: number, f: number, dt: number) {
     const [now, before] = shown
     sample(c, f, source)
     sample(c, f + dt * db.clips[c].fps, ahead)
-    const a = [0, 0, 0],
-      v = [0, 0, 0],
-      w = [0, 0, 0]
-    for (let b = 0; b < count; b++) {
-      difference(now, source, b * 4, a)
-      difference(now, before, b * 4, v)
-      difference(ahead, source, b * 4, w)
-      for (let k = 0; k < 3; k++) {
-        gap[b * 3 + k] = a[k]
-        slope[b * 3 + k] = clamp((v[k] - w[k]) / dt, -12, 12)
-      }
-    }
-    for (let k = 0; k < 3; k++) {
-      const i = count * 4 + k
-      gap[count * 3 + k] = now[i] - source[i]
-      slope[count * 3 + k] = clamp(
-        (now[i] - before[i] - ahead[i] + source[i]) / dt,
-        -2,
-        2,
-      )
-    }
+    gap.start(now, before, source, ahead, dt)
+  }
+
+  function still(input: Input) {
+    const [p] = path(input, [0.4])
+    return Math.hypot(p.x, p.z) < 0.02 && Math.hypot(input.vx, input.vz) < 0.05
   }
 
   function ask(input: Input) {
-    const { x, z } = input.target
     const sin = Math.sin(root.yaw),
       cos = Math.cos(root.yaw)
     const build = (scale: number, side: number) => {
       const q: Feature = new Float32Array(size)
       const turning = drive.state.turn
       if (turning && side) turning.angle = side * Math.abs(turning.angle)
-      const path = drive.predict(x, z, horizons)
-      path.forEach((p, i) => {
+      path(input, horizons).forEach((p, i) => {
         const dx = (input.x + p.x - root.x) * scale,
           dz = (input.z + p.z - root.z) * scale,
           turn = wrap(p.yaw - root.yaw)
@@ -216,12 +193,13 @@ export function body(
     // 真後ろへ向き直るときは、どちらへ回ってもよい。収録に合うほうを選ぶ。
     const free = turn && turn.time < 0.04 && Math.abs(turn.angle) > 2.6
     const sides = free ? [1, -1] : [0]
-    const moving = Math.hypot(x, z) > 0.1 || Math.hypot(drive.x, drive.z) > 0.3
+    const moving = !still(input)
     const sizes = moving ? scales : [1]
     const queries = sides.flatMap((side) =>
       sizes.map((scale) => build(scale, side)),
     )
-    const pose = clip < 0 ? standing() : db.feature(clip, Math.round(at))
+    const pose =
+      entry ?? (clip < 0 ? standing() : db.feature(clip, Math.round(at)))
     for (const q of queries)
       q.set(pose.subarray(horizons.length * 4), horizons.length * 4)
     const found = db.search(
@@ -257,7 +235,7 @@ export function body(
   })
   const recent: string[] = []
   // 腰に手を当てるなど、手が下りていない立ち姿には、止まりきってからだけ移る。
-  const hands = ['hand_r', 'hand_l'].map(index)
+  const hands = ['hand_r', 'hand_l'].map((n) => skeleton.bones.indexOf(n))
   const posed = new Set(
     stands.filter((c) => {
       const { rotations: q, hips: h, frames } = db.clips[c]
@@ -312,7 +290,8 @@ export function body(
     heading = new Quaternion(),
     up = new Vector3(0, 1, 0)
 
-  function advance(input: Input, dt: number) {
+  // 使う収録と時刻を選び、根を進める。
+  function select(input: Input, dt: number) {
     const changed =
       Math.hypot(input.target.x - last.x, input.target.z - last.z) > 0.3
     last.x = input.target.x
@@ -323,37 +302,46 @@ export function body(
       root.z = input.z
       root.yaw = drive.heading
       clip = -1
-      gap.fill(0)
-      slope.fill(0)
+      gap.clear()
       drop = 0
       rate = stride = blend = 1
+      passed = Infinity
       previous = undefined
       hurry = false
       late.fill(0)
       recent.length = 0
     }
+    const bx = drive.x - input.vx,
+      bz = drive.z - input.vz,
+      blocked = Math.hypot(bx, bz)
+    wall.x = blocked > 0.05 ? bx / blocked : 0
+    wall.z = blocked > 0.05 ? bz / blocked : 0
+    if (previous) {
+      const { frames, fps } = db.clips[previous.clip]
+      previous.at = Math.min(frames - 1, previous.at + dt * fps * previous.rate)
+    }
     since += dt
     const over = clip >= 0 && at > db.clips[clip].frames - 4
     // 立っている間は、いちばん近いコマに戻し続けると止まって見えるので、流したままにする。
-    const stopped =
-      Math.hypot(input.target.x, input.target.z, drive.x, drive.z) < 0.05
+    const stopped = still(input)
     const resting = clip >= 0 && stopped && staying(clip, at)
     if (clip < 0 || changed || over || (since >= o.interval && !resting)) {
       since = 0
       const found = resting && over && stands.length ? next() : ask(input)
       if (found.clip !== clip || Math.abs(found.frame - at) > 2.5) {
-        if (clip >= 0) {
-          previous = { clip, at, rate }
-          blend = 0
+        if (clip >= 0 || entry) {
+          previous = entry ? undefined : { clip, at, rate }
+          blend = passed = 0
           change(found.clip, found.frame, dt)
         }
         clip = found.clip
         at = found.frame
+        entry = undefined
       }
     }
     const { x, z, yaw, fps, frames } = db.clips[clip]
     // 半秒先までに進みたい距離と、収録が進む距離の比を、再生の速さと歩幅に分ける。
-    const [future] = drive.predict(input.target.x, input.target.z, [0.4])
+    const [future] = path(input, [0.4])
     const f0 = Math.floor(at),
       f1 = Math.min(frames - 1, f0 + Math.round(0.4 * fps))
     const cx = x[f1] - x[f0],
@@ -385,8 +373,17 @@ export function body(
       const local = root.yaw - read(yaw, from)
       const dx = (read(x, at) - read(x, from)) * stride,
         dz = (read(z, at) - read(z, from)) * stride
-      root.x += dx * Math.cos(local) + dz * Math.sin(local)
-      root.z += dz * Math.cos(local) - dx * Math.sin(local)
+      const mx = dx * Math.cos(local) + dz * Math.sin(local),
+        mz = dz * Math.cos(local) - dx * Math.sin(local)
+      // 当たっている間は、体だけが壁や人の中へ進まないようにする。
+      const lead =
+        (root.x + mx - input.x) * wall.x + (root.z + mz - input.z) * wall.z
+      const into = Math.min(
+        Math.max(0, lead),
+        Math.max(0, mx * wall.x + mz * wall.z),
+      )
+      root.x += mx - wall.x * into
+      root.z += mz - wall.z * into
       root.yaw += read(yaw, at) - read(yaw, from)
       // 両足が着いている間に寄せると、脚だけが引っ張られる。
       const free = feet[0].planted && feet[1].planted ? 0.35 : 1
@@ -403,50 +400,86 @@ export function body(
     root.y = input.y
 
     sample(clip, at, source)
-    const y = (2 * Math.LN2) / o.half,
-      decay = Math.exp(-y * dt)
-    for (let i = 0; i < gap.length; i++) {
-      const j = slope[i] + gap[i] * y
-      gap[i] = decay * (gap[i] + j * dt)
-      slope[i] = decay * (slope[i] - j * y * dt)
+    settling = reset
+  }
+
+  // 別の動きの途中から始める。姿勢の差は切り替えと同じように消し、床の足は残す。
+  function enter(now: Shown, last: Shown, planted: boolean[], dt: number) {
+    Object.assign(root, now.root)
+    const q: Feature = new Float32Array(size)
+    const spots = [last, now].map(({ pose, root: r }) => {
+      const [x, y, z] = pose.subarray(count * 4)
+      forward(skeleton, pose, 0, { x, y, z }, joints)
+      heading.setFromAxisAngle(up, r.yaw)
+      return limbs.map(({ foot: j }) => ({
+        local: joints.position[j].clone(),
+        world: joints.position[j]
+          .clone()
+          .applyQuaternion(heading)
+          .add(new Vector3(r.x, r.y, r.z)),
+        turn: heading.clone().multiply(joints.rotation[j]),
+      }))
+    })
+    const sin = Math.sin(root.yaw),
+      cos = Math.cos(root.yaw)
+    let k = horizons.length * 4
+    for (const { local } of spots[1]) {
+      local.toArray(q, k)
+      k += 3
     }
-    blend = Math.min(1, blend + dt / (o.half * 3))
-    for (let b = 0; b < count; b++) {
-      const gx = gap[b * 3],
-        gy = gap[b * 3 + 1],
-        gz = gap[b * 3 + 2],
-        n = Math.hypot(gx, gy, gz)
-      const s = n > 1e-7 ? Math.sin(n / 2) / n : 0.5
-      qa.set(gx * s, gy * s, gz * s, Math.cos(n / 2))
-        .multiply(qb.fromArray(source, b * 4))
-        .normalize()
-        .toArray(rotations, b * 4)
-    }
-    hips.set(
-      source[count * 4] + gap[count * 3],
-      source[count * 4 + 1] + gap[count * 3 + 1],
-      source[count * 4 + 2] + gap[count * 3 + 2],
-    )
+    const speed = (dx: number, dz: number) => [
+      (dx * cos - dz * sin) / dt,
+      (dz * cos + dx * sin) / dt,
+    ]
+    limbs.forEach((_, i) => {
+      const a = spots[0][i].world,
+        b = spots[1][i].world
+      const [side, front] = speed(b.x - a.x, b.z - a.z)
+      q.set([side, (b.y - a.y) / dt, front], k)
+      k += 3
+      seat(feet[i], b, spots[1][i].turn, planted[i])
+    })
+    q.set(speed(now.root.x - last.root.x, now.root.z - last.root.z), k)
+    q[k + 2] = wrap(now.root.yaw - last.root.yaw) / dt
+    shown[0].set(now.pose)
+    shown[1].set(last.pose)
+    entry = q
+    clip = -1
+    fresh = hurry = false
+    drop = 0
+    rate = stride = 1
+    late.fill(0)
+    recent.length = 0
+  }
+
+  function mix(dt: number) {
     const [now, before] = shown
     before.set(now)
-    now.set(rotations)
-    hips.toArray(now, count * 4)
-    if (reset) before.set(now)
+    gap.apply(source, now, dt)
+    // 差の減り方に合わせる（ease.ts と同じ臨界減衰）。
+    passed += dt
+    const y = ((2 * Math.LN2) / o.half) * passed
+    blend = 1 - (1 + y) * Math.exp(-y)
+    if (blend > 0.99) {
+      blend = 1
+      previous = undefined
+    }
+    rotations.set(now.subarray(0, count * 4))
+    hips.fromArray(now, count * 4)
+    if (settling) before.set(now)
     fresh = false
-    return reset
   }
 
   const hip = new Vector3(),
     knee = new Vector3(),
     ankle = new Vector3(),
-    pole = new Vector3(),
-    span = new Vector3(),
-    relative = new Quaternion(),
-    shin = new Quaternion(),
     inverse = new Quaternion()
+  const bends = [0, 0]
 
   // 足を床に留め、脚を合わせ直す。
-  function pin(dt: number, reset: boolean) {
+  function pin(dt: number) {
+    const reset = settling
+    settling = false
     forward(skeleton, rotations, 0, hips, joints)
     heading.setFromAxisAngle(up, root.yaw)
     const { contact, frames, fps, x, z, yaw } = db.clips[clip]
@@ -588,52 +621,17 @@ export function body(
     else if (low < drop) drop = low
     else drop += (low - drop) * (1 - Math.exp(-dt / 0.09))
     hips.y += drop
-    limbs.forEach((limb, i) => {
-      const p = feet[i]
-      const pelvis = joints.rotation[0]
-      hip.copy(joints.position[limb.thigh])
-      hip.y += drop
-      // 根から見た足首。
-      ankle.set(
-        p.position.x - root.x,
-        p.position.y - root.y,
-        p.position.z - root.z,
-      )
-      ankle.applyQuaternion(inverse.copy(heading).invert())
-      // 膝の向きは、収録で膝が曲がっている向きに合わせる。膝の位置から決めると、足を
-      // 留めた分だけ脚が傾いたときに、膝が後ろへ折れる。
-      span
-        .subVectors(joints.position[limb.foot], joints.position[limb.thigh])
-        .normalize()
-      pole.subVectors(joints.position[limb.calf], joints.position[limb.thigh])
-      pole.addScaledVector(span, -pole.dot(span))
-      const fore = knee.set(0, 0, 1).applyQuaternion(pelvis)
-      pole.addScaledVector(fore, 0.06 + Math.max(0, -pole.dot(fore)))
-      span.subVectors(ankle, hip)
-      const d = clamp(span.length(), 0.2, full - 0.002)
-      span.normalize()
-      pole.addScaledVector(span, -pole.dot(span)).normalize()
-      const along = (upper * upper - lower * lower + d * d) / (2 * d)
-      knee
-        .copy(pole)
-        .multiplyScalar(Math.sqrt(Math.max(0, upper * upper - along * along)))
-        .addScaledVector(span, along)
-      relative.setFromUnitVectors(limb.down, pole.copy(knee).normalize())
-      qa.copy(pelvis)
-        .invert()
-        .multiply(relative)
-        .toArray(rotations, limb.thigh * 4)
-      span.multiplyScalar(d).sub(knee).normalize()
-      shin.setFromUnitVectors(limb.shin, span)
-      qa.copy(relative)
-        .invert()
-        .multiply(shin)
-        .toArray(rotations, limb.calf * 4)
+    inverse.copy(heading).invert()
+    feet.forEach((p, i) => {
+      ankle
+        .set(
+          p.position.x - root.x,
+          p.position.y - root.y,
+          p.position.z - root.z,
+        )
+        .applyQuaternion(inverse)
       orient(p, spin).premultiply(inverse)
-      qa.copy(shin)
-        .invert()
-        .multiply(spin)
-        .toArray(rotations, limb.foot * 4)
+      bends[i] = solve(i, joints, drop, ankle, spin, rotations)
     })
   }
 
@@ -642,19 +640,27 @@ export function body(
     rotations,
     hips,
     feet,
-    advance,
+    bends,
+    enter,
+    select,
+    mix,
     pin,
     get info() {
+      const label = (c: number, f: number, speed: number) => ({
+        id: db.clips[c].id,
+        mirrored: db.clips[c].mirrored,
+        time: f / db.clips[c].fps,
+        rate: speed,
+      })
       return {
-        id: db.clips[clip].id,
-        mirrored: db.clips[clip].mirrored,
-        time: at / db.clips[clip].fps,
-        rate,
+        ...label(clip, at, rate),
         stride,
         cost,
         drop,
         blend,
-        previous,
+        previous: previous
+          ? label(previous.clip, previous.at, previous.rate)
+          : null,
       }
     },
   }

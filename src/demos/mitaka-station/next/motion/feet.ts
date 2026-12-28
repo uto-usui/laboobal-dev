@@ -169,6 +169,26 @@ export function place(
   settle(f)
 }
 
+// 今ある場所から始める。浮いた足は、次の place() で行き先との差を取り直す。
+export function seat(
+  f: Foot,
+  position: Vector3,
+  rotation: Quaternion,
+  planted: boolean,
+) {
+  clear(f)
+  euler.setFromQuaternion(rotation, 'YXZ')
+  f.pitch = euler.x
+  f.yaw = euler.y
+  f.roll = euler.z
+  f.position.copy(position)
+  f.wanted.copy(position).addScalar(9)
+  f.planted = planted
+  f.held = 0.1
+  f.end = f.pitch < 0 ? shoe.heel : shoe.ball
+  sole(f, f.end, f.pivot)
+}
+
 // 平らにしてから、支点を踵と母指球の間で移す。
 export function swap(f: Foot, end: number) {
   if (end === f.end) return
