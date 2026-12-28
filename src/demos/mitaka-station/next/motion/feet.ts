@@ -158,8 +158,8 @@ export function place(
   floor: number,
   coming: number,
   under: (x: number, z: number) => number,
-  // ここに着いてよいか。
-  clear: (position: Vector3, yaw: number) => boolean,
+  // ここに着くと段や縁にかかる量（x）。
+  shun: (x: number, z: number, yaw: number) => number,
   dt: number,
 ) {
   const ago = f.position.x - f.last.x,
@@ -206,7 +206,7 @@ export function place(
     f.step = Math.max(0, f.step - dt)
     f.position.copy(wanted).add(f.offset)
     f.yaw = yaw + f.turn
-    avoid(f, beside, side, facing, reach, veer, rush, dt)
+    avoid(f, beside, side, facing, reach, veer, rush, shun, dt)
     // 行き先が飛んだときに足を急に動かさない。届かない分は差に移す。
     slip.subVectors(f.position, f.last).setY(0)
     const moved = slip.length()
@@ -232,7 +232,7 @@ export function place(
       f.yaw,
     )
     // 急いで下ろす足は、行き先より手前で着く。
-    const off = !clear(f.position, f.yaw)
+    const off = Math.abs(shun(f.position.x, f.position.z, f.yaw)) >= 0.02
     const landed = contact && !waiting && !off && (hurry || !f.step)
     const to = (landed ? here : coming) - floor
     const part = landed ? 1 : to < f.from ? (swing - 0.3) / 0.7 : swing / 0.7
@@ -357,6 +357,8 @@ export function release(f: Foot, step = 0) {
   f.held = f.since = 0
   f.from = f.rise
   f.step = step
+  f.dodge.set(0, 0, 0)
+  f.drift.set(0, 0, 0)
   aside(f)
 }
 
@@ -376,6 +378,7 @@ function avoid(
   reach: number,
   veer: number,
   rush: number,
+  shun: (x: number, z: number, yaw: number) => number,
   dt: number,
 ) {
   slip.set(0, 0, 0)
@@ -405,6 +408,22 @@ function avoid(
       slip.x -= side * over * c
       slip.z += side * over * s
     }
+    // 避けた先が段にかかると、着けずに宙で待つことになる。下の段から戻す足は、
+    // 寄せると段の角を通り抜ける。
+    if (f.from > -0.01)
+      slip.x += shun(f.position.x + slip.x, f.position.z + slip.z, f.yaw)
+  }
+  // 行き先のほうが外へ動いた分は、避ける量から引く。両方が足されると、足が外へ
+  // 開いてから戻る。
+  const out = f.dodge.length()
+  if (out && !f.near) {
+    const gone =
+      ((f.position.x - f.last.x) * f.dodge.x +
+        (f.position.z - f.last.z) * f.dodge.z) /
+        out +
+      out
+    const spare = out - Math.max(0, slip.dot(f.dodge) / out)
+    f.dodge.multiplyScalar(1 - Math.max(0, Math.min(gone, spare)) / out)
   }
   // 急に横へ飛ばないよう、速さと加速の両方に上限を付ける。
   slip.sub(f.dodge)
@@ -421,10 +440,8 @@ const lift = (f: Foot) =>
   f.step ? 0.045 * Math.sin((Math.PI * f.step) / restep) : 0
 
 function aside(f: Foot) {
-  f.offset.subVectors(f.position, f.wanted)
+  f.offset.subVectors(f.position, f.wanted).sub(f.dodge)
   f.offset.y -= lift(f) + f.rise
-  f.dodge.set(0, 0, 0)
-  f.drift.set(0, 0, 0)
   f.turn = wrap(f.yaw - f.aim.yaw)
   f.tip = f.pitch - f.aim.pitch
   f.lean = f.roll - f.aim.roll

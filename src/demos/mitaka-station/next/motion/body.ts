@@ -919,7 +919,7 @@ export function body(
         root.y,
         support(below, land.x, land.z, root.yaw),
         below,
-        (p, yaw) => reset || vacant(p, yaw, 0.02),
+        (x, z, yaw) => (reset || entering ? 0 : shun(x, root.y, z, yaw)),
         dt,
       )
       if (reset) trail[i].copy(feet[i].position)
