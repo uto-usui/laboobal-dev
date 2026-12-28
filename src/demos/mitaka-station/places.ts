@@ -1,3 +1,4 @@
+import type { PlatformLight } from './render'
 import { eastLight, eastGlass } from './east-light'
 import { platformLight, platformGlass } from './platform-light'
 import { stairLight } from './stair-light'
@@ -864,6 +865,7 @@ export async function loadPlace(
   load: SectionLoader,
   site: keyof typeof areas,
   material: T.ShaderMaterial,
+  platform?: PlatformLight,
 ) {
   const { url, zone } = areas[site]
   const { scene: root } = await load(url)
@@ -876,6 +878,10 @@ export async function loadPlace(
     const base = node.material as T.MeshStandardMaterial
     if (site === 'stairs' && base.name === 'LocalEast') board = base.map
     node.material = shade(base, material, light, zone)
+    if (site === 'platform') {
+      platform?.place?.(node.material, material, base)
+      platform?.sunMask?.(node.material, material)
+    }
     // 複製を含む売り場をまとめて送ると、1 コマの途中で WebGL が切れる。描画順は変えずに区切る。
     const triangles =
       ((node.geometry.index?.count ?? node.geometry.attributes.position.count) /

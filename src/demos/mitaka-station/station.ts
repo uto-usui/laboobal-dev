@@ -1,3 +1,4 @@
+import type { PlatformLight } from './render'
 import { baseStation } from './base-station'
 import { transient } from './reflection'
 import { stairWall, stairFrames } from './store-layout'
@@ -41,8 +42,10 @@ export function station(
     start: Promise<{ visible: Promise<void> } | null>
     changed(): void
   },
+  light?: PlatformLight,
 ) {
   const parts = stationParts()
+  light?.architecture?.(parts.material)
   const batch = boxes(scene, parts)
   const { box } = batch
   const signs = createSigns(scene)
@@ -222,7 +225,12 @@ export function station(
           )
           upperBelts(elapsed)
         } else {
-          const model = await loadPlace(decoder.section, site, parts.material)
+          const model = await loadPlace(
+            decoder.section,
+            site,
+            parts.material,
+            light,
+          )
           if (site === 'platform') below.add(model)
           else scene.add(model)
         }

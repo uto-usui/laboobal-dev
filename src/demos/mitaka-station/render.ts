@@ -712,12 +712,31 @@ function frameSamples(renderer: T.WebGLRenderer, hdr: boolean) {
   return [4, 2].filter((n) => color.includes(n) && depth.includes(n))
 }
 
+export interface PlatformLight {
+  architecture?(material: T.ShaderMaterial): void
+  place?(
+    surface: T.ShaderMaterial,
+    station: T.ShaderMaterial,
+    base: T.MeshStandardMaterial,
+  ): void
+  sunMask?(surface: T.ShaderMaterial, station: T.ShaderMaterial): void
+  lights?(
+    lights: {
+      fill: T.HemisphereLight
+      rim: T.DirectionalLight
+      key: T.DirectionalLight
+    },
+    camera: T.PerspectiveCamera,
+  ): void
+}
+
 export function lighting(
   renderer: T.WebGLRenderer,
   scene: T.Scene,
   camera: T.PerspectiveCamera,
   material: T.ShaderMaterial,
   software: boolean,
+  platformLight?: PlatformLight,
 ) {
   prepareCamera(renderer, camera)
   const depth = sunDepth(renderer, scene, software)
@@ -895,6 +914,7 @@ export function lighting(
     } else if (changed && !software) staticDepth()
     fill.intensity = onPlatform ? 1.31 : 1.63
     rim.intensity = onPlatform ? 2.12 : 1.32
+    platformLight?.lights?.({ fill, rim, key }, camera)
     // 高解像度ではサンプル用の色と深度だけで100MBを超えるので、対応していれば2点で描く。
     frame.samples =
       (width * height > 1600000 ? samples.at(-1) : samples[0]) ?? 0
