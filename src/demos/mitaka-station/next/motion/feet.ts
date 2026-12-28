@@ -223,11 +223,12 @@ export function place(
     f.pitch += Math.min(most, Math.max(-most, goal - f.pitch))
   }
   f.roll *= Math.exp(-dt / 0.04)
-  // 体が大きく回ったら、支点の上で靴を回す。
+  // 体が大きく回ったら、支点の上で靴を回す。踵を上げ始めると許すずれが狭くなるので、
+  // その差を 1 コマで回さない。
   const twist = wrap(yaw - f.yaw)
   const slack = f.pitch > 0.12 ? 0.25 : 0.6
   if (Math.abs(twist) > slack)
-    f.yaw += (Math.abs(twist) - slack) * Math.sign(twist)
+    f.yaw += Math.min(Math.abs(twist) - slack, 6 * dt) * Math.sign(twist)
   f.pivot.y += (floor + f.rise - f.pivot.y) * (1 - Math.exp(-dt / 0.03))
   settle(f)
 }
