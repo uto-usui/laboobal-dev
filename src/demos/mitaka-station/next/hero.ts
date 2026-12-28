@@ -34,6 +34,9 @@ export interface HeroOptions {
   prepare?: (root: T.Object3D) => void
   cloth?: Stage
   hair?: Stage
+  // 更新のあとと、描く前後に呼ぶ。t は描く時刻で、0 が 1 つ前の更新、1 が今の更新。
+  // 布と髪も、骨と同じ割合で前後の形を混ぜる。
+  view?: (t: number, rig: Rig) => void
   vertex?: (mesh: T.SkinnedMesh) =>
     | {
         key: string
@@ -111,7 +114,8 @@ function between(root: T.Object3D, bones: T.Bone[]) {
   const take = () =>
     parts.map((o) => ({ p: o.position.clone(), q: o.quaternion.clone() }))
   let last = take(),
-    now = take()
+    now = take(),
+    cut = false
   return {
     keep() {
       ;[last, now] = [now, last]
@@ -119,18 +123,23 @@ function between(root: T.Object3D, bones: T.Bone[]) {
         now[i].p.copy(o.position)
         now[i].q.copy(o.quaternion)
       })
-      if (last[0].p.distanceTo(now[0].p) < 0.8) return
+      // 位置が飛んだとみなす距離は displaced() と同じ。
+      cut = last[0].p.distanceTo(now[0].p) > 12 * dt
+      if (!cut) return
       parts.forEach((o, i) => {
         last[i].p.copy(o.position)
         last[i].q.copy(o.quaternion)
       })
     },
+    // 実際に使った t を返す。位置が飛んだコマは混ぜないので 1 になる。
     view(t: number) {
+      const at = cut ? 1 : t
       parts.forEach((o, i) => {
-        o.position.lerpVectors(last[i].p, now[i].p, t)
-        o.quaternion.slerpQuaternions(last[i].q, now[i].q, t)
+        o.position.lerpVectors(last[i].p, now[i].p, at)
+        o.quaternion.slerpQuaternions(last[i].q, now[i].q, at)
       })
       root.updateMatrixWorld(true)
+      return at
     },
   }
 }
@@ -189,6 +198,7 @@ export function createHero(
     hair?.(pose, rig)
     actor.root.updateMatrixWorld(true)
     poses.keep()
+    options.view?.(1, rig)
     if (frame.tick > measureAfter(test))
       meter.read(frame.tick, actor.feet, rig.contact)
     return pose
@@ -197,8 +207,10 @@ export function createHero(
     ...actor,
     rig,
     advance,
-    // t は 0 が 1 つ前の更新、1 が今の更新。
-    view: poses.view,
+    view(t: number) {
+      const at = poses.view(t)
+      options.view?.(at, rig)
+    },
     slip: meter.result,
     dispose() {
       release()
