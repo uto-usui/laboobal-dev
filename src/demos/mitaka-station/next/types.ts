@@ -13,3 +13,17 @@ export interface Frame {
   ramp: Ramp | null
   travel: number
 }
+
+export interface Clip {
+  id: string
+  time: number
+  rate: number
+  mirrored: boolean
+}
+
+export interface MotionFrame extends Frame {
+  current: Clip | null
+  previous: Clip | null
+  blend: number
+  fallback: boolean
+}

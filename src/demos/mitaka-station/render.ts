@@ -712,12 +712,43 @@ function frameSamples(renderer: T.WebGLRenderer, hdr: boolean) {
   return [4, 2].filter((n) => color.includes(n) && depth.includes(n))
 }
 
+export interface PlatformLight {
+  actor?(
+    mesh: T.SkinnedMesh,
+    material: T.MeshStandardMaterial,
+    root: T.Object3D,
+    id?: number,
+  ):
+    | {
+        key: string
+        compile(program: T.WebGLProgramParametersWithUniforms): void
+        update?(position: T.Vector3): void
+      }
+    | undefined
+  architecture?(material: T.ShaderMaterial): void
+  place?(
+    surface: T.ShaderMaterial,
+    station: T.ShaderMaterial,
+    base: T.MeshStandardMaterial,
+  ): void
+  sunMask?(surface: T.ShaderMaterial, station: T.ShaderMaterial): void
+  lights?(
+    lights: {
+      fill: T.HemisphereLight
+      rim: T.DirectionalLight
+      key: T.DirectionalLight
+    },
+    camera: T.PerspectiveCamera,
+  ): void
+}
+
 export function lighting(
   renderer: T.WebGLRenderer,
   scene: T.Scene,
   camera: T.PerspectiveCamera,
   material: T.ShaderMaterial,
   software: boolean,
+  platformLight?: PlatformLight,
 ) {
   prepareCamera(renderer, camera)
   const depth = sunDepth(renderer, scene, software)
@@ -882,7 +913,7 @@ export function lighting(
       #include <colorspace_fragment>
       gl_FragColor.rgb+=(grain(gl_FragCoord.xy)-.5)*.012;
     }`)
-  return (reduced: boolean, changed = false) => {
+  return (reduced: boolean, changed = false, elapsed?: number) => {
     const { width, height } = renderer.domElement
     const onPlatform = camera.position.y < 5.5
     // ホームでは列車と歩行者も西日を遮る。屋内では静止物の環境光を使う。
@@ -895,6 +926,7 @@ export function lighting(
     } else if (changed && !software) staticDepth()
     fill.intensity = onPlatform ? 1.31 : 1.63
     rim.intensity = onPlatform ? 2.12 : 1.32
+    platformLight?.lights?.({ fill, rim, key }, camera)
     // 高解像度ではサンプル用の色と深度だけで100MBを超えるので、対応していれば2点で描く。
     frame.samples =
       (width * height > 1600000 ? samples.at(-1) : samples[0]) ?? 0
@@ -937,7 +969,7 @@ export function lighting(
     sunPosition.set(0.5 + sunPosition.x * 0.5, 0.5 + sunPosition.y * 0.5, light)
     cavity?.draw(width, height, center)
     if (history) picture.value = history.draw(width, height, !reduced)
-    exposure.value = measure(reduced || software)
+    exposure.value = measure(reduced || software, elapsed)
     renderer.setRenderTarget(bloom)
     renderer.render(extract.scene, extract.camera)
     renderer.setRenderTarget(null)
