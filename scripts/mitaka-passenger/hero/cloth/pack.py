@@ -18,6 +18,7 @@ import numpy as np
 from scipy.linalg import eigh
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import envelope
 import pose
 from compare import parts
 
@@ -118,18 +119,21 @@ if __name__ == "__main__":
     # 誤差を見るコマは、全部で 600 コマほどに間引く。奇数おきなので、保存したコマと、その間のコマの両方が入る
     # 短い収録でも 5 コマは見る
     step = max(7, sum(len(t["at"]) for t in takes) // 600 | 1)
+    keep = envelope.cuff(M)[:, None].astype(np.float32)
     # 全部のコマを持つと、本計算では 20 GB を超える。1 本ずつ、残すコマだけを取り出す
     for t in takes:
         D = (pose.unskin(t["x"], M["w"], t["R"], t["T"]) - M["v"]).astype(np.float32)
         some = min(step, max(1, ((len(t["at"]) - 1) // 4 - 1) | 1))
         t["q"] = np.arange(0, len(t["at"]), some)
-        t["D"], t["x"] = D[t["q"]], t["x"][t["q"]].astype(float)
+        t["raw"], t["x"] = D[t["q"]], t["x"][t["q"]].astype(float)
+        D *= keep
         n = int(np.floor(round((t["at"][-1] - t["at"][0]) * RATE, 4))) + 1
         t["grid"] = t["at"][0] + np.arange(n) / RATE
         f = np.interp(t["grid"], t["at"], np.arange(len(t["at"])))
         i = np.minimum(f.astype(int), len(t["at"]) - 2)
         g = (f - i)[:, None, None].astype(np.float32)
         t["K"] = D[i] * (1 - g) + D[i + 1] * g
+        t["D"] = D[t["q"]]
     A = np.concatenate([t.pop("K") for t in takes]).reshape(-1, V * 3)
     print(f"{len(takes)} 本、{len(A)} コマ（{len(A) / RATE:.1f} 秒）、{V} 頂点")
     mean, basis, coef = components(A, max([top, *check]))
@@ -148,7 +152,7 @@ if __name__ == "__main__":
 
     # 圧縮の後は 30 コマ/秒の間を直線でつないで読む
     true = [shown(M, t["D"], t["R"][t["q"]], t["T"][t["q"]]) for t in takes]
-    e = np.concatenate([np.linalg.norm(a - direct(M, t["x"], t["R"][t["q"]], t["T"][t["q"]]), axis=2) for a, t in zip(true, takes)])
+    e = np.concatenate([np.linalg.norm(shown(M, t["raw"], t["R"][t["q"]], t["T"][t["q"]]) - direct(M, t["x"], t["R"][t["q"]], t["T"][t["q"]]), axis=2) for t in takes])
     report("骨へ戻して足し直したときの誤差（圧縮なし）", e, region)
 
     def error(rows):
@@ -172,8 +176,6 @@ if __name__ == "__main__":
         p = pack(top)
         qm, sm, qb, sb, qc, sc = p
         report(f"書き出す形、主成分 {len(qb)} 個", error(unpack(p)), region)
-        import envelope
-
         # 頂点の重み。多いほうから 6 本の骨だけを使う
         def slim(w, each=6):
             j = np.argsort(-w, axis=1)[:, :each]
@@ -183,6 +185,7 @@ if __name__ == "__main__":
         joints, weights = slim(M["w"])
         edge, pants = envelope.rows(M), envelope.points(M)
         pants_joints, pants_weights = slim(M["check_w"][pants])
+        sleeve, ring, along, share, girth = envelope.rings(M)
         blocks = dict(
             mean=qm,
             coef=qc,
@@ -198,6 +201,10 @@ if __name__ == "__main__":
             pants=M["check_v"][pants].astype("<f4"),
             pantsJoints=pants_joints,
             pantsWeights=pants_weights,
+            sleeve=sleeve.astype("<u2"),
+            ring=ring.astype(np.uint8),
+            along=np.stack([along, share], 1).astype("<f4"),
+            girth=girth.astype("<f4"),
         )
         # 4 の倍数の長さに切り上げて、読む側で型付き配列をそのまま重ねられるようにする
         raw, at = b"", {}
@@ -211,7 +218,7 @@ if __name__ == "__main__":
             k += len(t["grid"])
         info = dict(rate=RATE, verts=V, shown=len(M["show"]), components=len(qb), mean=float(sm), basis=[float(v) for v in sb.ravel()], coef=[float(v) for v in sc.ravel()], parts=at, clips=clips)  # fmt: skip
         e = envelope
-        info["hull"] = dict(turns=e.TURNS, steps=e.STEPS, low=e.LOW, high=e.HIGH, axis=e.AXIS, slope=e.SLOPE, reach=e.REACH, flat=e.FLAT, again=e.AGAIN, each=joints.shape[1], names=pose.NAMES)  # fmt: skip
+        info["hull"] = dict(turns=e.TURNS, steps=e.STEPS, low=e.LOW, high=e.HIGH, axis=e.AXIS, slope=e.SLOPE, reach=e.REACH, flat=e.FLAT, again=e.AGAIN, aside=e.ASIDE, each=joints.shape[1], names=pose.NAMES)  # fmt: skip
         out = Path(out)
         out.mkdir(parents=True, exist_ok=True)
         (out / "cloth.bin.gzip").write_bytes(gzip.compress(raw, 9, mtime=0))

@@ -7,7 +7,7 @@ export interface Info {
   mean: number
   basis: number[]
   coef: number[]
-  // 名前ごとの、先頭のバイト位置と要素の数。
+  // 名前ごとの、先頭のバイト位置と要素の数。袖の輪切りは、袖のある服だけが持つ。
   parts: Record<
     | 'mean'
     | 'coef'
@@ -24,7 +24,8 @@ export interface Info {
     | 'pantsJoints'
     | 'pantsWeights',
     [number, number]
-  >
+  > &
+    Partial<Record<'sleeve' | 'ring' | 'along' | 'girth', [number, number]>>
   // パンツの包みの格子と作り方（m）。each は頂点ごとの骨の数。
   hull: {
     turns: number
@@ -36,6 +37,7 @@ export interface Info {
     reach: number
     flat: number
     again: number
+    aside?: number
     each: number
     names: string[]
   }
@@ -60,6 +62,12 @@ export function decode(buffer: ArrayBuffer, info: Info) {
   const tris = new Uint16Array(buffer, ...parts.tris)
   // 1 つの収録に、計算した範囲が何か所かあることがある。
   const clips = new Map<string, Info['clips']>()
+  const {
+    sleeve = [0, 0],
+    ring = [0, 0],
+    along = [0, 0],
+    girth = [0, 0],
+  } = parts
   const name = (id: string, mirrored: boolean) => `${id}${mirrored ? '-m' : ''}`
   for (const c of info.clips) {
     const key = name(c.id, c.mirrored)
@@ -81,6 +89,13 @@ export function decode(buffer: ArrayBuffer, info: Info) {
       rest: new Float32Array(buffer, ...parts.pants),
       joints: new Uint8Array(buffer, ...parts.pantsJoints),
       weights: new Uint16Array(buffer, ...parts.pantsWeights),
+    },
+    // 袖の輪切り。along は 2 個で 1 組で、次の輪切りの割合と、太さを戻す割合。girth は輪切りごとの太さの下限。
+    sleeve: {
+      at: new Uint16Array(buffer, ...sleeve),
+      ring: new Uint8Array(buffer, ...ring),
+      along: new Float32Array(buffer, ...along),
+      girth: new Float32Array(buffer, ...girth),
     },
     joints: new Uint8Array(buffer, ...parts.joints),
     weights: new Uint16Array(buffer, ...parts.weights),

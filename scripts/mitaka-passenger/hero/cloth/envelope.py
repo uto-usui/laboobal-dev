@@ -25,10 +25,80 @@ FLAT = 0.012
 LEAN = 0.05
 # 2 回目に押すときに混ぜる割合
 AGAIN = 0.2
+# 前で押すときに、横へ動かす割合。放射状に押すと、前端の角が横へずれて斜めに欠ける
+ASIDE = 0.2
 # 布の厚みを面の向きに合わせて回す隔たりと、回すのをやめる隔たり（m）
 NEAR, FAR = 0.012, 0.03
 # 軸の前後の位置（m）
 AXIS = -0.01
+# 袖口へ近づくほど布の差を 0 にし、骨に留める範囲。手首から腕に沿った距離（m）
+CUFF = -0.12, -0.05
+# 袖の輪切りの間隔（m）と、太さの下限（初期姿勢の太さに対する割合）
+SLICE, FULL = 0.04, 0.97
+# 太さを戻し始める所と、戻しきる所。上腕の付け根からひじまでの割合。脇では布が腕と胴に挟まれて薄くなる
+ARM = 0.2, 0.45
+
+
+def ease(t):
+    t = np.clip(t, 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+def cuff(M):
+    """頂点ごとの、布の差を残す割合。袖口で 0 にする"""
+    v, bone, out = M["v"].astype(float), pose.NAMES.index, np.ones(len(M["v"]))
+    for s, sleeve in arms(M):
+        b, c = (pose.REST[bone(f"{n}_{s}")] for n in ("lowerarm", "hand"))
+        wrist = (v - c) @ unit(c - b)
+        out[sleeve] = 1 - ease((wrist[sleeve] - CUFF[0]) / (CUFF[1] - CUFF[0]))
+    return out
+
+
+def arms(M):
+    """左右の袖の頂点"""
+    for s in "lr":
+        arm = [i for i, n in enumerate(pose.NAMES) if n.endswith("_" + s) and n.startswith(("upperarm", "lowerarm", "hand"))]
+        yield s, np.nonzero((np.arange(len(M["v"])) < int(M["jacket"])) & (M["w"][:, arm].sum(1) > 0.5))[0]
+
+
+def rings(M):
+    """袖の輪切り。頂点の番号、前の輪切りの番号、次の輪切りの割合、太さを戻す割合、輪切りごとの太さの下限"""
+    v, bone, out, first = M["v"].astype(float), pose.NAMES.index, [], 0
+    for s, sleeve in arms(M):
+        a, b, c = (pose.REST[bone(f"{n}_{s}")] for n in ("upperarm", "lowerarm", "hand"))
+        size = np.linalg.norm(b - a)
+        up, low = (v[sleeve] - a) @ unit(b - a), (v[sleeve] - b) @ unit(c - b)
+        along = np.where(low > 0, size + low, np.minimum(up, size))
+        on = along > ARM[0] * size
+        k, along = sleeve[on], along[on]
+        # 端に頂点の少ない輪切りを作らないよう、間隔を袖の長さに合わせる
+        long = np.ptp(along)
+        u = (along - along.min()) / long * round(long / SLICE)
+        i = np.minimum(u.astype(int), round(long / SLICE) - 1)
+        out.append((k, i + first, u - i, ease((along / size - ARM[0]) / (ARM[1] - ARM[0]))))
+        first += i.max() + 2
+    k, i, t, share = map(np.concatenate, zip(*out))
+    if (np.bincount(i, 1 - t, first) + np.bincount(i + 1, t, first)).min() < 1:
+        raise ValueError("頂点の足りない輪切りがあります。SLICE を広げてください")
+    return k, i, t, share, FULL * slices(k, i, t, v)[1]
+
+
+def slices(k, i, t, x):
+    """袖の輪切りの中心を結んだ線から、頂点までの向きと、輪切りごとの太さ（線からの距離の二乗平均の平方根）"""
+    count = i.max() + 2
+    add = lambda f: np.stack([np.bincount(i, (1 - t) * c, count) + np.bincount(i + 1, t * c, count) for c in f.T], 1)
+    total = add(np.ones((len(k), 1)))
+    middle = add(x[k]) / total
+    away = x[k] - middle[i] * (1 - t)[:, None] - middle[i + 1] * t[:, None]
+    return away, np.sqrt(add((away**2).sum(1, keepdims=True)) / total)[:, 0]
+
+
+def fill(rings, x, amount):
+    """細くなった袖を、輪切りの中心から広げる。前腕のひねりが違う収録を混ぜると、布どうしが打ち消し合って縮む"""
+    k, i, t, share, least = rings
+    away, size = slices(k, i, t, x)
+    more = np.maximum(0, least / np.maximum(size, 1e-6) - 1)
+    x[k] += away * ((more[i] * (1 - t) + more[i + 1] * t) * share * amount)[:, None]
 
 
 def points(M, size=0.022):
@@ -95,14 +165,19 @@ def shove(M, at, hull, q, part):
     deep = np.maximum(0, far + side[:, 2] - r)
     # 重なった布の順番を保つため、深いものほど少しだけ内側に残す
     move = (deep - 0.1 * np.minimum(deep, 0.04)) 
-    return np.stack([dx * move, 0 * move, dz * move], 1)
+    mx = dx * (1 - (1 - ASIDE) * np.maximum(0, dz))
+    # 向きを変えた分だけ長く動かし、放射状に測った深さを保つ
+    move /= np.maximum(mx * dx + dz * dz, 0.5)
+    return np.stack([mx * move, 0 * move, dz * move], 1)
 
 
-def wear(M, at, pick, D, R, T, clear=1.0):
-    """差 D (V,3) を着せた粗い布の、骨だけで動かした位置と、押し出したあとの位置。clear は押し出す割合"""
+def wear(M, at, pick, D, R, T, clear=1.0, rings=None, amount=1.0):
+    """差 D (V,3) を着せた粗い布の、骨だけで動かした位置と、押し出したあとの位置。clear は押し出す割合、amount は布を効かせる割合"""
     A, b = pose.blend(R, T, M["w"])
     plain = np.einsum("vab,vb->va", A, M["v"].astype(float)) + b
     x = plain + np.einsum("vab,vb->va", A, D.astype(float))
+    if rings:
+        fill(rings, x, amount)
     if clear:
         home = lambda q: (q - T[PELVIS]) @ R[PELVIS]
         B, c = pose.blend(R, T, M["check_w"][pick])
@@ -128,12 +203,15 @@ def turn(v, a, b):
     return v * d + np.cross(c, v) + c * (c * v).sum(1, keepdims=True) / np.maximum(1 + d, 0.05)
 
 
-def dress(M, plain, x, R, T, normal=None):
+def dress(M, plain, x, R, T, amount=1.0, normal=None):
     """粗い布の位置 plain → x の動きを、表示用の頂点へ移した位置。normal を渡すと、画面で使う法線も返す"""
     at = lambda q: (q[M["bind_i"]] * M["bind_b"][:, :, None]).sum(1)
     a, b = (unit(at(normals(q, M["tris"]))) for q in (plain, x))
     S, off = pose.blend(R, T, M["show_w"])
-    o = np.einsum("vab,vb->va", S, M["show"].astype(float)) + off - at(plain)
+    v = M["show"].astype(float)
+    # 骨だけで動かした形から厚みを取ると、裾の折り返しの重なりまで写るので、布が効くほど初期姿勢から取る
+    o = np.einsum("vab,vb->va", S, v) + off - at(plain)
+    o += (np.einsum("vab,vb->va", S, v - at(M["v"].astype(float))) - o) * amount
     # 袖口のリブのように粗い布の端より先にある頂点では、法線の小さな揺れが大きなずれになるので、回さない
     k = np.clip((np.linalg.norm(o, axis=1, keepdims=True) - NEAR) / (FAR - NEAR), 0, 1)
     out = at(x) + o + (turn(o, a, b) - o) * (1 - k * k * (3 - 2 * k))

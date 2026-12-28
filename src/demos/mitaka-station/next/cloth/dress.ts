@@ -30,12 +30,26 @@ async function unzip(response: Response) {
 
 type Own = (o: T.Object3D) => o is T.SkinnedMesh
 
-// 表示用の頂点を、粗い布の三角形に結ぶ値。
+// 表示用の頂点を、粗い布の三角形に結ぶ値と、初期姿勢での三角形からの隔たり。
 function bind(root: T.Object3D, library: Library, own: Own) {
   root.traverse((o) => {
     if (!own(o) || o.geometry.hasAttribute('clothAt')) return
-    if (o.geometry.getAttribute('position').count * 3 !== library.bind.length)
+    const at = o.geometry.getAttribute('position')
+    if (at.count * 3 !== library.bind.length)
       throw Error(`${o.name} の頂点と布の対応が合いません`)
+    const { bind, share, rest } = library
+    const away = new Float32Array(at.count * 3)
+    for (let i = 0; i < at.count; i++) {
+      const u = share[i * 2] / 65535,
+        v = share[i * 2 + 1] / 65535
+      for (let c = 0; c < 3; c++)
+        away[i * 3 + c] =
+          at.getComponent(i, c) -
+          rest[bind[i * 3] * 3 + c] * (1 - u - v) -
+          rest[bind[i * 3 + 1] * 3 + c] * u -
+          rest[bind[i * 3 + 2] * 3 + c] * v
+    }
+    o.geometry.setAttribute('clothAway', new T.BufferAttribute(away, 3))
     o.geometry.setAttribute(
       'clothAt',
       new T.BufferAttribute(library.bind, 3, false),
@@ -59,7 +73,8 @@ function surface(library: Library) {
     T.FloatType,
   )
   // 布が効いている間だけ 1。0 の間は、骨だけで動く今の上着のまま描く。
-  const live = { value: 0 }
+  const live = { value: 0 },
+    share = { value: 0 }
   const shape = new Float32Array(library.verts * 3)
   const normal = new Float32Array(library.verts * 3)
   const write = (values: Float32Array, block: number) => {
@@ -79,8 +94,9 @@ function surface(library: Library) {
     ) {
       live.value = amount > 0 || clear > 0 ? 1 : 0
       if (!live.value) return
+      share.value = amount
       library.shape(coef, amount, shape)
-      body.update(shape, clear)
+      body.update(shape, amount, clear)
       write(body.plain, 0)
       library.normals(body.plain, normal)
       write(normal, 1)
@@ -95,11 +111,12 @@ function surface(library: Library) {
       apply(program: T.WebGLProgramParametersWithUniforms) {
         program.uniforms.clothMap = { value: map }
         program.uniforms.clothLive = live
+        program.uniforms.clothAmount = share
         program.vertexShader =
           `
           uniform highp sampler2D clothMap;
-          uniform float clothLive;
-          attribute vec3 clothAt;
+          uniform float clothLive,clothAmount;
+          attribute vec3 clothAt,clothAway;
           attribute vec2 clothShare;
           vec3 clothRead(int block){
             vec3 w=vec3(1.-clothShare.x-clothShare.y,clothShare);
@@ -129,6 +146,7 @@ function surface(library: Library) {
             }
           `,
             )
+            // 骨だけで動かした形から厚みを取ると、裾の折り返しの重なりまで写るので、布が効くほど初期姿勢から取る。
             // 布の厚みも面の向きに合わせて回す。袖口のリブのように粗い布の端より先にある頂点では、
             // 法線の小さな揺れが大きなずれになるので、離れるほど回さない。
             .replace(
@@ -137,7 +155,10 @@ function surface(library: Library) {
             #include <skinning_vertex>
             if(clothLive>0.){
               vec3 a=normalize(clothRead(1)),b=normalize(clothRead(3));
-              vec3 off=transformed-clothRead(0);
+              vec4 away=bindMatrix*vec4(clothAway,0.);
+              away=boneMatX*away*skinWeight.x+boneMatY*away*skinWeight.y
+                +boneMatZ*away*skinWeight.z+boneMatW*away*skinWeight.w;
+              vec3 off=mix(transformed-clothRead(0),(bindMatrixInverse*away).xyz,clothAmount);
               float turned=1.-smoothstep(.012,.03,length(off));
               transformed=clothRead(2)+mix(off,clothTurn(off,a,b),turned);
             }
