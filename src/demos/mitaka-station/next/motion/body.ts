@@ -960,7 +960,9 @@ export function body(
       }
     }
     // 曲がった直後に止まると、体の向きだけが変わって、足が近すぎるか開きすぎたまま残る。
-    if (stand && feet[0].planted && feet[1].planted) {
+    // 近すぎる足は、立ち姿に変わるのを待つと靴が重なり続けるので、先に踏み直す。
+    const idle = halting && Math.min(feet[0].held, feet[1].held) > 0.2
+    if ((stand || idle) && feet[0].planted && feet[1].planted) {
       const dx = feet[1].position.x - feet[0].position.x,
         dz = feet[1].position.z - feet[0].position.z
       const i = turn
@@ -970,9 +972,10 @@ export function body(
         ((feet[0].position.z + feet[1].position.z) / 2 - root.z) * sin
       const off =
         dx * cos - dz * sin < o.narrow ||
-        Math.hypot(dx, dz) > o.apart ||
-        (loose[1 - i] && strain[i] > o.stray) ||
-        (caught && Math.abs(middle) > o.astray)
+        (stand &&
+          (Math.hypot(dx, dz) > o.apart ||
+            (loose[1 - i] && strain[i] > o.stray) ||
+            (caught && Math.abs(middle) > o.astray)))
       if (off && p.held > 0.1 && feet[1 - i].held > 0.05) {
         release(p, restep)
         p.forced++
