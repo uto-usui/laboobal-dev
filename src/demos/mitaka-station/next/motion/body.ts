@@ -38,6 +38,8 @@ export interface Options {
   price: number
   // 後ろの足を離す、腰の下がり（m）。
   sink: number
+  // 下の段へ下りる足に合わせて、着く前に腰を下げる速さの上限（m/s）。
+  sag: number
   // 着いた足の脚をどこまで伸ばすか（脚の長さに対する比）。
   extend: number
   // 浮いた足の膝が曲がる速さの上限（ラジアン/秒）。
@@ -100,6 +102,7 @@ export const defaults: Options = {
   stride: [0.8, 1.25],
   price: 40,
   sink: 0.025,
+  sag: 1.2,
   extend: 0.995,
   flex: 14,
   lift: 0.05,
@@ -1086,6 +1089,26 @@ export function body(
       })
       if (rise < Infinity) low = clamp(rise, 0, roof)
     }
+    // 下の段へ下りる足には、着く前から届くように腰を下げる。着いてから下げると、
+    // 1 コマで腰が落ちる。
+    limbs.forEach((limb, i) => {
+      const p = feet[i]
+      if (reset || !entering || p.planted || p.rise >= 0) return
+      hip.copy(joints.position[limb.thigh]).applyQuaternion(heading)
+      const flat =
+        (hip.x + root.x - p.position.x) ** 2 +
+        (hip.z + root.z - p.position.z) ** 2
+      const need =
+        p.position.y +
+        Math.sqrt(Math.max(0.25, (full * o.extend) ** 2 - flat)) -
+        hip.y -
+        root.y -
+        dip
+      const ready =
+        low + (Math.max(-most, need) - low) * smoothstep(-p.rise, 0, 0.06)
+      // 途中から急に下げない。
+      low = Math.min(low, Math.max(ready, Math.min(low, drop) - o.sag * dt))
+    })
     if (reset) drop = low
     else if (low < drop) drop = low
     else drop += (low - drop) * (1 - Math.exp(-dt / 0.09))
