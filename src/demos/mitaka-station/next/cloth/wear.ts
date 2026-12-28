@@ -35,7 +35,7 @@ export function wear(library: Library, mesh: SkinnedMesh) {
   const points = pants.rest.length / 3
   const spot = new Float64Array(points * 3)
   // 先に値を付ける範囲（m）と、最小を探す範囲（目の数）。
-  const near = 0.03,
+  const near = Math.min(0.03, reach),
     span = 12
   const around = new Float64Array(turns * steps),
     lowest = new Float64Array(steps)
@@ -85,7 +85,7 @@ export function wear(library: Library, mesh: SkinnedMesh) {
     for (let i = 0; i < points; i++) spread(i, reach, true)
   }
 
-  // 1 つの点の値を、まわりの目に広げる。離れるほど傾き slope で下がる。
+  // 1 つの点の値を、まわりの目に広げる。flat より離れると、傾き slope で下がる。
   function spread(i: number, limit: number, skip = false) {
     const r = spot[i * 3],
       u = spot[i * 3 + 1],
@@ -104,13 +104,19 @@ export function wear(library: Library, mesh: SkinnedMesh) {
       }
       const left = within * within - dy * dy
       if (within <= 0 || left <= 0) continue
-      const du = Math.min(turns / 2 - 1, Math.sqrt(left) / cell)
+      // 丸めで境目の目を落とさないよう少し広く取り、範囲の内か外かは距離で決める。
+      const du = Math.min(
+        turns / 2 - 1,
+        limit / cell,
+        Math.sqrt(left) / cell + 1e-9,
+      )
       for (let k = Math.ceil(u - du); k <= u + du; k++) {
         const at = row + (k < 0 ? k + turns : k)
         if (far[at] >= r) continue
         const da = (k - u) * wide * r
-        const value =
-          r - slope * Math.max(0, Math.sqrt(da * da + dy * dy) - flat)
+        const gap = da * da + dy * dy
+        if (gap >= limit * limit) continue
+        const value = r - slope * Math.max(0, Math.sqrt(gap) - flat)
         if (value > far[at]) far[at] = value
       }
     }
