@@ -1,14 +1,45 @@
 import { chromium } from '@playwright/test'
 import { existsSync } from 'node:fs'
-import { spawn, spawnSync } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
-import { summary } from './timing.ts'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { cpus, loadavg } from 'node:os'
+import { join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { parseArgs } from 'node:util'
+import { pairs, parts, suite, table } from './comparison.mjs'
 
-const [address = 'http://localhost:4321', output, limit = '600'] =
-  process.argv.slice(2)
+const {
+  positionals: [address = 'http://localhost:4321', output, limit = '600'],
+  values: { suite: directory, smoke },
+} = parseArgs({
+  allowPositionals: true,
+  options: { suite: { type: 'string' }, smoke: { type: 'boolean' } },
+})
+if (directory === '') throw Error('出力先を指定してください')
+if ([output, directory, smoke].filter(Boolean).length > 1)
+  throw Error('録画、--smoke、--suite は同時に指定できません')
 const url = new URL('/lab/mitaka-platform/', address)
 url.search = new URL(address).search
 url.searchParams.set('mode', output ? 'manual' : 'bench')
+if (smoke) url.searchParams.set('smoke', '1')
+else url.searchParams.delete('smoke')
+if (directory) {
+  if (new URL(address).search)
+    throw Error('--suite には引数のない URL を指定してください')
+  url.searchParams.set('speed', '1.7')
+  for (const part of parts)
+    if (
+      !existsSync(
+        new URL(
+          `../../src/demos/mitaka-station/next/${part}/index.ts`,
+          import.meta.url,
+        ),
+      )
+    )
+      throw Error(`next/${part}/index.ts がないため合否を判定できません`)
+  if (existsSync(directory)) throw Error('新しい出力フォルダを指定してください')
+}
 if (output) {
   if (existsSync(output)) throw Error('録画の保存先に同名のファイルがあります')
   if (
@@ -19,6 +50,32 @@ if (output) {
     throw Error('1〜600 コマを指定してください')
   if (spawnSync('ffmpeg', ['-version']).status !== 0)
     throw Error('録画には ffmpeg が必要です')
+}
+function load() {
+  const stats = spawnSync('ioreg', ['-r', '-d1', '-c', 'IOAccelerator'], {
+    encoding: 'utf8',
+    maxBuffer: 8 * 1024 * 1024,
+  })
+  const devices = [
+    ...(stats.stdout ?? '').matchAll(/"Device Utilization %"\s*=\s*(\d+)/g),
+  ].map((m) => Number(m[1]))
+  const gpuPercent = devices.length ? Math.max(...devices) : null
+  if (directory && gpuPercent === null)
+    throw Error('GPU の使用率を取得できませんでした')
+  return { at: new Date().toISOString(), gpuPercent, cpuLoad1m: loadavg()[0] }
+}
+const preflight = []
+if (directory) {
+  for (let i = 0; i < 3; i++) {
+    if (i) await sleep(3000)
+    preflight.push(load())
+    console.error(preflight.at(-1))
+  }
+  if (preflight.some((s) => s.gpuPercent > 10))
+    throw Error(
+      '開始前の GPU 使用率が 10% を超えています。ほかの作業の負荷を確認してください',
+    )
+  await mkdir(directory, { recursive: true })
 }
 const browser = await chromium.launch({ channel: 'chrome' })
 async function open() {
@@ -84,51 +141,78 @@ async function record() {
   if ((await closed)[0] !== 0) throw Error('録画に失敗しました')
   return page.evaluate(() => window.lab.report())
 }
-async function compare() {
-  const runs = { old: [], new: [] }
-  const choices = new URLSearchParams(url.search)
-  for (let i = 0; i < 3; i++) {
-    for (const key of ['old', 'new']) {
-      for (const name of ['motion', 'light', 'cloth'])
-        url.searchParams.set(
-          name,
-          key === 'old' ? 'old' : (choices.get(name) ?? 'new'),
-        )
-      const { page, check } = await open()
-      const data = await page.evaluate(() => window.lab.finish())
-      check()
-      await page.close()
-      if (
-        data.frames.length !== 600 ||
-        data.width !== 1920 ||
-        data.height !== 1080
-      )
-        throw Error('計測条件が違います')
-      console.error(
-        key,
-        i + 1,
-        data.intervalMs,
-        data.gpuMs,
-        data.skipped,
-        data.loaded,
-      )
-      runs[key].push(data)
-    }
+let order = 0
+async function measure({ side, pair, enabled }) {
+  for (const name of parts)
+    url.searchParams.set(name, enabled.includes(name) ? 'new' : 'old')
+  const before = load()
+  const { page, check } = await open()
+  try {
+    const data = await page.evaluate(() => window.lab.finish())
+    const after = load()
+    check()
+    if (
+      data.frames.length !== (smoke ? 12 : 600) ||
+      data.width !== 1920 ||
+      data.height !== 1080
+    )
+      throw Error('計測条件が違います')
+    if (
+      directory &&
+      (data.speed !== 1.7 ||
+        /SwiftShader|llvmpipe|software rasterizer/i.test(data.device))
+    )
+      throw Error('歩行速度か描画環境が違います')
+    order++
+    console.error(
+      order,
+      pair,
+      side,
+      data.intervalMs,
+      data.loaded,
+      before,
+      after,
+    )
+    return { order, before, after, ...data }
+  } finally {
+    await page.close()
   }
-  return Object.fromEntries(
-    Object.entries(runs).map(([name, list]) => [
-      name,
-      {
-        intervalMs: summary(list.flatMap((r) => r.intervals)),
-        gpuMs: summary(list.flatMap((r) => r.gpu)),
-        skipped: list.reduce((sum, r) => sum + r.skipped, 0),
-        runs: list,
-      },
-    ]),
-  )
+}
+
+async function compare() {
+  const enabled = parts.filter((name) => url.searchParams.get(name) !== 'old')
+  const result = await pairs(measure, enabled, smoke ? 1 : 3)
+  return { smoke: Boolean(smoke), ...result }
+}
+
+async function runSuite() {
+  const meta = {
+    startedAt: new Date().toISOString(),
+    commit: execFileSync('git', ['rev-parse', 'HEAD'], {
+      encoding: 'utf8',
+    }).trim(),
+    model: execFileSync('sysctl', ['-n', 'hw.model'], {
+      encoding: 'utf8',
+    }).trim(),
+    cpu: cpus()[0].model,
+    chrome: browser.version(),
+    preflight,
+  }
+  const results = await suite(measure, async (result) => {
+    await writeFile(
+      join(directory, `${result.id}.json`),
+      `${JSON.stringify({ meta, ...result })}\n`,
+      { flag: 'wx' },
+    )
+  })
+  meta.finishedAt = new Date().toISOString()
+  const report = table(meta, results)
+  await writeFile(join(directory, 'summary.md'), report, { flag: 'wx' })
+  console.log(report)
 }
 try {
-  console.log(JSON.stringify(output ? await record() : await compare()))
+  if (directory) await runSuite()
+  else console.log(JSON.stringify(output ? await record() : await compare()))
 } finally {
   await browser.close()
 }

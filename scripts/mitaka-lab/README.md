@@ -60,13 +60,45 @@ node scripts/mitaka-lab/measure.mjs http://localhost:4321 1.7 > .work/steps.json
 | 前後 | 0.7 秒 | 29.78      | 103.30     | 22       |
 | 左右 | 0.7 秒 | 44.09      | 103.83     | 21       |
 
-## 性能を測る
+## 描画間隔を比べる
+
+### まとめの段階で合否を決める
+
+[作業計画の測り方](../../docs/mitaka-platform-plan.md#描く間隔の測り方)に従い、リーダーと時間を合わせ、ほかの撮影や計算、デモの再生を止めてから実行します。出力先には未使用のフォルダ名を指定します。
 
 ```sh
-node scripts/mitaka-lab/run.mjs 'http://localhost:4321/?speed=1.7' > .work/timing.json
+node scripts/mitaka-lab/run.mjs http://localhost:4321 --suite .work/mitaka-timing
 ```
 
-1920 × 1080 で素材の読み込みと初回描画を済ませ、現行と変更後を交互に 3 回ずつ測ります。`old` と `new` のそれぞれに、3 回分をまとめた描画間隔 `intervalMs`、GPU 時間 `gpuMs`、前の描画を待って描かなかった回数 `skipped` と、各回の `runs` が入ります。`mean` は平均、`p95` は遅いほうから 5% の境目です。処理の重さは描画間隔の平均と `p95`、`skipped` で比べます。GPU の計測値は描画間隔を超えることがあるので、合否には使いません。GPU のタイマーを使えないときは各回の `gpuMs` が null になります。
+Mac で `ioreg` の GPU 使用率を 3 秒おきに 3 回読み、すべて 10% 以下なら始めます。取得できない場合や 10% を超えた場合は止まります。10% は開始時の目安です。測定中は毎回の負荷を記録します。
+
+1920 × 1080、1.7 m/s、10 秒の見本で、素材の読み込みと初回描画を済ませてから測ります。各比較で「現行 → 今回」「今回 → 現行」「現行 → 今回」の 3 組を測り、次の順に JSON を保存します。指定した処理を読み込めなかった場合は判定を止めます。
+
+| ファイル      | 今回の側に使う処理           |
+| ------------- | ---------------------------- |
+| `noise.json`  | すべて現行                   |
+| `all.json`    | 光、動き、服と髪をすべて変更 |
+| `light.json`  | 光だけ変更                   |
+| `motion.json` | 動きだけ変更                 |
+| `cloth.json`  | 服と髪だけ変更               |
+
+`summary.md` に機種、日時、コミット、描画間隔の平均と上位 5% の境目、現行との差（ms と %）、各回の平均と前後の負荷を出します。合否には `all.json` の全描画間隔から求めた平均と上位 5% の境目だけを使います。GPU 時間と描画を待った回数は記録に残します。
+
+両方が現行以下なら `verdict` は `pass` です。現行を超えた指標の一つでも増加量が `noise.json` の同じ指標の差の絶対値より大きければ `increase` です。増加がすべて揺れの範囲内なら、今回から始める 3 組を追加して 6 組分で判定し直します。このときはどちらかが現行を超えれば `increase` です。最初の 3 組の差は `firstDifference` に残します。
+
+### 作業中の確認
+
+```sh
+node scripts/mitaka-lab/run.mjs http://localhost:4321 --smoke > .work/smoke.json
+node scripts/mitaka-lab/run.mjs 'http://localhost:4321/?speed=1.7' > .work/timing.json
+node --test scripts/mitaka-lab/comparison.test.mjs
+```
+
+`--smoke` は現行と今回を 12 コマずつ動かします。引数なしの個別比較は指定した URL の条件で 3 組測ります。どちらも開始前の負荷の判定と合否の判定を行いません。単体テストには模擬データを使います。
+
+`old` と `new` のそれぞれに、描画間隔 `intervalMs`、GPU 時間 `gpuMs`、前の描画を待って描かなかった回数 `skipped` と、各回の `runs` が入ります。`mean` は平均、`p95` は遅いほうから 5% の境目です。GPU タイマーを使えないとき、各回の `gpuMs` は null になります。
+
+各回の `order` は実行順、`pair` は比較ごとの組番号です。`before` はページを開く直前、`after` は計測結果を受け取った直後の値で、UTC の時刻 `at`、GPU 使用率 `gpuPercent`、CPU の 1 分間の負荷平均 `cpuLoad1m` を含みます。負荷平均はパーセントではありません。
 
 各回の `loaded` は実際に差し替えた処理、`bytes` は取得した GLB、bin、gzip、KTX2、JSON の圧縮後のバイト数、`decoderBytes` はデコーダーで受け取った量、`encodedBytes` は開発用のコードなども含めたリソースの合計です。`slip` に足のずれ、`frames` に主人公へ渡した各コマの値を記録します。
 
