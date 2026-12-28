@@ -6,9 +6,10 @@
 
     uv run pack.py <主成分の数> <書き出し先。- なら書き出さない> <計算の名前>... [--check 16,32,64]
 
-書き出すのは cloth.bin と cloth.json。並びは json の parts にある順で、読む側は src/demos/mitaka-station/next/cloth/library.ts。
+書き出すのは cloth.bin.gzip と cloth.json。展開したあとの並びは json の parts にある順で、読む側は src/demos/mitaka-station/next/cloth/library.ts。
 """
 
+import gzip
 import json
 import sys
 from pathlib import Path
@@ -134,13 +135,17 @@ if __name__ == "__main__":
         p = pack(top)
         qm, sm, qb, sb, qc, sc = p
         report(f"書き出す形、主成分 {len(qb)} 個", error(unpack(p)), region)
-        import field
+        import envelope
 
-        # 押し出す頂点の重み。多いほうから 6 本の骨だけを使う
-        rows, each = field.rows(M), 6
-        w = M["w"][rows]
-        j = np.argsort(-w, axis=1)[:, :each]
-        w = np.take_along_axis(w, j, 1)
+        # 頂点の重み。多いほうから 6 本の骨だけを使う
+        def slim(w, each=6):
+            j = np.argsort(-w, axis=1)[:, :each]
+            w = np.take_along_axis(w, j, 1)
+            return j.astype(np.uint8), np.round(w / w.sum(1, keepdims=True) * 65535).astype("<u2")
+
+        joints, weights = slim(M["w"])
+        edge, pants = envelope.rows(M), envelope.points(M)
+        pants_joints, pants_weights = slim(M["check_w"][pants])
         blocks = dict(
             mean=qm,
             coef=qc,
@@ -149,10 +154,13 @@ if __name__ == "__main__":
             bind=M["bind_i"].astype("<u2"),
             share=np.round(M["bind_b"][:, 1:] * 65535).astype("<u2"),
             basis=qb,
-            grid=field.bake(M),
-            rows=rows.astype("<u2"),
-            joints=j.astype(np.uint8),
-            weights=np.round(w / w.sum(1, keepdims=True) * 65535).astype("<u2"),
+            joints=joints,
+            weights=weights,
+            edge=edge.astype("<u2"),
+            lean=envelope.lean(M, edge).astype("<f4"),
+            pants=M["check_v"][pants].astype("<f4"),
+            pantsJoints=pants_joints,
+            pantsWeights=pants_weights,
         )
         # 4 の倍数の長さに切り上げて、読む側で型付き配列をそのまま重ねられるようにする
         raw, at = b"", {}
@@ -165,9 +173,11 @@ if __name__ == "__main__":
             clips.append(dict(id=t["opt"]["clip"], mirrored=bool(t["opt"].get("mirrored")), start=round(float(t["grid"][0]), 4), first=k, frames=len(t["grid"])))  # fmt: skip
             k += len(t["grid"])
         info = dict(rate=RATE, verts=V, shown=len(M["show"]), components=len(qb), mean=float(sm), basis=[float(v) for v in sb.ravel()], coef=[float(v) for v in sc.ravel()], parts=at, clips=clips)  # fmt: skip
-        info["field"] = dict(low=field.LOW.tolist(), size=field.SIZE.tolist(), step=field.STEP, unit=field.UNIT, each=each, names=pose.NAMES)
+        e = envelope
+        info["hull"] = dict(turns=e.TURNS, steps=e.STEPS, low=e.LOW, high=e.HIGH, axis=e.AXIS, slope=e.SLOPE, reach=e.REACH, flat=e.FLAT, each=joints.shape[1], names=pose.NAMES)  # fmt: skip
         out = Path(out)
         out.mkdir(parents=True, exist_ok=True)
-        (out / "cloth.bin").write_bytes(raw)
+        (out / "cloth.bin.gzip").write_bytes(gzip.compress(raw, 9, mtime=0))
         (out / "cloth.json").write_text(json.dumps(info, ensure_ascii=False, separators=(",", ":")) + "\n")
-        print(f"書き出し {len(raw) / 1e6:.2f} MB")
+        size = (out / "cloth.bin.gzip").stat().st_size
+        print(f"書き出し {len(raw) / 1e6:.2f} MB、gzip {size / 1e6:.2f} MB")

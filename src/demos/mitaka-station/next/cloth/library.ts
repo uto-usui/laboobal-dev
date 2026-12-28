@@ -16,18 +16,25 @@ export interface Info {
     | 'bind'
     | 'share'
     | 'basis'
-    | 'grid'
-    | 'rows'
     | 'joints'
-    | 'weights',
+    | 'weights'
+    | 'edge'
+    | 'lean'
+    | 'pants'
+    | 'pantsJoints'
+    | 'pantsWeights',
     [number, number]
   >
-  // パンツまでの距離の格子。low と step は m、unit は距離 1 目盛り、each は頂点ごとの骨の数。
-  field: {
-    low: number[]
-    size: number[]
-    step: number
-    unit: number
+  // パンツの包みの格子と作り方（m）。each は頂点ごとの骨の数。
+  hull: {
+    turns: number
+    steps: number
+    low: number
+    high: number
+    axis: number
+    slope: number
+    reach: number
+    flat: number
     each: number
     names: string[]
   }
@@ -50,7 +57,6 @@ export function decode(buffer: ArrayBuffer, info: Info) {
   const coef = new Int16Array(buffer, ...parts.coef)
   const rest = new Float32Array(buffer, ...parts.rest)
   const tris = new Uint16Array(buffer, ...parts.tris)
-  const moved = new Float32Array(verts * 3)
   // 1 つの収録に、計算した範囲が何か所かあることがある。
   const clips = new Map<string, Info['clips']>()
   const name = (id: string, mirrored: boolean) => `${id}${mirrored ? '-m' : ''}`
@@ -58,8 +64,7 @@ export function decode(buffer: ArrayBuffer, info: Info) {
     const key = name(c.id, c.mirrored)
     clips.set(key, [...(clips.get(key) ?? []), c])
   }
-  const outside = (c: Info['clips'][number], time: number) =>
-    Math.max(c.start - time, time - c.start - (c.frames - 1) / info.rate, 0)
+  for (const ranges of clips.values()) ranges.sort((a, b) => a.start - b.start)
 
   return {
     components,
@@ -67,28 +72,44 @@ export function decode(buffer: ArrayBuffer, info: Info) {
     bind: new Uint16Array(buffer, ...parts.bind),
     share: new Uint16Array(buffer, ...parts.share),
     rest,
-    field: info.field,
-    grid: new Int8Array(buffer, ...parts.grid),
-    rows: new Uint16Array(buffer, ...parts.rows),
+    hull: info.hull,
+    // 押し出す頂点。lean は 3 個で 1 組で、混ぜる向き x, z と、パンツから離す距離。
+    edge: new Uint16Array(buffer, ...parts.edge),
+    lean: new Float32Array(buffer, ...parts.lean),
+    pants: {
+      rest: new Float32Array(buffer, ...parts.pants),
+      joints: new Uint8Array(buffer, ...parts.pantsJoints),
+      weights: new Uint16Array(buffer, ...parts.pantsWeights),
+    },
     joints: new Uint8Array(buffer, ...parts.joints),
     weights: new Uint16Array(buffer, ...parts.weights),
-    // 収録の時刻に対応する係数。計算した範囲の外は、近いほうの端の形で止める。
+    // 収録の時刻に対応する係数。計算した範囲と範囲のあいだは、両端の形をつなぐ。最初より前と最後より後は、端の形で止める。
     read(id: string, mirrored: boolean, time: number, out: Float32Array) {
       const ranges = clips.get(name(id, mirrored))
       if (!ranges) return false
-      let clip = ranges[0]
-      for (const c of ranges)
-        if (outside(c, time) < outside(clip, time)) clip = c
-      const f = Math.min(
-        clip.frames - 1,
-        Math.max(0, (time - clip.start) * info.rate),
+      const row = (c: Info['clips'][number]) =>
+        Math.min(c.frames - 1, Math.max(0, (time - c.start) * info.rate))
+      const next = ranges.findIndex(
+        (c) => time <= c.start + (c.frames - 1) / info.rate,
       )
-      const i = Math.min(clip.frames - 2, Math.floor(f))
-      const t = f - i
-      const a = (clip.first + i) * components
+      const b = ranges.at(next)!,
+        a = next > 0 && time < b.start ? ranges[next - 1] : b
+      let from: number, to: number, t: number
+      if (a === b) {
+        const f = row(b)
+        from = b.first + Math.min(b.frames - 2, Math.floor(f))
+        to = from + 1
+        t = f - (from - b.first)
+      } else {
+        const end = a.start + (a.frames - 1) / info.rate
+        from = a.first + a.frames - 1
+        to = b.first
+        t = (time - end) / (b.start - end)
+      }
+      from *= components
+      to *= components
       for (let k = 0; k < components; k++)
-        out[k] =
-          (coef[a + k] * (1 - t) + coef[a + components + k] * t) * info.coef[k]
+        out[k] = (coef[from + k] * (1 - t) + coef[to + k] * t) * info.coef[k]
       return true
     },
     // 粗い布の、初期姿勢からの差。amount を 0 にすると、骨だけに付いた形に戻る。
@@ -113,25 +134,21 @@ export function decode(buffer: ArrayBuffer, info: Info) {
             basis[a3 + i] * s3
       }
     },
-    normals(shape: Float32Array | null, out: Float32Array) {
-      const n = out.length
-      for (let i = 0; i < n; i++) {
-        out[i] = 0
-        moved[i] = shape ? rest[i] + shape[i] : rest[i]
-      }
+    normals(at: Float32Array, out: Float32Array) {
+      out.fill(0)
       for (let k = 0; k < tris.length; k += 3) {
         const a = tris[k] * 3,
           b = tris[k + 1] * 3,
           c = tris[k + 2] * 3
-        const ax = moved[a],
-          ay = moved[a + 1],
-          az = moved[a + 2]
-        const ux = moved[b] - ax,
-          uy = moved[b + 1] - ay,
-          uz = moved[b + 2] - az
-        const vx = moved[c] - ax,
-          vy = moved[c + 1] - ay,
-          vz = moved[c + 2] - az
+        const ax = at[a],
+          ay = at[a + 1],
+          az = at[a + 2]
+        const ux = at[b] - ax,
+          uy = at[b + 1] - ay,
+          uz = at[b + 2] - az
+        const vx = at[c] - ax,
+          vy = at[c + 1] - ay,
+          vz = at[c + 2] - az
         const x = uy * vz - uz * vy,
           y = uz * vx - ux * vz,
           z = ux * vy - uy * vx
