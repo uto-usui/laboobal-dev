@@ -3,7 +3,7 @@
 `pnpm dev` で表示された URL を使います。以下はポートが 4321 の場合です。公開ビルドにはこの 2 ページを含めません。
 
 - [ホーム](http://localhost:4321/lab/mitaka-platform/)では WASD か方向キーで歩きます。Shift を押すと走り、ドラッグするとカメラが回ります。
-- [作者に見せるページ](http://localhost:4321/lab/mitaka-compare/)では、まず自分で歩き、次に光の違いを同じ画角の写真で見比べます。[撮影と場面の追加方法](presentation.md)を参照してください。
+- [作者に見せるページ](http://localhost:4321/lab/mitaka-compare/)では、自分で歩いたあと、同じ操作の動画を見比べ、歩く速さと引き返したときの手ごたえを試します。[撮影と場面の追加方法](presentation.md)を参照してください。
 - [作業用の比較](http://localhost:4321/lab/mitaka-compare/?tools=1)では現行と変更後を 1 枚ずつ切り替えます。「見本の操作」を外すと最初から自分で操作できます。「録画を並べる」で同じ操作の動画を 2 本選び、再生位置と速さをそろえて見ます。
 
 撮影や計測では[共通のロック](../../docs/mitaka-platform-plan.md#gpu-と-cpu-を順番に使うためのルール)を使います。以下のコマンド例は、リポジトリのルートで `L="$(git rev-parse --path-format=absolute --git-common-dir)"` を実行してから使います。
