@@ -55,13 +55,18 @@ export interface Options {
   apart: number
   // 立ち姿で踏み直すとき、もう片方もこれより離れていたら続けて踏み直す（m）。
   stray: number
-  // その 1 歩目で、両足の横と前後の間隔をどこまで開けてよいか（m）。
+  // 続けて踏み直す 1 歩目で、両足の横と前後の間隔をどこまで開けてよいか（m）。
   far: number
   // 止まるときに、もう片方の靴を横へ避けてよい量（m）。
   reach: number
   // その避ける動きの、速さ（m/s）と加速（m/s²）の上限。
   veer: number
   rush: number
+  // 止まるとき、両足の真ん中へ体を横に寄せてよい量（m）と、寄せる速さの目安（秒）。
+  sway: number
+  ease: number
+  // 立ち姿で、腰が両足の真ん中から横へ寄ってよい量（m）。
+  tilt: number
   // 立ったまましぐさを入れるまでの間隔（秒）。
   wave: number
   // 止まってから立ち姿へ移るまで（秒）と、立ち姿どうしのつなぎの時間（秒）。
@@ -96,6 +101,9 @@ export const defaults: Options = {
   reach: 0.12,
   veer: 2,
   rush: 40,
+  sway: 0.2,
+  ease: 0.25,
+  tilt: 0.05,
   wave: 12,
   settle: 0.35,
   soft: 0.22,
@@ -369,6 +377,7 @@ export function body(
       root.x = input.x
       root.z = input.z
       root.yaw = drive.heading
+      aside.set(0, 0, 0)
       clip = -1
       gap.clear()
       drop = dip = 0
@@ -495,8 +504,9 @@ export function body(
         1 - Math.exp((-dt * free) / o.pull),
         gone ? (o.chase * dt) / gone : 1,
       )
-      root.x += (input.x - root.x) * pull
-      root.z += (input.z - root.z) * pull
+      sway(input, dt)
+      root.x += (input.x + aside.x - root.x) * pull
+      root.z += (input.z + aside.z - root.z) * pull
       root.yaw += wrap(drive.heading - root.yaw) * pull * 0.8
     }
     root.y = input.y
@@ -511,6 +521,28 @@ export function body(
       blend = 1
       previous = undefined
     }
+  }
+
+  // 止まるときは、着いた両足の真ん中へ体を横に寄せる。操作の位置に体を戻すと、足だけが
+  // 片側に残り、体が斜めに立つか、着いた足の向こうへ踏み直すことになる。
+  function sway(input: Input, dt: number) {
+    const k = 1 - Math.exp(-dt / o.ease)
+    if (!halting) aside.multiplyScalar(1 - k)
+    if (!halting || !feet[0].planted || !feet[1].planted) return
+    const cos = Math.cos(root.yaw),
+      sin = -Math.sin(root.yaw)
+    const off = feet.reduce(
+      (sum, p, i) =>
+        sum +
+        ((p.position.x - aims[i].x) * cos + (p.position.z - aims[i].z) * sin) /
+          2,
+      0,
+    )
+    const now = (root.x - input.x) * cos + (root.z - input.z) * sin
+    const to = clamp(now + off, -o.sway, o.sway)
+    aside.set(to * cos, 0, to * sin)
+    root.x += (to - now) * k * cos
+    root.z += (to - now) * k * sin
   }
 
   // 別の動きの途中から始める。姿勢の差は切り替えと同じように消し、床の足は残す。
@@ -549,6 +581,7 @@ export function body(
       k += 3
       const { y, yaw } = now.root
       seat(feet[i], b, spots[1][i].turn, planted[i])
+      aims[i].copy(b)
       // 段の端では、靴の中央が下の段の上にあっても、つま先で上の床に立っていることがある。
       const rise =
         support(
@@ -572,6 +605,7 @@ export function body(
     clip = -1
     fresh = hurry = false
     loose.fill(false)
+    aside.set(0, 0, 0)
     drop = dip = 0
     rate = stride = 1
     late.fill(0)
@@ -600,6 +634,8 @@ export function body(
   const below = (x: number, z: number) => ground(x, z, root.y)
   // 立ち姿では、収録の立ち幅を狭めた足の位置。ほかでは収録の足の位置。
   const aims = [new Vector3(), new Vector3()]
+  // 操作の位置から見た、体を寄せる先。
+  const aside = new Vector3()
   const away = (i: number) =>
     Math.hypot(feet[i].position.x - aims[i].x, feet[i].position.z - aims[i].z)
   // 寄せすぎずに着いた足。もう片方が続けて踏み直すまで残す。
@@ -640,12 +676,16 @@ export function body(
       const a = (clamp(across, 0.16, o.wide) - across) / 2,
         b = (clamp(front, -o.fore, o.fore) - front) / 2
       draw.set(a * cos + b * sin, 0, b * cos - a * sin)
+      // 足幅を狭めたぶん、収録のままの寄りでは腰が足の外へ出て、体が斜めに見える。
+      const lean = hips.x - (l.x + r.x) / 2,
+        over = lean - clamp(lean, -o.tilt, o.tilt)
       for (const [i, p] of [r, l].entries())
         aims[i]
           .copy(p)
           .applyQuaternion(heading)
           .add(hip.set(root.x, root.y, root.z))
           .addScaledVector(draw, i ? 1 : -1)
+          .add(nudge.set(over * cos, 0, -over * sin))
     } else loose.fill(false)
     limbs.forEach((limb, i) => {
       let n = f
