@@ -1,12 +1,12 @@
 import { summary } from './timing.ts'
 
-export const parts = ['light', 'motion', 'cloth']
+import { parts, features } from './features.ts'
 const cases = [
   ['noise', '現行同士', []],
   ['all', 'すべて', parts],
   ['light', '光', ['light']],
   ['motion', '動き', ['motion']],
-  ['cloth', '服と髪', ['cloth']],
+  ['cloth', '服と髪', ['cloth', 'hair']],
 ]
 const metrics = ['mean', 'p95']
 
@@ -74,7 +74,7 @@ export async function suite(measure, save) {
     const sample = async (request) => {
       const data = await measure(request)
       if (
-        parts.some(
+        features.some(
           (name) =>
             data.loaded.includes(name) !== request.enabled.includes(name),
         )

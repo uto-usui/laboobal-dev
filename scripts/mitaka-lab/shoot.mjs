@@ -1,3 +1,4 @@
+import { current, pairHair } from './features.ts'
 import { chromium } from '@playwright/test'
 import { readFile, mkdir, writeFile } from 'node:fs/promises'
 import { spawnSync } from 'node:child_process'
@@ -68,8 +69,8 @@ try {
     }))
       if (!params.has(key) || key === 'mode' || key === 'shot')
         params.set(key, value)
-    if (values.old)
-      for (const part of ['light', 'motion', 'cloth']) params.set(part, 'old')
+    if (values.old) current(params)
+    pairHair(params)
     if (shot.hero === false) params.set('hide', '1')
     if (!shot.follow) {
       params.set('camera', [...shot.from, ...shot.to].join(','))
