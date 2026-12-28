@@ -48,6 +48,10 @@ export interface Options {
   // 止まってから立ち姿へ移るまで（秒）と、立ち姿どうしのつなぎの時間（秒）。
   settle: number
   soft: number
+  // 次に使う立ち姿を、db.clips の番号で決める。立ったまま使い始めるときに 1 回（first が
+  // true）と、立っている間に収録が終わるたびに呼ぶ。undefined を返すと、近い姿勢から選ぶ。
+  // 歩いて止まるときの最初の立ち姿は、検索が選んで、呼ばないことがある。
+  next?: (first: boolean) => number | undefined
 }
 export const defaults: Options = {
   interval: 0.12,
@@ -383,8 +387,15 @@ export function body(
       (crossed > o.sync && since > o.sync && !resting)
     ) {
       since = 0
+      const first = clip < 0
+      const ended = resting && (over || leave)
+      const picked = ended || (first && stopped) ? o.next?.(first) : undefined
       const found =
-        resting && (over || leave) && calm.length ? next() : ask(input)
+        picked !== undefined
+          ? { clip: picked, frame: 1 }
+          : ended && calm.length
+            ? next()
+            : ask(input)
       if (found.clip !== clip || Math.abs(found.frame - at) > 2.5) {
         if (clip >= 0 || entry) {
           previous = entry ? undefined : { clip, at, rate }
@@ -533,7 +544,8 @@ export function body(
     knee = new Vector3(),
     ankle = new Vector3(),
     inverse = new Quaternion()
-  const bends = [0, 0]
+  const bends = [0, 0],
+    nudge = new Vector3()
 
   // 足を床に留め、脚を合わせ直す。
   function pin(dt: number) {
@@ -585,7 +597,8 @@ export function body(
       }
       // 収録には足を大きく開いて立つものがある。もう片方の足に寄せて着く。
       const other = feet[1 - i]
-      if (stand && !reset && !planted && other.planted) {
+      const near = stand && !reset && !planted && other.planted
+      if (near) {
         const side = i ? 1 : -1
         const dx = world[i].x - other.position.x,
           dz = world[i].z - other.position.z
@@ -593,8 +606,8 @@ export function body(
           front = dz * cos + dx * sin
         const a = side * clamp(side * across, 0.16, o.wide) - across,
           b = clamp(front, -o.fore, o.fore) - front
-        world[i].x += a * cos + b * sin
-        world[i].z += b * cos - a * sin
+        nudge.set(a * cos + b * sin, 0, b * cos - a * sin)
+        world[i].add(nudge)
       }
       // 歩いている間は、もう片方が着くまで床の足を離さない。
       late[i] = contact[i][f] || !feet[i].planted ? 0 : late[i] + dt
@@ -607,6 +620,7 @@ export function body(
         hurry ? 0.05 : Math.max(feet[i].step, (n - f) / fps / rate),
         hurry,
         ahead,
+        near ? nudge : null,
         root.y,
         dt,
       )
