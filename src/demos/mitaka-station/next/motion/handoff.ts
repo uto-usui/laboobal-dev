@@ -7,7 +7,8 @@ const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v))
 
 // 画面に出している足を、今の足運び（gait.ts）の状態に書き込む。次の stride() は
 // この足の続きから始まる。位相は、床の足が体のどれだけ前か後ろにあるかから決める。
-export function handoff(state: Gait, feet: Foot[]) {
+// 足運びの高さは床から測るので、床の高さ floor を引いて渡す。
+export function handoff(state: Gait, feet: Foot[], floor: number) {
   const { x, z, heading } = state
   const sin = Math.sin(heading),
     cos = Math.cos(heading)
@@ -52,7 +53,7 @@ export function handoff(state: Gait, feet: Foot[]) {
     leg.worldZ = f.position.z
     leg.x = px * cos - pz * sin
     leg.z = front[i]
-    leg.y = leg.lastY = f.position.y
+    leg.y = leg.lastY = f.position.y - floor
     leg.pitch = leg.lastPitch = f.pitch
     leg.facing = f.yaw
     leg.planted = planted
@@ -75,7 +76,7 @@ export function handoff(state: Gait, feet: Foot[]) {
     leg.rate = state.walking ? 0 : 1 / 0.3
     leg.fromX = f.position.x
     leg.fromZ = f.position.z
-    leg.fromY = f.position.y
+    leg.fromY = f.position.y - floor
     leg.fromPitch = f.pitch
     leg.fromYaw = f.yaw
   })

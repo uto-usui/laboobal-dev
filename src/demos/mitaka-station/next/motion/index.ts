@@ -184,7 +184,7 @@ function connect(
       started = true
       since = 0
       left = clip()
-      if (!jumped) handoff(state, person.feet)
+      if (!jumped) handoff(state, person.feet, person.root.y)
     }
     if (!matching) resume(state, dt)
     actor.update(
