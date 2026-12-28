@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8">
+    <title>三鷹駅　ホームの10秒</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+  </head>
+  <body>
+    <canvas
+      aria-label="WASD か方向キーで移動、Shift で走る、ドラッグで見回す"
+    ></canvas>
+    <p role="status">三鷹駅を読み込んでいます</p>
+    <script>
+      import { launch } from '../../src/demos/mitaka-station/next/main'
+      launch().catch((error) => {
+        document.querySelector('p')!.textContent = String(error)
+        console.error(error)
+      })
+    </script>
+    <style>
+      body {
+        margin: 0;
+        background: #161719;
+        color: white;
+        font: 15px system-ui;
+      }
+      canvas {
+        display: block;
+        width: 100vw;
+        height: 100dvh;
+        touch-action: none;
+      }
+      p {
+        position: absolute;
+        left: 1rem;
+        bottom: 1rem;
+        background: #17181bcc;
+        padding: 1rem;
+      }
+    </style>
+  </body>
+</html>
