@@ -135,6 +135,7 @@ if __name__ == "__main__":
     coat = M["show_f"][((abs(v[:, 0]) < 0.24) & (v[:, 1] < 1.06))[M["show_f"]].all(1)]
     at, pick, rings, sleeves = envelope.rows(M), envelope.points(M), envelope.rings(M) if "sleeve" in cloth.info["parts"] else None, Sleeves(M, lib)
     envelope.ASIDE = cloth.info["hull"].get("aside", 1)
+    thick = cloth.info.get("restThickness", False)
     pants = {i: around(lib, pose.skin(M["check_v"], M["check_w"], R[i : i + 1], T[i : i + 1])[0], M["check_f"], R[i], T[i]) for i in look}
     # 骨だけ、布、布を押し出したもの
     ways = {"骨だけ": (0, False), "布": (1, False), "布を押し出す": (1, True)}
@@ -145,7 +146,7 @@ if __name__ == "__main__":
             # 1 コマの動きから体の移動を除くため、腰の座標で残す
             X.append((x[: int(M["jacket"])] - T[i, envelope.PELVIS]) @ R[i, envelope.PELVIS])
             if i in pants:
-                page, old = envelope.dress(M, plain, x, R[i], T[i], use * amount[i]), envelope.dress(M, plain, plain, R[i], T[i], 0)
+                page, old = envelope.dress(M, plain, x, R[i], T[i], thick * use * amount[i]), envelope.dress(M, plain, plain, R[i], T[i])
                 hit.append(outside(around(lib, page, coat, R[i], T[i]), pants[i]))
                 arm.append((sleeves.girth(page, old, R[i], T[i]), sleeves.bare(page, R[i], T[i])))
         hit, arm = np.array(hit), np.array(arm)

@@ -216,7 +216,7 @@ if __name__ == "__main__":
         for t in takes:
             clips.append(dict(id=t["opt"]["clip"], mirrored=bool(t["opt"].get("mirrored")), start=round(float(t["grid"][0]), 4), first=k, frames=len(t["grid"])))  # fmt: skip
             k += len(t["grid"])
-        info = dict(rate=RATE, verts=V, shown=len(M["show"]), components=len(qb), mean=float(sm), basis=[float(v) for v in sb.ravel()], coef=[float(v) for v in sc.ravel()], parts=at, clips=clips)  # fmt: skip
+        info = dict(rate=RATE, verts=V, shown=len(M["show"]), components=len(qb), mean=float(sm), basis=[float(v) for v in sb.ravel()], coef=[float(v) for v in sc.ravel()], restThickness=True, parts=at, clips=clips)  # fmt: skip
         e = envelope
         info["hull"] = dict(turns=e.TURNS, steps=e.STEPS, low=e.LOW, high=e.HIGH, axis=e.AXIS, slope=e.SLOPE, reach=e.REACH, flat=e.FLAT, again=e.AGAIN, aside=e.ASIDE, each=joints.shape[1], names=pose.NAMES)  # fmt: skip
         out = Path(out)

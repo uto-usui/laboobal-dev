@@ -30,26 +30,15 @@ async function unzip(response: Response) {
 
 type Own = (o: T.Object3D) => o is T.SkinnedMesh
 
-// 表示用の頂点を、粗い布の三角形に結ぶ値と、初期姿勢での三角形からの隔たり。
+// 表示用の頂点を、粗い布の三角形に結ぶ値。restThickness の服では、初期姿勢での三角形からの隔たりも持つ。
 function bind(root: T.Object3D, library: Library, own: Own) {
   root.traverse((o) => {
     if (!own(o) || o.geometry.hasAttribute('clothAt')) return
     const at = o.geometry.getAttribute('position')
     if (at.count * 3 !== library.bind.length)
       throw Error(`${o.name} の頂点と布の対応が合いません`)
-    const { bind, share, rest } = library
-    const away = new Float32Array(at.count * 3)
-    for (let i = 0; i < at.count; i++) {
-      const u = share[i * 2] / 65535,
-        v = share[i * 2 + 1] / 65535
-      for (let c = 0; c < 3; c++)
-        away[i * 3 + c] =
-          at.getComponent(i, c) -
-          rest[bind[i * 3] * 3 + c] * (1 - u - v) -
-          rest[bind[i * 3 + 1] * 3 + c] * u -
-          rest[bind[i * 3 + 2] * 3 + c] * v
-    }
-    o.geometry.setAttribute('clothAway', new T.BufferAttribute(away, 3))
+    if (library.restThickness)
+      o.geometry.setAttribute('clothAway', thickness(at, library))
     o.geometry.setAttribute(
       'clothAt',
       new T.BufferAttribute(library.bind, 3, false),
@@ -61,7 +50,26 @@ function bind(root: T.Object3D, library: Library, own: Own) {
   })
 }
 
+function thickness(
+  at: T.BufferAttribute | T.InterleavedBufferAttribute,
+  { bind, share, rest }: Library,
+) {
+  const away = new Float32Array(at.count * 3)
+  for (let i = 0; i < at.count; i++) {
+    const u = share[i * 2] / 65535,
+      v = share[i * 2 + 1] / 65535
+    for (let c = 0; c < 3; c++)
+      away[i * 3 + c] =
+        at.getComponent(i, c) -
+        rest[bind[i * 3] * 3 + c] * (1 - u - v) -
+        rest[bind[i * 3 + 1] * 3 + c] * u -
+        rest[bind[i * 3 + 2] * 3 + c] * v
+  }
+  return new T.BufferAttribute(away, 3)
+}
+
 function surface(library: Library) {
+  const { restThickness } = library
   const rows = Math.ceil(library.verts / width)
   // 上から順に、骨だけで動かした位置とその法線、布の位置とその法線。
   const texels = new Float32Array(width * rows * 4 * 4)
@@ -107,7 +115,7 @@ function surface(library: Library) {
     },
     patch: {
       // 頂点の数がシェーダーの文字列に入るので、服ごとに分ける。
-      key: `cloth-${rows}`,
+      key: `cloth-${rows}${restThickness ? '-rest' : ''}`,
       apply(program: T.WebGLProgramParametersWithUniforms) {
         program.uniforms.clothMap = { value: map }
         program.uniforms.clothLive = live
@@ -116,7 +124,7 @@ function surface(library: Library) {
           `
           uniform highp sampler2D clothMap;
           uniform float clothLive,clothAmount;
-          attribute vec3 clothAt,clothAway;
+          attribute vec3 clothAt${restThickness ? ',clothAway' : ''};
           attribute vec2 clothShare;
           vec3 clothRead(int block){
             vec3 w=vec3(1.-clothShare.x-clothShare.y,clothShare);
@@ -146,7 +154,7 @@ function surface(library: Library) {
             }
           `,
             )
-            // 骨だけで動かした形から厚みを取ると、裾の折り返しの重なりまで写るので、布が効くほど初期姿勢から取る。
+            // 骨だけで動かした形から厚みを取ると、上着では裾の折り返しの重なりまで写るので、布が効くほど初期姿勢から取る。
             // 布の厚みも面の向きに合わせて回す。袖口のリブのように粗い布の端より先にある頂点では、
             // 法線の小さな揺れが大きなずれになるので、離れるほど回さない。
             .replace(
@@ -155,10 +163,16 @@ function surface(library: Library) {
             #include <skinning_vertex>
             if(clothLive>0.){
               vec3 a=normalize(clothRead(1)),b=normalize(clothRead(3));
+              vec3 off=transformed-clothRead(0);
+              ${
+                restThickness
+                  ? `
               vec4 away=bindMatrix*vec4(clothAway,0.);
               away=boneMatX*away*skinWeight.x+boneMatY*away*skinWeight.y
                 +boneMatZ*away*skinWeight.z+boneMatW*away*skinWeight.w;
-              vec3 off=mix(transformed-clothRead(0),(bindMatrixInverse*away).xyz,clothAmount);
+              off=mix(off,(bindMatrixInverse*away).xyz,clothAmount);`
+                  : ''
+              }
               float turned=1.-smoothstep(.012,.03,length(off));
               transformed=clothRead(2)+mix(off,clothTurn(off,a,b),turned);
             }

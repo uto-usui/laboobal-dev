@@ -203,15 +203,16 @@ def turn(v, a, b):
     return v * d + np.cross(c, v) + c * (c * v).sum(1, keepdims=True) / np.maximum(1 + d, 0.05)
 
 
-def dress(M, plain, x, R, T, amount=1.0, normal=None):
-    """粗い布の位置 plain → x の動きを、表示用の頂点へ移した位置。normal を渡すと、画面で使う法線も返す"""
+def dress(M, plain, x, R, T, rest=0.0, normal=None):
+    """粗い布の位置 plain → x の動きを、表示用の頂点へ移した位置。rest は厚みを初期姿勢から取る割合で、上着では布を効かせる割合を渡す。normal を渡すと、画面で使う法線も返す"""
     at = lambda q: (q[M["bind_i"]] * M["bind_b"][:, :, None]).sum(1)
     a, b = (unit(at(normals(q, M["tris"]))) for q in (plain, x))
     S, off = pose.blend(R, T, M["show_w"])
     v = M["show"].astype(float)
-    # 骨だけで動かした形から厚みを取ると、裾の折り返しの重なりまで写るので、布が効くほど初期姿勢から取る
+    # 骨だけで動かした形から厚みを取ると、上着では裾の折り返しの重なりまで写る。布が服の一部だけのズボンでは、
+    # 初期姿勢から取ると、布の無い腰が大きくずれる
     o = np.einsum("vab,vb->va", S, v) + off - at(plain)
-    o += (np.einsum("vab,vb->va", S, v - at(M["v"].astype(float))) - o) * amount
+    o += (np.einsum("vab,vb->va", S, v - at(M["v"].astype(float))) - o) * rest
     # 袖口のリブのように粗い布の端より先にある頂点では、法線の小さな揺れが大きなずれになるので、回さない
     k = np.clip((np.linalg.norm(o, axis=1, keepdims=True) - NEAR) / (FAR - NEAR), 0, 1)
     out = at(x) + o + (turn(o, a, b) - o) * (1 - k * k * (3 - 2 * k))

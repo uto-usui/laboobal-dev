@@ -66,6 +66,8 @@ uv run $C/pack.py 112 src/demos/mitaka-station/next/cloth walk walk-m --check 64
 
 ファイルの並びは `pack.py` と同じにします。押し出しが要らない服は、`edge`、`lean`、`pants`、`pantsJoints`、`pantsWeights` の要素の数を 0 にします。`hull` はそのまま書き出します。袖の輪切り（`sleeve`、`ring`、`along`、`girth`）は、袖の無い服では書き出さなくてかまいません。
 
+`cloth.json` の `restThickness` は、表示用の頂点の厚みを初期姿勢から取るかどうかです。上着だけ `true` にします。布が服の一部しか覆わない服で使うと、布の無い所が大きくずれます。ズボンの布は膝の上までなので、腰が最大で約 15 cm ずれました。
+
 ## 分かっていること
 
 - 設定を変えたら、収録を最後まで計算して絵で確かめます。先頭の 1.6 秒だけで選んだ設定は、2.5 秒を過ぎてから袖が身頃を巻き込みました

@@ -114,7 +114,7 @@ def measure(name):
         R, T = S["R"][f], S["T"][f]
         D = (pose.unskin(x[f : f + 1], M["w"], R[None], T[None])[0] - M["v"]) * keep
         plain, worn, _ = envelope.wear(M, None, None, D, R, T, 0, rings)
-        page, old = envelope.dress(M, plain, worn, R, T), envelope.dress(M, plain, plain, R, T, 0)
+        page, old = envelope.dress(M, plain, worn, R, T, 1), envelope.dress(M, plain, plain, R, T)
         P = pierce(lib, x[f], e, t)
         a, b = np.sort(np.stack([layer[e[P[:, 0], 0]], layer[t[P[:, 1], 0]]], 1), 1).T
         body, pants = skin["body"][i].astype(float), skin["check"][i].astype(float)

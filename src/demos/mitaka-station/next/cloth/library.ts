@@ -7,6 +7,8 @@ export interface Info {
   mean: number
   basis: number[]
   coef: number[]
+  // 表示用の頂点の厚みを、初期姿勢から取るか。布が服の一部だけの服では、布の無い所がずれるので使わない。
+  restThickness?: boolean
   // 名前ごとの、先頭のバイト位置と要素の数。袖の輪切りは、袖のある服だけが持つ。
   parts: Record<
     | 'mean'
@@ -81,6 +83,7 @@ export function decode(buffer: ArrayBuffer, info: Info) {
     bind: new Uint16Array(buffer, ...parts.bind),
     share: new Uint16Array(buffer, ...parts.share),
     rest,
+    restThickness: info.restThickness ?? false,
     hull: info.hull,
     // 押し出す頂点。lean は 3 個で 1 組で、混ぜる向き x, z と、パンツから離す距離。
     edge: new Uint16Array(buffer, ...parts.edge),
