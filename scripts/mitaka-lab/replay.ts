@@ -4,7 +4,7 @@ import type { Frame } from '../../src/demos/mitaka-station/next/types'
 import { board, carry, type Ride } from '../../src/demos/mitaka-station/rider'
 
 export const dt = 1 / 60
-export const start = { x: -52, y: 0, z: 3, heading: -Math.PI / 2, time: 98 }
+export const start = { x: -52, y: 0, z: 3.6, heading: -Math.PI / 2, time: 98 }
 
 export function sample(tick: number, speed: number) {
   const walk = Math.round((8 / speed) * 60)

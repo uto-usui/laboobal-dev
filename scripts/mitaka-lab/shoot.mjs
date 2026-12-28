@@ -21,12 +21,12 @@ const added = [
   ...['W1', 'E1'].map((name, i) => ({
     name,
     size: [1920, 1080],
-    start: { x: -60, z: 3, yaw: i ? 0 : Math.PI, time: 107 },
+    start: { x: -60, z: 3.6, yaw: i ? 0 : Math.PI, time: 107 },
     at: [1],
     shot: {
       world: true,
-      from: [i ? -63.4 : -56.6, 1.9, 3],
-      to: [i ? -57 : -63, 1.2, 3],
+      from: [i ? -63.4 : -56.6, 1.9, 3.6],
+      to: [i ? -57 : -63, 1.2, 3.6],
     },
   })),
   {
