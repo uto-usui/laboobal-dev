@@ -39,19 +39,26 @@ if __name__ == "__main__":
         args = args[:k] + args[k + 2 :]
     top, folder, *names = args
     top = int(top)
-    takes = [load(n) for n in names]
-    M = dict(np.load(pose.WORK / f"{takes[0]['mesh']}.npz"))
+    with np.load(pose.WORK / f"sim-{names[0]}.npz") as S:
+        M = dict(np.load(pose.WORK / f"{S['mesh']}.npz"))
     V, y = len(M["v"]), np.where(M["above"], 1, M["rest"][M["bind_i"][:, 0], 1])
     region = {"動く所": y < 0.72, "膝": (y > 0.38) & (y < 0.6), "裾": y < 0.15}
-    for t in takes:
-        t["D"] = pose.unskin(t["x"], M["w"], t["R"], t["T"]) - M["v"]
+    # 全部のコマを持つと、110 本では 20 GB を超える。1 本ずつ読み、残すコマだけを取り出す
+    takes = []
+    for name in names:
+        t = load(name)
+        takes.append(t)
+        D = (pose.unskin(t.pop("x"), M["w"], t["R"], t["T"]) - M["v"]).astype(np.float32)
         n = int(np.floor(round((t["at"][-1] - t["at"][0]) * RATE, 4))) + 1
         t["grid"] = t["at"][0] + np.arange(n) / RATE
         f = np.interp(t["grid"], t["at"], np.arange(len(t["at"])))
         i = np.minimum(f.astype(int), len(t["at"]) - 2)
-        g = (f - i)[:, None, None]
-        t["K"] = t["D"][i] * (1 - g) + t["D"][i + 1] * g
-    A = np.concatenate([t["K"] for t in takes]).reshape(-1, V * 3).astype(np.float64)
+        g = (f - i)[:, None, None].astype(np.float32)
+        t["K"] = D[i] * (1 - g) + D[i + 1] * g
+        # 誤差は 7 コマおきに見る。保存したコマと、その間のコマの両方が入る
+        t["q"] = np.arange(0, len(t["at"]), 7)
+        t["D"] = D[t["q"]]
+    A = np.concatenate([t.pop("K") for t in takes]).reshape(-1, V * 3).astype(np.float64)
     print(f"{len(takes)} 本、{len(A)} コマ（{len(A) / RATE:.1f} 秒）、{V} 頂点")
     mean, basis, coef = components(A, max([top, *check]))
 
@@ -63,20 +70,18 @@ if __name__ == "__main__":
         qm, sm, qb, sb, qc, sc = p
         return qm * sm + (qc * sc) @ (qb * sb)
 
-    # 7 コマおきに見ると、保存したコマと、その間のコマの両方が入る。読む側は 30 コマ/秒の間を直線でつなぐ
-    look = [(t, np.arange(0, len(t["at"]), 7)) for t in takes]
-    true = [shown(M, t["D"][q], t["R"][q], t["T"][q]) for t, q in look]
-
     def error(rows):
         es, k = [], 0
-        for a, (t, q) in zip(true, look):
-            n = len(t["grid"])
+        for t in takes:
+            q, n = t["q"], len(t["grid"])
             D = rows[k : k + n].reshape(n, V, 3)
             k += n
+            # 読む側は 30 コマ/秒の間を直線でつなぐ
             f = np.clip((t["at"][q] - t["grid"][0]) * RATE, 0, n - 1)
             i = np.minimum(f.astype(int), n - 2)
             g = (f - i)[:, None, None]
-            es.append(np.linalg.norm(shown(M, D[i] * (1 - g) + D[i + 1] * g, t["R"][q], t["T"][q]) - a, axis=2))
+            a, b = (shown(M, d, t["R"][q], t["T"][q]) for d in (t["D"], D[i] * (1 - g) + D[i + 1] * g))
+            es.append(np.linalg.norm(a - b, axis=2).astype(np.float32))
         return np.concatenate(es)
 
     for K in check:

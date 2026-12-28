@@ -25,18 +25,21 @@ from measure import loop, signed
 from run import SET, garment
 
 EVERY = 3
-# 値の名前、上限。None は比べるための値で、上限を置かない
+# 値の名前、上限。None は比べるための値で、上限を置かない。
+# 裾まわり、糸の伸び、入れ違い、逆を向く頂点は、問題の無かった収録の最悪の値より少し上に置く
 LIMIT = {
-    "裾まわり 広いほうの脚 %": 106,
+    "膝の左右の幅 15 度まで曲げた脚 mm": 160,
+    "膝の左右の幅 45 度から曲げた脚 mm": 175,
+    "裾まわり 広いほうの脚 %": 125,
     "裾まわり 狭いほうの脚 %（100 からの縮み）": 4,
-    "縦横の糸 1.15 倍より伸びた本数": 20,
+    "縦横の糸 1.15 倍より伸びた本数": 500,
     "靴と靴下に 1 mm より深く入った裾の頂点 個": 5,
     "靴と靴下に入った深さ mm": 6,
-    "靴、靴下と布の交差 組": 10,
-    "入れ違い 左右の脚": 10,
+    "靴、靴下と布の交差 組": 20,
+    "入れ違い 左右の脚": 70,
     "入れ違い 股をまたぐ面や辺": None,
-    "入れ違い 同じ脚": 60,
-    "骨だけの形と逆を向く頂点": 60,
+    "入れ違い 同じ脚": 90,
+    "骨だけの形と逆を向く頂点": 130,
     "膝の裏の折れ角 上位 1% 度": None,
     "膝の裏の折れ角 最大 度": None,
 }
@@ -74,6 +77,26 @@ def inside(x, skins, near=0.08):
         if len(on):
             deep[on] = np.maximum(deep[on], -signed(x[on], v, f) * 1000)
     return deep
+
+
+def knees(rest, x, R, T):
+    """膝の上下 6 cm の、布の左右の幅のいちばん大きい値（mm）を、(15 度まで, 45 度から) 曲げた脚に分ける。無ければ nan"""
+    out = [np.nan, np.nan]
+    for s, on in (("l", rest[:, 0] > 0), ("r", rest[:, 0] <= 0)):
+        k = [pose.NAMES.index(f"{b}_{s}") for b in ("thigh", "calf", "foot")]
+        hip, knee, foot = (R[i] @ pose.REST[i] + T[i] for i in k)
+        up, down = unit(hip - knee), unit(knee - foot)
+        bend = np.degrees(np.arccos(np.clip(up @ down, -1, 1)))
+        if 15 < bend < 45:
+            continue
+        n = unit(up + down)
+        side = R[k[1]] @ [1, 0, 0]
+        side = unit(side - n * (side @ n))
+        p = x[on & (rest[:, 1] > 0.3) & (rest[:, 1] < 0.72)] - knee
+        wide = max(np.ptp(p[np.abs(p @ n - h) < 0.01] @ side) for h in np.arange(-0.06, 0.061, 0.02))
+        i = int(bend >= 45)
+        out[i] = np.fmax(out[i], wide * 1000)
+    return out
 
 
 class Feet:
@@ -135,6 +158,7 @@ def measure(job):
         fold = np.degrees(np.arccos(np.clip(turn, -1, 1)))
         rows.append(
             [
+                *knees(rest, p, R, T),
                 max(around),
                 100 - min(around),
                 (size(p, spring) / long > 1.15).sum(),
@@ -159,9 +183,12 @@ if __name__ == "__main__":
         look, rows = (np.concatenate(a) for a in zip(*found[i * parts : (i + 1) * parts]))
         print(f"\n{name}: {len(look)} コマを検査")
         for k, (label, top) in enumerate(LIMIT.items()):
-            v = rows[:, k]
+            on = np.isfinite(rows[:, k])
+            if not on.any():
+                continue
+            v, at = rows[on, k], look[on][rows[on, k].argmax()]
             over = top is not None and v.max() > top
-            bad += [f"{name}: {label} {v.max():.1f}（{look[v.argmax()]} コマ目）"] if over else []
-            print(f"  {'!!' if over else '  '} {label}: 平均 {v.mean():.2f}、最も悪いコマ {v.max():.2f}（{look[v.argmax()]} コマ目）")
+            bad += [f"{name}: {label} {v.max():.1f}（{at} コマ目）"] if over else []
+            print(f"  {'!!' if over else '  '} {label}: 平均 {v.mean():.2f}、最も悪いコマ {v.max():.2f}（{at} コマ目）")
     print("\n絵で見るもの" if bad else "\n外れたものはありません")
     print("\n".join(bad))

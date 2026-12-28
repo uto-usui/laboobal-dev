@@ -7,7 +7,8 @@
     uv run draw.py <出力の画像か .mp4> <コマ,...> <向き,...> <計算の名前>...
 
 計算の名前に :bone を付けると、骨だけに付けた今のズボンを描く。:legs を付けると、当たり判定の脚も描く。
-動画では、コマの番号を「始め,終わり」とみなす。ZOOM は画面の高さ（m）、AT は中心の高さ（m）。
+動画では、コマの番号を「始め,終わり」とみなす。ZOOM は画面の高さ（m）、AT は中心の高さ（m）、
+ON は画面の左右の中心に置く骨の名前（何も無ければ pelvis）。
 """
 
 import ctypes
@@ -26,6 +27,7 @@ import envelope
 import pose
 
 ZOOM, AT = float(os.environ.get("ZOOM", 0.95)), float(os.environ.get("AT", 0.46))
+ON = pose.NAMES.index(os.environ.get("ON", "pelvis"))
 W, H, SS = 400, 460, 2
 ptr = lambda a, t: np.ascontiguousarray(a, t).ctypes.data_as(ctypes.c_void_p)
 
@@ -56,7 +58,7 @@ def cells(job):
     parts += [(pose.skin(M[f"{k}_v"], M[f"{k}_w"], R, T), M[f"{k}_f"], c, c) for k, c in skins.items()]
     pel, out = pose.NAMES.index("pelvis"), []
     for i in range(len(look)):
-        c = R[i, pel] @ pose.REST[pel] + T[i, pel]
+        c = R[i, ON] @ pose.REST[ON] + T[i, ON]
         fwd = R[i, pel] @ [0, 0, 1]
         r = math.radians(angle) + math.atan2(fwd[0], fwd[2])
         d, right = np.array([math.sin(r), 0, math.cos(r)]), np.array([math.cos(r), 0, -math.sin(r)])
