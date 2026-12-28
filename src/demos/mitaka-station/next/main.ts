@@ -109,7 +109,7 @@ export async function launch() {
   const waiting: Obstacle[] = []
   const test = params.get('test') ?? 'platform'
   if (!names.includes(test)) throw Error('未知の操作です')
-  const length = duration(test)
+  const length = bench && params.has('smoke') ? 12 : duration(test)
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   const game = playback(
     origin,
