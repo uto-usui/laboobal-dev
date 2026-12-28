@@ -48,8 +48,9 @@ export interface Options {
   // 止まってから立ち姿へ移るまで（秒）と、立ち姿どうしのつなぎの時間（秒）。
   settle: number
   soft: number
-  // 次に使う立ち姿を、db.clips の番号で決める。使い始めに 1 回（first が true）と、使っている
-  // 収録が終わるたびに呼ぶ。undefined を返したときと、指定しないときは、近い姿勢から選ぶ。
+  // 次に使う立ち姿を、db.clips の番号で決める。立ったまま使い始めるときに 1 回（first が
+  // true）と、立っている間に収録が終わるたびに呼ぶ。undefined を返すと、近い姿勢から選ぶ。
+  // 歩いて止まるときの最初の立ち姿は、検索が選んで、呼ばないことがある。
   next?: (first: boolean) => number | undefined
 }
 export const defaults: Options = {
@@ -543,7 +544,8 @@ export function body(
     knee = new Vector3(),
     ankle = new Vector3(),
     inverse = new Quaternion()
-  const bends = [0, 0]
+  const bends = [0, 0],
+    nudge = new Vector3()
 
   // 足を床に留め、脚を合わせ直す。
   function pin(dt: number) {
@@ -604,8 +606,8 @@ export function body(
           front = dz * cos + dx * sin
         const a = side * clamp(side * across, 0.16, o.wide) - across,
           b = clamp(front, -o.fore, o.fore) - front
-        world[i].x += a * cos + b * sin
-        world[i].z += b * cos - a * sin
+        nudge.set(a * cos + b * sin, 0, b * cos - a * sin)
+        world[i].add(nudge)
       }
       // 歩いている間は、もう片方が着くまで床の足を離さない。
       late[i] = contact[i][f] || !feet[i].planted ? 0 : late[i] + dt
@@ -617,7 +619,8 @@ export function body(
         contact[i][f] === 1 || hurry || step > 0 || (planted && wait),
         hurry ? 0.05 : Math.max(feet[i].step, (n - f) / fps / rate),
         hurry,
-        near ? 'near' : ahead ? 'landing' : 'clip',
+        ahead,
+        near ? nudge : null,
         root.y,
         dt,
       )

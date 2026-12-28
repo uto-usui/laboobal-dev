@@ -6,9 +6,6 @@ const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
 const euler = new Euler()
 const turn = new Quaternion()
 
-// 浮いた足の行き先。収録の足、次に着く位置、もう片方の足に寄せた位置。
-export type Toward = 'clip' | 'landing' | 'near'
-
 export interface Foot {
   planted: boolean
   // 床に固定している点の世界座標と、踵なら heel、母指球なら ball。
@@ -34,7 +31,13 @@ export interface Foot {
   early: boolean
   // 急いで下ろしている割合。
   fall: number
-  toward: Toward
+  // 収録の足ではなく、次に着く位置へ向かっている。
+  ahead: boolean
+  // もう片方の足に寄せているかと、そのために行き先を動かしている量。
+  near: boolean
+  shift: Vector3
+  // 行き先が変わってからの秒数。
+  since: number
 }
 
 export const foot = (): Foot => ({
@@ -56,7 +59,10 @@ export const foot = (): Foot => ({
   forced: 0,
   early: false,
   fall: 0,
-  toward: 'clip',
+  ahead: false,
+  near: false,
+  shift: new Vector3(),
+  since: 0,
 })
 
 export const orient = (f: Foot, out: Quaternion) =>
@@ -71,7 +77,9 @@ function sole(f: Foot, end: number, out: Vector3) {
 
 const heel = new Vector3(),
   ball = new Vector3(),
-  arm = new Vector3()
+  arm = new Vector3(),
+  slip = new Vector3(),
+  none = new Vector3()
 
 export const restep = 0.3
 const clearance = 0.022
@@ -79,8 +87,8 @@ const clearance = 0.022
 export function clear(f: Foot) {
   f.offset.set(0, 0, 0)
   f.turn = f.tip = f.lean = f.step = f.held = f.fall = 0
-  f.planted = f.early = false
-  f.toward = 'clip'
+  f.planted = f.early = f.ahead = f.near = false
+  f.shift.set(0, 0, 0)
 }
 
 // wanted は収録どおりに置いたときの足首。contact は収録で足が床に着いているか。
@@ -92,25 +100,38 @@ export function place(
   // 収録で次に足が着くまでの秒数。
   landing: number,
   hurry: boolean,
-  toward: Toward,
+  ahead: boolean,
+  // もう片方の足に寄せる量。寄せないときは undefined。
+  shift: Vector3 | null,
   floor: number,
   dt: number,
 ) {
   euler.setFromQuaternion(rotation, 'YXZ')
   const { x: pitch, y: yaw, z: roll } = euler
+  // 寄せ始めと寄せ終わりで行き先が飛ぶ分は、差に移して少しずつ消す。
+  const near = shift !== null
+  if (near !== f.near) {
+    slip.copy(shift ?? none).sub(f.shift)
+    f.offset.sub(slip)
+    f.wanted.add(slip)
+    f.since = 0
+  }
+  f.near = near
+  f.shift.copy(shift ?? none)
   const leap = f.wanted.distanceTo(wanted) > 0.1
   f.wanted.copy(wanted)
   f.aim = { pitch, yaw, roll }
   // 向かう先が変わったら、今の足の位置から改めて寄せる。
-  if (!f.planted && (leap || toward !== f.toward)) aside(f)
-  f.toward = toward
+  if (!f.planted && (leap || ahead !== f.ahead)) aside(f)
+  f.ahead = ahead
   if (!contact) f.early = false
   if (f.planted && !contact && f.held > 0.08) release(f)
   if (!f.planted) {
     f.held += dt
+    f.since += dt
     // 差は、次に着くまでに消しきる。
-    // 離した直後は床に近いので、ゆっくり寄せ始める。
-    const ease = Math.min(1, f.held / 0.05)
+    // 離した直後は床に近いので、ゆっくり寄せ始める。行き先が変わったときも同じ。
+    const ease = Math.min(1, f.since / 0.05)
     const fade = Math.exp(
       (-dt * ease) / Math.min(0.09, Math.max(0.03, landing / 3)),
     )
@@ -125,7 +146,7 @@ export function place(
     f.yaw = yaw + f.turn
     f.pitch = pitch + f.tip
     f.roll = roll + f.lean
-    if (f.step) f.position.y += 0.045 * Math.sin((Math.PI * f.step) / restep)
+    f.position.y += lift(f)
     f.fall = hurry ? Math.min(1, f.fall + dt / 0.1) : 0
     // 収録と靴の厚さが違うので、振り出しの間は靴底を床から離しておく。
     const swing = f.held / (f.held + landing)
@@ -210,13 +231,18 @@ export function settle(f: Foot) {
 
 export function release(f: Foot, step = 0) {
   f.planted = false
-  f.held = 0
+  f.held = f.since = 0
   f.step = step
   aside(f)
 }
 
+// 踏み直す間、足を持ち上げる高さ。
+const lift = (f: Foot) =>
+  f.step ? 0.045 * Math.sin((Math.PI * f.step) / restep) : 0
+
 function aside(f: Foot) {
   f.offset.subVectors(f.position, f.wanted)
+  f.offset.y -= lift(f)
   f.turn = wrap(f.yaw - f.aim.yaw)
   f.tip = f.pitch - f.aim.pitch
   f.lean = f.roll - f.aim.roll
