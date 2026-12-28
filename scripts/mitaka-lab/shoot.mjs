@@ -39,8 +39,12 @@ const added = [
     shot: { follow: true },
   },
 ]
+const motionScenes = JSON.parse(
+  await readFile(new URL('./motion-scenes.json', import.meta.url), 'utf8'),
+)
 const jobs = [
   ...added,
+  ...motionScenes,
   ...(await library(values.video ? 'videos' : 'stills')),
   ...(await library(values.video ? 'stills' : 'videos')),
   ...(await library('extra')),
@@ -95,7 +99,9 @@ try {
       for (let i = movie ? 1 : job.every; i <= last; i += movie ? 1 : job.every)
         wanted.add(i)
     const paths = []
-    await page.exposeFunction('saveFrame', async (data) => {
+    const ticks = []
+    await page.exposeFunction('saveFrame', async (data, tick) => {
+      ticks.push(tick)
       const path = join(
         values.out,
         wanted.size === 1
@@ -103,7 +109,7 @@ try {
           : `${name}-${String(paths.length + 1).padStart(4, '0')}.jpg`,
       )
       paths.push(path)
-      await writeFile(path, Buffer.from(data, 'base64'))
+      await writeFile(path, Buffer.from(data, 'base64'), { flag: 'wx' })
     })
     const result = await page.evaluate(
       async ({ job, fps, last, wanted, movie }) => {
@@ -112,7 +118,10 @@ try {
         const gl = canvas.getContext('webgl2')
         const targets = new Set(wanted)
         const save = () =>
-          window.saveFrame(canvas.toDataURL('image/jpeg', 0.93).split(',')[1])
+          window.saveFrame(
+            canvas.toDataURL('image/jpeg', 0.93).split(',')[1],
+            lab.tick,
+          )
         for (let i = 0; i <= last; i++) {
           if (i) {
             const t = i / fps
@@ -145,6 +154,22 @@ try {
     console.log(name, paths.length, result.device, result.loaded, result.bytes)
     if (movie) {
       const first = Math.round((job.skip ?? 0) * fps) + 1
+      if (
+        ticks.length !== last ||
+        ticks.some((t, i) => t !== ((i + 1) * 60) / fps)
+      )
+        throw Error(`${name} のコマに欠落または重複があります`)
+      await writeFile(
+        join(values.out, `${name}.frames.json`),
+        JSON.stringify({
+          job,
+          params: Object.fromEntries(params),
+          loaded: result.loaded,
+          ticks: ticks.slice(first - 1),
+          slip: result.slip,
+        }),
+        { flag: 'wx' },
+      )
       const video = spawnSync(
         'ffmpeg',
         [
@@ -162,7 +187,11 @@ try {
           '-c:v',
           'libx264',
           '-crf',
-          '16',
+          motionScenes.includes(job) ? '20' : '16',
+          '-threads',
+          '3',
+          '-movflags',
+          '+faststart',
           '-pix_fmt',
           'yuv420p',
           join(values.out, `${name}.mp4`),
