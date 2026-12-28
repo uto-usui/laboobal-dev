@@ -32,7 +32,13 @@ test('5通りを30回で比較し、同じ値ならGPU時間や描画待ちが�
   assert.equal(results[1].verdict, 'pass')
   assert.deepEqual(
     results.map((r) => r.new.runs[0].enabled),
-    [[], ['light', 'motion', 'cloth'], ['light'], ['motion'], ['cloth']],
+    [
+      [],
+      ['light', 'motion', 'cloth', 'hair'],
+      ['light'],
+      ['motion'],
+      ['cloth', 'hair'],
+    ],
   )
   for (const [i, r] of results.entries()) {
     assert.deepEqual(
@@ -74,7 +80,7 @@ for (const [later, verdict] of [
       fake(({ side, pair, enabled }) => {
         if (side === 'old') return [30, 50]
         if (!enabled.length) return [28, 48]
-        if (enabled.length === 3) return [pair <= 3 ? 34 : 2 * later - 50, 50]
+        if (enabled.length === 4) return [pair <= 3 ? 34 : 2 * later - 50, 50]
         return [60]
       }),
       () => {},
@@ -92,7 +98,7 @@ for (const [later, verdict] of [
 
 test('平均が改善しても上位5%が揺れを超えたら3組で増加と判定する', async () => {
   const results = await suite(
-    fake(({ enabled }) => (enabled.length === 3 ? [30, 41] : [40])),
+    fake(({ enabled }) => (enabled.length === 4 ? [30, 41] : [40])),
     () => {},
   )
   assert.equal(results[1].verdict, 'increase')
