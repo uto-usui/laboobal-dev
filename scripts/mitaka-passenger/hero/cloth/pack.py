@@ -22,6 +22,8 @@ import pose
 from compare import parts
 
 RATE = 30
+# 係数の刻み（m）。1 つの頂点では、この値よりずっと小さい
+STEP = 0.001
 
 
 def load(name):
@@ -45,6 +47,13 @@ def quantize(a, bits, axis=None):
     top = np.maximum(abs(a).max(axis=axis, keepdims=axis is not None), 1e-9)
     size = 2 ** (bits - 1) - 1
     return np.round(a / top * size).astype(np.int8 if bits == 8 else np.int16), top / size
+
+
+def coarse(coef, basis):
+    """係数 (F,K) を 16 bit にする。刻みは、全頂点の動きの二乗和の平方根で STEP まで粗くする。値が小さくまとまり、gzip で縮む"""
+    size = np.maximum(abs(coef).max(0, keepdims=True), 1e-9) / 32767
+    size = np.maximum(size, STEP / np.linalg.norm(basis, axis=1))
+    return np.round(coef / size).astype(np.int16), size
 
 
 def shown(M, D, R, T):
@@ -108,7 +117,7 @@ if __name__ == "__main__":
     def pack(K, bits=8):
         K = min(K, len(basis))
         qb, sb = quantize(basis[:K], bits, 1)
-        qc, sc = quantize(coef[:, :K], 16, 0)
+        qc, sc = coarse(coef[:, :K], qb * sb)
         qm, sm = quantize(mean, 16)
         return qm, sm, qb, sb, qc, sc
 
