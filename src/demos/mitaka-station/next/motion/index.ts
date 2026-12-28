@@ -1,4 +1,4 @@
-import { Quaternion, Vector3, type Bone, type SkinnedMesh } from 'three'
+import { Euler, Quaternion, Vector3, type Bone, type SkinnedMesh } from 'three'
 import type { HeroOptions, Motion, Rig } from '../hero'
 import type { Clip, Frame } from '../types'
 import { body, type Shown } from './body'
@@ -16,6 +16,8 @@ import {
 } from './library'
 import { plant } from './plant'
 import { database } from './search'
+import { watcher } from './watch'
+import { Spring } from '../../control'
 import { displaced } from '../../gait'
 import info from './matching.json'
 import dataUrl from './matching.bin?url'
@@ -29,6 +31,19 @@ const fade = 0.7
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v))
 const smooth = (t: number) => t * t * (3 - 2 * t)
+// free までは変えず、それを超えた分を most に近づくように縮める。
+const soften = (v: number, [free, most]: readonly [number, number]) => {
+  const over = Math.abs(v) - free
+  if (over <= 0) return v
+  const room = most - free
+  return Math.sign(v) * (free + (room * over) / (room + over))
+}
+// 眼球の中心から瞳までの長さ（m）。
+const eyeball = 0.011
+// 視線を移すときに目が回る速さの上限（ラジアン/秒）。
+const saccade = 10.5
+// 頭の上向き、下向き、横への傾きを抑える範囲（ラジアン）。
+const nod = { up: [0.07, 0.2], down: [0.12, 0.32], tilt: [0.07, 0.2] } as const
 
 let clips: Promise<ReturnType<typeof decode>> | undefined
 async function load() {
@@ -89,6 +104,9 @@ function connect(
   const limbs = legs(skeleton)
   const hold = plant(limbs)
   const necks = ['neck_01', 'head'].map((n) => skeleton.bones.indexOf(n))
+  const trunk = ['pelvis', 'spine_01', 'spine_02', 'spine_03'].map((n) =>
+    skeleton.bones.indexOf(n),
+  )
   const elbows = ['lowerarm_r', 'lowerarm_l'].map((n) =>
     skeleton.bones.indexOf(n),
   )
@@ -117,13 +135,19 @@ function connect(
     // 階段で合わせ直す前のつま先。
     last: 0,
   }))
+  const watch = watcher()
+  // 電車を見る割合と、目、頭、肩、腰の向き。あとのものほど遅れて付いていく。
+  const heed = new Spring(),
+    aim = { eyes: new Spring(), head: new Spring() },
+    follow = { chest: new Spring(), hips: new Spring() }
   const joints = placed(skeleton)
   const heading = new Quaternion(),
     inverse = new Quaternion(),
     spin = new Quaternion(),
     still = new Quaternion(),
     up = new Vector3(0, 1, 0),
-    ankle = new Vector3()
+    ankle = new Vector3(),
+    tip = new Euler()
   let matching = false,
     // 切り替えてからの秒数。階段で足を合わせ直すときにも 0 に戻す。
     since = Infinity,
@@ -133,6 +157,7 @@ function connect(
     calm = Infinity,
     look = 0,
     turning = 0,
+    glance = 0,
     left: Clip | null = null,
     ready = false,
     climbing = false,
@@ -350,7 +375,7 @@ function connect(
   }
 
   // 曲がる先へ、体より少し早く顔を向ける。
-  function gaze(frame: Frame) {
+  function gaze(frame: Frame, rig: Rig) {
     const goal = Math.hypot(frame.target.x, frame.target.z)
     const [ahead] = control.predict(frame.target.x, frame.target.z, [0.35])
     const want =
@@ -361,7 +386,14 @@ function connect(
       decay = Math.exp(-10 * dt)
     turning = (turning - 10 * c * dt) * decay
     look = want + (look - want + c * dt) * decay
-    if (!matching) return
+    if (!matching) {
+      watch.reset()
+      for (const s of [heed, follow.chest, follow.hips]) s.reset()
+      glance = 0
+      return
+    }
+    const facing = level()
+    regard(frame, rig, facing, goal)
     for (const [k, part] of [0.55, 0.45].entries()) {
       const at = necks[k] * 4
       spin
@@ -369,6 +401,91 @@ function connect(
         .multiply(still.setFromAxisAngle(up, look * part))
         .toArray(person.rotations, at)
     }
+  }
+
+  // 収録には、理由なく空や足元を見続けるところがある。左右の見回しは残す。
+  function level() {
+    const { rotations } = person
+    const { x, y, z } = person.hips
+    forward(skeleton, rotations, 0, { x, y, z }, joints)
+    const [neck, head] = necks
+    const turn = joints.rotation[head]
+    tip.setFromQuaternion(turn, 'YXZ')
+    const pitch = soften(tip.x, tip.x > 0 ? nod.down : nod.up),
+      roll = soften(tip.z, nod.tilt)
+    if (pitch === tip.x && roll === tip.z) return tip.y
+    tip.set(pitch, tip.y, roll)
+    spin.setFromEuler(tip)
+    // 半分を首で、残りを頭で戻す。
+    still.copy(turn).invert().premultiply(spin)
+    inverse.identity().slerp(still, 0.5).multiply(joints.rotation[neck])
+    const base = joints.rotation[skeleton.parent[neck]]
+    still
+      .copy(base)
+      .invert()
+      .multiply(inverse)
+      .toArray(rotations, neck * 4)
+    inverse
+      .invert()
+      .multiply(spin)
+      .toArray(rotations, head * 4)
+    return tip.y
+  }
+
+  // 立っている間、横を通る電車を目で追う。facing は収録の頭の左右の向き。
+  function regard(frame: Frame, rig: Rig, facing: number, goal: number) {
+    const standing = goal < 0.1 && Math.hypot(frame.vx, frame.vz) < 0.3
+    const seen = standing
+      ? watch.look(frame.time, person.root, person.root.yaw, dt)
+      : undefined
+    if (!standing) watch.reset()
+    if (heed.value < 0.01 && seen) {
+      aim.eyes.reset(facing)
+      aim.head.reset(facing)
+    }
+    const amount = heed.follow(seen ? 1 : 0, standing ? 5 : 9, dt)
+    const { chest, hips } = follow
+    chest.follow(seen ? 0.3 * seen.head : 0, 4, dt)
+    hips.follow(seen ? 0.07 * seen.head : 0, 2.8, dt)
+    if (seen) {
+      aim.eyes.follow(seen.eyes, 45, dt)
+      aim.head.follow(seen.head, 8, dt)
+    }
+    if (
+      amount < 0.001 &&
+      Math.abs(chest.value) + Math.abs(hips.value) < 0.001
+    ) {
+      glance = 0
+      return
+    }
+    const head = amount * wrap(aim.head.value - facing)
+    const { rotations } = person
+    const { x, y, z } = person.hips
+    forward(skeleton, rotations, 0, { x, y, z }, joints)
+    // 骨ごとに、体の縦の軸まわりに合わせて何ラジアン回すか。
+    const turns = new Map([
+      [trunk[0], hips.value],
+      [trunk[1], hips.value + 0.4 * chest.value],
+      [trunk[2], hips.value + 0.7 * chest.value],
+      [trunk[3], hips.value + chest.value],
+      [necks[0], (hips.value + chest.value + head) / 2],
+      [necks[1], head],
+    ])
+    for (const [bone, angle] of turns) {
+      const parent = skeleton.parent[bone]
+      if (parent < 0) spin.identity()
+      else spin.copy(joints.rotation[parent]).invert()
+      const base = turns.get(parent) ?? 0
+      spin
+        .multiply(still.setFromAxisAngle(up, angle - base))
+        .multiply(joints.rotation[bone])
+        .toArray(rotations, bone * 4)
+    }
+    if (!rig.gaze) return
+    const turned =
+      amount * clamp(wrap(aim.eyes.value - facing - head), -0.5, 0.5)
+    glance += clamp(turned - glance, -saccade * dt, saccade * dt)
+    rig.gaze.x += eyeball * Math.sin(glance)
   }
 
   function write(rig: Rig, root: Shown['root'], pose: Float32Array) {
