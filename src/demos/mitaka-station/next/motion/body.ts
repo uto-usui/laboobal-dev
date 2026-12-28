@@ -14,7 +14,7 @@ import {
 } from './feet'
 import { inertia } from './ease'
 import { legs } from './legs'
-import { forward, placed, type Skeleton } from './library'
+import { forward, placed, type Skeleton, type Stand } from './library'
 import { horizons, size, type Database, type Feature } from './search'
 
 export interface Options {
@@ -34,6 +34,17 @@ export interface Options {
   sink: number
   // 着いた足の脚をどこまで伸ばすか（脚の長さに対する比）。
   extend: number
+  // 支えている脚が収録より縮むときに、腰を上げてよい量（m）。
+  lift: number
+  // 収録ごとに違う膝の曲がり方を揃えるときの、支えている脚の長さの目安（脚の長さに対する比）。
+  tall: number
+  // 支える足が収録と左右逆のまま、これだけ続いたら収録を選び直す（秒）。
+  sync: number
+  // 立ったまましぐさを入れるまでの間隔（秒）。
+  wave: number
+  // 止まってから立ち姿へ移るまで（秒）と、立ち姿どうしのつなぎの時間（秒）。
+  settle: number
+  soft: number
 }
 export const defaults: Options = {
   interval: 0.12,
@@ -45,7 +56,13 @@ export const defaults: Options = {
   stride: [0.8, 1.25],
   price: 40,
   sink: 0.025,
-  extend: 0.99,
+  extend: 0.995,
+  lift: 0.05,
+  tall: 0.985,
+  sync: 0.02,
+  wave: 12,
+  settle: 0.35,
+  soft: 0.22,
 }
 
 export interface Input {
@@ -116,7 +133,17 @@ export function body(
     // 収録を切り替えてからの秒数。
     passed = Infinity,
     // 別の動きから移ってきたときの、足と体の特徴。
-    entry: Feature | undefined
+    entry: Feature | undefined,
+    // 支える足が、収録と左右逆になっている秒数。
+    crossed = 0,
+    // 止まってからの秒数と、最後のしぐさからの秒数。
+    rested = 0,
+    waited = 0,
+    // 立ち姿から立ち姿へ移っている。
+    slow = false
+  // ひとつ前のコマの足首の位置と、そこからの秒数。
+  const trail = [new Vector3(), new Vector3()]
+  let lapse = 1 / 60
   // 当たって進めない向き。
   const wall = { x: 0, z: 0 }
 
@@ -199,13 +226,18 @@ export function body(
       sizes.map((scale) => build(scale, side)),
     )
     const pose =
-      entry ?? (clip < 0 ? standing() : db.feature(clip, Math.round(at)))
+      entry ??
+      (clip < 0
+        ? standing()
+        : crossed
+          ? real()
+          : db.feature(clip, Math.round(at)))
     for (const q of queries)
       q.set(pose.subarray(horizons.length * 4), horizons.length * 4)
     const found = db.search(
       queries,
       clip < 0 ? undefined : { clip, frame: at },
-      o.keep,
+      crossed ? 1 : o.keep,
       sides.flatMap(() => sizes.map((scale) => o.price * (1 - scale) ** 2)),
       posed,
     )
@@ -223,57 +255,34 @@ export function body(
     return Math.hypot(x[b] - x[a], z[b] - z[a]) < 0.12
   }
 
-  // その場に立ったままの収録。
-  const stands = db.clips.flatMap((c, i) => {
-    const wide = (a: Float32Array) => Math.max(...a) - Math.min(...a)
-    return c.frames > 90 &&
-      wide(c.x) < 0.3 &&
-      wide(c.z) < 0.3 &&
-      wide(c.yaw) < 0.7
-      ? [i]
-      : []
-  })
-  const recent: string[] = []
-  // 腰に手を当てるなど、手が下りていない立ち姿には、止まりきってからだけ移る。
-  const hands = ['hand_r', 'hand_l'].map((n) => skeleton.bones.indexOf(n))
-  const posed = new Set(
-    stands.filter((c) => {
-      const { rotations: q, hips: h, frames } = db.clips[c]
-      for (let f = 0; f < frames; f += 5) {
-        forward(
-          skeleton,
-          q,
-          f * count * 4,
-          { x: h[f * 3], y: h[f * 3 + 1], z: h[f * 3 + 2] },
-          joints,
-        )
-        const p = joints.position
-        if (hands.some((j) => p[j].y > p[0].y + 0.02 || p[j].z < p[0].z - 0.12))
-          return true
-      }
-      return false
-    }),
-  )
+  const kinds = (kind: Stand) =>
+    db.clips.flatMap((c, i) => (c.stand === kind ? [i] : []))
+  const calm = kinds('calm'),
+    gestures = kinds('gesture')
+  // しぐさには、立ち続けてからだけ移る。
+  const posed = new Set(gestures)
+  // 立ち姿の収録を最後に使った順番。
+  const used = new Map<string, number>()
 
-  // 立っている収録が終わったら、少し前に使ったものを避けて、姿勢の近いものへ移る。
+  // 立っている収録が終わったら、いちばん長く使っていないもののうち、姿勢の近いものへ移る。
   function next() {
     const pose = db.feature(
       clip,
       Math.min(db.clips[clip].frames - 12, Math.round(at)),
     )
-    const { id } = db.clips[clip]
-    if (!recent.includes(id)) recent.push(id)
-    let best = -1,
+    const wave = waited > o.wave && db.clips[clip].stand === 'calm'
+    if (wave) waited = 0
+    const choices = wave ? gestures : calm
+    const last = (c: number) => used.get(db.clips[c].id) ?? 0
+    const oldest = Math.min(...choices.map(last))
+    let best = choices[0],
       least = Infinity
-    for (const c of stands) {
-      if (recent.includes(db.clips[c].id)) continue
+    for (const c of choices) {
+      if (last(c) > oldest) continue
       const d = db.compare(c, 1, pose)
       if (d < least) [best, least] = [c, d]
     }
-    if (best < 0) best = stands[0]
-    recent.push(db.clips[best].id)
-    if (recent.length > new Set(stands.map((c) => db.clips[c].id)).size / 2)
-      recent.shift()
+    used.set(db.clips[best].id, Math.max(0, ...used.values()) + 1)
     cost = least
     return { clip: best, frame: 1 }
   }
@@ -282,6 +291,27 @@ export function body(
     const q: Feature = new Float32Array(size)
     const from = horizons.length * 4
     q.set([-0.1, shoe.ankle, 0, 0.1, shoe.ankle, 0], from)
+    return q
+  }
+
+  // 画面の足から作った特徴。早く踏み替えたあとは、収録の足とは位置も左右も違う。
+  function real() {
+    const q = db.feature(clip, Math.round(at))
+    const sin = Math.sin(root.yaw),
+      cos = Math.cos(root.yaw)
+    const from = horizons.length * 4
+    feet.forEach(({ position: p, planted }, i) => {
+      const dx = p.x - root.x,
+        dz = p.z - root.z
+      q.set(
+        [dx * cos - dz * sin, p.y - root.y, dz * cos + dx * sin],
+        from + i * 3,
+      )
+      const vx = planted ? 0 : (p.x - trail[i].x) / lapse,
+        vy = planted ? 0 : (p.y - trail[i].y) / lapse,
+        vz = planted ? 0 : (p.z - trail[i].z) / lapse
+      q.set([vx * cos - vz * sin, vy, vz * cos + vx * sin], from + 6 + i * 3)
+    })
     return q
   }
 
@@ -309,7 +339,6 @@ export function body(
       previous = undefined
       hurry = false
       late.fill(0)
-      recent.length = 0
     }
     const bx = drive.x - input.vx,
       bz = drive.z - input.vz,
@@ -321,18 +350,43 @@ export function body(
       previous.at = Math.min(frames - 1, previous.at + dt * fps * previous.rate)
     }
     since += dt
+    if (clip >= 0) {
+      const { contact, frames } = db.clips[clip]
+      const f = Math.min(frames - 1, Math.round(at))
+      const [a, b] = feet
+      crossed =
+        a.planted !== b.planted &&
+        contact[0][f] !== contact[1][f] &&
+        a.planted !== (contact[0][f] === 1)
+          ? crossed + dt
+          : 0
+    }
     const over = clip >= 0 && at > db.clips[clip].frames - 4
     // 立っている間は、いちばん近いコマに戻し続けると止まって見えるので、流したままにする。
     const stopped = still(input)
-    const resting = clip >= 0 && stopped && staying(clip, at)
-    if (clip < 0 || changed || over || (since >= o.interval && !resting)) {
+    const resting =
+      clip >= 0 && stopped && (!!db.clips[clip].stand || staying(clip, at))
+    rested = resting ? rested + dt : 0
+    waited = resting ? waited + dt : 0
+    // 歩きの収録を流し続けると、止まったあとの次の動作まで出てしまう。
+    const leave = rested > o.settle && !db.clips[clip].stand && calm.length > 0
+    if (
+      clip < 0 ||
+      changed ||
+      over ||
+      leave ||
+      (since >= o.interval && !resting) ||
+      (crossed > o.sync && since > o.sync && !resting)
+    ) {
       since = 0
-      const found = resting && over && stands.length ? next() : ask(input)
+      const found =
+        resting && (over || leave) && calm.length ? next() : ask(input)
       if (found.clip !== clip || Math.abs(found.frame - at) > 2.5) {
         if (clip >= 0 || entry) {
           previous = entry ? undefined : { clip, at, rate }
           blend = passed = 0
           change(found.clip, found.frame, dt)
+          slow = resting
         }
         clip = found.clip
         at = found.frame
@@ -449,16 +503,16 @@ export function body(
     drop = 0
     rate = stride = 1
     late.fill(0)
-    recent.length = 0
   }
 
   function mix(dt: number) {
     const [now, before] = shown
     before.set(now)
-    gap.apply(source, now, dt)
+    const half = slow ? o.soft : o.half
+    gap.apply(source, now, dt, half)
     // 差の減り方に合わせる（ease.ts と同じ臨界減衰）。
     passed += dt
-    const y = ((2 * Math.LN2) / o.half) * passed
+    const y = ((2 * Math.LN2) / half) * passed
     blend = 1 - (1 + y) * Math.exp(-y)
     if (blend > 0.99) {
       blend = 1
@@ -480,6 +534,8 @@ export function body(
   function pin(dt: number) {
     const reset = settling
     settling = false
+    lapse = dt
+    feet.forEach((p, i) => trail[i].copy(p.position))
     forward(skeleton, rotations, 0, hips, joints)
     heading.setFromAxisAngle(up, root.yaw)
     const { contact, frames, fps, x, z, yaw } = db.clips[clip]
@@ -616,6 +672,37 @@ export function body(
         root.z -= dz * (1 - near / far)
       })
       low = -most
+    }
+    // 足を留めると、腰の上下と足の運びの時刻が収録からずれ、足が真下に来たときに
+    // 膝が深く曲がる。支えている脚の長さが収録と同じになるまで腰を上げる。
+    if (low === 0) {
+      let rise = Infinity
+      const upright = 1 - smoothstep(v, 0.1, 0.4)
+      limbs.forEach((limb, i) => {
+        const p = feet[i]
+        if (!p.planted) return
+        hip.copy(joints.position[limb.thigh])
+        // 収録の人は立っていても膝が 20〜30 度曲がっている。立ち姿では伸ばす。
+        const own =
+          hip.distanceTo(joints.position[limb.foot]) +
+          clamp(full * o.tall - db.tall[clip], 0, 0.02)
+        const long = Math.min(
+          full * o.extend,
+          own + (full * o.extend - own) * upright,
+        )
+        hip.applyQuaternion(heading)
+        const flat =
+          (hip.x + root.x - p.position.x) ** 2 +
+          (hip.z + root.z - p.position.z) ** 2
+        rise = Math.min(
+          rise,
+          p.position.y +
+            Math.sqrt(Math.max(0.25, long * long - flat)) -
+            hip.y -
+            root.y,
+        )
+      })
+      if (rise < Infinity) low = clamp(rise, 0, o.lift)
     }
     if (reset) drop = low
     else if (low < drop) drop = low

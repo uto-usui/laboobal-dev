@@ -74,7 +74,8 @@ def main(root, listing, out):
         a = round(c.get("from", 0.15) * R.FPS)
         b = min(n - 9, round(c["to"] * R.FPS)) if "to" in c else n - 9
         rows = table(clip, a, b)
-        info.append(dict(id=c.get("id", c["clip"]), start=at, frames=len(rows)))
+        entry = dict(id=c.get("id", c["clip"]), start=at, frames=len(rows))
+        info.append(entry | ({"stand": c["stand"]} if "stand" in c else {}))
         at += len(rows)
         blob.append(rows)
     out.mkdir(parents=True, exist_ok=True)

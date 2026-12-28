@@ -63,8 +63,13 @@ export function inertia(count: number, half: number) {
         )
       }
     },
-    apply(source: ArrayLike<number>, out: Float32Array, dt: number) {
-      const y = (2 * Math.LN2) / half,
+    apply(
+      source: ArrayLike<number>,
+      out: Float32Array,
+      dt: number,
+      time = half,
+    ) {
+      const y = (2 * Math.LN2) / time,
         decay = Math.exp(-y * dt)
       for (let i = 0; i < gap.length; i++) {
         const j = slope[i] + gap[i] * y
