@@ -732,6 +732,7 @@ export interface PlatformLight {
     base: T.MeshStandardMaterial,
   ): void
   sunMask?(surface: T.ShaderMaterial, station: T.ShaderMaterial): void
+  trains?(scene: T.Scene): void
   lights?(
     lights: {
       fill: T.HemisphereLight
@@ -915,6 +916,7 @@ export function lighting(
     }`)
   return (reduced: boolean, changed = false, elapsed?: number) => {
     const { width, height } = renderer.domElement
+    if (first) platformLight?.trains?.(scene)
     const onPlatform = camera.position.y < 5.5
     // ホームでは列車と歩行者も西日を遮る。屋内では静止物の環境光を使う。
     if (onPlatform && !software) {

@@ -1,17 +1,33 @@
 import type { PlatformLight } from '../../render'
+import { actor } from './actor'
+import { loadLight } from './field'
+import { architecture, place } from './station'
+import { trains } from './trains'
 
 const sunGLSL = /* glsl */ `
-  uniform sampler2D sunShadow;
-  uniform mat4 sunMatrix;
 
   float sunMask(vec3 point, vec3 normal){
-    vec3 coord = (sunMatrix*vec4(point+.056*normal,1.)).xyz*.5+.5;
-    vec2 texel = 1./vec2(textureSize(sunShadow,0));
-    float shadow = 0.;
-    for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){
-      shadow += step(coord.z-.00059,texture(sunShadow,coord.xy+vec2(i,j)*texel).r);
+    vec3 coord=(sunMatrix*vec4(point+.022*normal,1.)).xyz*.5+.5;
+    ivec2 size=textureSize(sunShadow,0);
+    vec2 pixel=clamp(coord.xy*vec2(size)-.5,vec2(1.),vec2(size)-2.001);
+    vec2 center=floor(pixel);
+    vec2 sum=vec2(0.),total=vec2(0.);
+    float blocker=0.;
+    float slope=normal.y>.95 ? (74./float(size.y))*(length(vec2(230.,32.))/39.)/469. : 0.;
+    for(int i=-1;i<=2;i++)for(int j=-1;j<=2;j++){
+      vec2 offset=vec2(i,j)-fract(pixel);
+      vec2 wx=clamp(vec2(1.25,2.)-abs(offset.x),0.,1.);
+      vec2 wy=clamp(vec2(1.25,2.)-abs(offset.y),0.,1.);
+      vec2 weight=wx*wy;
+      float depth=texelFetch(sunShadow,ivec2(center)+ivec2(i,j),0).r;
+      // 西日が低いため、各画素を床に投影した分だけ比較する深度をずらす。
+      float gap=coord.z+offset.y*slope-depth;
+      sum+=weight*(1.-smoothstep(.00016,.0004,gap));
+      total+=weight;
+      blocker+=weight.y*smoothstep(.001,.04,gap);
     }
-    return shadow/9.;
+    vec2 shadow=sum/total;
+    return mix(shadow.x,shadow.y,smoothstep(0.,.28,blocker/total.y));
   }
 
   vec3 platformSun(vec3 position,vec3 normal){
@@ -22,37 +38,29 @@ const sunGLSL = /* glsl */ `
   }
 `
 
-const illumination = /* glsl */ `
-  if(world.x< -20. && world.z<6. && world.z> -25. && world.y>-.06
-     && opacity==1. && all(equal(emission,vec3(0.)))){
-    float side=lane(world.z,19.);
-    float tube=bell((side-3.54)/1.398);
-    float nearTube=bell((world.y-3.54)/.76);
-    float lamp=.023+.074*tube+.085*tube*nearTube;
-    bounce*=.033;
-    incoming*=lamp;
-    environment*=.094+.154*tube;
-    sheen*=lamp;
-    bounce+=platformSun(world,n);
-  }
-`
-
-export function setup(): PlatformLight {
+export async function setup(): Promise<PlatformLight> {
+  const start = performance.now()
+  const field = await loadLight()
+  performance.measure('mitaka.loadLight', { start })
   return {
+    architecture(surface) {
+      architecture(surface, field, sunGLSL)
+    },
     place(surface) {
-      // 床の材質が incoming と bounce を上書きしたあと、拡散色を求める直前に光を替える。
-      const marker = 'float trans=opacity;'
-      if (!surface.fragmentShader.includes(marker))
-        throw new Error('ホームの材質に光を渡せません')
-      surface.fragmentShader = surface.fragmentShader.replace(
-        marker,
-        illumination + marker,
-      )
+      place(surface, field)
+    },
+    trains(scene) {
+      trains(scene, field)
+    },
+    actor() {
+      return actor(field)
     },
     sunMask(surface, station) {
       const { sunShadow, sunMatrix } = station.uniforms
       Object.assign(surface.uniforms, { sunShadow, sunMatrix })
-      surface.fragmentShader = sunGLSL + surface.fragmentShader
+      surface.fragmentShader = `uniform sampler2D sunShadow;
+        uniform mat4 sunMatrix;
+        ${sunGLSL}${surface.fragmentShader}`
     },
   }
 }
