@@ -31,6 +31,14 @@ export function wear(library: Library, mesh: SkinnedMesh) {
     size = new Float64Array(rings)
   const tall = (high - low) / (steps - 1),
     wide = (Math.PI * 2) / turns
+  // パンツの点ごとの、軸からの距離と、格子の上の位置。
+  const points = pants.rest.length / 3
+  const spot = new Float64Array(points * 3)
+  // 先に値を付ける範囲（m）と、最小を探す範囲（目の数）。
+  const near = 0.03,
+    span = 12
+  const around = new Float64Array(turns * steps),
+    lowest = new Float64Array(steps)
 
   function blend(js: Uint8Array, ws: Uint16Array, i: number) {
     b.fill(0)
@@ -42,10 +50,10 @@ export function wear(library: Library, mesh: SkinnedMesh) {
     }
   }
 
-  // パンツの点から、腰の縦の軸のまわりの包みを作る。
+  // パンツの点から、腰の縦の軸のまわりの包みを作る。どの目も、点が付ける値のうち最大のものになる。
   function wrap(h: number[]) {
     far.fill(0)
-    for (let i = 0; i < pants.rest.length / 3; i++) {
+    for (let i = 0; i < points; i++) {
       blend(pants.joints, pants.weights, i)
       const x = pants.rest[i * 3],
         y = pants.rest[i * 3 + 1],
@@ -56,22 +64,54 @@ export function wear(library: Library, mesh: SkinnedMesh) {
       const qx = h[0] * px + h[4] * py + h[8] * pz + h[12],
         qy = h[1] * px + h[5] * py + h[9] * pz + h[13],
         qz = h[2] * px + h[6] * py + h[10] * pz + h[14] - axis
-      const r = Math.hypot(qx, qz),
-        u = Math.atan2(qx, qz) / wide,
-        v = (qy - low) / tall
-      const du = Math.min(turns / 2 - 1, reach / Math.max(r * wide, 1e-6)),
-        dv = reach / tall
-      const last = Math.min(steps - 1, Math.floor(v + dv))
-      for (let j = Math.max(0, Math.ceil(v - dv)); j <= last; j++) {
-        const dy = (j - v) * tall
-        for (let k = Math.ceil(u - du); k <= u + du; k++) {
-          const da = (k - u) * wide * r
-          const gap = da * da + dy * dy
-          const at = j * turns + ((k + turns) % turns)
-          if (gap >= reach * reach || far[at] >= r) continue
-          const value = r - slope * Math.max(0, Math.sqrt(gap) - flat)
-          if (value > far[at]) far[at] = value
-        }
+      spot[i * 3] = Math.hypot(qx, qz)
+      spot[i * 3 + 1] = Math.atan2(qx, qz) / wide
+      spot[i * 3 + 2] = (qy - low) / tall
+      spread(i, near)
+    }
+    // 近くの目だけに付けた値の、まわりでの最小。これを超えられない遠い目は、次に広げるときに飛ばせる。
+    for (let j = 0; j < steps; j++) {
+      const row = j * turns
+      let all = Infinity
+      for (let k = 0; k < turns; k++) {
+        all = Math.min(all, far[row + k])
+        let least = Infinity
+        for (let n = k - span; n <= k + span; n++)
+          least = Math.min(least, far[row + ((n + turns) % turns)])
+        around[row + k] = least
+      }
+      lowest[j] = all
+    }
+    for (let i = 0; i < points; i++) spread(i, reach, true)
+  }
+
+  // 1 つの点の値を、まわりの目に広げる。離れるほど傾き slope で下がる。
+  function spread(i: number, limit: number, skip = false) {
+    const r = spot[i * 3],
+      u = spot[i * 3 + 1],
+      v = spot[i * 3 + 2]
+    const cell = Math.max(r * wide, 1e-6)
+    const narrow = limit / cell + 0.5 <= span,
+      middle = (Math.round(u) + turns) % turns
+    const last = Math.min(steps - 1, Math.floor(v + limit / tall))
+    for (let j = Math.max(0, Math.ceil(v - limit / tall)); j <= last; j++) {
+      const row = j * turns,
+        dy = (j - v) * tall
+      let within = limit
+      if (skip) {
+        const least = narrow ? around[row + middle] : lowest[j]
+        within = Math.min(limit, flat + (r - least) / slope + 1e-9)
+      }
+      const left = within * within - dy * dy
+      if (within <= 0 || left <= 0) continue
+      const du = Math.min(turns / 2 - 1, Math.sqrt(left) / cell)
+      for (let k = Math.ceil(u - du); k <= u + du; k++) {
+        const at = row + (k < 0 ? k + turns : k)
+        if (far[at] >= r) continue
+        const da = (k - u) * wide * r
+        const value =
+          r - slope * Math.max(0, Math.sqrt(da * da + dy * dy) - flat)
+        if (value > far[at]) far[at] = value
       }
     }
   }
@@ -202,7 +242,7 @@ export function wear(library: Library, mesh: SkinnedMesh) {
         }
       }
       if (rings) fill(amount)
-      if (clear <= 0) return
+      if (clear <= 0 || !edge.length) return
       const out = home.elements.slice()
       const back = home.invert().elements
       wrap(back)
