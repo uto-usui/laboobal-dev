@@ -35,6 +35,7 @@ export interface Info {
     slope: number
     reach: number
     flat: number
+    again: number
     each: number
     names: string[]
   }

@@ -181,7 +181,7 @@ if __name__ == "__main__":
             k += len(t["grid"])
         info = dict(rate=RATE, verts=V, shown=len(M["show"]), components=len(qb), mean=float(sm), basis=[float(v) for v in sb.ravel()], coef=[float(v) for v in sc.ravel()], parts=at, clips=clips)  # fmt: skip
         e = envelope
-        info["hull"] = dict(turns=e.TURNS, steps=e.STEPS, low=e.LOW, high=e.HIGH, axis=e.AXIS, slope=e.SLOPE, reach=e.REACH, flat=e.FLAT, each=joints.shape[1], names=pose.NAMES)  # fmt: skip
+        info["hull"] = dict(turns=e.TURNS, steps=e.STEPS, low=e.LOW, high=e.HIGH, axis=e.AXIS, slope=e.SLOPE, reach=e.REACH, flat=e.FLAT, again=e.AGAIN, each=joints.shape[1], names=pose.NAMES)  # fmt: skip
         out = Path(out)
         out.mkdir(parents=True, exist_ok=True)
         (out / "cloth.bin.gzip").write_bytes(gzip.compress(raw, 9, mtime=0))

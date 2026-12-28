@@ -5,7 +5,8 @@ import type { Library } from './library'
 // 布の差を足して押し出した moved を返す。手順は scripts/mitaka-passenger/hero/cloth/envelope.py と同じ。
 export function wear(library: Library, mesh: SkinnedMesh) {
   const { verts, rest, joints, weights, edge, lean, pants, hull } = library
-  const { turns, steps, low, high, axis, slope, reach, flat, each } = hull
+  const { turns, steps, low, high, axis, slope, reach, flat, again, each } =
+    hull
   const { bones, boneInverses } = mesh.skeleton
   const slot = hull.names.map((name) => {
     const i = bones.findIndex((b) => b.name === name)
@@ -74,34 +75,43 @@ export function wear(library: Library, mesh: SkinnedMesh) {
       const x = moved[i],
         y = moved[i + 1],
         z = moved[i + 2]
-      const qx = h[0] * x + h[4] * y + h[8] * z + h[12],
+      const sx = h[0] * x + h[4] * y + h[8] * z + h[12],
         qy = h[1] * x + h[5] * y + h[9] * z + h[13],
-        qz = h[2] * x + h[6] * y + h[10] * z + h[14] - axis
-      // 軸の近くでは押す向きが 1 コマで大きく回るので、裁断の向きを混ぜる。
-      let dx = qx + lean[e * 3],
-        dz = qz + lean[e * 3 + 1]
-      const l = Math.max(Math.hypot(dx, dz), 1e-6)
-      dx /= l
-      dz /= l
-      const u = Math.atan2(dx, dz) / wide + turns,
-        v = Math.min(steps - 1.001, Math.max(0, (qy - low) / tall))
-      const iu = Math.floor(u),
-        iv = Math.floor(v)
-      const s = u - iu,
+        sz = h[2] * x + h[6] * y + h[10] * z + h[14] - axis
+      const v = Math.min(steps - 1.001, Math.max(0, (qy - low) / tall))
+      const iv = Math.floor(v),
         t = v - iv,
-        a = iu % turns,
-        n = (iu + 1) % turns,
         row = iv * turns
-      const edgeAt =
-        (far[row + a] * (1 - s) + far[row + n] * s) * (1 - t) +
-        (far[row + turns + a] * (1 - s) + far[row + turns + n] * s) * t
-      const deep = edgeAt + lean[e * 3 + 2] - (qx * dx + qz * dz)
-      if (deep <= 0) continue
-      // 重なった布の順番を保つため、深いものほど少しだけ内側に残す。
-      const move = (deep - 0.1 * Math.min(deep, 0.04)) * clear
-      moved[i] += (g[0] * dx + g[8] * dz) * move
-      moved[i + 1] += (g[1] * dx + g[9] * dz) * move
-      moved[i + 2] += (g[2] * dx + g[10] * dz) * move
+      let qx = sx,
+        qz = sz
+      // 軸の近くでは押す向きが 1 コマで大きく回るので、裁断の向きを混ぜる。そのままでは押したあとの角度がずれて、
+      // 腿の縁で中に残る。1 回押すと軸から離れるので、2 回目は混ぜる量を減らして読み直す。
+      for (const part of [1, again]) {
+        let dx = qx + lean[e * 3] * part,
+          dz = qz + lean[e * 3 + 1] * part
+        const l = Math.max(Math.hypot(dx, dz), 1e-6)
+        dx /= l
+        dz /= l
+        const u = Math.atan2(dx, dz) / wide + turns
+        const iu = Math.floor(u),
+          s = u - iu,
+          a = iu % turns,
+          n = (iu + 1) % turns
+        const edgeAt =
+          (far[row + a] * (1 - s) + far[row + n] * s) * (1 - t) +
+          (far[row + turns + a] * (1 - s) + far[row + turns + n] * s) * t
+        const deep = edgeAt + lean[e * 3 + 2] - (qx * dx + qz * dz)
+        if (deep <= 0) continue
+        // 重なった布の順番を保つため、深いものほど少しだけ内側に残す。
+        const move = deep - 0.1 * Math.min(deep, 0.04)
+        qx += dx * move
+        qz += dz * move
+      }
+      const mx = (qx - sx) * clear,
+        mz = (qz - sz) * clear
+      moved[i] += g[0] * mx + g[8] * mz
+      moved[i + 1] += g[1] * mx + g[9] * mz
+      moved[i + 2] += g[2] * mx + g[10] * mz
     }
   }
 
