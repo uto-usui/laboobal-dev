@@ -132,6 +132,9 @@ function connect(
   }))
   // 階段の途中で止まったときに、体を足の上へ移す量と、靴底を平らにする割合。
   const perch = { x: spring(), y: spring(), z: spring(), flat: spring() }
+  const clear = () => {
+    for (const s of Object.values(perch)) s.value = s.speed = 0
+  }
   const watch = watcher()
   const eyes = gazer(skeleton)
   const joints = placed(skeleton)
@@ -272,7 +275,7 @@ function connect(
     if (jumped) {
       since = gone = Infinity
       hold.reset()
-      for (const s of Object.values(perch)) s.value = s.speed = 0
+      clear()
     } else if (started) leave(actor.feet, rig, upright)
     if (align) {
       hold.align(ankles.map((a, i) => ({ ...a, planted: planted[i] })))
@@ -284,6 +287,12 @@ function connect(
       matching = true
       rig.flipped = false
       since = 0
+      // 体を足の上へ移した高さが残っていたら、腰の位置に移して、実際の床から始める。
+      for (const { root, pose } of shown) {
+        pose[count * 4 + 1] += root.y - frame.y
+        root.y = frame.y
+      }
+      clear()
       person.enter(shown[0], shown[1], planted, dt)
     }
     if (matching) person.select(frame, dt)
@@ -470,7 +479,7 @@ function connect(
     // 立ったときの足首は、体の中心より少し後ろにある。
     const ahead = still ? (a.z + b.z) / 2 + 0.05 : 0
     const yaw = frame.heading
-    // 歩き出すときは、次の足が着くまでに戻しきる。
+    // 歩き出したら早く戻す。残っていると、次の足が着くときに腰が大きく落ちる。
     const rate = still ? 9 : 13
     follow(perch.x, ahead * Math.sin(yaw), rate)
     follow(perch.z, ahead * Math.cos(yaw), rate)

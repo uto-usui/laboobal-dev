@@ -148,19 +148,6 @@ export function place(
     // 寄せきる前に着くと、足の間隔が狭いまま残る。もう片方の足で立っているので、着くのを待つ。
     const waiting = near && !hurry && Math.hypot(f.offset.x, f.offset.z) > 0.01
     if (waiting) landing = Math.max(landing, 0.08)
-    // 次の床が低いときは遅めに下ろし、高いときは早めに上げて、段の角を越える。
-    const swing = Math.min(1, f.held / (f.held + landing))
-    const here = under(
-      f.position.x + middle * Math.sin(f.yaw),
-      f.position.z + middle * Math.cos(f.yaw),
-    )
-    // 急いで下ろす足は、行き先より手前で着く。
-    const landed = contact && !waiting && (hurry || !f.step)
-    const to = (landed ? here : coming) - floor
-    const part = landed ? 1 : to < f.from ? (swing - 0.3) / 0.7 : swing / 0.7
-    const rise = f.from + (to - f.from) * smooth(part)
-    f.rise += Math.min(climb * dt, Math.max(-climb * dt, rise - f.rise))
-    const level = floor + f.rise
     // 差は、次に着くまでに消しきる。
     // 離した直後は床に近いので、ゆっくり寄せ始める。行き先が変わったときも同じ。
     const ease = Math.min(1, f.since / 0.05)
@@ -178,6 +165,22 @@ export function place(
     f.yaw = yaw + f.turn
     f.pitch = pitch + f.tip
     f.roll = roll + f.lean
+    // 次の床が低いときは遅めに下ろし、高いときは早めに上げて、段の角を越える。
+    const swing = Math.min(1, f.held / (f.held + landing))
+    // 先に着く踵か母指球から、靴が平らになったときの中央を求める。
+    const edge = f.pitch < 0 ? shoe.heel : shoe.ball
+    const { x, z } = sole(f, edge, heel)
+    const here = under(
+      x + (middle - edge) * Math.sin(f.yaw),
+      z + (middle - edge) * Math.cos(f.yaw),
+    )
+    // 急いで下ろす足は、行き先より手前で着く。
+    const landed = contact && !waiting && (hurry || !f.step)
+    const to = (landed ? here : coming) - floor
+    const part = landed ? 1 : to < f.from ? (swing - 0.3) / 0.7 : swing / 0.7
+    const rise = f.from + (to - f.from) * smooth(part)
+    f.rise += Math.min(climb * dt, Math.max(-climb * dt, rise - f.rise))
+    const level = floor + f.rise
     f.position.y += lift(f) + f.rise
     // 立ち姿の収録には、靴底が床から 2 cm ほど浮いたものがあり、下ろさないと着かない。
     const down = hurry || (near && contact && !waiting && !f.step)
@@ -202,6 +205,7 @@ export function place(
     ) {
       f.planted = true
       f.early = false
+      f.rise = here - floor
       f.held = 0
       f.end = heel.y < ball.y ? shoe.heel : shoe.ball
       f.pivot.copy(f.end === shoe.heel ? heel : ball)

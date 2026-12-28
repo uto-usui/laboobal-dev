@@ -2,7 +2,6 @@ import {
   along,
   ramps,
   run,
-  stairCount,
   stairDistance,
   stairIndex,
   stairLevel,
@@ -18,10 +17,7 @@ export function ground(x: number, z: number, floor: number) {
     const s = along(r, x)
     if (s <= 0 || s >= run || Math.abs(z - r.z) > r.width / 2) continue
     const index = stairIndex(r, s)
-    const y =
-      index >= stairCount(r)
-        ? 0
-        : stairLevel(r, stairDistance(r, Math.floor(index) + 0.5))
+    const y = stairLevel(r, stairDistance(r, Math.floor(index) + 0.5))
     if (Math.abs(y - floor) < reach) return y
   }
   return floor
