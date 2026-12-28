@@ -144,6 +144,8 @@ export function place(
   // 避けて通る、着いている足。避けないときは null。side は、その足から見た左右（左が 1）。
   beside: Foot | null,
   side: number,
+  // 体の向き。
+  facing: number,
   reach: number,
   veer: number,
   rush: number,
@@ -194,7 +196,7 @@ export function place(
     f.step = Math.max(0, f.step - dt)
     f.position.copy(wanted).add(f.offset)
     f.yaw = yaw + f.turn
-    avoid(f, beside, side, reach, veer, rush, dt)
+    avoid(f, beside, side, facing, reach, veer, rush, dt)
     f.pitch = pitch + f.tip
     f.roll = roll + f.lean
     // 次の床が低いときは遅めに下ろし、高いときは早めに上げて、段の角を越える。
@@ -325,15 +327,14 @@ const room = 0.13
 // 靴の前後の端が、足首からどこまであるか。
 const toe = 0.17,
   back = -0.1
-// 前後に並べるときの、靴と靴のすき間（m）。
-const gap = 0.01
 
-// 振り出している足を、着いている足 other の外側へ通す。横へ reach（m）より大きく
-// 避けることになり、そのほうが近ければ、通り抜けずに手前で止める。
+// 振り出している足を、着いている足 other の外側へ通す。靴を避ける量は reach（m）まで。
+// 途中で前後に避けるほうへ切り替えると、足が other の反対側へ出てから戻ることになる。
 function avoid(
   f: Foot,
   other: Foot | null,
   side: number,
+  facing: number,
   reach: number,
   veer: number,
   rush: number,
@@ -343,32 +344,29 @@ function avoid(
   if (other) {
     const sin = Math.sin(other.yaw),
       cos = Math.cos(other.yaw)
-    let most = 0,
-      pass = 0,
-      stop = 0
+    let most = 0
     const x = f.position.x - other.position.x,
       y = f.position.z - other.position.z
-    const ahead =
-      x * sin + y * cos + middle * Math.cos(f.yaw - other.yaw) > middle ? 1 : -1
     for (let k = 0; k <= 6; k++) {
       const z = back + ((toe - back) * k) / 6
       const px = x + z * Math.sin(f.yaw),
         py = y + z * Math.cos(f.yaw)
-      const along = px * sin + py * cos,
-        need = room - side * (px * cos - py * sin)
+      const along = px * sin + py * cos
       // 靴の前後の端に近づくにつれて避け始める。
       const near = 1 - smooth(Math.max(back - along, along - toe) / 0.06)
-      most = Math.max(most, near * need)
-      pass = Math.max(pass, need)
-      if (need > 0)
-        stop = Math.max(
-          stop,
-          ahead > 0 ? toe + gap - along : along - back + gap,
-        )
+      most = Math.max(most, near * (room - side * (px * cos - py * sin)))
     }
-    if (pass > reach && stop < pass)
-      slip.set(sin, 0, cos).multiplyScalar(ahead * stop)
-    else slip.set(side * most * cos, 0, -side * most * sin)
+    most = side * Math.min(most, reach)
+    slip.set(most * cos, 0, -most * sin)
+    // 靴どうしが前後に離れていても、体から見て other の反対側へは出さない。脚が
+    // 交差するほうが目立つので、この分は reach を超えてよい。
+    const c = Math.cos(facing),
+      s = Math.sin(facing)
+    const over = side * ((x + slip.x) * c - (y + slip.z) * s)
+    if (over < 0) {
+      slip.x -= side * over * c
+      slip.z += side * over * s
+    }
   }
   // 急に横へ飛ばないよう、速さと加速の両方に上限を付ける。
   slip.sub(f.dodge)
