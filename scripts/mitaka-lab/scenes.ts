@@ -6,6 +6,7 @@ import backBefore from './assets/light/old/E1.jpg?url'
 import backAfter from './assets/light/new/E1.jpg?url'
 
 export const versions = ['今のデモ', '新しいホーム']
+export const motions = ['今の動き', '新しい動き']
 export const preview = { motion: 'new', cloth: 'old', hair: 'old', skin: 'old' }
 
 type Step = { id: string; title: string; focus: string }
@@ -16,6 +17,7 @@ export type Clip = Step & { kind: 'clip'; pictures: Movie[] }
 export type Scene =
   | Still
   | Clip
+  | (Step & { kind: 'notes' })
   | (Step & { kind: 'walk' | 'speed' | 'response' })
 
 function light(
@@ -77,7 +79,7 @@ function movement(id: string, title: string, focus: string): Clip {
     kind: 'clip',
     focus,
     pictures: ['before', 'after'].map((side, i) => ({
-      label: versions[i],
+      label: motions[i],
       src: film(`${id}-${side}`),
       silhouette: film(`${id}-outline-${side}`),
     })),
@@ -101,7 +103,7 @@ const speed: Scene[] = [
     kind: 'speed',
     title: '歩く速さ',
     focus:
-      '速めに歩くと、折り返したあとに体が少し低くなり、体の動きが操作より遅れます。両方の速さで歩いて、どちらがよいか選んでください。',
+      '両方の速さで歩いて、どちらがよいかチャットで教えてください。速めに歩くと、体の動きが操作より遅れ、引き返したあとに体が少し低くなります。',
   },
 ]
 const references: (Still | Clip)[] = []
@@ -110,10 +112,11 @@ const issues: Scene[] = [
     id: 'runback',
     kind: 'clip',
     title: '走って引き返す',
-    focus: '走って引き返す途中で、体がまっすぐ起きるところを見てください。',
+    focus:
+      '走って引き返すとき、一度立ち止まったように体が起きるのが気になりますか。',
     pictures: [
       {
-        label: versions[1],
+        label: motions[1],
         src: film('runback-after'),
         silhouette: film('runback-outline-after'),
       },
@@ -131,8 +134,8 @@ const issues: Scene[] = [
     kind: 'clip',
     title: '階段で引き返す',
     focus:
-      '階段の途中で止まって向き直るとき、足が段の上を滑るところを見てください。',
-    pictures: [{ label: versions[1], src: film('half-after') }],
+      '階段の途中で向き直る瞬間（1.6 秒あたり）に、足が段の上を滑ります。短いので、スローで見てください。気にならなければ、このままにします。',
+    pictures: [{ label: motions[1], src: film('half-after') }],
   },
 ]
 
@@ -150,7 +153,8 @@ const all: {
         id: 'walk',
         kind: 'walk',
         title: 'ホームを歩く',
-        focus: '光と人の動きを変えました。上着、髪、肌は今のデモと同じです。',
+        focus:
+          'まずは自由に歩いてみてください。光と人の動きを変えました。上着、髪、肌は今のデモと同じです。',
       },
     ],
   },
@@ -158,7 +162,7 @@ const all: {
   { title: '歩く速さ', question: 'どちらの速さが自然か', scenes: speed },
   { title: '見本と見比べる', question: '', scenes: references },
   {
-    title: '気になるところ',
+    title: '直すか決める',
     question: 'このままにするか、直すか',
     scenes: issues,
   },
@@ -176,8 +180,15 @@ const all: {
     ],
   },
   {
-    title: '光を見比べる',
-    question: '夕方のホーム',
+    title: '直せていない点',
+    question: '',
+    scenes: [
+      { id: 'notes', kind: 'notes', title: '直せていない点', focus: '' },
+    ],
+  },
+  {
+    title: '光の比較（任意）',
+    question: '夕方のホーム（参考）',
     scenes: lighting,
     extra: true,
   },
