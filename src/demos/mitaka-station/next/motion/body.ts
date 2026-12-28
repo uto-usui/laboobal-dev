@@ -55,6 +55,10 @@ export interface Options {
   apart: number
   // 立ち姿で踏み直すとき、もう片方もこれより離れていたら続けて踏み直す（m）。
   stray: number
+  // 止まってから brief 秒までは、つま先の向きがこれよりずれて着いた足も踏み直す
+  // （ラジアン）。feet.ts がずれを 0.6 までに抑えるので、それより小さくする。
+  bent: number
+  brief: number
   // 続けて踏み直す 1 歩目で、両足の横と前後の間隔をどこまで開けてよいか（m）。
   far: number
   // 止まるときに、もう片方の靴を横へ避けてよい量（m）。
@@ -97,6 +101,8 @@ export const defaults: Options = {
   narrow: 0.15,
   apart: 0.25,
   stray: 0.12,
+  bent: 0.58,
+  brief: 1.5,
   far: 0.35,
   reach: 0.12,
   veer: 2,
@@ -783,10 +789,17 @@ export function body(
     // 寄せすぎずに着いた足があれば、次はもう片方の番。ずれの大きさだけで選ぶと、
     // 同じ足を同じ所へ踏み直し続けることがある。
     const paired = loose.findIndex((l, i) => l && strain[1 - i] > o.stray)
-    const turn = paired < 0 ? (strain[0] >= strain[1] ? 0 : 1) : 1 - paired
+    const bent = feet.map((p) =>
+      halting && rested < o.brief && p.planted
+        ? Math.abs(wrap(p.yaw - p.aim.yaw))
+        : 0,
+    )
+    const askew = Math.max(...bent) > o.bent
+    const [a, b] = askew ? bent : strain
+    const turn = paired < 0 ? (a >= b ? 0 : 1) : 1 - paired
     for (const [i, p] of feet.entries()) {
       if (
-        strain[i] > 0.2 &&
+        (strain[i] > 0.2 || askew) &&
         feet[1 - i].planted &&
         i === turn &&
         p.held > 0.1
