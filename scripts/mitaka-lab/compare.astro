@@ -46,6 +46,7 @@
       </div>
     </section>
     <script>
+      import { current, pairHair } from './features'
       const frame = document.querySelector('iframe')!
       const movies = document.querySelector('section')!
       const videos = Array.from(document.querySelectorAll('video'))
@@ -78,9 +79,8 @@
         params.set('mode', sample.checked ? 'sample' : 'live')
         if (outline.checked) params.set('silhouette', '1')
         else params.delete('silhouette')
-        if (id === 'old')
-          for (const name of ['light', 'motion', 'cloth'])
-            params.set(name, 'old')
+        if (id === 'old') current(params)
+        pairHair(params)
         frame.src = `/lab/mitaka-platform/?${params}`
       }
       frame.onload = () => {

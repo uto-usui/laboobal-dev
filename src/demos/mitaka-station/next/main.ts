@@ -19,10 +19,16 @@ import {
   names,
   duration,
 } from '../../../../scripts/mitaka-lab/inputs'
+import {
+  combineAppearance,
+  type Appearance,
+} from '../../../../scripts/mitaka-lab/appearance'
+import { pairHair } from '../../../../scripts/mitaka-lab/features'
 import { timing } from '../../../../scripts/mitaka-lab/timing'
 import type { MotionFrame } from './types'
 
 const params = new URLSearchParams(location.search)
+pairHair(params)
 function number(key: string, fallback: number) {
   const value = Number(params.get(key))
   return params.has(key) && Number.isFinite(value) ? value : fallback
@@ -43,9 +49,14 @@ async function options() {
   const light = await load<PlatformLight>('light')
   const motion =
     await load<Pick<HeroOptions, 'motion' | 'controller' | 'create'>>('motion')
-  const cloth =
-    await load<Omit<HeroOptions, 'motion' | 'controller' | 'create'>>('cloth')
-  return { loaded, light, hero: { ...motion, ...cloth } }
+  const cloth = await load<Appearance>('cloth')
+  const hair = await load<Appearance>('hair')
+  const skin = await load<Appearance>('skin')
+  return {
+    loaded,
+    light,
+    hero: { ...motion, ...combineAppearance(cloth, hair, skin) },
+  }
 }
 
 export async function launch() {

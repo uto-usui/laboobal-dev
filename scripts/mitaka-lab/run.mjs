@@ -7,7 +7,8 @@ import { cpus, loadavg } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { parseArgs } from 'node:util'
-import { pairs, parts, suite, table } from './comparison.mjs'
+import { features, parts, pairHair } from './features.ts'
+import { pairs, suite, table } from './comparison.mjs'
 
 const {
   positionals: [address = 'http://localhost:4321', output, limit = '600'],
@@ -21,6 +22,7 @@ if ([output, directory, smoke].filter(Boolean).length > 1)
   throw Error('録画、--smoke、--suite は同時に指定できません')
 const url = new URL('/lab/mitaka-platform/', address)
 url.search = new URL(address).search
+pairHair(url.searchParams)
 url.searchParams.set('mode', output ? 'manual' : 'bench')
 if (smoke) url.searchParams.set('smoke', '1')
 else url.searchParams.delete('smoke')
@@ -143,7 +145,7 @@ async function record() {
 }
 let order = 0
 async function measure({ side, pair, enabled }) {
-  for (const name of parts)
+  for (const name of features)
     url.searchParams.set(name, enabled.includes(name) ? 'new' : 'old')
   const before = load()
   const { page, check } = await open()
@@ -180,7 +182,9 @@ async function measure({ side, pair, enabled }) {
 }
 
 async function compare() {
-  const enabled = parts.filter((name) => url.searchParams.get(name) !== 'old')
+  const enabled = features.filter(
+    (name) => url.searchParams.get(name) !== 'old',
+  )
   const result = await pairs(measure, enabled, smoke ? 1 : 3)
   return { smoke: Boolean(smoke), ...result }
 }
