@@ -33,7 +33,7 @@ function number(key: string, fallback: number) {
   const value = Number(params.get(key))
   return params.has(key) && Number.isFinite(value) ? value : fallback
 }
-type Setup<T> = { setup: () => Promise<T> | T }
+type Setup<T> = { setup: () => Promise<T | undefined> | T | undefined }
 async function options() {
   const modules = import.meta.glob<Setup<PlatformLight | HeroOptions>>(
     './*/index.ts',
@@ -43,6 +43,7 @@ async function options() {
     const module = modules[`./${name}/index.ts`]
     if (!module || params.get(name) === 'old') return
     const result = await (await module()).setup()
+    if (result === undefined) return
     loaded.push(name)
     return result as T
   }
