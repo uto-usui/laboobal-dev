@@ -1,5 +1,7 @@
 ---
 import Workbench from './Workbench.astro'
+const feedback =
+  '感想は、このページのリンクが届いたチャットに書いてください。ページで押したボタンは、こちらには届きません。'
 ---
 
 <!doctype html>
@@ -40,8 +42,19 @@ import Workbench from './Workbench.astro'
           三鷹駅
         </a>
         <nav aria-label="見比べる項目"></nav>
+        <select id="chapters" aria-label="見比べる項目"></select>
       </header>
-      <div id="pace" hidden></div>
+      <div id="feedback" hidden>{feedback}</div>
+      <div id="choice-question" hidden>このままにするか、直すか</div>
+      <div id="motion-note" hidden>光はどちらも新しいものです。</div>
+      <div id="pace" hidden>
+        <p></p>
+        <fieldset
+          id="response-options"
+          aria-label="動きを切り替える"
+          hidden
+        ></fieldset>
+      </div>
       <main>
         <div id="walk">
           <iframe title="三鷹駅のホームを歩く"></iframe>
@@ -61,8 +74,94 @@ import Workbench from './Workbench.astro'
           </fieldset>
         </div>
         <div id="compare" hidden>
+          <p id="scene-name" hidden></p>
           <h1 tabindex="-1">三鷹駅のホーム</h1>
           <p id="focus"></p>
+          <div id="notes-list" hidden>
+            <section>
+              <h2>このままにするか、直すか</h2>
+              <ul>
+                <li>
+                  走って引き返す途中で、体が一度まっすぐ起きます。<a
+                    href="#runback"
+                    >走る動画を見る</a
+                  >
+                </li>
+                <li>
+                  立ち止まってから反対へ歩き出すとき、今のデモより体の動き出しが少し遅れます。<a
+                    href="#response"
+                    >動き出しを試す</a
+                  >
+                </li>
+                <li>
+                  歩いている途中で引き返すと、逆へ進み始めるまでの間が、今のデモより長くなりました。足を踏み替える時間をとったためです。<a
+                    href="#reverse"
+                    >止まらずに試す</a
+                  >
+                </li>
+                <li>
+                  階段の途中で引き返すと、足が段の上を滑ります。滑る距離は、今のデモより短くなりました。<a
+                    href="#half"
+                    >階段の動画を見る</a
+                  >
+                </li>
+              </ul>
+            </section>
+            <section>
+              <h2>これから直すところ</h2>
+              <ul>
+                <li>
+                  止まったあと、片足のつま先を内側に向けたまま立つことがあります。向きを変えてすぐ止まると、足が少し開いたままになることもあります。
+                </li>
+                <li>
+                  向きを変えてすぐ止まると、両足が一瞬重なったり、腰が片側へ寄って倒れかけたように見えたりすることがあります。多くの場合、3
+                  秒ほどで元の姿勢に戻ります。次にお見せするまでに直します。
+                </li>
+                <li>
+                  階段を下り始める 1
+                  歩目で、足が段の上の空中で一度止まり、そのあと段に下りることがあります。
+                </li>
+                <li>
+                  階段の途中で止まると、両足のかかとが浮いたまま立つことがあります。今のデモでも起きます。
+                </li>
+              </ul>
+            </section>
+            <section>
+              <h2>速めに歩くとき</h2>
+              <p>
+                体の動きが操作より遅れ、引き返したあとに膝が少し曲がったままになります。<a
+                  href="#speed"
+                  >歩く速さを試す</a
+                >
+              </p>
+            </section>
+            <section>
+              <h2>今のデモと同じところ</h2>
+              <ul>
+                <li>
+                  走って止まるとき、曲げていた腕が急に下がります。気になれば直します。
+                </li>
+                <li>乗客の動きは、まだ変えていません。</li>
+                <li>
+                  階段と改札のある階の光は、まだ変えていません。新しい光は、3〜6
+                  番線のホームの西側だけに入れました。
+                </li>
+              </ul>
+            </section>
+            <section>
+              <h2>光</h2>
+              <ul>
+                <li>
+                  西の空が、今のデモより薄い色に見えます。気になれば直します。
+                </li>
+                <li>
+                  線路の向こうの 1・2
+                  番線は、日陰でも明るいままです。その奥には、壁が無地の建物があります。どちらも、このあとの作業で直します。
+                </li>
+              </ul>
+            </section>
+            <p class="reply">{feedback}</p>
+          </div>
           <div class="pair"></div>
           <div id="playback" hidden>
             <button type="button" id="play">再生</button>
@@ -74,18 +173,26 @@ import Workbench from './Workbench.astro'
               value="0"
               aria-label="再生位置"
             >
+            <span id="time" aria-hidden="true"></span>
+            <button type="button" id="detail" aria-pressed="false" hidden>
+              拡大
+            </button>
             <button type="button" id="slow" aria-pressed="false">スロー</button>
             <button type="button" id="silhouette" aria-pressed="false">
-              シルエット
+              人影だけで見る
             </button>
           </div>
         </div>
       </main>
       <footer>
         <fieldset id="choices" aria-label="表示する場面"></fieldset>
-        <div id="hint">方向キーで歩く<span>ドラッグで見回す</span></div>
-        <a id="continue" href="#train">
-          <span>光を見比べる</span>
+        <div id="hint">
+          方向キーで歩く<span>Shift＋方向キーで走る</span
+          ><span>ドラッグで見回す</span>
+        </div>
+        <a id="optional" hidden href="#train">光の比較を見る（任意）</a>
+        <a id="continue" href="#face">
+          <span>動きを見比べる</span>
           <svg
             width="20"
             height="20"

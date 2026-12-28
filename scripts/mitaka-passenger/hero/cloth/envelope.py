@@ -23,6 +23,8 @@ REACH = 0.09
 FLAT = 0.012
 # 軸の近くでは押す向きが 1 コマで大きく回るので、裁断の向きをこの長さだけ混ぜる（m）
 LEAN = 0.05
+# 2 回目に押すときに混ぜる割合
+AGAIN = 0.2
 # 布の厚みを面の向きに合わせて回す隔たりと、回すのをやめる隔たり（m）
 NEAR, FAR = 0.012, 0.03
 # 軸の前後の位置（m）
@@ -72,8 +74,15 @@ def envelope(p):
 
 def push(M, at, hull, q):
     """腰の座標での布の位置 q を、包みの外へ出す量（V,3）"""
+    # 裁断の向きを混ぜると、押したあとの角度が包みを読んだ角度とずれ、腿の縁で中に残る。
+    # 1 回押すと軸から離れるので、2 回目は混ぜる量を減らし、そのときの角度で読み直す
+    first = shove(M, at, hull, q, 1)
+    return first + shove(M, at, hull, q + first, AGAIN)
+
+
+def shove(M, at, hull, q, part):
     x, z = q[:, 0], q[:, 2] - AXIS
-    side = lean(M, at)
+    side = lean(M, at) * [part, part, 1]
     dx, dz = x + side[:, 0], z + side[:, 1]
     k = np.maximum(np.hypot(dx, dz), 1e-6)
     dx, dz = dx / k, dz / k

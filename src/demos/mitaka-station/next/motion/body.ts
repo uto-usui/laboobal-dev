@@ -1,6 +1,7 @@
 import { Quaternion, Vector3 } from 'three'
 import type { Drive } from './drive'
 import {
+  bottom,
   clear,
   foot,
   orient,
@@ -34,6 +35,8 @@ export interface Options {
   sink: number
   // 着いた足の脚をどこまで伸ばすか（脚の長さに対する比）。
   extend: number
+  // 浮いた足の膝が曲がる速さの上限（ラジアン/秒）。
+  flex: number
   // 支えている脚が収録より縮むときに、腰を上げてよい量（m）。
   lift: number
   // 収録ごとに違う膝の曲がり方を揃えるときの、支えている脚の長さの目安（脚の長さに対する比）。
@@ -43,6 +46,12 @@ export interface Options {
   // 立ち姿で踏み替えるときの、両足の横と前後の間隔の上限（m）。
   wide: number
   fore: number
+  // 立ち姿で、両足の横の間隔がこれより狭いか、前後を合わせた間隔がこれより
+  // 広ければ踏み直す（m）。
+  narrow: number
+  apart: number
+  // 立ち姿で踏み直すとき、もう片方もこれより離れていたら続けて踏み直す（m）。
+  stray: number
   // 立ったまましぐさを入れるまでの間隔（秒）。
   wave: number
   // 止まってから立ち姿へ移るまで（秒）と、立ち姿どうしのつなぎの時間（秒）。
@@ -64,11 +73,15 @@ export const defaults: Options = {
   price: 40,
   sink: 0.025,
   extend: 0.995,
+  flex: 14,
   lift: 0.05,
   tall: 0.985,
   sync: 0.02,
   wide: 0.2,
   fore: 0.08,
+  narrow: 0.125,
+  apart: 0.3,
+  stray: 0.12,
   wave: 12,
   settle: 0.35,
   soft: 0.22,
@@ -107,7 +120,7 @@ export function body(
 ) {
   const o = { ...defaults, ...options }
   const count = skeleton.bones.length
-  const { limbs, full, solve } = legs(skeleton)
+  const { limbs, full, solve, fold } = legs(skeleton)
 
   const root = { x: 0, y: 0, z: 0, yaw: 0 }
   const rotations = new Float32Array(count * 4)
@@ -523,8 +536,12 @@ export function body(
     shown[0].set(now.pose)
     shown[1].set(last.pose)
     entry = q
+    limbs.forEach(({ thigh, foot: j }, i) => {
+      spans[i] = joints.position[thigh].distanceTo(joints.position[j])
+    })
     clip = -1
     fresh = hurry = false
+    loose.fill(false)
     drop = 0
     rate = stride = 1
     late.fill(0)
@@ -544,8 +561,17 @@ export function body(
     knee = new Vector3(),
     ankle = new Vector3(),
     inverse = new Quaternion()
+  // 前のコマの、股関節から足首までの長さ。
+  const spans = [0, 0]
   const bends = [0, 0],
-    nudge = new Vector3()
+    nudge = new Vector3(),
+    draw = new Vector3()
+  // 立ち姿では、収録の立ち幅を狭めた足の位置。ほかでは収録の足の位置。
+  const aims = [new Vector3(), new Vector3()]
+  const away = (i: number) =>
+    Math.hypot(feet[i].position.x - aims[i].x, feet[i].position.z - aims[i].z)
+  // 寄せすぎずに着いた足。もう片方が続けて踏み直すまで残す。
+  const loose = [false, false]
 
   // 足を床に留め、脚を合わせ直す。
   function pin(dt: number) {
@@ -570,6 +596,23 @@ export function body(
     const ux = v ? (vx * c - vz * s) / v : 0,
       uz = v ? (vz * c + vx * s) / v : 0
     const extra = (stride - 1) * smoothstep(v, 0.2, 0.6)
+    // 収録には足を大きく開いて立つものがある。片足だけを寄せると体が片側へ寄るので、
+    // 両足の真ん中を保ったまま狭める。
+    const standing = stand && !reset
+    if (standing) {
+      const [r, l] = limbs.map(({ foot }) => joints.position[foot])
+      const across = l.x - r.x,
+        front = l.z - r.z
+      const a = (clamp(across, 0.16, o.wide) - across) / 2,
+        b = (clamp(front, -o.fore, o.fore) - front) / 2
+      draw.set(a * cos + b * sin, 0, b * cos - a * sin)
+      for (const [i, p] of [r, l].entries())
+        aims[i]
+          .copy(p)
+          .applyQuaternion(heading)
+          .add(hip.set(root.x, root.y, root.z))
+          .addScaledVector(draw, i ? 1 : -1)
+    } else loose.fill(false)
     limbs.forEach((limb, i) => {
       let n = f
       if (reset) clear(feet[i])
@@ -595,18 +638,23 @@ export function body(
       if (reset) {
         seat(feet[i], world[i], spin, contact[i][f] === 1)
       }
-      // 収録には足を大きく開いて立つものがある。もう片方の足に寄せて着く。
+      const side = i ? 1 : -1
+      if (!standing) aims[i].copy(world[i])
       const other = feet[1 - i]
-      const near = stand && !reset && !planted && other.planted
+      const near = standing && !planted && other.planted
       if (near) {
-        const side = i ? 1 : -1
-        const dx = world[i].x - other.position.x,
-          dz = world[i].z - other.position.z
+        // もう片方も離れているなら、そちらも続けて踏み直すので、寄せすぎない。
+        if (!feet[i].near) loose[i] = away(1 - i) > o.stray
+        const dx = aims[i].x - other.position.x,
+          dz = aims[i].z - other.position.z
         const across = dx * cos - dz * sin,
           front = dz * cos + dx * sin
-        const a = side * clamp(side * across, 0.16, o.wide) - across,
-          b = clamp(front, -o.fore, o.fore) - front
+        const wide = loose[i] ? Infinity : o.wide,
+          fore = loose[i] ? Infinity : o.fore
+        const a = side * clamp(side * across, 0.16, wide) - across,
+          b = clamp(front, -fore, fore) - front
         nudge.set(a * cos + b * sin, 0, b * cos - a * sin)
+        nudge.add(aims[i]).sub(world[i])
         world[i].add(nudge)
       }
       // 歩いている間は、もう片方が着くまで床の足を離さない。
@@ -627,11 +675,7 @@ export function body(
       if (reset) trail[i].copy(feet[i].position)
     })
     // 体から離れすぎた足は、もう片方が着いているときに踏み直す。
-    const strain = feet.map((p, i) =>
-      p.planted
-        ? Math.hypot(p.position.x - world[i].x, p.position.z - world[i].z)
-        : 0,
-    )
+    const strain = feet.map((p, i) => (p.planted ? away(i) : 0))
     for (const [i, p] of feet.entries()) {
       if (
         strain[i] > 0.2 &&
@@ -641,6 +685,23 @@ export function body(
       ) {
         release(p, restep)
         p.forced++
+        loose[1 - i] = false
+      }
+    }
+    // 曲がった直後に止まると、体の向きだけが変わって、足が近すぎるか開きすぎたまま残る。
+    if (stand && feet[0].planted && feet[1].planted) {
+      const dx = feet[1].position.x - feet[0].position.x,
+        dz = feet[1].position.z - feet[0].position.z
+      const i = strain[0] >= strain[1] ? 0 : 1
+      const p = feet[i]
+      const off =
+        dx * cos - dz * sin < o.narrow ||
+        Math.hypot(dx, dz) > o.apart ||
+        (loose[1 - i] && strain[i] > o.stray)
+      if (off && p.held > 0.1 && feet[1 - i].held > 0.05) {
+        release(p, restep)
+        p.forced++
+        loose[1 - i] = false
       }
     }
     // 着いた足が届くところまで腰を下げる。後ろの足は先に踵を上げ、それでも腰が
@@ -748,6 +809,29 @@ export function body(
     hips.y += drop
     inverse.copy(heading).invert()
     feet.forEach((p, i) => {
+      hip.copy(joints.position[limbs[i].thigh]).applyQuaternion(heading)
+      hip.x += root.x
+      hip.y += root.y + drop
+      hip.z += root.z
+      // 伸びきった脚は、足首が数 cm 近づくだけで膝が大きく曲がる。浮いた足で曲がる速さが
+      // 上限を超えるときは、足を前のコマの位置に近いところで止める。
+      const shortest = fold(spans[i], o.flex * dt)
+      if (!reset && !p.planted && hip.distanceTo(p.position) < shortest) {
+        ankle.copy(p.position)
+        let a = 0,
+          b = 1
+        for (let n = 0; n < 8; n++) {
+          const m = (a + b) / 2
+          p.position.lerpVectors(trail[i], ankle, m)
+          if (hip.distanceTo(p.position) < shortest) b = m
+          else a = m
+        }
+        p.position.lerpVectors(trail[i], ankle, a)
+        // 靴の傾きは今のコマのままなので、位置だけを戻すと靴底が床に入ることがある。
+        p.position.y += Math.max(0, root.y - bottom(p))
+        p.offset.add(p.position).sub(ankle)
+      }
+      spans[i] = hip.distanceTo(p.position)
       ankle
         .set(
           p.position.x - root.x,

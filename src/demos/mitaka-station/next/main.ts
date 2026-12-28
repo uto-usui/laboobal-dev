@@ -10,6 +10,7 @@ import { traffic } from '../traffic'
 import { crowd } from '../crowd'
 import { move, type Obstacle } from '../movement'
 import { actors } from '../people/actor'
+import { preparePeople, type Enqueue } from '../people/prepare'
 import { configurePassengerTextures } from '../people/decoder'
 import { loadStationPassengers } from '../people/station-passengers'
 import { createHero, type HeroOptions } from './hero'
@@ -116,7 +117,7 @@ export async function launch() {
     heading: number('heading', start.heading),
     time: number('time', start.time),
   }
-  const speed = number('speed', 1.7) === 1.4 ? 1.4 : 1.7
+  let speed = number('speed', 1.7) === 1.4 ? 1.4 : 1.7
   let yaw = number('yaw', Math.PI / 2 - origin.heading),
     pitch = number('pitch', 0.12)
   const waiting: Obstacle[] = []
@@ -142,9 +143,21 @@ export async function launch() {
   )
   const hero = createHero(create, scene, settings.hero, test)
   scene.add(hero.root)
+  // 乗客が一人もいないと ready は完了しないので、最初の依頼で準備を始める。
+  let people: ReturnType<typeof preparePeople> | undefined
+  const enqueue: Enqueue = (entry) => {
+    people ??= preparePeople(renderer, scene, () => {}, software)
+    people.enqueue(entry)
+  }
   const updateCrowd = params.has('solo')
     ? undefined
-    : crowd(scene, waiting, camera, create)
+    : crowd(
+        scene,
+        waiting,
+        camera,
+        create,
+        mode === 'live' ? enqueue : undefined,
+      )
   const keys = new Set<string>()
   let automatic = mode !== 'live'
   let drag: PointerEvent | undefined
@@ -310,7 +323,13 @@ export async function launch() {
     for (const obj of hidden) obj.visible = true
   }
   hero.update(p.x, p.y, p.z, origin.heading, 0)
-  world({ ...origin, vx: 0, vz: 0 }, 0)
+  const initial = { ...origin, vx: 0, vz: 0 }
+  world(initial, 0)
+  if (people) {
+    await people.ready
+    // 準備用の姿勢から、時刻を進めずにホーム上の位置へ戻す。
+    world(initial, 0)
+  }
   paint()
   status.remove()
   const stats = timing(gl)
@@ -329,7 +348,7 @@ export async function launch() {
       loaded: settings.loaded,
       decoderBytes: bytes,
       bytes: resources
-        .filter((r) => /\.(glb|bin|gzip|ktx2|json)$/.test(r.name))
+        .filter((r) => /\.(glb|bin|gzip|ktx2|json|webp)$/i.test(r.name))
         .reduce((sum, r) => sum + r.encodedBodySize, 0),
       encodedBytes: resources.reduce((sum, r) => sum + r.encodedBodySize, 0),
       slip: hero.slip(),
@@ -342,6 +361,9 @@ export async function launch() {
     scene,
     view,
     report,
+    setSpeed(value: number) {
+      if (mode === 'live' && (value === 1.4 || value === 1.7)) speed = value
+    },
     get tick() {
       return tick
     },
@@ -364,6 +386,8 @@ export async function launch() {
     },
   }
   Object.assign(window, { lab })
+  if (params.has('present'))
+    window.frameElement?.dispatchEvent(new Event('mitaka-ready'))
   if (!bench) done.resolve()
   if (manual) {
     return

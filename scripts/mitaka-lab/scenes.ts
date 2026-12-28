@@ -6,14 +6,19 @@ import backBefore from './assets/light/old/E1.jpg?url'
 import backAfter from './assets/light/new/E1.jpg?url'
 
 export const versions = ['今のデモ', '新しいホーム']
-export const preview = { motion: 'old', cloth: 'old', hair: 'old', skin: 'old' }
+export const motions = ['今の動き', '新しい動き']
+export const preview = { motion: 'new', cloth: 'old', hair: 'old', skin: 'old' }
 
 type Step = { id: string; title: string; focus: string }
 type Picture = { label: string; src: string }
 type Movie = Picture & { silhouette?: string }
 export type Still = Step & { kind: 'still'; pictures: Picture[] }
 export type Clip = Step & { kind: 'clip'; pictures: Movie[] }
-export type Scene = Still | Clip | (Step & { kind: 'walk' | 'speed' })
+export type Scene =
+  | Still
+  | Clip
+  | (Step & { kind: 'notes' })
+  | (Step & { kind: 'walk' | 'speed' | 'response' })
 
 function light(
   id: string,
@@ -57,25 +62,129 @@ const lighting = [
     backAfter,
   ),
 ]
-const motion: Clip[] = []
-const speed: Scene[] = []
+const sources = import.meta.glob<string>('./assets/motion/*.mp4', {
+  query: '?url',
+  eager: true,
+  import: 'default',
+})
+function film(name: string) {
+  const url = sources[`./assets/motion/${name}.mp4`]
+  if (!url) throw Error(`動画が見つかりません: ${name}`)
+  return url
+}
+function movement(id: string, title: string, focus: string): Clip {
+  return {
+    id,
+    title,
+    kind: 'clip',
+    focus,
+    pictures: ['before', 'after'].map((side, i) => ({
+      label: motions[i],
+      src: film(`${id}-${side}`),
+      silhouette: film(`${id}-outline-${side}`),
+    })),
+  }
+}
+const motion: Clip[] = [
+  movement(
+    'face',
+    '立ち止まって電車を見る',
+    '立ち止まったあとの顔の向きに注目してください。',
+  ),
+  movement(
+    'turn',
+    '歩いて引き返す',
+    '引き返すときの足の踏み替えと、体の回り方に注目してください。',
+  ),
+]
+const speed: Scene[] = [
+  {
+    id: 'speed',
+    kind: 'speed',
+    title: '歩く速さ',
+    focus:
+      '両方の速さで歩いて、どちらがよいかチャットで教えてください。今のデモは「速めに歩く」と同じ速さです。速めに歩くと、体の動きが操作より遅れ、引き返したあとに膝が少し曲がったままになります。速めを選ぶときは、この 2 つを直すかどうかも相談させてください。',
+  },
+]
 const references: (Still | Clip)[] = []
-const issues: Clip[] = []
+const issues: Scene[] = [
+  {
+    id: 'runback',
+    kind: 'clip',
+    title: '走って引き返す',
+    focus:
+      '2.0〜2.6 秒あたりで、一度立ち止まったように体が起きます。気になりますか。',
+    pictures: [
+      {
+        label: motions[1],
+        src: film('runback-after'),
+        silhouette: film('runback-outline-after'),
+      },
+    ],
+  },
+  {
+    id: 'response',
+    kind: 'response',
+    title: '止まってから引き返す',
+    focus:
+      '立ち止まってから、今と反対の向きへ歩いてみてください。動き出しが遅いと感じますか。',
+  },
+  {
+    id: 'reverse',
+    kind: 'response',
+    title: '止まらずに引き返す',
+    focus:
+      '歩いている途中で、立ち止まらずに反対の向きへ歩いてみてください。逆へ進み始めるまでの間を長く感じますか。',
+  },
+  {
+    id: 'half',
+    kind: 'clip',
+    title: '階段で引き返す',
+    focus:
+      '階段の途中で向き直るときに、足が段の上を滑ります。「足元をスローで見る」を押して見てください。気にならなければ、このままにします。',
+    pictures: [{ label: motions[1], src: film('half-after') }],
+  },
+]
 
-const all: { title: string; question: string; scenes: Scene[] }[] = [
+const all: {
+  title: string
+  question: string
+  scenes: Scene[]
+  extra?: boolean
+}[] = [
   {
     title: 'ホームを歩く',
     question: '',
-    scenes: [{ id: 'walk', kind: 'walk', title: 'ホームを歩く', focus: '' }],
+    scenes: [
+      {
+        id: 'walk',
+        kind: 'walk',
+        title: 'ホームを歩く',
+        focus:
+          'まずは自由に歩いてみてください。光と人の動きを変えました。上着、髪、肌は今のデモと同じです。',
+      },
+    ],
   },
-  { title: '光を見比べる', question: '夕方の駅に見えるか', scenes: lighting },
-  { title: '動きを見比べる', question: '', scenes: motion },
+  { title: '動きを見比べる', question: '駅を歩く人に見えるか', scenes: motion },
   { title: '歩く速さ', question: 'どちらの速さが自然か', scenes: speed },
   { title: '見本と見比べる', question: '', scenes: references },
   {
-    title: '気になるところ',
+    title: '直すか決める',
     question: 'このままにするか、直すか',
     scenes: issues,
+  },
+  {
+    title: '直せていない点',
+    question: '',
+    scenes: [
+      { id: 'notes', kind: 'notes', title: '直せていない点', focus: '' },
+    ],
+  },
+  {
+    title: '光の比較（任意）',
+    question: '夕方のホーム（参考）',
+    scenes: lighting,
+    extra: true,
   },
 ]
 export const chapters = all.filter((chapter) => chapter.scenes.length)
