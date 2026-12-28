@@ -94,6 +94,20 @@ export const restep = 0.3
 const clearance = 0.022
 // 足首から靴の中央まで（m）。
 export const middle = (shoe.heel + shoe.ball) / 2
+// 靴を載せる床の高さ。x、z は靴の中央。段の角をまたぐときは高いほうに載せ、靴が角に
+// 入らないようにする。
+export function support(
+  under: (x: number, z: number) => number,
+  x: number,
+  z: number,
+  yaw: number,
+) {
+  const dx = grip * Math.sin(yaw),
+    dz = grip * Math.cos(yaw)
+  return Math.max(under(x - dx, z - dz), under(x + dx, z + dz))
+}
+// 中央から前後にこれだけの範囲が段に掛かっていれば、その段に載る（m）。
+const grip = 0.045
 // 足の下の床の高さを、次の床に合わせる速さの上限（m/s）。
 const climb = 1.2
 const smooth = (v: number) => {
@@ -174,15 +188,20 @@ export function place(
     // 先に着く踵か母指球から、靴が平らになったときの中央を求める。
     const edge = f.pitch < 0 ? shoe.heel : shoe.ball
     const { x, z } = sole(f, edge, heel)
-    const here = under(
+    const here = support(
+      under,
       x + (middle - edge) * Math.sin(f.yaw),
       z + (middle - edge) * Math.cos(f.yaw),
+      f.yaw,
     )
     // 急いで下ろす足は、行き先より手前で着く。
     const landed = contact && !waiting && (hurry || !f.step)
     const to = (landed ? here : coming) - floor
     const part = landed ? 1 : to < f.from ? (swing - 0.3) / 0.7 : swing / 0.7
-    const rise = f.from + (to - f.from) * smooth(part)
+    const path = f.from + (to - f.from) * smooth(part)
+    // 下りる足は、靴が段の角を越えるまで下ろさない。
+    const rise =
+      to < f.from ? Math.max(path, Math.min(f.from, here - floor)) : path
     f.rise += Math.min(climb * dt, Math.max(-climb * dt, rise - f.rise))
     const level = floor + f.rise
     f.position.y += lift(f) + f.rise

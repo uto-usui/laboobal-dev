@@ -11,6 +11,7 @@ import {
   restep,
   settle,
   shoe,
+  support,
   swap,
   seat,
 } from './feet'
@@ -537,8 +538,12 @@ export function body(
       seat(feet[i], b, spots[1][i].turn, planted[i])
       // 段の端では、靴の中央が下の段の上にあっても、つま先で上の床に立っていることがある。
       const rise =
-        ground(b.x + middle * Math.sin(yaw), b.z + middle * Math.cos(yaw), y) -
-        y
+        support(
+          below,
+          b.x + middle * Math.sin(yaw),
+          b.z + middle * Math.cos(yaw),
+          yaw,
+        ) - y
       const height = bottom(feet[i]) - y
       if (Math.abs(height - rise) < Math.abs(height))
         feet[i].rise = feet[i].from = rise
@@ -653,8 +658,12 @@ export function body(
       else spin.multiplyQuaternions(heading, joints.rotation[limb.foot])
       if (reset) {
         const rise =
-          ground(world[i].x + middle * sin, world[i].z + middle * cos, root.y) -
-          root.y
+          support(
+            below,
+            world[i].x + middle * sin,
+            world[i].z + middle * cos,
+            root.yaw,
+          ) - root.y
         world[i].y += rise
         seat(feet[i], world[i], spin, contact[i][f] === 1, rise)
         world[i].y -= rise
@@ -705,7 +714,7 @@ export function body(
         ahead,
         near ? nudge : null,
         root.y,
-        ground(land.x, land.z, root.y),
+        support(below, land.x, land.z, root.yaw),
         below,
         dt,
       )
