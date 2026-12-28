@@ -171,6 +171,7 @@ export function place(
       low < floor + 0.018
     ) {
       f.planted = true
+      f.early = false
       f.held = 0
       f.end = heel.y < ball.y ? shoe.heel : shoe.ball
       f.pivot.copy(f.end === shoe.heel ? heel : ball)
