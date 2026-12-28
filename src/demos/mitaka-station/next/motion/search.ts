@@ -146,19 +146,19 @@ export function database(clips: Clip[], skeleton: Skeleton): Database {
       variant = 0
     queries.forEach((query, v) => {
       for (let k = 0; k < size; k++) scaled[k] = query[k] * weight[k]
-      const cost = (r: number) => {
+      const cost = (r: number, limit: number) => {
         let sum = price[v]
         for (let k = 0, i = r * size; k < size; k++, i++) {
           const d = table[i] - scaled[k]
           sum += d * d
-          if (sum > best) return sum
+          if (sum > limit) return sum
         }
         return sum
       }
       if (current) {
         const r = starts[current.clip] + Math.round(current.frame) - 1
         if (r < count && refs[r * 2] === current.clip) {
-          const c = cost(r) * keep
+          const c = cost(r, best / keep) * keep
           if (c < best) {
             best = c
             at = r
@@ -169,7 +169,7 @@ export function database(clips: Clip[], skeleton: Skeleton): Database {
       for (let i = 0; i < clips.length; i++) {
         if (skip.has(i)) continue
         for (let r = starts[i]; r < ends[i]; r++) {
-          const c = cost(r)
+          const c = cost(r, best)
           if (c < best) {
             best = c
             at = r

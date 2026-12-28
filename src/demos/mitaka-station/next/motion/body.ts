@@ -9,6 +9,7 @@ import {
   settle,
   shoe,
   swap,
+  clear,
 } from './feet'
 import { forward, placed, type Skeleton } from './library'
 import { horizons, size, type Database, type Feature } from './search'
@@ -17,9 +18,9 @@ export interface Options {
   // 探し直す間隔（秒）と、今の収録を続けるときに有利にする割合。
   interval: number
   keep: number
-  // 操作の位置へ寄せる時間（秒）と、許す遅れ（m）。
+  // 操作の位置へ寄せる時間（秒）と、寄せる速さの上限（m/s）。
   pull: number
-  lag: number
+  chase: number
   // つなぎ目の差が半分になる時間（秒）。
   half: number
   rate: [number, number]
@@ -35,9 +36,9 @@ export const defaults: Options = {
   interval: 0.12,
   keep: 0.75,
   pull: 0.3,
-  lag: 0.25,
+  chase: 0.3,
   half: 0.09,
-  rate: [0.9, 1.2],
+  rate: [0.9, 1.15],
   stride: [0.8, 1.25],
   price: 40,
   sink: 0.025,
@@ -101,6 +102,8 @@ export function body(
   const joints = placed(skeleton)
   const last = { x: 0, z: 0 }
   const late = [0, 0]
+  // 踵を上げる角度の上限。
+  const tiptoe = 1.05
   let clip = -1,
     at = 0,
     since = Infinity,
@@ -280,6 +283,8 @@ export function body(
       clip,
       Math.min(db.clips[clip].frames - 12, Math.round(at)),
     )
+    const { id } = db.clips[clip]
+    if (!recent.includes(id)) recent.push(id)
     let best = -1,
       least = Infinity
     for (const c of stands) {
@@ -321,6 +326,11 @@ export function body(
       gap.fill(0)
       slope.fill(0)
       drop = 0
+      rate = stride = blend = 1
+      previous = undefined
+      hurry = false
+      late.fill(0)
+      recent.length = 0
     }
     since += dt
     const over = clip >= 0 && at > db.clips[clip].frames - 4
@@ -380,19 +390,15 @@ export function body(
       root.yaw += read(yaw, at) - read(yaw, from)
       // 両足が着いている間に寄せると、脚だけが引っ張られる。
       const free = feet[0].planted && feet[1].planted ? 0.35 : 1
-      const pull = 1 - Math.exp((-dt * free) / o.pull)
+      const gone = Math.hypot(input.x - root.x, input.z - root.z)
+      // 速く寄せると足が追いつかず、体の後ろにばかり着いて、遅れが増え続ける。
+      const pull = Math.min(
+        1 - Math.exp((-dt * free) / o.pull),
+        gone ? (o.chase * dt) / gone : 1,
+      )
       root.x += (input.x - root.x) * pull
       root.z += (input.z - root.z) * pull
       root.yaw += wrap(drive.heading - root.yaw) * pull * 0.8
-      const ex = root.x - input.x,
-        ez = root.z - input.z,
-        e = Math.hypot(ex, ez)
-      // 足に引き留められて離れた分を、1 コマで戻さない。
-      const back = Math.min(1 - o.lag / e, (1.5 * dt) / e)
-      if (e > o.lag) {
-        root.x -= ex * back
-        root.z -= ez * back
-      }
     }
     root.y = input.y
 
@@ -456,6 +462,7 @@ export function body(
     const ux = v ? (vx * c - vz * s) / v : 0,
       uz = v ? (vz * c + vx * s) / v : 0
     const extra = (stride - 1) * smoothstep(v, 0.2, 0.6)
+    if (reset) feet.forEach(clear)
     limbs.forEach((limb, i) => {
       let n = f
       const { early, step, planted } = feet[i]
@@ -479,7 +486,7 @@ export function body(
       else spin.multiplyQuaternions(heading, joints.rotation[limb.foot])
       // 歩いている間は、もう片方が着くまで床の足を離さない。
       late[i] = contact[i][f] || !feet[i].planted ? 0 : late[i] + dt
-      const wait = !feet[1 - i].planted && late[i] < 0.15
+      const wait = !feet[1 - i].planted && late[i] < 0.4
       place(
         feet[i],
         world[i],
@@ -490,7 +497,6 @@ export function body(
         ahead,
         root.y,
         dt,
-        reset,
       )
     })
     // 体から離れすぎた足は、もう片方が着いているときに踏み直す。
@@ -527,7 +533,10 @@ export function body(
       if (behind > 0.05 && p.pitch >= 0 && hip.distanceTo(p.position) > limit) {
         swap(p, shoe.ball)
         const start = p.pitch
-        const most = start + 0.6 * smoothstep(behind, 0.05, 0.25)
+        const most = Math.max(
+          start,
+          Math.min(start + 9 * dt, tiptoe * smoothstep(behind, 0.05, 0.25)),
+        )
         let a = start,
           b = most
         for (let n = 0; n < 8; n++) {

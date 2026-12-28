@@ -74,6 +74,12 @@ const heel = new Vector3(),
 export const restep = 0.3
 const clearance = 0.022
 
+export function clear(f: Foot) {
+  f.offset.set(0, 0, 0)
+  f.turn = f.tip = f.lean = f.step = f.held = f.fall = 0
+  f.planted = f.early = f.ahead = false
+}
+
 // wanted は収録どおりに置いたときの足首。contact は収録で足が床に着いているか。
 export function place(
   f: Foot,
@@ -86,30 +92,28 @@ export function place(
   ahead: boolean,
   floor: number,
   dt: number,
-  reset: boolean,
 ) {
   euler.setFromQuaternion(rotation, 'YXZ')
   const { x: pitch, y: yaw, z: roll } = euler
   const leap = f.wanted.distanceTo(wanted) > 0.1
   f.wanted.copy(wanted)
   f.aim = { pitch, yaw, roll }
-  if (reset) {
-    f.offset.set(0, 0, 0)
-    f.turn = f.tip = f.lean = f.step = 0
-    f.planted = false
-  }
   // 向かう先が変わったら、今の足の位置から改めて寄せる。
-  if (!f.planted && !reset && (leap || ahead !== f.ahead)) aside(f)
+  if (!f.planted && (leap || ahead !== f.ahead)) aside(f)
   f.ahead = ahead
   if (!contact) f.early = false
   if (f.planted && !contact && f.held > 0.08) release(f)
   if (!f.planted) {
     f.held += dt
     // 差は、次に着くまでに消しきる。
-    const fade = Math.exp(-dt / Math.min(0.09, Math.max(0.03, landing / 3)))
+    // 離した直後は床に近いので、ゆっくり寄せ始める。
+    const ease = Math.min(1, f.held / 0.05)
+    const fade = Math.exp(
+      (-dt * ease) / Math.min(0.09, Math.max(0.03, landing / 3)),
+    )
     const far = f.offset.length()
     // 遠くへ離れた足を、1 コマで飛ばさない。
-    f.offset.multiplyScalar(far ? Math.max(fade, 1 - (4 * dt) / far) : 0)
+    f.offset.multiplyScalar(far ? Math.max(fade, 1 - (4 * dt * ease) / far) : 0)
     f.turn *= fade
     f.tip *= fade
     f.lean *= fade
@@ -122,12 +126,12 @@ export function place(
     f.fall = hurry ? Math.min(1, f.fall + dt / 0.1) : 0
     // 収録と靴の厚さが違うので、振り出しの間は靴底を床から離しておく。
     const swing = f.held / (f.held + landing)
-    const clear =
+    const above =
       floor + clearance * Math.sin(Math.PI * Math.min(1, swing)) ** 0.7
     let low = Math.min(sole(f, shoe.heel, heel).y, sole(f, shoe.ball, ball).y)
     const goal =
-      low < clear
-        ? clear + (floor - clear) * f.fall
+      low < above
+        ? above + (floor - above) * f.fall
         : low + (floor - low) * f.fall
     f.position.y += goal - low
     heel.y += goal - low

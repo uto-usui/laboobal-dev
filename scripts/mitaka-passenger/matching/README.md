@@ -7,6 +7,8 @@
 
 書き出した表は 61 区間、315 秒、1.49 MB です。読み込んだときに左右を反転したものも作るので、実際に探す長さは倍になります。
 
+`clips.json` の `clip` は収録の名前で、`Neutral_` で始まるものが 100STYLE、ほかは CMU です。`from` と `to` は秒で、`to` のコマは含みません。CMU の時刻は、先頭の T ポーズの 1 コマを除いて数えます。
+
 ## 入力と許諾
 
 | 収録                                                                                   | 使い道                         | 秒数 |
@@ -18,7 +20,7 @@
 | CMU 40_10、40_11                                                                       | 立って待つ姿                   | 30   |
 | 100STYLE Neutral_FW、Neutral_ID、Neutral_TR1                                           | 歩き、立ち姿、歩きながらの旋回 | 55   |
 
-**CMU Graphics Lab Motion Capture Database**: 複製、改変、再配布が自由で、製品に含めることもできます。変換したものも含めて、データそのものを売ることはできません。BVH に変換した[配布](https://github.com/una-dinosauria/cmu-mocap)を使いました。
+**CMU Graphics Lab Motion Capture Database**: 複製、改変、再配布が自由で、製品に含めることもできます。変換したものも含めて、データそのものを売ることはできません。Bruce Hahne が BVH に変換したものを、[GitHub の配布](https://github.com/una-dinosauria/cmu-mocap)から取得しました。変換による追加の制限はありません（[変換データの説明](https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/master/READMEFIRST.txt)）。
 
 > The data used in this project was obtained from [mocap.cs.cmu.edu](http://mocap.cs.cmu.edu/). The database was created with funding from NSF EIA-0196217.
 
@@ -30,6 +32,8 @@
 - 被写体ごとの体幹と靴の傾きの癖を引く。靴の左右の傾き、手首、肩の動きは小さくする
 - 進む道のりと向きをならし、その分のずれは骨盤に戻す
 - 歩く速さで両足とも離れたと判定した間は、遅いほうの足を着いているとみなす
+- 読み込むときに、左右を反転したものを加える
+- 回転と位置を 16 ビットの整数に丸める
 - 手を高く上げる、しゃがむ、体を大きく傾けるなど、駅の歩きに合わない区間を外す
 
 ## 手順
