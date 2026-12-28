@@ -138,7 +138,10 @@ const illumination = /* glsl */ `
     float amount=platformWeight(world,normalize(face));
     if(zone==6 && world.y<-.01){
       vec3 faceNormal=normalize(face);
-      vec3 incident=trackLight(world,faceNormal)+platformSun(world,faceNormal);
+      vec3 indirect=trackLight(world,faceNormal);
+      vec3 direct=platformSun(world,faceNormal);
+      if(finish==100)indirect*=mix(2.65,1.,smoothstep(.02,.38,direct.r));
+      vec3 incident=indirect+direct;
       float weight=westWeight(world.x)*(1.-smoothstep(9.5,12.,abs(lightCoords(world).z-6.)));
       bounce=mix(bounce,incident,weight);
       incoming*=1.-weight;
