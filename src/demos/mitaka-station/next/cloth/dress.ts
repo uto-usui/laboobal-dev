@@ -143,6 +143,21 @@ function surface(library: Library) {
             }
           `,
             )
+        // 布が細かく折れた所では、頂点の法線が見えている面の裏を向き、日の当たらない側に明るい斑が出る。
+        // 面の実際の向きで折り返して、表へ戻す。
+        program.fragmentShader =
+          'uniform float clothLive;\n' +
+          program.fragmentShader.replace(
+            '#include <normal_fragment_maps>',
+            `
+            #include <normal_fragment_maps>
+            if(clothLive>0.){
+              vec3 face=normalize(cross(dFdx(vViewPosition),dFdy(vViewPosition)));
+              face*=dot(face,vViewPosition)<0.?-1.:1.;
+              normal-=2.*min(0.,dot(normal,face))*face;
+            }
+          `,
+          )
       },
     },
   }
