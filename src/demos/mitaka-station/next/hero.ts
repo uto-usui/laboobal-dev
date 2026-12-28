@@ -197,8 +197,11 @@ export function createHero(
       const [right, left] = actor.state.legs
       rig.contact = [right.planted, left.planted]
     }
+    // 動きの処理は途中の姿勢でも行列を更新するので、決まった姿勢で求め直してから渡す。
+    actor.root.updateMatrixWorld(true)
     cloth?.(pose, rig)
     hair?.(pose, rig)
+    // 服や髪が骨を動かした分を反映する。
     actor.root.updateMatrixWorld(true)
     poses.keep()
     options.view?.(1, rig)
