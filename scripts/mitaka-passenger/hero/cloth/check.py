@@ -18,6 +18,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pose
 import simulate
+from envelope import normals
 from measure import loop, signed
 
 # 検査するコマの間隔
@@ -32,6 +33,7 @@ LIMIT = {
     "入れ違い 脇": 120,
     "入れ違い 袖と身頃": 60,
     "脇に見える布の裏 面": 10,
+    "後ろの裾で逆を向いた頂点": 15,
 }
 
 
@@ -95,6 +97,9 @@ def measure(name):
     own = e[(e < J).all(1)]
     own_rest, hem_rest = size(rest, own), size(rest, hem).sum()
     spot, way = watch(M, layer), ways()
+    # 後ろの裾から 20 cm までの頂点。骨だけで動かした法線と比べるので、腿と一緒に曲がった向きは数えない
+    base = normals(M["v"].astype(float), M["tris"])
+    back = np.nonzero((M["v"][:, 1] < M["v"][:, 1].min() + 0.2) & (base[:, 2] < -0.3))[0]
     # 配布中のモデルは、上着の下の胴と上腕の面を持たないので、体は遮る物に入れない
     first = len(rest), len(rest) + len(M["check_v"])
     solid = flat(np.concatenate([t, lid(M), *(M[f"{k}_f"] + o for k, o in zip(("check", "tee"), first))]), np.int32)
@@ -122,6 +127,7 @@ def measure(name):
                 ((a <= 2) & (b <= 2)).sum(),
                 ((a <= 2) & (b == 3) | (a == 3) & (b == 3)).sum(),
                 out.sum(),
+                (np.einsum("va,va->v", normals(x[f].astype(float), M["tris"])[back], np.einsum("vab,vb->va", pose.blend(S["R"][f], S["T"][f], M["w"][back])[0], base[back])) < 0).sum(),
             ]
         )
     return name, look, np.array(rows, float)
