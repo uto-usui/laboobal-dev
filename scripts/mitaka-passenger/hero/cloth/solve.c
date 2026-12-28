@@ -112,7 +112,7 @@ static int look(const Grid *g, V3 p) {
 #define NEAR 10
 #define TOUCH 8
 typedef struct {
-  int tri[NEAR], count, best;
+  int tri[NEAR], count, best[2];
 } Near;
 typedef struct {
   int tri[TOUCH], count;
@@ -148,11 +148,12 @@ static void hinges(const Info *in, V3 *x, const float *w, const int *hinge, cons
 }
 
 // edge: 頂点 2 つ、長さ、伸びと縮みの柔らかさ。hinge: 頂点 4 つ、重み 4 つ、柔らかさ。
+// room: 体の頂点ごと、コマごとの、布を離しておく距離。
 // layer: 0 身頃、1 身頃の脇より下、2 袖の付け根、3 袖、4 フード。hit_layer: 0 胴、1 腕、2 パンツ。
 int solve(const Info *in, V3 *x, const float *w, const int *edge, const float *length, const float *stretch,
           const float *squash, const int *hinge, const float *bend, const float *soft, const int *tri, const float *area,
           const V3 *rest, const int *layer, const float *hold, const V3 *goal, const int *hit_tri, const int *hit_layer,
-          const V3 *hit, V3 *out) {
+          const V3 *hit, const float *room, V3 *out) {
   int n = in->verts;
   V3 *old = malloc(sizeof(V3) * n), *v = calloc(n, sizeof(V3)), *nor = malloc(sizeof(V3) * n);
   V3 *body = malloc(sizeof(V3) * in->hit_verts), *body0 = malloc(sizeof(V3) * in->hit_verts);
@@ -164,6 +165,7 @@ int solve(const Info *in, V3 *x, const float *w, const int *edge, const float *l
   // 骨の動きに乗った速さから始める
   for (int f = 0; f < in->frames; f++) {
     const V3 *b0 = hit + (size_t)in->hit_verts * (f ? f - 1 : 0), *b1 = hit + (size_t)in->hit_verts * f;
+    const float *r0 = room + (size_t)in->hit_verts * (f ? f - 1 : 0), *r1 = room + (size_t)in->hit_verts * f;
     const V3 *g0 = goal + (size_t)n * (f ? f - 1 : 0), *g1 = goal + (size_t)n * f;
     float reach = 0.035f;
     fill(&big, b0, hit_tri, in->hit_tris, 0.03f, reach);
@@ -174,9 +176,6 @@ int solve(const Info *in, V3 *x, const float *w, const int *edge, const float *l
       for (int e = look(&big, x[i]); e >= 0; e = big.next[e]) {
         int k = big.item[e];
         const int *t = hit_tri + 3 * k;
-        // 脇で挟まれた布は、腕と胴のどちらにも押されて行き場が無くなる。自分の側の体だけに当てる
-        if (layer[i] == 1 && hit_layer[k] == 1) continue;
-        if (layer[i] == 3 && hit_layer[k] == 0) continue;
         int seen = 0;
         for (int j = 0; j < q->count; j++) seen |= q->tri[j] == k;
         if (seen) continue;
@@ -187,7 +186,7 @@ int solve(const Info *in, V3 *x, const float *w, const int *edge, const float *l
         far[j] = d;
         q->tri[j] = k;
       }
-      q->best = 0;
+      q->best[0] = q->best[1] = -1;
     }
     for (int s = 0; s < in->substeps; s++) {
       float t0 = (float)s / in->substeps, t1 = (float)(s + 1) / in->substeps;
@@ -200,7 +199,7 @@ int solve(const Info *in, V3 *x, const float *w, const int *edge, const float *l
         float r = 0.012f;
         fill(&small, x, tri, in->tris, 0.02f, r);
         for (int i = 0; i < n; i++) {
-          Touch *q = touch + i;
+          Touch *q = touch + i, was = *q;
           float far[TOUCH];
           q->count = 0;
           if (w[i] == 0) continue;
@@ -210,7 +209,7 @@ int solve(const Info *in, V3 *x, const float *w, const int *edge, const float *l
             if (t[0] == i || t[1] == i || t[2] == i) continue;
             int same = (layer[i] == 4) == (layer[t[0]] == 4);
             V3 c = mul(add(add(rest[t[0]], rest[t[1]]), rest[t[2]]), 1 / 3.f);
-            if (same && len(sub(c, rest[i])) < 0.03f) continue;
+            if (same && len(sub(c, rest[i])) < 0.01f) continue;
             int seen = 0;
             for (int j = 0; j < q->count; j++) seen |= q->tri[j] == k;
             if (seen) continue;
@@ -225,6 +224,9 @@ int solve(const Info *in, V3 *x, const float *w, const int *edge, const float *l
             float turn = dot(d, at(nor, t, b)) < 0 ? -1 : 1;
             // 袖と身頃は必ず表どうしが向き合う。裏へ抜けていたら戻す
             if ((layer[i] == 3 && layer[t[0]] < 2) || (layer[i] < 2 && layer[t[0]] == 3)) turn = 1;
+            // 前から近くにある面は、初めに決めた側を保つ。決め直すと、すれ違ったあとの向きを正しいとみなす
+            for (int l = 0; l < was.count; l++)
+              if (was.tri[l] == k) turn = was.side[l];
             q->side[j] = turn;
           }
         }
@@ -284,31 +286,41 @@ int solve(const Info *in, V3 *x, const float *w, const int *edge, const float *l
       for (int i = 0; i < n; i++) {
         Near *q = near + i;
         if (!q->count || w[i] == 0) continue;
+        // 脇では腕と胴の両方に触れるので、いちばん近い面を腕と腕以外で 1 つずつ選ぶ
         if (s % 4 == 0) {
-          float low = 1e9f;
+          float low[2] = {1e9f, 1e9f};
+          q->best[0] = q->best[1] = -1;
           for (int j = 0; j < q->count; j++) {
             const int *t = hit_tri + 3 * q->tri[j];
+            int c = hit_layer[q->tri[j]] == 1;
             float d = len(sub(x[i], at(body, t, nearest(x[i], body[t[0]], body[t[1]], body[t[2]]))));
-            if (d < low) low = d, q->best = j;
+            if (d < low[c]) low[c] = d, q->best[c] = j;
           }
         }
-        const int *t = hit_tri + 3 * q->tri[q->best];
-        V3 b = nearest(x[i], body[t[0]], body[t[1]], body[t[2]]);
-        V3 p = at(body, t, b), d = sub(x[i], p), m = at(bn, t, b);
-        m = mul(m, 1 / fmaxf(len(m), 1e-6f));
-        // 筒の切り口や鋭い角では、面の向きと離れた向きが合わない。触れていないとみなす
-        if (len(d) > in->thickness && fabsf(dot(d, m)) < 0.5f * len(d)) continue;
-        float depth = in->thickness - dot(d, m);
-        if (depth <= 0) continue;
-        V3 slide = sub(sub(x[i], old[i]), sub(p, at(body0, t, b)));
-        // 前からのめり込みを戻す分まで速度に入れると、布が跳ねて震え続ける
-        float extra = depth - fmaxf(0, -dot(slide, m));
-        if (extra > 0) old[i] = add(old[i], mul(m, extra));
-        x[i] = add(x[i], mul(m, depth));
-        // 体の面に対して横へ滑った分を、押し戻した深さに応じて止める
-        slide = sub(slide, mul(m, dot(slide, m)));
-        float sl = len(slide);
-        if (sl > 1e-9f) x[i] = sub(x[i], mul(slide, fminf(1, in->friction * depth / sl)));
+        for (int c = 0; c < 2; c++) {
+          if (q->best[c] < 0) continue;
+          const int *t = hit_tri + 3 * q->tri[q->best[c]];
+          V3 b = nearest(x[i], body[t[0]], body[t[1]], body[t[2]]);
+          V3 p = at(body, t, b), d = sub(x[i], p), m = at(bn, t, b);
+          m = mul(m, 1 / fmaxf(len(m), 1e-6f));
+          float away = 0;
+          for (int j = 0; j < 3; j++) away += (&b.x)[j] * (r0[t[j]] + (r1[t[j]] - r0[t[j]]) * t1);
+          // 身頃から見た腕、袖から見た胴との間には、もう 1 枚の布が入る
+          if (c ? layer[i] < 2 : layer[i] == 3 && hit_layer[q->tri[q->best[c]]] == 0) away += in->gap;
+          // 筒の切り口や鋭い角では、面の向きと離れた向きが合わない。触れていないとみなす
+          if (len(d) > fabsf(away) && fabsf(dot(d, m)) < 0.5f * len(d)) continue;
+          float depth = away - dot(d, m);
+          if (depth <= 0) continue;
+          V3 slide = sub(sub(x[i], old[i]), sub(p, at(body0, t, b)));
+          // 前からのめり込みを戻す分まで速度に入れると、布が跳ねて震え続ける
+          float extra = depth - fmaxf(0, -dot(slide, m));
+          if (extra > 0) old[i] = add(old[i], mul(m, extra));
+          x[i] = add(x[i], mul(m, depth));
+          // 体の面に対して横へ滑った分を、押し戻した深さに応じて止める
+          slide = sub(slide, mul(m, dot(slide, m)));
+          float sl = len(slide);
+          if (sl > 1e-9f) x[i] = sub(x[i], mul(slide, fminf(1, in->friction * depth / sl)));
+        }
       }
       for (int i = 0; i < n; i++) v[i] = mul(sub(x[i], old[i]), 1 / h);
       float k = 0.5f * (1 - expf(-in->viscosity * h));
