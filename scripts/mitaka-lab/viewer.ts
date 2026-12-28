@@ -202,7 +202,7 @@ function show() {
     (scene.kind === 'clip' && scene.pictures.length === 2) ||
     scene.kind === 'response'
   )
-  get('#choice-question').hidden = scene.id !== 'response'
+  get('#choice-question').hidden = scene.kind !== 'response'
   get('#optional').hidden = !notes
   const name = get('#scene-name')
   name.hidden = scene.kind !== 'clip' && scene.kind !== 'still'
