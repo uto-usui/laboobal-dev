@@ -1,0 +1,173 @@
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["numpy", "scipy"]
+# ///
+"""計算した布を、初期姿勢の座標での差に直し、主成分で圧縮して書き出す。圧縮の前後の誤差も測る。
+
+    uv run pack.py <主成分の数> <書き出し先。- なら書き出さない> <計算の名前>... [--check 16,32,64]
+
+書き出すのは cloth.bin と cloth.json。並びは json の parts にある順で、読む側は src/demos/mitaka-station/next/cloth/library.ts。
+"""
+
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import pose
+from compare import parts
+
+RATE = 30
+
+
+def load(name):
+    S = np.load(pose.WORK / f"sim-{name}.npz")
+    k = pose.LEAD
+    return dict(name=name, mesh=str(S["mesh"]), opt=json.loads(str(S["options"])), at=S["at"][k:], x=S["x"][k:].astype(float), R=S["R"][k:], T=S["T"][k:])  # fmt: skip
+
+
+def components(D, top):
+    """D (F,N) の平均と主成分。コマの数のほうが少ないので、コマどうしの積から求める"""
+    mean = D.mean(0)
+    X = D - mean
+    val, vec = np.linalg.eigh(X @ X.T)
+    pick = np.argsort(-val)[: min(top, len(D) - 1)]
+    B = (vec[:, pick].T @ X) / np.sqrt(np.maximum(val[pick], 1e-12))[:, None]
+    return mean, B, X @ B.T
+
+
+def quantize(a, bits, axis=None):
+    top = np.maximum(abs(a).max(axis=axis, keepdims=axis is not None), 1e-9)
+    size = 2 ** (bits - 1) - 1
+    return np.round(a / top * size).astype(np.int8 if bits == 8 else np.int16), top / size
+
+
+def shown(M, D, R, T):
+    """差 D (F,V,3) を表示用の頂点に足し、骨で動かした位置"""
+    b = M["bind_b"][None, :, :, None]
+    out = np.empty((len(D), len(M["show"]), 3), np.float32)
+    for f in range(len(D)):
+        p = M["show"] + (D[f][M["bind_i"]] * b[0]).sum(1)
+        out[f] = pose.skin(p, M["show_w"], R[f : f + 1], T[f : f + 1])[0]
+    return out
+
+
+def direct(M, x, R, T):
+    """計算した布の面に、表示用の形との隔たりをそのまま載せた位置。骨へ戻す手順を通さない"""
+    b = M["bind_b"][:, :, None]
+    off = M["show"] - (M["v"][M["bind_i"]] * b).sum(1)
+    out = np.empty((len(x), len(off), 3), np.float32)
+    for f in range(len(x)):
+        A, _ = pose.blend(R[f], T[f], M["show_w"])
+        out[f] = (x[f][M["bind_i"]] * b).sum(1) + np.einsum("vab,vb->va", A, off)
+    return out
+
+
+def report(title, e, region):
+    print(title)
+    for k, q in region.items():
+        v = e[:, q] * 1000
+        print(f"    {k}: 平均 {v.mean():.2f}、上位 1% {np.percentile(v, 99):.1f}、最大 {v.max():.1f} mm")
+
+
+if __name__ == "__main__":
+    args = sys.argv[1:]
+    check = []
+    if "--check" in args:
+        k = args.index("--check")
+        check = [int(v) for v in args[k + 1].split(",")]
+        args = args[:k] + args[k + 2 :]
+    top, out, *names = args
+    top = int(top)
+    takes = [load(n) for n in names]
+    M = dict(np.load(pose.WORK / f"{takes[0]['mesh']}.npz"))
+    V = len(M["v"])
+    region = {k: q[M["bind_i"][:, 0]] for k, q in parts(M).items()}
+    for t in takes:
+        t["D"] = pose.unskin(t["x"], M["w"], t["R"], t["T"]) - M["v"]
+        n = int(np.floor(round((t["at"][-1] - t["at"][0]) * RATE, 4))) + 1
+        t["grid"] = t["at"][0] + np.arange(n) / RATE
+        f = np.interp(t["grid"], t["at"], np.arange(len(t["at"])))
+        i = np.minimum(f.astype(int), len(t["at"]) - 2)
+        g = (f - i)[:, None, None]
+        t["K"] = t["D"][i] * (1 - g) + t["D"][i + 1] * g
+    A = np.concatenate([t["K"] for t in takes]).reshape(-1, V * 3).astype(np.float64)
+    print(f"{len(takes)} 本、{len(A)} コマ（{len(A) / RATE:.1f} 秒）、{V} 頂点")
+    mean, basis, coef = components(A, max([top, *check]))
+
+    def pack(K, bits=8):
+        K = min(K, len(basis))
+        qb, sb = quantize(basis[:K], bits, 1)
+        qc, sc = quantize(coef[:, :K], 16, 0)
+        qm, sm = quantize(mean, 16)
+        return qm, sm, qb, sb, qc, sc
+
+    def unpack(p):
+        qm, sm, qb, sb, qc, sc = p
+        return qm * sm + (qc * sc) @ (qb * sb)
+
+    # 7 コマおきに見ると、保存したコマと、その間のコマの両方が入る。圧縮の後は 30 コマ/秒の間を直線でつないで読む
+    look = [(t, np.arange(0, len(t["at"]), 7)) for t in takes]
+    true = [shown(M, t["D"][q], t["R"][q], t["T"][q]) for t, q in look]
+    e = np.concatenate([np.linalg.norm(a - direct(M, t["x"][q], t["R"][q], t["T"][q]), axis=2) for a, (t, q) in zip(true, look)])
+    report("骨へ戻して足し直したときの誤差（圧縮なし）", e, region)
+
+    def error(rows):
+        es, k = [], 0
+        for a, (t, q) in zip(true, look):
+            n = len(t["grid"])
+            D = rows[k : k + n].reshape(n, V, 3)
+            k += n
+            f = np.clip((t["at"][q] - t["grid"][0]) * RATE, 0, n - 1)
+            i = np.minimum(f.astype(int), n - 2)
+            g = (f - i)[:, None, None]
+            es.append(np.linalg.norm(shown(M, D[i] * (1 - g) + D[i + 1] * g, t["R"][q], t["T"][q]) - a, axis=2))
+        return np.concatenate(es)
+
+    for K in check:
+        p = pack(K)
+        size = p[0].nbytes + p[2].nbytes + p[4].nbytes
+        report(f"主成分 {len(p[2])} 個、8 bit、{size / 1e6:.2f} MB", error(unpack(p)), region)
+    if out != "-":
+        p = pack(top)
+        qm, sm, qb, sb, qc, sc = p
+        report(f"書き出す形、主成分 {len(qb)} 個", error(unpack(p)), region)
+        import field
+
+        # 押し出す頂点の重み。多いほうから 6 本の骨だけを使う
+        rows, each = field.rows(M), 6
+        w = M["w"][rows]
+        j = np.argsort(-w, axis=1)[:, :each]
+        w = np.take_along_axis(w, j, 1)
+        blocks = dict(
+            mean=qm,
+            coef=qc,
+            rest=M["v"].astype("<f4"),
+            tris=M["tris"].astype("<u2"),
+            bind=M["bind_i"].astype("<u2"),
+            share=np.round(M["bind_b"][:, 1:] * 65535).astype("<u2"),
+            basis=qb,
+            grid=field.bake(M),
+            rows=rows.astype("<u2"),
+            joints=j.astype(np.uint8),
+            weights=np.round(w / w.sum(1, keepdims=True) * 65535).astype("<u2"),
+        )
+        # 4 の倍数の長さに切り上げて、読む側で型付き配列をそのまま重ねられるようにする
+        raw, at = b"", {}
+        for k, a in blocks.items():
+            b = np.ascontiguousarray(a).tobytes()
+            at[k] = [len(raw), int(a.size)]
+            raw += b + b"\0" * (-len(b) % 4)
+        clips, k = [], 0
+        for t in takes:
+            clips.append(dict(id=t["opt"]["clip"], mirrored=bool(t["opt"].get("mirrored")), start=round(float(t["grid"][0]), 4), first=k, frames=len(t["grid"])))  # fmt: skip
+            k += len(t["grid"])
+        info = dict(rate=RATE, verts=V, shown=len(M["show"]), components=len(qb), mean=float(sm), basis=[float(v) for v in sb.ravel()], coef=[float(v) for v in sc.ravel()], parts=at, clips=clips)  # fmt: skip
+        info["field"] = dict(low=field.LOW.tolist(), size=field.SIZE.tolist(), step=field.STEP, unit=field.UNIT, each=each, names=pose.NAMES)
+        out = Path(out)
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "cloth.bin").write_bytes(raw)
+        (out / "cloth.json").write_text(json.dumps(info, ensure_ascii=False, separators=(",", ":")) + "\n")
+        print(f"書き出し {len(raw) / 1e6:.2f} MB")
