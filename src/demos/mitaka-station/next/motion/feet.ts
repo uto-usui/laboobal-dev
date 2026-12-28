@@ -38,6 +38,7 @@ export interface Foot {
   shift: Vector3
   // もう片方の靴を避けて、横へ寄せている量。
   dodge: Vector3
+  drift: Vector3
   // 行き先が変わってからの秒数。
   since: number
   // 体のいる床から見た、足の下の床の高さと、床を離したときのその高さ。
@@ -68,6 +69,7 @@ export const foot = (): Foot => ({
   near: false,
   shift: new Vector3(),
   dodge: new Vector3(),
+  drift: new Vector3(),
   since: 0,
   rise: 0,
   from: 0,
@@ -124,6 +126,7 @@ export function clear(f: Foot) {
   f.planted = f.early = f.ahead = f.near = false
   f.shift.set(0, 0, 0)
   f.dodge.set(0, 0, 0)
+  f.drift.set(0, 0, 0)
 }
 
 // wanted は収録どおりに置いたときの足首。contact は収録で足が床に着いているか。
@@ -141,6 +144,9 @@ export function place(
   // 避けて通る、着いている足。避けないときは null。side は、その足から見た左右（左が 1）。
   beside: Foot | null,
   side: number,
+  reach: number,
+  veer: number,
+  rush: number,
   // 体のいる床の高さ、次に着く場所の床の高さ、足の下の床の高さを返す関数。
   floor: number,
   coming: number,
@@ -188,7 +194,7 @@ export function place(
     f.step = Math.max(0, f.step - dt)
     f.position.copy(wanted).add(f.offset)
     f.yaw = yaw + f.turn
-    avoid(f, beside, side, dt)
+    avoid(f, beside, side, reach, veer, rush, dt)
     f.pitch = pitch + f.tip
     f.roll = roll + f.lean
     // 次の床が低いときは遅めに下ろし、高いときは早めに上げて、段の角を越える。
@@ -316,34 +322,61 @@ export function release(f: Foot, step = 0) {
 
 // 両足の靴が触れない、横の間隔（m）。
 const room = 0.13
-// 避けるために横へ動かす速さの上限（m/s）。
-const veer = 1.5
 // 靴の前後の端が、足首からどこまであるか。
 const toe = 0.17,
   back = -0.1
+// 前後に並べるときの、靴と靴のすき間（m）。
+const gap = 0.01
 
-// 振り出している足を、着いている足 other の外側へ通す。
-function avoid(f: Foot, other: Foot | null, side: number, dt: number) {
+// 振り出している足を、着いている足 other の外側へ通す。横へ reach（m）より大きく
+// 避けることになり、そのほうが近ければ、通り抜けずに手前で止める。
+function avoid(
+  f: Foot,
+  other: Foot | null,
+  side: number,
+  reach: number,
+  veer: number,
+  rush: number,
+  dt: number,
+) {
   slip.set(0, 0, 0)
   if (other) {
     const sin = Math.sin(other.yaw),
       cos = Math.cos(other.yaw)
-    let most = 0
+    let most = 0,
+      pass = 0,
+      stop = 0
+    const x = f.position.x - other.position.x,
+      y = f.position.z - other.position.z
+    const ahead =
+      x * sin + y * cos + middle * Math.cos(f.yaw - other.yaw) > middle ? 1 : -1
     for (let k = 0; k <= 6; k++) {
       const z = back + ((toe - back) * k) / 6
-      const x = f.position.x + z * Math.sin(f.yaw) - other.position.x,
-        y = f.position.z + z * Math.cos(f.yaw) - other.position.z
-      const along = x * sin + y * cos
+      const px = x + z * Math.sin(f.yaw),
+        py = y + z * Math.cos(f.yaw)
+      const along = px * sin + py * cos,
+        need = room - side * (px * cos - py * sin)
       // 靴の前後の端に近づくにつれて避け始める。
       const near = 1 - smooth(Math.max(back - along, along - toe) / 0.06)
-      most = Math.max(most, near * (room - side * (x * cos - y * sin)))
+      most = Math.max(most, near * need)
+      pass = Math.max(pass, need)
+      if (need > 0)
+        stop = Math.max(
+          stop,
+          ahead > 0 ? toe + gap - along : along - back + gap,
+        )
     }
-    slip.set(side * most * cos, 0, -side * most * sin)
+    if (pass > reach && stop < pass)
+      slip.set(sin, 0, cos).multiplyScalar(ahead * stop)
+    else slip.set(side * most * cos, 0, -side * most * sin)
   }
+  // 急に横へ飛ばないよう、速さと加速の両方に上限を付ける。
   slip.sub(f.dodge)
   const far = slip.length()
-  if (far > veer * dt) slip.multiplyScalar((veer * dt) / far)
-  f.dodge.add(slip)
+  const speed = Math.min(veer, Math.sqrt(2 * rush * far), far / dt)
+  slip.multiplyScalar(far ? speed / far : 0).sub(f.drift)
+  f.drift.add(slip.clampLength(0, rush * dt))
+  f.dodge.addScaledVector(f.drift, dt)
   f.position.add(f.dodge)
 }
 
@@ -355,6 +388,7 @@ function aside(f: Foot) {
   f.offset.subVectors(f.position, f.wanted)
   f.offset.y -= lift(f) + f.rise
   f.dodge.set(0, 0, 0)
+  f.drift.set(0, 0, 0)
   f.turn = wrap(f.yaw - f.aim.yaw)
   f.tip = f.pitch - f.aim.pitch
   f.lean = f.roll - f.aim.roll

@@ -55,6 +55,13 @@ export interface Options {
   apart: number
   // 立ち姿で踏み直すとき、もう片方もこれより離れていたら続けて踏み直す（m）。
   stray: number
+  // その 1 歩目で、両足の横と前後の間隔をどこまで開けてよいか（m）。
+  far: number
+  // 止まるときに、もう片方の靴を横へ避けてよい量（m）。
+  reach: number
+  // その避ける動きの、速さ（m/s）と加速（m/s²）の上限。
+  veer: number
+  rush: number
   // 立ったまましぐさを入れるまでの間隔（秒）。
   wave: number
   // 止まってから立ち姿へ移るまで（秒）と、立ち姿どうしのつなぎの時間（秒）。
@@ -82,9 +89,13 @@ export const defaults: Options = {
   sync: 0.02,
   wide: 0.2,
   fore: 0.08,
-  narrow: 0.125,
-  apart: 0.3,
+  narrow: 0.15,
+  apart: 0.25,
   stray: 0.12,
+  far: 0.35,
+  reach: 0.12,
+  veer: 2,
+  rush: 40,
   wave: 12,
   settle: 0.35,
   soft: 0.22,
@@ -681,8 +692,8 @@ export function body(
           dz = aims[i].z - other.position.z
         const across = dx * cos - dz * sin,
           front = dz * cos + dx * sin
-        const wide = loose[i] ? Infinity : o.wide,
-          fore = loose[i] ? Infinity : o.fore
+        const wide = loose[i] ? o.far : o.wide,
+          fore = loose[i] ? o.far : o.fore
         const a = side * clamp(side * across, 0.16, wide) - across,
           b = clamp(front, -fore, fore) - front
         nudge.set(a * cos + b * sin, 0, b * cos - a * sin)
@@ -717,6 +728,9 @@ export function body(
         near ? nudge : null,
         halting && other.planted ? other : null,
         side,
+        o.reach,
+        o.veer,
+        o.rush,
         root.y,
         support(below, land.x, land.z, root.yaw),
         below,
