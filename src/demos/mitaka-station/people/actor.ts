@@ -1,3 +1,4 @@
+import type { PlatformLight } from '../render'
 import { skinDetail } from './skin-detail'
 import * as T from 'three'
 import type { loadPassenger } from './passenger'
@@ -95,6 +96,8 @@ export function actors(
   library: Library,
   material: T.ShaderMaterial,
   software: boolean,
+  light?: PlatformLight,
+  prepareHero?: (root: T.Object3D) => void,
 ) {
   const {
     sunShadow,
@@ -107,6 +110,7 @@ export function actors(
   const shadows = { sunShadow, sunMatrix, nearShadow, nearMatrix }
   return (seed = 0, id?: number, fitting?: (() => void)[]) => {
     const person = library.create(seed, id, fitting)
+    if (id === undefined) prepareHero?.(person.root)
     transient.add(person.root)
     const meshes: T.SkinnedMesh[] = []
     person.root.traverse((o) => {
@@ -160,11 +164,14 @@ export function actors(
       const cropped =
         sharedHair && /__(fade|salt-pepper|thinning)__/.test(mesh.name)
       if (sharedSkin || cropped) mat.side = T.FrontSide
-      mat.customProgramCacheKey = () => `westLight-${masked}-${key}`
+      const local = light?.actor?.(mesh, mat, person.root, id)
+      mat.customProgramCacheKey = () =>
+        `westLight-${masked}-${key}${local ? '-' + local.key : ''}`
       mat.onBeforeCompile = (program, context) => {
         original(program, context)
         if (eye) program.uniforms.eyeHall = eye
         westLight(program, shadows)
+        local?.compile(program)
         // 毛束の切り抜きには元のテクスチャだけを使う。残った画素を肌や服と同じ濃さで合成する。
         if (masked) {
           program.fragmentShader = program.fragmentShader
@@ -219,6 +226,7 @@ export function actors(
         simplifyHead: boolean,
       ) => {
         // 角膜を全身の深度に含めると、虹彩と白目が奥に隠れる。
+        local?.update?.(person.root.position)
         if (eye) eye.value = (outside ? outsideMap : insideMap).value
         if (name === 'Cornea') {
           mesh.visible = level === 0 && alpha === 1

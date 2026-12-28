@@ -713,6 +713,18 @@ function frameSamples(renderer: T.WebGLRenderer, hdr: boolean) {
 }
 
 export interface PlatformLight {
+  actor?(
+    mesh: T.SkinnedMesh,
+    material: T.MeshStandardMaterial,
+    root: T.Object3D,
+    id?: number,
+  ):
+    | {
+        key: string
+        compile(program: T.WebGLProgramParametersWithUniforms): void
+        update?(position: T.Vector3): void
+      }
+    | undefined
   architecture?(material: T.ShaderMaterial): void
   place?(
     surface: T.ShaderMaterial,
@@ -901,7 +913,7 @@ export function lighting(
       #include <colorspace_fragment>
       gl_FragColor.rgb+=(grain(gl_FragCoord.xy)-.5)*.012;
     }`)
-  return (reduced: boolean, changed = false) => {
+  return (reduced: boolean, changed = false, elapsed?: number) => {
     const { width, height } = renderer.domElement
     const onPlatform = camera.position.y < 5.5
     // ホームでは列車と歩行者も西日を遮る。屋内では静止物の環境光を使う。
@@ -957,7 +969,7 @@ export function lighting(
     sunPosition.set(0.5 + sunPosition.x * 0.5, 0.5 + sunPosition.y * 0.5, light)
     cavity?.draw(width, height, center)
     if (history) picture.value = history.draw(width, height, !reduced)
-    exposure.value = measure(reduced || software)
+    exposure.value = measure(reduced || software, elapsed)
     renderer.setRenderTarget(bloom)
     renderer.render(extract.scene, extract.camera)
     renderer.setRenderTarget(null)

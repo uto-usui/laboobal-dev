@@ -878,7 +878,10 @@ export async function loadPlace(
     const base = node.material as T.MeshStandardMaterial
     if (site === 'stairs' && base.name === 'LocalEast') board = base.map
     node.material = shade(base, material, light, zone)
-    if (site === 'platform') {
+    if (
+      site === 'platform' ||
+      (site === 'stairs' && ['PlatformStone', 'Tarmac'].includes(base.name))
+    ) {
       platform?.place?.(node.material, material, base)
       platform?.sunMask?.(node.material, material)
     }

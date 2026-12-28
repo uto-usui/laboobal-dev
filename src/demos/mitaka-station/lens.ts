@@ -45,11 +45,23 @@ export function meter(
     }),
   )
   let lastTime = 0
-  return (still: boolean) => {
-    const now = performance.now()
+  return (still: boolean, elapsed?: number) => {
+    const now =
+      elapsed === undefined ? performance.now() : lastTime + elapsed * 1000
+    if (lastTime === 0 && elapsed !== undefined) {
+      // 新旧の録画はどちらも露出補正 0 段から始める。
+      const target = renderer.getRenderTarget()
+      const color = renderer.getClearColor(new T.Color())
+      const alpha = renderer.getClearAlpha()
+      renderer.setRenderTarget(previous)
+      renderer.setClearColor(new T.Color(0.54 / 1.46, 0, 0), 1)
+      renderer.clearColor()
+      renderer.setClearColor(color, alpha)
+      renderer.setRenderTarget(target)
+    }
     uniforms.last.value = previous.texture
     uniforms.fraction.value =
-      still || lastTime === 0
+      still || (lastTime === 0 && elapsed === undefined)
         ? 1
         : 1 - Math.exp(-Math.min(100, now - lastTime) / 410)
     lastTime = now
