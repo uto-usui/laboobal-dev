@@ -93,7 +93,11 @@ export function station(
   const ground = boxes(below, parts, true)
   below.add(base.platform.root)
   transient.add(base.platform.root)
-  platforms(ground.box, signs.sign, base.platform)
+  platforms(
+    light?.platformBoxes?.(ground.box) ?? ground.box,
+    signs.sign,
+    base.platform,
+  )
   structure(box, base.platform.box)
   bridge(ground.box)
   ground.finish()
