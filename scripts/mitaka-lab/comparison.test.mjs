@@ -51,7 +51,9 @@ test('5通りを30回で比較し、同じ値ならGPU時間や描画待ちが�
     )
     assert.ok(r.old.runs.every((x) => x.enabled.length === 0))
   }
-  const text = table({ preflight: [] }, results)
+  const text = table({ preflight: [], speed: 1.4 }, results)
+  assert.match(text, /1\.4 m\/s/)
+  assert.match(table({ preflight: [], speed: 1.7 }, results), /1\.7 m\/s/)
   assert.equal(text.match(/^\| \d+ \|/gm).length, 30)
   assert.match(
     text,
