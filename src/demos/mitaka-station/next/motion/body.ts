@@ -681,7 +681,7 @@ export function body(
       q.set([side, (b.y - a.y) / dt, front], k)
       k += 3
       const { y, yaw } = now.root
-      seat(feet[i], b, spots[1][i].turn, planted[i])
+      seat(feet[i], b, spots[1][i].turn, planted[i], 0, a)
       aims[i].copy(b)
       // 段の端では、靴の中央が下の段の上にあっても、つま先で上の床に立っていることがある。
       const rise =

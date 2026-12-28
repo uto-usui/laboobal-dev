@@ -41,6 +41,8 @@ export interface Foot {
   drift: Vector3
   // 行き先が変わってからの秒数。
   since: number
+  // 前のコマの位置。
+  last: Vector3
   // 体のいる床から見た、足の下の床の高さと、床を離したときのその高さ。
   rise: number
   from: number
@@ -71,6 +73,7 @@ export const foot = (): Foot => ({
   dodge: new Vector3(),
   drift: new Vector3(),
   since: 0,
+  last: new Vector3(),
   rise: 0,
   from: 0,
 })
@@ -115,6 +118,8 @@ export function support(
 const grip = 0.045
 // 足の下の床の高さを、次の床に合わせる速さの上限（m/s）。
 const climb = 1.2
+// 浮いた足が速くなる割合の上限（m/s²）。
+const brisk = 120
 const smooth = (v: number) => {
   const t = Math.min(1, Math.max(0, v))
   return t * t * (3 - 2 * t)
@@ -157,6 +162,9 @@ export function place(
   clear: (position: Vector3, yaw: number) => boolean,
   dt: number,
 ) {
+  const ago = f.position.x - f.last.x,
+    gone = f.position.z - f.last.z
+  f.last.copy(f.position)
   euler.setFromQuaternion(rotation, 'YXZ')
   const { x: pitch, y: yaw, z: roll } = euler
   // 寄せ始めと寄せ終わりで行き先が飛ぶ分は、差に移して少しずつ消す。
@@ -199,6 +207,17 @@ export function place(
     f.position.copy(wanted).add(f.offset)
     f.yaw = yaw + f.turn
     avoid(f, beside, side, facing, reach, veer, rush, dt)
+    // 行き先が飛んだときに足を急に動かさない。届かない分は差に移す。
+    slip.subVectors(f.position, f.last).setY(0)
+    const moved = slip.length()
+    // 前のコマの動きのうち、今の向きに沿った分。
+    const along = moved ? (ago * slip.x + gone * slip.z) / moved : 0
+    const most = Math.max(0, along) + brisk * dt * dt
+    if (moved > most) {
+      slip.multiplyScalar(most / moved - 1)
+      f.position.add(slip)
+      f.offset.add(slip)
+    }
     f.pitch = pitch + f.tip
     f.roll = roll + f.lean
     // 次の床が低いときは遅めに下ろし、高いときは早めに上げて、段の角を越える。
@@ -300,6 +319,7 @@ export function seat(
   rotation: Quaternion,
   planted: boolean,
   rise = 0,
+  last = position,
 ) {
   clear(f)
   f.rise = f.from = rise
@@ -308,6 +328,7 @@ export function seat(
   f.yaw = euler.y
   f.roll = euler.z
   f.position.copy(position)
+  f.last.copy(last)
   f.wanted.copy(position).addScalar(9)
   f.planted = planted
   f.held = 0.1
