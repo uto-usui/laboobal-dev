@@ -13,9 +13,34 @@ async function image(url: string, colorSpace: T.ColorSpace) {
   return map
 }
 
-// 顔に届く光は床の半分以下で、反射率を実測の値にすると画面では黒く沈む。
-// 光と露出を直すまでは、頬が今までの肌と同じ明るさになる倍率で補う。
+// 格子の外と日なたの直射は、画像の反射率を実測の値にした分だけ暗くなる。元の肌と同じ明るさに戻す倍率。
 const fill = '2.9'
+// 格子の光は床に合わせてあり、顔には暗い。日陰の顔に当たる光だけを何倍かにする。
+const shade = '2.'
+
+// 元のつやは 3 つのライトを屋根と関係なく反射する。格子の中では、西日と、格子から引いた光に替える。
+const gloss = /* glsl */ `
+  float skinSun=sunlight(worldPoint+fieldNormal*.004);
+  if(fieldWeight>0.){
+    vec3 eye=normalize(vViewPosition);
+    float cavityOpen=detailSkin>0.?mix(1.,specularVisibility,detailSkin):1.;
+    vec3 mirror=reflect(-eye,normal);
+    // 荒い面の反射は法線の側へ寄る。
+    vec3 toward=normalize(mix(mirror,normal,material.roughness*material.roughness));
+    vec3 around=bakedLight(worldPoint,inverseTransformDirection(toward,viewMatrix))*${shade};
+    vec3 soft=around*EnvironmentBRDF(normal,eye,material.specularColor,material.specularF90,material.roughness)*cavityOpen;
+    // 下を向いた面に映るのは、駅ではなく自分の首と胸。
+    soft*=smoothstep(-.7,0.,fieldNormal.y);
+    ReflectedLight evening=ReflectedLight(vec3(0.),vec3(0.),vec3(0.),vec3(0.));
+    IncidentLight west;
+    west.direction=normalize((viewMatrix*vec4(-1.,.17,.14,0.)).xyz);
+    west.color=vec3(1.,.628,.31)*2.5*skinSun;
+    west.visible=true;
+    RE_Direct(west,geometryPosition,geometryNormal,geometryViewDir,geometryClearcoatNormal,material,evening);
+    reflectedLight.directSpecular=mix(reflectedLight.directSpecular,evening.directSpecular,fieldWeight);
+    reflectedLight.indirectSpecular=mix(reflectedLight.indirectSpecular,soft,fieldWeight);
+  }
+`
 
 export function skin(source: string) {
   const edit = (from: string, to: string) => {
@@ -33,8 +58,17 @@ export function skin(source: string) {
     'vec3 fieldColor = bakedLight(worldPoint,fieldNormal);',
     `vec3 fieldColor = bakedLight(worldPoint,fieldNormal);
     vec3 broadColor = bakedLight(worldPoint,inverseTransformDirection(nonPerturbedNormal,viewMatrix));
-    fieldColor = mix(fieldColor,broadColor,vec3(.72,.42,.25));`,
+    fieldColor = mix(fieldColor,broadColor,vec3(.72,.42,.25))*(${shade}/${fill});`,
   )
+  edit('vec3 totalDiffuse =', `${gloss}\n  vec3 totalDiffuse =`)
+  edit('float direct=sunlight(worldPoint+N*.004);', 'float direct=skinSun;')
+  // 影は 2 画素おきに読む。読む画素を固定しないと、細い毛の影が 1 画素ごとに変わり、四角いむらになる。
+  edit(
+    'vec2 pixel=q.xy*size-.5;',
+    'vec2 pixel=q.xy*size-.5, cell=floor(pixel*.5+.5)*2.;',
+  )
+  edit('vec2 d=offset-fract(pixel);', 'vec2 d=offset+cell-pixel;')
+  edit('(floor(pixel)+offset+.5)/size', '(cell+offset+.5)/size')
   return source
 }
 

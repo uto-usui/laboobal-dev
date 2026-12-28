@@ -94,12 +94,20 @@ def regions(where):
     return face * (1 - keep), brow, beard.clip(0, 1), keep, lids, crease, lips, relief
 
 
+def throat(where):
+    """首の範囲。横では耳の下まで首なので、正面より高い所まで含める。"""
+    y, z = where[..., 1], where[..., 2]
+    side = 1 - ramp(z, 35, 85)
+    low = 1452 + 36 * side
+    return 1 - ramp(y, low, low + 22 + 16 * side)
+
+
 def tone(where):
     y = where[..., 1]
     values = {k: np.log(np.array(v) - SURFACE) for k, v in MEASURED.items()}
     up = ramp(y, 1575, 1605)[..., None]
     down = (1 - ramp(y, 1492, 1522))[..., None]
-    neck = (1 - ramp(y, 1452, 1474))[..., None]
+    neck = throat(where)[..., None]
     mix = values["cheek"] * (1 - up) + values["forehead"] * up
     mix = mix * (1 - down) + values["chin"] * down
     return (mix * (1 - neck) + values["neck"] * neck).astype(np.float32)
@@ -119,6 +127,15 @@ def shave(log, brow, beard):
         ..., None
     ]
     return around + detail * (1 - brow)[..., None]
+
+
+def borrow(image, trust):
+    """スキャンが重ならない耳の前は、同じ側の頬の細部で埋める。"""
+    row, column = np.mgrid[0:SIZE, 0:SIZE]
+    row = (row + round(SIZE * 20 / 310)).clip(0, SIZE - 1)
+    column = column + np.where(column < SIZE / 2, 1, -1) * round(SIZE * 0.108)
+    weight = trust if image.ndim == 2 else trust[..., None]
+    return image * weight + (image * weight)[row, column] * (1 - weight)
 
 
 def main():
@@ -150,10 +167,16 @@ def main():
     # この人は頬と鼻の赤みが強い。赤と緑の差は、測定値の人たちに合わせて半分にする。
     level = zone.mean(-1, keepdims=True)
     zone = level + (zone - level) * 0.5
+    # 首の広い濃淡は、撮影の陰と、横のしわの赤みが大半を占める。
+    neck = throat(where)[..., None]
+    zone *= 1 - 0.8 * neck
+    middle *= 1 - 0.5 * neck
     # 鼻筋の白い線は、撮影の照明の映り込みが残ったもの。
     ridge = spot(where[..., 0], where[..., 1], (0, 1568), (7, 20))
     middle *= ((0.9 - 0.65 * beard) * (1 - 0.8 * ridge))[..., None]
-    made = tone(where) + (zone + middle + fine * 1.3) * trust[..., None]
+    sure = trust[..., None]
+    zone = zone * sure + blur(zone, 9, mask * trust + 1e-4) * (1 - sure)
+    made = tone(where) + zone + middle * sure + borrow(fine, trust) * 1.3
 
     # 元の画像は、額の色が測定値に重なる倍率を掛けて明るさをそろえる。
     old = linear(enlarge(load(source / "Complexion.ppm"), SIZE)).astype(np.float32)
@@ -183,7 +206,7 @@ def main():
     height = height - blur(height, 1.4)
     cheek = (mask > 0.95) & (where[..., 1] > 1545) & (where[..., 1] < 1572)
     height *= RELIEF / height[cheek].std()
-    height = height.clip(-0.2, 0.13) * relief * trust
+    height = borrow(height.clip(-0.2, 0.13), trust) * relief
     # 頬の横では UV が伸びる。頭の表面での実際の長さで傾きを求める。
     across = np.linalg.norm(np.gradient(blur(where, 1), axis=1), axis=-1).clip(0.05)
     along = np.linalg.norm(np.gradient(blur(where, 1), axis=0), axis=-1).clip(0.05)
