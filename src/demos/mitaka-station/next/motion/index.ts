@@ -289,6 +289,7 @@ function connect(
     }
     if (!matching && !busy && calm > 0.3 && since > fade) {
       matching = true
+      rig.flipped = false
       since = 0
       person.enter(shown[0], shown[1], planted, dt)
     }
