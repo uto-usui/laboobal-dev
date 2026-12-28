@@ -38,6 +38,9 @@ export interface Foot {
   shift: Vector3
   // 行き先が変わってからの秒数。
   since: number
+  // 体のいる床から見た、足の下の床の高さと、床を離したときのその高さ。
+  rise: number
+  from: number
 }
 
 export const foot = (): Foot => ({
@@ -63,6 +66,8 @@ export const foot = (): Foot => ({
   near: false,
   shift: new Vector3(),
   since: 0,
+  rise: 0,
+  from: 0,
 })
 
 export const orient = (f: Foot, out: Quaternion) =>
@@ -83,6 +88,14 @@ const heel = new Vector3(),
 
 export const restep = 0.3
 const clearance = 0.022
+// 足首から靴の中央まで（m）。
+export const middle = (shoe.heel + shoe.ball) / 2
+// 足の下の床の高さを、次の床に合わせる速さの上限（m/s）。
+const climb = 1.2
+const smooth = (v: number) => {
+  const t = Math.min(1, Math.max(0, v))
+  return t * t * (3 - 2 * t)
+}
 
 export function clear(f: Foot) {
   f.offset.set(0, 0, 0)
@@ -103,7 +116,10 @@ export function place(
   ahead: boolean,
   // もう片方の足に寄せる量。寄せないときは null。
   shift: Vector3 | null,
+  // 体のいる床の高さ、次に着く場所の床の高さ、足の下の床の高さを返す関数。
   floor: number,
+  coming: number,
+  under: (x: number, z: number) => number,
   dt: number,
 ) {
   euler.setFromQuaternion(rotation, 'YXZ')
@@ -132,6 +148,19 @@ export function place(
     // 寄せきる前に着くと、足の間隔が狭いまま残る。もう片方の足で立っているので、着くのを待つ。
     const waiting = near && !hurry && Math.hypot(f.offset.x, f.offset.z) > 0.01
     if (waiting) landing = Math.max(landing, 0.08)
+    // 次の床が低いときは遅めに下ろし、高いときは早めに上げて、段の角を越える。
+    const swing = Math.min(1, f.held / (f.held + landing))
+    const here = under(
+      f.position.x + middle * Math.sin(f.yaw),
+      f.position.z + middle * Math.cos(f.yaw),
+    )
+    // 急いで下ろす足は、行き先より手前で着く。
+    const landed = contact && !waiting && (hurry || !f.step)
+    const to = (landed ? here : coming) - floor
+    const part = landed ? 1 : to < f.from ? (swing - 0.3) / 0.7 : swing / 0.7
+    const rise = f.from + (to - f.from) * smooth(part)
+    f.rise += Math.min(climb * dt, Math.max(-climb * dt, rise - f.rise))
+    const level = floor + f.rise
     // 差は、次に着くまでに消しきる。
     // 離した直後は床に近いので、ゆっくり寄せ始める。行き先が変わったときも同じ。
     const ease = Math.min(1, f.since / 0.05)
@@ -149,26 +178,25 @@ export function place(
     f.yaw = yaw + f.turn
     f.pitch = pitch + f.tip
     f.roll = roll + f.lean
-    f.position.y += lift(f)
+    f.position.y += lift(f) + f.rise
     f.fall = hurry ? Math.min(1, f.fall + dt / 0.1) : 0
     // 収録と靴の厚さが違うので、振り出しの間は靴底を床から離しておく。
-    const swing = f.held / (f.held + landing)
-    const above =
-      floor + clearance * Math.sin(Math.PI * Math.min(1, swing)) ** 0.7
+    const above = level + clearance * Math.sin(Math.PI * swing) ** 0.7
     let low = Math.min(sole(f, shoe.heel, heel).y, sole(f, shoe.ball, ball).y)
-    const goal =
+    const height =
       low < above
-        ? above + (floor - above) * f.fall
-        : low + (floor - low) * f.fall
-    f.position.y += goal - low
-    heel.y += goal - low
-    ball.y += goal - low
-    low = goal
+        ? above + (level - above) * f.fall
+        : low + (level - low) * f.fall
+    f.position.y += height - low
+    heel.y += height - low
+    ball.y += height - low
+    low = height
     if (
       contact &&
       !waiting &&
       (hurry || (!f.early && !f.step)) &&
-      low < floor + 0.018
+      low < level + 0.018 &&
+      Math.abs(level - here) < 0.02
     ) {
       f.planted = true
       f.held = 0
@@ -197,7 +225,7 @@ export function place(
   const slack = f.pitch > 0.12 ? 0.25 : 0.6
   if (Math.abs(twist) > slack)
     f.yaw += (Math.abs(twist) - slack) * Math.sign(twist)
-  f.pivot.y += (floor - f.pivot.y) * (1 - Math.exp(-dt / 0.03))
+  f.pivot.y += (floor + f.rise - f.pivot.y) * (1 - Math.exp(-dt / 0.03))
   settle(f)
 }
 
@@ -207,8 +235,10 @@ export function seat(
   position: Vector3,
   rotation: Quaternion,
   planted: boolean,
+  rise: number,
 ) {
   clear(f)
+  f.rise = f.from = rise
   euler.setFromQuaternion(rotation, 'YXZ')
   f.pitch = euler.x
   f.yaw = euler.y
@@ -240,6 +270,7 @@ export function settle(f: Foot) {
 export function release(f: Foot, step = 0) {
   f.planted = false
   f.held = f.since = 0
+  f.from = f.rise
   f.step = step
   aside(f)
 }
@@ -250,7 +281,7 @@ const lift = (f: Foot) =>
 
 function aside(f: Foot) {
   f.offset.subVectors(f.position, f.wanted)
-  f.offset.y -= lift(f)
+  f.offset.y -= lift(f) + f.rise
   f.turn = wrap(f.yaw - f.aim.yaw)
   f.tip = f.pitch - f.aim.pitch
   f.lean = f.roll - f.aim.roll

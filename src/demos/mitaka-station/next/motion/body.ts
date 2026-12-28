@@ -3,6 +3,7 @@ import type { Drive } from './drive'
 import {
   clear,
   foot,
+  middle,
   orient,
   place,
   release,
@@ -13,6 +14,7 @@ import {
   seat,
 } from './feet'
 import { inertia } from './ease'
+import { ground } from './ground'
 import { legs } from './legs'
 import { forward, placed, type Skeleton, type Stand } from './library'
 import { horizons, size, type Database, type Feature } from './search'
@@ -134,6 +136,8 @@ export function body(
     rate = 1,
     stride = 1,
     drop = 0,
+    // 段にかかった足に合わせて腰を動かす量。
+    dip = 0,
     // 支えている足が届かなくなりそうなので、浮いた足を早く下ろす。
     hurry = false,
     cost = 0,
@@ -341,7 +345,7 @@ export function body(
       root.yaw = drive.heading
       clip = -1
       gap.clear()
-      drop = 0
+      drop = dip = 0
       rate = stride = blend = 1
       passed = Infinity
       previous = undefined
@@ -516,7 +520,11 @@ export function body(
       const [side, front] = speed(b.x - a.x, b.z - a.z)
       q.set([side, (b.y - a.y) / dt, front], k)
       k += 3
-      seat(feet[i], b, spots[1][i].turn, planted[i])
+      const { y, yaw } = now.root
+      const rise =
+        ground(b.x + middle * Math.sin(yaw), b.z + middle * Math.cos(yaw), y) -
+        y
+      seat(feet[i], b, spots[1][i].turn, planted[i], rise)
     })
     q.set(speed(now.root.x - last.root.x, now.root.z - last.root.z), k)
     q[k + 2] = wrap(now.root.yaw - last.root.yaw) / dt
@@ -525,7 +533,7 @@ export function body(
     entry = q
     clip = -1
     fresh = hurry = false
-    drop = 0
+    drop = dip = 0
     rate = stride = 1
     late.fill(0)
   }
@@ -545,7 +553,10 @@ export function body(
     ankle = new Vector3(),
     inverse = new Quaternion()
   const bends = [0, 0],
-    nudge = new Vector3()
+    nudge = new Vector3(),
+    land = new Vector3()
+
+  const below = (x: number, z: number) => ground(x, z, root.y)
 
   // 足を床に留め、脚を合わせ直す。
   function pin(dt: number) {
@@ -569,6 +580,8 @@ export function body(
       s = Math.sin(yaw[f])
     const ux = v ? (vx * c - vz * s) / v : 0,
       uz = v ? (vz * c + vx * s) / v : 0
+    const dx = (n: number) => x[n] - x[f],
+      dz = (n: number) => z[n] - z[f]
     const extra = (stride - 1) * smoothstep(v, 0.2, 0.6)
     limbs.forEach((limb, i) => {
       let n = f
@@ -593,7 +606,12 @@ export function body(
       if (ahead) spin.copy(heading)
       else spin.multiplyQuaternions(heading, joints.rotation[limb.foot])
       if (reset) {
-        seat(feet[i], world[i], spin, contact[i][f] === 1)
+        const rise =
+          ground(world[i].x + middle * sin, world[i].z + middle * cos, root.y) -
+          root.y
+        world[i].y += rise
+        seat(feet[i], world[i], spin, contact[i][f] === 1, rise)
+        world[i].y -= rise
       }
       // 収録には足を大きく開いて立つものがある。もう片方の足に寄せて着く。
       const other = feet[1 - i]
@@ -609,6 +627,20 @@ export function body(
         nudge.set(a * cos + b * sin, 0, b * cos - a * sin)
         world[i].add(nudge)
       }
+      // 次に着く場所の、靴の中央。
+      land.copy(world[i])
+      if (!ahead && !near && !contact[i][f]) {
+        const turn = root.yaw - yaw[f]
+        land
+          .fromArray(db.feet[clip], n * 6 + i * 3)
+          .applyAxisAngle(up, root.yaw + yaw[n] - yaw[f])
+        land.x +=
+          root.x + stride * (dx(n) * Math.cos(turn) + dz(n) * Math.sin(turn))
+        land.z +=
+          root.z + stride * (dz(n) * Math.cos(turn) - dx(n) * Math.sin(turn))
+      }
+      land.x += middle * sin
+      land.z += middle * cos
       // 歩いている間は、もう片方が着くまで床の足を離さない。
       late[i] = contact[i][f] || !feet[i].planted ? 0 : late[i] + dt
       const wait = !feet[1 - i].planted && late[i] < 0.4
@@ -622,6 +654,8 @@ export function body(
         ahead,
         near ? nudge : null,
         root.y,
+        ground(land.x, land.z, root.y),
+        below,
         dt,
       )
       if (reset) trail[i].copy(feet[i].position)
@@ -643,6 +677,11 @@ export function body(
         p.forced++
       }
     }
+    // 段にかかった足があるときは、腰を低いほうの足に合わせる。下の段に着く前に
+    // 下げておかないと、着いた瞬間に腰が落ちる。
+    const level = Math.min(feet[0].rise, feet[1].rise)
+    dip += (level - dip) * (1 - Math.exp(-dt / 0.06))
+    if (Math.abs(level - dip) < 1e-5) dip = level
     // 着いた足が届くところまで腰を下げる。後ろの足は先に踵を上げ、それでも腰が
     // 沈むなら、もう片方が着いているときに離す。
     let low = 0
@@ -650,7 +689,7 @@ export function body(
       const p = feet[i]
       hip.copy(joints.position[limb.thigh]).applyQuaternion(heading)
       hip.x += root.x
-      hip.y += root.y
+      hip.y += root.y + dip
       hip.z += root.z
       const limit = full * o.extend
       if (!p.planted) return
@@ -702,7 +741,7 @@ export function body(
         hip.copy(joints.position[limb.thigh]).applyQuaternion(heading)
         const dx = hip.x + root.x - p.position.x,
           dz = hip.z + root.z - p.position.z,
-          down = hip.y + root.y - most - p.position.y
+          down = hip.y + root.y + dip - most - p.position.y
         const far = Math.hypot(dx, dz),
           near = Math.sqrt(Math.max(0.01, (full * o.extend) ** 2 - down * down))
         if (far <= near) return
@@ -737,7 +776,8 @@ export function body(
           p.position.y +
             Math.sqrt(Math.max(0.25, long * long - flat)) -
             hip.y -
-            root.y,
+            root.y -
+            dip,
         )
       })
       if (rise < Infinity) low = clamp(rise, 0, o.lift)
@@ -745,7 +785,7 @@ export function body(
     if (reset) drop = low
     else if (low < drop) drop = low
     else drop += (low - drop) * (1 - Math.exp(-dt / 0.09))
-    hips.y += drop
+    hips.y += drop + dip
     inverse.copy(heading).invert()
     feet.forEach((p, i) => {
       ankle
@@ -756,7 +796,7 @@ export function body(
         )
         .applyQuaternion(inverse)
       orient(p, spin).premultiply(inverse)
-      bends[i] = solve(i, joints, drop, ankle, spin, rotations)
+      bends[i] = solve(i, joints, drop + dip, ankle, spin, rotations)
     })
   }
 
