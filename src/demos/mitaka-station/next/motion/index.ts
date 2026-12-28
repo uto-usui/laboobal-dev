@@ -8,6 +8,7 @@ import { orient } from './feet'
 import { handoff, resume } from './handoff'
 import { legs } from './legs'
 import { decode, forward, placed, type Info, type Skeleton } from './library'
+import { plant } from './plant'
 import { database } from './search'
 import info from './matching.json'
 import dataUrl from './matching.bin?url'
@@ -78,7 +79,8 @@ function connect(
 ): Motion {
   const count = bones.length
   const person = body(database(library, skeleton), skeleton, control)
-  const { solve, full, limbs } = legs(skeleton)
+  const limbs = legs(skeleton)
+  const hold = plant(limbs)
   const necks = ['neck_01', 'head'].map((n) => skeleton.bones.indexOf(n))
   const elbows = ['lowerarm_r', 'lowerarm_l'].map((n) =>
     skeleton.bones.indexOf(n),
@@ -97,7 +99,6 @@ function connect(
   // 今の足運びへ移ったときの、根・足首・つま先の差。
   const shift = { x: 0, z: 0, yaw: 0 }
   const reach = [0, 1].map(() => ({
-    place: new Vector3(),
     turn: new Quaternion(),
     toe: 0,
   }))
@@ -107,8 +108,7 @@ function connect(
     spin = new Quaternion(),
     still = new Quaternion(),
     up = new Vector3(0, 1, 0),
-    ankle = new Vector3(),
-    hip = new Vector3()
+    ankle = new Vector3()
   let matching = false,
     // 切り替えてからの秒数。
     since = Infinity,
@@ -203,6 +203,7 @@ function connect(
     if (jumped) {
       since = Infinity
       left = null
+      hold.reset()
     } else if (started) leave(actor.feet, rig)
     if (!matching && !busy && calm > 0.3 && since > fade) {
       matching = true
@@ -232,7 +233,7 @@ function connect(
       const f = person.feet[i]
       ends[i].getWorldPosition(ankle)
       ends[i].getWorldQuaternion(spin)
-      r.place.subVectors(f.position, ankle)
+      hold.start(i, ankle.subVectors(f.position, ankle), f.planted)
       orient(f, r.turn).multiply(spin.invert())
       r.toe = toes[i] - toe(rig, i).rotation.x
     })
@@ -245,6 +246,7 @@ function connect(
       out.pose.set(person.rotations)
       person.hips.toArray(out.pose, count * 4)
     } else if (since < fade) ease.apply(plain[0].pose, out.pose, dt)
+    else out.pose.set(plain[0].pose)
   }
 
   // 曲がる先へ、体より少し早く顔を向ける。
@@ -300,17 +302,19 @@ function connect(
       read(swap(shown), person.root)
     } else {
       const root = { ...plain[0].root }
-      if (since < fade) settle(frame, rig, root)
-      read(swap(shown), root)
       rig.actor.state.legs.forEach((leg, i) => {
         planted[i] = leg.planted
       })
+      const steady = control.reduced || Boolean(frame.ramp)
+      if (since < fade || !steady || hold.busy()) settle(frame, rig, root)
+      else hold.reset()
+      read(swap(shown), root)
     }
     for (const i of [0, 1]) toes[i] = toe(rig, i).rotation.x
     return [planted[0], planted[1]]
   }
 
-  // 根と腰がずれている間は、足首が今の足運びの位置に来るように脚を合わせる。
+  // 今の足運びの姿勢に、切り替えの残りと、足を床に留める補正を加える。
   function settle(frame: Frame, rig: Rig, root: Shown['root']) {
     const left = 1 - smooth(clamp(since / fade, 0, 1))
     const { actor } = rig
@@ -326,20 +330,26 @@ function connect(
     forward(skeleton, pose, 0, { x, y, z }, joints)
     heading.setFromAxisAngle(up, root.yaw)
     inverse.copy(heading).invert()
-    const quick = 1 - smooth(clamp(since / 0.3, 0, 1))
-    let low = 0
+    const rest = (t: number) => 1 - smooth(clamp(t / 0.3, 0, 1))
+    const quick = rest(since)
     ends.forEach((end, i) => {
-      end.place.addScaledVector(reach[i].place, quick)
       end.turn.premultiply(still.identity().slerp(reach[i].turn, quick))
-      if (!actor.state.legs[i].planted) return
-      hip.copy(joints.position[limbs[i].thigh]).applyQuaternion(heading)
-      const flat =
-        (hip.x + root.x - end.place.x) ** 2 +
-        (hip.z + root.z - end.place.z) ** 2
-      const tall = Math.sqrt(Math.max(0.25, (full - 0.003) ** 2 - flat))
-      low = Math.min(low, end.place.y + tall - hip.y - frame.y)
     })
-    pose[count * 4 + 1] += low
+    const { sink, raise, ...held } = hold.step(
+      ends,
+      actor.state.legs,
+      joints,
+      root,
+      heading,
+      frame.y,
+      !frame.ramp && !control.reduced
+        ? null
+        : quick
+          ? quick / rest(since - dt)
+          : Math.exp(-12 * dt),
+      dt,
+    )
+    pose[count * 4 + 1] += sink
     const bends = ends.map((end, i) => {
       ankle.set(
         end.place.x - root.x,
@@ -348,10 +358,14 @@ function connect(
       )
       ankle.applyQuaternion(inverse)
       end.turn.premultiply(inverse)
-      return solve(i, joints, low, ankle, end.turn, pose, 0.06 * left)
+      return limbs.solve(i, joints, sink, ankle, end.turn, pose, 0.06 * left)
     })
     write(rig, root, pose)
-    for (const i of [0, 1]) toe(rig, i).rotation.x += reach[i].toe * quick
+    for (const i of [0, 1]) {
+      planted[i] = held.planted[i]
+      toe(rig, i).rotation.x +=
+        reach[i].toe * quick - raise[i] * (planted[i] ? 1 : 0.35)
+    }
     crease(bends)
   }
 
