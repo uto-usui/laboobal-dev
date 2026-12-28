@@ -1,5 +1,6 @@
 """収録の姿勢を 60 コマ/秒で求め、頂点を骨に付けて動かす（Y 上、正面 +Z、m）。NumPy だけで動く。"""
 
+import ctypes
 import json
 import os
 from pathlib import Path
@@ -12,6 +13,7 @@ WARDROBE = Path(os.environ.get("HERO_WORK", ROOT / ".work/wardrobe")).resolve()
 MOTION = ROOT / "src/demos/mitaka-station/next/motion"
 HERO = WORK / "hero"
 FPS = 60
+VOID = ctypes.c_void_p
 
 INFO = json.loads((MOTION / "matching.json").read_text())
 MAN = json.loads((HERO / "manifest.json").read_text())

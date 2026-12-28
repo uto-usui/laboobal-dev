@@ -16,10 +16,12 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import envelope
 import pose
 import simulate
 from envelope import normals
 from measure import loop, signed
+from sleeve import Sleeves
 
 # 検査するコマの間隔
 EVERY = 6
@@ -34,6 +36,9 @@ LIMIT = {
     "入れ違い 袖と身頃": 60,
     "脇に見える布の裏 面": 10,
     "後ろの裾で逆を向いた頂点": 15,
+    # ページに出る形で測る。袖口を骨に留め、太さを戻したあと
+    "前腕の袖の太さ 最小 %": -85,
+    "袖の表より外に出た手 cm²": 1,
 }
 
 
@@ -103,8 +108,13 @@ def measure(name):
     # 配布中のモデルは、上着の下の胴と上腕の面を持たないので、体は遮る物に入れない
     first = len(rest), len(rest) + len(M["check_v"])
     solid = flat(np.concatenate([t, lid(M), *(M[f"{k}_f"] + o for k, o in zip(("check", "tee"), first))]), np.int32)
+    sleeves, rings, keep = Sleeves(M, lib), envelope.rings(M), envelope.cuff(M)[:, None]
     rows = []
     for i, f in enumerate(look):
+        R, T = S["R"][f], S["T"][f]
+        D = (pose.unskin(x[f : f + 1], M["w"], R[None], T[None])[0] - M["v"]) * keep
+        plain, worn, _ = envelope.wear(M, None, None, D, R, T, 0, rings)
+        page, old = envelope.dress(M, plain, worn, R, T), envelope.dress(M, plain, plain, R, T, 0)
         P = pierce(lib, x[f], e, t)
         a, b = np.sort(np.stack([layer[e[P[:, 0], 0]], layer[t[P[:, 1], 0]]], 1), 1).T
         body, pants = skin["body"][i].astype(float), skin["check"][i].astype(float)
@@ -128,6 +138,8 @@ def measure(name):
                 ((a <= 2) & (b == 3) | (a == 3) & (b == 3)).sum(),
                 out.sum(),
                 (np.einsum("va,va->v", normals(x[f].astype(float), M["tris"])[back], np.einsum("vab,vb->va", pose.blend(S["R"][f], S["T"][f], M["w"][back])[0], base[back])) < 0).sum(),
+                -sleeves.girth(page, old, R, T),
+                sleeves.bare(page, R, T),
             ]
         )
     return name, look, np.array(rows, float)
