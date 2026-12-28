@@ -16,6 +16,7 @@ export interface Rig {
 }
 type Stage = (frame: MotionFrame, rig: Rig) => void
 export interface Motion {
+  // actor.update() は select() の中で 1 回呼ぶ。fallback は、今の足運びの姿勢を使うコマ。
   select(
     frame: Frame,
     rig: Rig,
@@ -102,6 +103,36 @@ function surfaces(scene: T.Scene, rig: Rig, vertex: HeroOptions['vertex']) {
   }
 }
 
+// 更新は毎秒 60 回に固定し、描く時刻が更新の間に来たときは前後の姿勢から求める。
+function between(root: T.Object3D, bones: T.Bone[]) {
+  const parts = [root, ...bones]
+  const take = () =>
+    parts.map((o) => ({ p: o.position.clone(), q: o.quaternion.clone() }))
+  let last = take(),
+    now = take()
+  return {
+    keep() {
+      ;[last, now] = [now, last]
+      parts.forEach((o, i) => {
+        now[i].p.copy(o.position)
+        now[i].q.copy(o.quaternion)
+      })
+      if (last[0].p.distanceTo(now[0].p) < 0.8) return
+      parts.forEach((o, i) => {
+        last[i].p.copy(o.position)
+        last[i].q.copy(o.quaternion)
+      })
+    },
+    view(t: number) {
+      parts.forEach((o, i) => {
+        o.position.lerpVectors(last[i].p, now[i].p, t)
+        o.quaternion.slerpQuaternions(last[i].q, now[i].q, t)
+      })
+      root.updateMatrixWorld(true)
+    },
+  }
+}
+
 export function createHero(
   create: ActorFactory,
   scene: T.Scene,
@@ -117,6 +148,7 @@ export function createHero(
   })
   const release = surfaces(scene, rig, options.vertex)
   const meter = footMeter()
+  const poses = between(actor.root, [...rig.bones.values()])
   function advance(frame: Frame) {
     const { motion, cloth, hair } = options
     const pose: MotionFrame = {
@@ -129,7 +161,11 @@ export function createHero(
       }),
     }
     let contact: readonly [boolean, boolean] | undefined
-    if (pose.fallback) {
+    if (motion) {
+      motion.blend(pose, rig)
+      motion.look(pose, rig)
+      contact = motion.pin(pose, rig)
+    } else
       actor.update(
         frame.x,
         frame.y,
@@ -139,15 +175,10 @@ export function createHero(
         frame.ramp ?? undefined,
         frame.travel,
       )
-    } else if (motion) {
-      motion.blend(pose, rig)
-      motion.look(pose, rig)
-      contact = motion.pin(pose, rig)
-      if (!contact) throw Error('左右の足の接地を指定してください')
-    }
     cloth?.(pose, rig)
     hair?.(pose, rig)
     actor.root.updateMatrixWorld(true)
+    poses.keep()
     if (frame.tick > measureAfter(test))
       meter.read(frame.tick, actor.feet, contact ?? actor.state.legs)
     return pose
@@ -156,6 +187,8 @@ export function createHero(
     ...actor,
     rig,
     advance,
+    // t は 0 が 1 つ前の更新、1 が今の更新。
+    view: poses.view,
     slip: meter.result,
     dispose() {
       release()

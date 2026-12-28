@@ -19,6 +19,10 @@ export interface State {
   yaw: number
   rate: number
   turn: Turn | null
+  // 壁や人に沿って滑っているときの、実際に進む向き。
+  slide: number | null
+  // 階段とエスカレーターでは、向き直る時間をとらない。
+  ramp: boolean
 }
 
 export interface Feel {
@@ -26,6 +30,8 @@ export interface Feel {
   stop: number
   // 直角に曲がるときに速度が追いつく速さ。
   corner: number
+  // 走りの加速と、走りから歩きへの減速。今の足運びに合わせた値。
+  run: number
   face: number
   // 歩きと走りで、逆のキーから向き直り終わるまでの秒数。
   walkTurn: number
@@ -38,6 +44,7 @@ export const feel: Feel = {
   start: 23,
   stop: 23,
   corner: 23,
+  run: 17,
   face: 8,
   walkTurn: 0.8,
   runTurn: 1,
@@ -69,7 +76,8 @@ export function advance(s: State, x: number, z: number, dt: number, f: Feel) {
     // 向き直る途中で止まるか、別の向きのキーが入ったら、今の姿勢と速度から続ける。
     if (!goal || Math.cos(Math.atan2(x, z) - end) < 0.7) s.turn = null
   }
-  if (!s.turn && goal && (speed > 0.5 ? along < -0.5 : true)) {
+  if (s.ramp) s.turn = null
+  else if (!s.turn && goal && (speed > 0.5 ? along < -0.5 : true)) {
     const angle = wrap(Math.atan2(x, z) - s.yaw)
     // 止まっているときも、後ろへ歩き出すには向き直る時間がいる。
     if (Math.abs(angle) > 1.8)
@@ -105,11 +113,15 @@ export function advance(s: State, x: number, z: number, dt: number, f: Feel) {
   }
   const rate = !goal
     ? f.stop
-    : f.corner + (f.start - f.corner) * Math.min(1, Math.max(0, along))
+    : Math.max(goal, speed) > 2.6 && along > 0
+      ? f.run
+      : f.corner + (f.start - f.corner) * Math.min(1, Math.max(0, along))
   ;[s.vx, s.ax] = spring(s.vx, s.ax, x, rate, dt)
   ;[s.vz, s.az] = spring(s.vz, s.az, z, rate, dt)
-  const face = goal ? s.yaw + wrap(Math.atan2(x, z) - s.yaw) : s.yaw
-  ;[s.yaw, s.rate] = spring(s.yaw, s.rate, face, f.face, dt)
+  const face = goal
+    ? s.yaw + wrap((s.slide ?? Math.atan2(x, z)) - s.yaw)
+    : s.yaw
+  ;[s.yaw, s.rate] = spring(s.yaw, s.rate, face, s.ramp ? 12 : f.face, dt)
 }
 
 export function drive(heading: number, f: Feel = feel) {
@@ -121,7 +133,10 @@ export function drive(heading: number, f: Feel = feel) {
     yaw: heading,
     rate: 0,
     turn: null,
+    slide: null,
+    ramp: false,
   }
+  let still = false
   return {
     state,
     feel: f,
@@ -135,17 +150,43 @@ export function drive(heading: number, f: Feel = feel) {
       return state.yaw
     },
     stop() {
-      Object.assign(state, { vx: 0, vz: 0, ax: 0, az: 0, rate: 0, turn: null })
+      Object.assign(state, {
+        vx: 0,
+        vz: 0,
+        ax: 0,
+        az: 0,
+        rate: 0,
+        turn: null,
+        slide: null,
+      })
     },
     steer(x: number, z: number, dt: number, reduced: boolean) {
-      if (!reduced) return advance(state, x, z, dt, f)
+      still = reduced
+      if (!reduced) {
+        advance(state, x, z, dt, f)
+        state.slide = null
+        return
+      }
       Object.assign(state, { vx: x, vz: z, ax: 0, az: 0, rate: 0, turn: null })
       if (Math.hypot(x, z) > 0.001)
         state.yaw += wrap(Math.atan2(x, z) - state.yaw)
     },
-    // 向きは steer() で決める。運ばれている間だけ、進む向きに合わせる。
+    // 動きを減らす設定で動かしている。
+    get reduced() {
+      return still
+    },
+    // 向きは steer() で決める。運ばれている間と、壁や人に沿って滑っている間は、
+    // 実際に進む向きに合わせる。
     face(x: number, z: number, dt: number, reduced: boolean) {
-      if (Math.hypot(state.vx, state.vz) > 0.001) return state.yaw
+      if (Math.hypot(state.vx, state.vz) > 0.001) {
+        const way = Math.atan2(x, z)
+        if (
+          Math.hypot(x, z) > 0.4 * dt &&
+          Math.abs(wrap(way - Math.atan2(state.vx, state.vz))) > 0.15
+        )
+          state.slide = way
+        return state.yaw
+      }
       const goal = state.yaw + wrap(Math.atan2(x, z) - state.yaw)
       if (reduced) state.yaw = goal
       else [state.yaw, state.rate] = spring(state.yaw, state.rate, goal, 12, dt)
