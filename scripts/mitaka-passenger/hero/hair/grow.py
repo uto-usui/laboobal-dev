@@ -96,7 +96,7 @@ def waves(count, length, seed):
 # 頭のまるみに沿ってゆっくり変わる向きのずれ。これがないと、つむじから同じ角度で並ぶ。
 drift = waves(7, 0.062, 11)
 ripple = waves(9, 0.021, 12)
-crown_at, _ = cast(direction(np.pi - 0.16, 0.93))
+crown_at, crown_up = cast(direction(np.pi - 0.16, 0.93))
 
 
 def flow(p, n):
@@ -142,10 +142,18 @@ def whorl(p):
     return math.exp(-((np.linalg.norm(p - crown_at) / 0.028) ** 2))
 
 
-def grow(p, n, length, rise, volume, turn=0.0, droop=1.15, lift=0.6, loose=0.0):
+def grow(p, n, length, rise, volume, turn=0.0, droop=1.15, lift=0.6, loose=0.0, aim=None, bow=1.0):
+    def course(p, n):
+        f = flow(p, n)
+        if aim is None:
+            return f
+        over = math.exp(-((np.linalg.norm(p - crown_at) / 0.013) ** 2)) if (p - crown_at) @ aim > 0 else 1.0
+        f = f * (1 - over) + aim * over
+        return unit(f - (f @ n) * n)
+
     # つむじでは毛が四方へ倒れるので、立てると板の側面が見えて角のようになる。
     rise, volume = rise * (1 - 0.42 * whorl(p)), volume * (1 - 0.30 * whorl(p))
-    f = flow(p, n)
+    f = course(p, n)
     f = f * math.cos(turn) + np.cross(n, f) * math.sin(turn)
     s = np.cross(n, f)
     d = f * math.cos(rise) + n * math.sin(rise)
@@ -158,11 +166,11 @@ def grow(p, n, length, rise, volume, turn=0.0, droop=1.15, lift=0.6, loose=0.0):
         co, no = near(q)
         m = smooth_normal(co, no)
         h = (q - co) @ m
-        want = flow(co, m) + m * np.clip((volume - h) / volume, -1.2, 0.8) * 0.55
+        want = course(co, m) + m * np.clip((volume - h) / volume, -1.2 * bow, 0.8) * 0.55
         qa, qb = angles(q)
         hold = float(ease((edge(qa) + 0.10 - qb) / 0.16) * ease((0.80 - abs(qa)) / 0.35))
         d = d + lift * hold * (0.42 * m + np.array([0.22, 0.34, 0.10]))
-        d = unit(d + want * 0.30 * droop + np.array([0, -0.10, 0]) * droop + s * swing * 0.25)
+        d = unit(d + want * 0.30 * droop + np.array([0, -0.10, 0]) * droop + s * swing * 0.25 * bow)
         if h < 0.0010:
             q = q + m * (0.0010 - h)
         path.append(q.copy())
@@ -212,7 +220,7 @@ def scatter(count, allowed, radius):
     return out
 
 
-# 1 段目: 束の芯。太さを 4〜15 mm でばらつかせ、長さ、向き、毛先のまとまり方も束ごとに変える。
+# 1 段目: 束の芯。太さを 3〜15 mm でばらつかせ、長さ、向き、毛先のまとまり方も束ごとに変える。
 def clump_gap(a, b):
     length, _, _ = region(a, b)
     size = 0.0085 * math.exp(rng.normal(0, 0.42)) * (0.45 + 0.55 * min(1, length / 0.034))
@@ -230,7 +238,7 @@ for a, b, p, n in scatter(900, inside(-0.02), clump_gap):
         turn=rng.normal(0, 0.10 + 0.17 * free), loose=0.14,
     )
     clump_grid.add(p, len(clumps))
-    clumps.append(dict(path=path, root=p, size=size, scale=grown / length, pull=rng.uniform(0.10, 0.78) * free, phase=rng.random()))
+    clumps.append(dict(path=path, size=size, scale=grown / length, pull=rng.uniform(0.10, 0.78) * free, phase=rng.random()))
 
 
 def clump_of(p):
@@ -244,7 +252,11 @@ cards = []
 along = np.linspace(0, 1, STEPS)
 
 
-def add(path, up, width, tile, arch, flex, phase, fly=False):
+def add(path, up, width, tile, arch, flex, phase, fly=False, twist=0.0):
+    ahead = np.gradient(path, axis=0)
+    ahead /= np.maximum(np.linalg.norm(ahead, axis=1, keepdims=True), 1e-9)
+    along_up = ahead * np.sum(ahead * up, axis=1, keepdims=True)
+    up = along_up + (up - along_up) * math.cos(twist) + np.cross(ahead, up) * math.sin(twist)
     reach = np.linalg.norm(np.diff(path, axis=0), axis=1).sum()
     root = path[0]
     width *= 1 - 0.18 * whorl(root)
@@ -271,6 +283,15 @@ def flexible(length, b):
     return float(np.clip((length - 0.008) / 0.034, 0, 1) * (0.45 + 0.55 * ease((b - 0.1) / 0.5)))
 
 
+def temple(a, b):
+    return float(ease((1 - abs(abs(a) - 0.92) / 0.55) * 1.8) * (1 - ease((b - edge(a) - 0.30) / 0.35)))
+
+
+def crest(a, b):
+    """額の上から頭頂と、こめかみ。前から見ると板の面と毛先の切り口が目立つので、細い板を増やして束を作る。"""
+    return max(float(ease((b - 0.36) / 0.30)), temple(a, b))
+
+
 def rim_mix(a, b):
     """縁へ向かうほど毛の少ない画像に替え、地肌へ溶かす。"""
     return float((1 - ease((b - edge(a)) / 0.50)) * ease((abs(a) - 0.95) / 0.3))
@@ -278,49 +299,106 @@ def rim_mix(a, b):
 
 # 2 段目: 束を作る板。太い板と細い板を束ごとに混ぜる。
 for a, b, p, n in scatter(
-    2100, lambda a, b: inside(0.04 + 0.10 * nape(a))(a, b), lambda a, b: 0.0038 * (1 - 0.35 * whorl(cast(direction(a, b))[0]))
+    2900, lambda a, b: inside(0.04 + 0.10 * nape(a))(a, b), lambda a, b: 0.0038 * (1 - 0.30 * crest(a, b))
 ):
     length, rise, volume = region(a, b)
     clump = clump_of(p)
     scale = clump['scale'] if clump else 1
-    grown = min(length * scale * rng.uniform(0.84, 1.14), 0.052)
-    path, up = grow(p, n, grown, rise * rng.uniform(0.7, 1.3), volume * rng.uniform(0.5, 1.25), rng.normal(0, 0.17))
+    shown, side = crest(a, b), temple(a, b)
+    grown = min(length * scale * rng.uniform(0.84 - 0.32 * side, 1.14 + 0.22 * side), 0.052)
+    path, up = grow(
+        p, n, grown, rise * rng.uniform(0.7, 1.3), volume * rng.uniform(0.5, 1.25), rng.normal(0, 0.17 - 0.08 * shown),
+        droop=1.15 - 0.62 * shown, bow=1 - 0.55 * shown,
+    )
     if clump:
         path = gather(path, clump, rng.uniform(0.6, 1.0))
     size = clump['size'] if clump else 0.007
     width = float(np.clip(size * rng.uniform(0.62, 1.05), 0.0036, 0.0115)) * (0.70 + 0.30 * min(length / 0.04, 1.2))
     thin = rng.random() < rim_mix(a, b) * 1.1
     tile = int(rng.integers(4, 6)) if thin else int(rng.choice([0, 1, 2, 3], p=[0.30, 0.27, 0.23, 0.20]))
-    add(path, up, width * (0.75 if thin else 1), tile, 0.22, flexible(grown, b), clump['phase'] if clump else 0.5)
+    if shown > rng.random():
+        tile = int(rng.integers(3, 6))
+    width = min(width * (1 - 0.30 * shown), 0.0115 - 0.0068 * shown)
+    add(
+        path, up, width * (0.75 if thin else 1), tile, 0.22, flexible(grown, b), clump['phase'] if clump else 0.5,
+        twist=rng.normal(0, 0.10 + 0.08 * shown),
+    )
 
 # 3 段目: 束から外れる数十本の毛。
 for a, b, p, n in scatter(900, inside(0.03), lambda a, b: 0.0050):
     length, rise, volume = region(a, b)
     grown = min(length * rng.uniform(0.70, 1.42), 0.052)
-    path, up = grow(p, n, grown, rise * rng.uniform(0.8, 1.7), volume * rng.uniform(0.7, 1.35), rng.normal(0, 0.34), loose=0.15)
-    add(path, up, rng.uniform(0.0034, 0.0078), int(rng.integers(3, 6)), 0.15, flexible(grown, b), rng.random())
+    shown = crest(a, b)
+    path, up = grow(
+        p, n, grown, rise * rng.uniform(0.8, 1.7), volume * rng.uniform(0.7, 1.35), rng.normal(0, 0.34 - 0.16 * shown),
+        loose=0.15 - 0.08 * shown,
+    )
+    add(
+        path, up, rng.uniform(0.0034, 0.0078) * (1 - 0.48 * shown), int(rng.integers(3, 6)), 0.15, flexible(grown, b),
+        rng.random(), twist=rng.normal(0, 0.18),
+    )
 
 # 前髪: 額の上から斜めに下りる。長さと太さの違う房を不規則に置く。
-fringe_clump = [(rng.uniform(-0.80, 0.80), rng.uniform(0.55, 1.35), rng.normal(0, 0.30)) for _ in range(17)]
+fringe_clump = [(rng.uniform(-0.80, 0.80), rng.uniform(0.55, 1.45), rng.normal(0, 0.18)) for _ in range(23)]
 fringe = lambda a, b: abs(a) < 0.80 and edge(a) + 0.006 < b < edge(a) + 0.36
-for a, b, p, n in scatter(520, fringe, lambda a, b: 0.0027):
+for a, b, p, n in scatter(700, fringe, lambda a, b: 0.0023):
     centre, long, turn = min(fringe_clump, key=lambda c: abs(c[0] - a))
     front = float(ease((edge(a) + 0.16 - b) / 0.14))
     reach = rng.uniform(0.022, 0.038) * (1 - front) + front * (0.014 + 0.015 * float(ease((a + 0.35) / 0.8)))
     reach *= long * (1 - 0.35 * float(ease((abs(a) - 0.45) / 0.25))) * rng.uniform(0.8, 1.2)
     path, up = grow(
-        p, n, reach, rng.uniform(0.65, 1.25), rng.uniform(0.008, 0.020), turn + 1.6 * (centre - a) + rng.normal(0, 0.15),
-        droop=rng.uniform(0.7, 1.05), lift=rng.uniform(-0.28, 0.35) * (1 - 0.6 * front), loose=0.12,
+        p, n, reach, rng.uniform(0.50, 0.95), rng.uniform(0.008, 0.018), turn + 1.6 * (centre - a) + rng.normal(0, 0.09),
+        droop=rng.uniform(0.64, 0.92), lift=rng.uniform(-0.10, 0.35) * (1 - 0.6 * front), loose=0.05,
     )
     broad = rng.random() < 0.45
     add(
-        path, up, rng.uniform(0.0050, 0.0082) if broad else rng.uniform(0.0020, 0.0046),
-        int(rng.integers(2, 5)) if broad else int(rng.integers(4, 6)), 0.22, 0.55 + 0.45 * front, (centre * 3.7) % 1,
+        path, up, rng.uniform(0.0034, 0.0047) if broad else rng.uniform(0.0018, 0.0034),
+        int(rng.integers(3, 5)) if broad else int(rng.integers(4, 6)), 0.22, 0.55 + 0.45 * front, (centre * 3.7) % 1,
+        twist=rng.normal(0, 0.14),
+    )
+
+# つむじの中心を覆う毛。先の 130 枚は四方へ出し、離れたら、まわりの渦に合わせて流す。残りは中心の上から首の側へそろえて流す。
+# 根元の画像は暗く、集まると黒い点に見えるので、根元の 1/4 は下毛に隠れるようにする。
+# 四方から中心をまたいで見せると、毛が交差して編み目のように見える。
+# つむじでは下毛が頭皮から 4〜6 mm 浮いているので、下毛の上を通さないと隠れる。
+sheet = manifest['meshes']['HairCards']
+sheet_id = array(sheet['attrs']['_BUNDLE'], sheet['attrs']['_BUNDLE']['type'].replace('Array', '').lower())
+sheet_faces = array(sheet['index'], np.uint32).reshape(-1, 3).astype(int)
+sheet_faces = sheet_faces[((sheet_id % 8 == 0) & (sheet_id < 144 * 8))[sheet_faces].all(1)]
+under = BVHTree.FromPolygons(
+    array(sheet['attrs']['POSITION'], np.float32).reshape(-1, 3).astype(float).tolist(), sheet_faces.tolist()
+)
+
+
+def above(q, gap):
+    out = unit(q - O)
+    hit = under.ray_cast(Vector(O + out * 0.30), Vector(-out))
+    return O + out * max(np.linalg.norm(q - O), 0.30 - hit[3] + gap) if hit[0] else q
+
+
+crown_side = np.array([0, -0.5, -1.0])
+crown_side = unit(crown_side - (crown_side @ crown_up) * crown_up)
+for k in range(175):
+    over = k >= 130
+    turn = rng.normal(0, 0.42) if over else 2 * math.pi * ((k * 0.61803) % 1)
+    aim = crown_side * math.cos(turn) + np.cross(crown_up, crown_side) * math.sin(turn)
+    beside = np.cross(crown_up, aim)
+    back = rng.uniform(0.009, 0.022) if over else rng.uniform(0.001, 0.009)
+    p, n = near(crown_at - aim * back + beside * rng.normal(0, 0.007 if over else 0.003))
+    n = smooth_normal(p, n)
+    _, b = angles(p)
+    grown = rng.uniform(0.030, 0.046) if over else rng.uniform(0.022, 0.038)
+    path, up = grow(p, n, grown, rng.uniform(0.10, 0.34), rng.uniform(0.0035, 0.0085), rng.normal(0, 0.10), loose=0.10, aim=aim)
+    top = rng.uniform(0.0006, 0.0018) + (0.0008 if over else 0)
+    path = np.array([above(q, (-0.0015, -0.0012, -0.0002)[s] if s < 3 else top) for s, q in enumerate(path)])
+    add(
+        path, up, rng.uniform(0.0022, 0.0044), int(rng.choice([1, 2, 3, 3, 4])), 0.20, 0.35 * flexible(grown, b), rng.random(),
+        twist=rng.normal(0, 0.22),
     )
 
 # こめかみ、耳の上、襟足の縁の短い毛。
 rim = lambda a, b: (
-    abs(a) > 0.55 and edge(a) - (0.03 if abs(a) < 1.2 else 0.03 + 0.045 * nape(a)) < b < edge(a) + (0.34 if abs(a) > 0.9 else 0.20) and not ear(a, b)
+    abs(a) > 0.42 and edge(a) - (0.03 if abs(a) < 1.2 else 0.03 + 0.045 * nape(a)) < b < edge(a) + (0.34 if abs(a) > 0.9 else 0.20) and not ear(a, b)
 )
 for a, b, p, n in scatter(1050, rim, lambda a, b: 0.0030 + 0.022 * max(0, edge(a) + 0.02 - b)):
     length, rise, volume = region(a, b)

@@ -29,6 +29,9 @@ const glow = /* glsl */ `
       // 毛 1 本ごとに傾きと強さをずらし、板の面がまとめて光らないようにする。
       strand=normalize(strand+normal*(section.x-.45)*.5);
       float fine=mix(.35,1.75,smoothstep(.12,.85,section.x));
+      // 浅い角度で見える板と、こちらを向いた毛先は、面がまとめて光って紙の切れ端のように見える。
+      fine*=mix(.5,1.,smoothstep(0.,.4,abs(dot(normal,eye))))
+        *mix(1.,.35,smoothstep(.55,.95,abs(dot(strand,eye))));
       vec3 gathered=vec3(0.);
       for(int i=0;i<4;i++){
         vec3 from=i==0?above+.24*eye:i==1?across+.35*above+.25*eye:i==2?-across+.35*above+.25*eye:-eye+.45*above;
@@ -41,8 +44,10 @@ const glow = /* glsl */ `
       reflectedLight.indirectSpecular+=gathered*fine*3.1416*fieldWeight*closeHair;
       vec3 west=normalize((viewMatrix*vec4(normalize(vec3(-1.,.17,.14)),0.)).xyz);
       // 色は next/light の西日と同じ。毛先は後ろからの光を茶色く通す。
+      // 面全体を明るくすると毛皮のように見えるので、手前の毛だけを筋に光らせる。
+      float ray=.22+3.6*pow(clamp(section.x*1.2,0.,1.),4.);
       vec3 low=vec3(1.,.628,.31)*hairSun*fieldWeight*closeHair;
-      reflectedLight.directSpecular+=low*fine*1.7*min(scatterHair(west,eye,normal,diffuseColor.rgb),vec3(.6));
+      reflectedLight.directSpecular+=low*ray*min(scatterHair(west,eye,normal,diffuseColor.rgb),vec3(.6));
       float through=smoothstep(.1,.9,dot(west,-eye))*pow(1.-abs(dot(normal,eye)),2.)*section.y;
       reflectedLight.directSpecular+=low*through*vec3(.55,.30,.17)*.3;
     }
@@ -84,6 +89,12 @@ export function patch(
   if (!colored) return
   program.uniforms.bundleFlow = { value: flow }
   if (!program.fragmentShader.includes('vec3 bakedLight(')) return
+  // 毛は布のように光を広げて返さない。西日を地の色に足す分を減らし、筋のつやに任せる。
+  program.fragmentShader = replace(
+    program.fragmentShader,
+    'outgoingLight+=diffuseColor.rgb*amber*direct*(incidence*1.1+.04);',
+    'outgoingLight+=diffuseColor.rgb*amber*direct*(incidence*1.1+.04)*(1.-.85*fieldWeight);',
+  )
   program.fragmentShader = replace(
     replace(
       program.fragmentShader,

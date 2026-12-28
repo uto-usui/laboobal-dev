@@ -1,6 +1,6 @@
 import * as T from 'three'
 import type { HeroOptions } from '../hero'
-import { hairGeometry } from './geometry'
+import { checkCurves, hairGeometry } from './geometry'
 import hairUrl from './hair.bin?url'
 import { patch } from './shader'
 import strandsUrl from './strands.webp?url'
@@ -18,7 +18,9 @@ type Hair = Pick<HeroOptions, 'prepare' | 'hair' | 'view' | 'vertex'>
 
 export async function setup(): Promise<Hair | undefined> {
   const files = await Promise.all([
-    read(hairUrl).then((r) => r.arrayBuffer()),
+    read(hairUrl)
+      .then((r) => r.arrayBuffer())
+      .then(checkCurves),
     read(strandsUrl)
       .then((r) => r.blob())
       .then(strandTextures),

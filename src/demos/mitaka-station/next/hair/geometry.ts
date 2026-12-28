@@ -5,7 +5,8 @@ const origin = [0, 1.606, 0.036]
 const reach = 0.18
 const maxWidth = 0.012
 const maxFlex = 1.1
-const columns = 3
+// これより細い板は、丸みを付けても見えないので横に分けない。
+const flat = 0.0048
 const wisp = 6
 // 今の髪の、頭皮に沿う下毛。束の番号が 8 の倍数で、144 枚ある。
 const underCount = 144
@@ -13,6 +14,15 @@ const underCount = 144
 const ease = (v: number) => {
   const t = Math.min(1, Math.max(0, v))
   return t * t * (3 - 2 * t)
+}
+
+/** 途中で切れたファイルを、組み立てる前に見つける。 */
+export function checkCurves(buffer: ArrayBuffer) {
+  const [count = 0, steps = 0] =
+    buffer.byteLength < 8 ? [] : new Uint32Array(buffer, 0, 2)
+  if (!count || steps < 2 || buffer.byteLength !== 8 + count * (steps * 6 + 12))
+    throw new Error('髪のファイルが壊れています')
+  return buffer
 }
 
 function unpack(buffer: ArrayBuffer) {
@@ -79,8 +89,10 @@ export function hairGeometry(buffer: ArrayBuffer, mesh: T.SkinnedMesh) {
     place.set(i, under.length)
     under.push(i)
   }
-  const perCard = steps * columns
-  const total = under.length + count * perCard
+  const columns = Array.from(cards.width, (w) =>
+    (w / 255) * maxWidth < flat ? 2 : 3,
+  )
+  const total = under.length + steps * columns.reduce((sum, n) => sum + n, 0)
   const data = {
     position: new Float32Array(total * 3),
     normal: new Float32Array(total * 3),
@@ -133,7 +145,8 @@ export function hairGeometry(buffer: ArrayBuffer, mesh: T.SkinnedMesh) {
     turned = new T.Vector3(),
     p = new T.Vector3()
   // 下毛の番号と重ならないように、8 の倍数を飛ばして振る。
-  let id = 0
+  let id = 0,
+    base = under.length
   for (let i = 0; i < count; i++) {
     if (id < underCount * 8 && id % 8 === 0) id++
     points.forEach((v, s) => v.fromArray(paths, (i * steps + s) * 3))
@@ -144,7 +157,7 @@ export function hairGeometry(buffer: ArrayBuffer, mesh: T.SkinnedMesh) {
     const width = (cards.width[i] / 255) * maxWidth
     const arch = cards.arch[i] / 255
     const flex = (cards.flex[i] / 255) * maxFlex
-    const base = under.length + i * perCard
+    const across = columns[i]
     for (let s = 0; s < steps; s++) {
       const along = s / (steps - 1)
       forward
@@ -161,21 +174,22 @@ export function hairGeometry(buffer: ArrayBuffer, mesh: T.SkinnedMesh) {
       ).normalize()
       side.crossVectors(forward, up).normalize()
       face.crossVectors(side, forward)
-      // 毛先の形は画像で決める。板まで細くすると、どの束の先も同じようにとがる。
+      // 太い板の毛先の形は画像で決める。板まで細くすると、どの束の先も同じようにとがる。
+      // 細い板は前から先端が見えるので、板も絞る。
       const w =
         (width *
-          (1 - 0.16 * along ** 1.5) *
+          (1 - (across < 3 && !fly ? 0.62 : 0.16) * along ** 1.5) *
           (fly ? 1 : 0.3 + 0.7 * ease(along / 0.3))) /
         2
-      for (let c = 0; c < columns; c++) {
-        const across = (c / (columns - 1)) * 2 - 1
-        const v = base + s * columns + c
+      for (let c = 0; c < across; c++) {
+        const lean = (c / (across - 1)) * 2 - 1
+        const v = base + s * across + c
         p.copy(points[s])
-          .addScaledVector(side, across * w)
-          .addScaledVector(face, -across * across * w * arch)
+          .addScaledVector(side, lean * w)
+          .addScaledVector(face, -lean * lean * w * arch)
         n.copy(up)
           .addScaledVector(face, 0.35)
-          .addScaledVector(side, across * 0.38)
+          .addScaledVector(side, lean * 0.38)
           .normalize()
         t.copy(side).addScaledVector(n, -side.dot(n)).normalize()
         p.toArray(data.position, v * 3)
@@ -185,7 +199,7 @@ export function hairGeometry(buffer: ArrayBuffer, mesh: T.SkinnedMesh) {
         data.tangent[v * 4 + 3] = -Math.sign(
           turned.crossVectors(n, t).dot(forward),
         )
-        const inTile = (across + 1) / 2
+        const inTile = (lean + 1) / 2
         data.uv[v * 2] =
           (tile +
             (fly
@@ -205,12 +219,13 @@ export function hairGeometry(buffer: ArrayBuffer, mesh: T.SkinnedMesh) {
         data._bend[v * 3 + 2] = Number(fly)
       }
       if (!s) continue
-      for (let c = 0; c < columns - 1; c++) {
-        const b = base + s * columns + c,
-          a = b - columns
+      for (let c = 0; c < across - 1; c++) {
+        const b = base + s * across + c,
+          a = b - across
         index.push(a, a + 1, b + 1, a, b + 1, b)
       }
     }
+    base += steps * across
     id++
   }
   const geometry = new T.BufferGeometry()

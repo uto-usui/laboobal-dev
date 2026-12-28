@@ -61,7 +61,7 @@ def lock(col, count, half, tips, width, wave, stray=0.10):
         strand(
             col, x0, x1, width * float(np.clip(rng.lognormal(0, 0.28), 0.5, 1.9)), rng.uniform(0, 0.12),
             float(np.clip(stop, 0.3, 0.978)), 0.12 + 0.7 * i / count, rng.uniform(0.60, 1.28), wave,
-            bend=rng.uniform(1.2, 2.0), blunt=0.7 if rng.random() < 0.38 else 0.05,
+            bend=rng.uniform(1.2, 2.0), blunt=0.7 if rng.random() < (0.38 if col < 3 else 0.12) else 0.05,
         )
 
 
@@ -109,9 +109,8 @@ def bleed(layers, known, rounds):
 layers, known = bleed(np.stack([color, height, flow], -1), alpha > 0.3, 40)
 color = np.where(known, layers[..., 0], 0.8)
 height, flow = layers[..., 1], layers[..., 2]
-# 下毛は上の束の陰に沈ませる。明るいままだと、つむじに白い照りが出る。
-height[:, 7 * TW :] *= 0.42
-color[:, 7 * TW :] *= 0.8
+# 下毛は上の束より少しだけ沈ませる。暗くしすぎると、束のすき間が黒い点に見える。
+height[:, 7 * TW :] = 0.22 + 0.52 * height[:, 7 * TW :]
 height *= 0.30 + 0.70 * ease(t / 0.42)[:, None]
 turn = flow / np.sqrt(flow**2 + 1)
 # 毛先が画像の上に来る向きで積む。
