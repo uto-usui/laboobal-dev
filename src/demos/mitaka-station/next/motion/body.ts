@@ -264,7 +264,7 @@ export function body(
   // 立ち姿の収録を最後に使った順番。
   const used = new Map<string, number>()
 
-  // 立っている収録が終わったら、しばらく使っていないもののうち、姿勢の近いものへ移る。
+  // 立っている収録が終わったら、いちばん長く使っていないもののうち、姿勢の近いものへ移る。
   function next() {
     const pose = db.feature(
       clip,
@@ -274,12 +274,11 @@ export function body(
     if (wave) waited = 0
     const choices = wave ? gestures : calm
     const last = (c: number) => used.get(db.clips[c].id) ?? 0
-    const ids = [...new Set(choices.map(last))].sort((a, b) => a - b)
-    const limit = ids[Math.floor((ids.length - 1) / 2)]
+    const oldest = Math.min(...choices.map(last))
     let best = choices[0],
       least = Infinity
     for (const c of choices) {
-      if (last(c) > limit) continue
+      if (last(c) > oldest) continue
       const d = db.compare(c, 1, pose)
       if (d < least) [best, least] = [c, d]
     }

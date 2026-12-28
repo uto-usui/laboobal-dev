@@ -72,9 +72,9 @@
     { "id": "113_21_b", "start": 5757, "frames": 114, "stand": "calm" },
     { "id": "77_02", "start": 5871, "frames": 224, "stand": "calm" },
     { "id": "111_28_a", "start": 6095, "frames": 75, "stand": "calm" },
-    { "id": "Neutral_ID", "start": 6170, "frames": 135, "stand": "calm" },
-    { "id": "40_10_a", "start": 6305, "frames": 84, "stand": "gesture" },
-    { "id": "40_10_b", "start": 6389, "frames": 111, "stand": "gesture" },
-    { "id": "111_28_b", "start": 6500, "frames": 135, "stand": "gesture" }
+    { "id": "Neutral_ID", "start": 6170, "frames": 84, "stand": "calm" },
+    { "id": "40_10_a", "start": 6254, "frames": 84, "stand": "gesture" },
+    { "id": "40_10_b", "start": 6338, "frames": 111, "stand": "gesture" },
+    { "id": "111_28_b", "start": 6449, "frames": 135, "stand": "gesture" }
   ]
 }
