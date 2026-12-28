@@ -1,10 +1,10 @@
 import { controller } from '../../src/demos/mitaka-station/control'
-import type { Walker } from '../../src/demos/mitaka-station/movement'
+import type { Walker, Obstacle } from '../../src/demos/mitaka-station/movement'
 import type { Frame } from '../../src/demos/mitaka-station/next/types'
 import { board, carry, type Ride } from '../../src/demos/mitaka-station/rider'
 
 export const dt = 1 / 60
-export const start = { x: -52, y: 0, z: -3.4, heading: -Math.PI / 2, time: 98 }
+export const start = { x: -52, y: 0, z: 3.6, heading: -Math.PI / 2, time: 98 }
 
 export function sample(tick: number, speed: number) {
   const walk = Math.round((8 / speed) * 60)
@@ -15,10 +15,12 @@ type Origin = Walker & { heading: number; time: number }
 
 export function playback(
   origin: Origin,
-  move: (p: Walker, dx: number, dz: number) => void,
+  move: (p: Walker, dx: number, dz: number, waiting: Obstacle[]) => void,
+  control = controller,
+  waiting: Obstacle[] = [],
 ) {
   const p: Walker = { x: origin.x, y: origin.y, z: origin.z, ramp: origin.ramp }
-  const drive = controller(origin.heading)
+  const drive = control(origin.heading)
   let riding: Ride | undefined
   let tick = 0
   function step(target: Frame['target']): Frame {
@@ -34,7 +36,7 @@ export function playback(
     } else {
       drive.steer(target.x, target.z, dt, false)
       if (Math.hypot(drive.x, drive.z) > 0.001)
-        move(p, drive.x * dt, drive.z * dt)
+        move(p, drive.x * dt, drive.z * dt, waiting)
       travel = Math.hypot(p.x - x, p.z - z)
       if (travel > 0.0001) drive.face(p.x - x, p.z - z, dt, false)
       if (p.ramp?.belt) {
