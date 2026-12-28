@@ -1,14 +1,18 @@
 import { Quaternion, Vector3 } from 'three'
 
+// その場に立ったままの収録。体重の移動と見回しだけのものと、手を使うしぐさ。
+export type Stand = 'calm' | 'gesture'
+
 export interface Info {
   fps: number
   bones: string[]
   scale: { rotation: number; hips: number; travel: number; turn: number }
-  clips: { id: string; start: number; frames: number }[]
+  clips: { id: string; start: number; frames: number; stand?: Stand }[]
 }
 
 export interface Clip {
   id: string
+  stand?: Stand
   mirrored: boolean
   frames: number
   fps: number
@@ -39,10 +43,11 @@ export function decode(buffer: ArrayBuffer, info: Info): Clip[] {
   const { bones, scale, fps } = info
   const twin = twins(bones)
   const stride = width(bones.length)
-  return info.clips.flatMap(({ id, start, frames }) =>
+  return info.clips.flatMap(({ id, start, frames, stand }) =>
     [false, true].map((mirrored) => {
       const clip: Clip = {
         id,
+        stand,
         mirrored,
         frames,
         fps,

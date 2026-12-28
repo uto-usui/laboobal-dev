@@ -1,3 +1,4 @@
+import { Vector3 } from 'three'
 import { forward, placed, type Clip, type Skeleton } from './library'
 
 export const horizons = [1 / 3, 2 / 3, 1]
@@ -5,12 +6,26 @@ export const horizons = [1 / 3, 2 / 3, 1]
 export const size = horizons.length * 4 + 15
 export type Feature = Float32Array
 
+const degree = 180 / Math.PI
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
+
+// 操作に合っていても選びたくない姿勢の不利。値は近さの 2 乗に足す量。
+export interface Taste {
+  // 着いた脚の膝が深く曲がっている。
+  knee: number
+  // うつむいている。
+  head: number
+  // まっすぐ歩いているのに腕が振れていない。
+  arm: number
+}
+export const taste: Taste = { knee: 0.5, head: 1, arm: 1 }
 
 export interface Database {
   clips: Clip[]
   // 右足、左足の足首の位置。根から見た値。
   feet: Float32Array[]
+  // 着いている脚の、腿の付け根から足首までの長さの平均（m）。
+  tall: number[]
   search(
     query: Feature[],
     current: { clip: number; frame: number } | undefined,
@@ -23,11 +38,35 @@ export interface Database {
   compare(clip: number, frame: number, query: Feature): number
 }
 
-export function database(clips: Clip[], skeleton: Skeleton): Database {
+export function database(
+  clips: Clip[],
+  skeleton: Skeleton,
+  liking: Taste = taste,
+): Database {
+  const index = (n: string) => skeleton.bones.indexOf(n)
+  const sides = ['r', 'l'].map((s) => ({
+    thigh: index(`thigh_${s}`),
+    calf: index(`calf_${s}`),
+    foot: index(`foot_${s}`),
+    hand: index(`hand_${s}`),
+  }))
+  const head = index('head')
+  const upper = new Vector3(),
+    lower = new Vector3(),
+    face = new Vector3()
+  // コマごとの、着いた脚の膝の角度、顔の下向き、両手の前後の位置。
+  const looks = clips.map((c) => ({
+    knee: new Float32Array(c.frames),
+    down: new Float32Array(c.frames),
+    hands: [new Float32Array(c.frames), new Float32Array(c.frames)],
+  }))
+  const tall = clips.map(() => 0)
   const legs = ['foot_r', 'foot_l'].map((n) => skeleton.bones.indexOf(n))
   const joints = placed(skeleton)
-  const feet = clips.map((clip) => {
+  const feet = clips.map((clip, c) => {
     const out = new Float32Array(clip.frames * 6)
+    let long = 0,
+      planted = 0
     for (let f = 0; f < clip.frames; f++) {
       const [x, y, z] = clip.hips.subarray(f * 3, f * 3 + 3)
       forward(
@@ -37,10 +76,29 @@ export function database(clips: Clip[], skeleton: Skeleton): Database {
         { x, y, z },
         joints,
       )
+      const { position: p, rotation: q } = joints
+      const look = looks[c]
+      let bend = 0,
+        down = 0
+      sides.forEach(({ thigh, calf, foot, hand }, i) => {
+        look.hands[i][f] = p[hand].z - p[0].z
+        if (!clip.contact[i][f]) return
+        upper.subVectors(p[calf], p[thigh])
+        lower.subVectors(p[foot], p[calf])
+        bend += upper.angleTo(lower)
+        long += p[foot].distanceTo(p[thigh])
+        planted++
+        down++
+      })
+      look.knee[f] = down ? (bend / down) * degree : 0
+      look.down[f] =
+        -Math.asin(Math.min(1, face.set(0, 0, 1).applyQuaternion(q[head]).y)) *
+        degree
       legs.forEach((j, i) => {
         joints.position[j].toArray(out, f * 6 + i * 3)
       })
     }
+    tall[c] = long / Math.max(1, planted)
     return out
   })
 
@@ -132,6 +190,42 @@ export function database(clips: Clip[], skeleton: Skeleton): Database {
   for (let r = 0; r < count; r++)
     for (let k = 0; k < size; k++) table[r * size + k] *= weight[k]
 
+  const over = (v: number, limit: number, unit: number) =>
+    (Math.max(0, v - limit) / unit) ** 2
+  // 選んだあとの 0.4 秒の姿勢で決める。腕の振りは前後あわせて約 1 秒の幅で見る。
+  const dislike = new Float32Array(count)
+  for (let r = 0; r < count; r++) {
+    const c = refs[r * 2],
+      f = refs[r * 2 + 1]
+    const clip = clips[c],
+      look = looks[c],
+      e = clip.frames - 1
+    const until = Math.min(e, f + Math.round(0.4 * clip.fps))
+    let knee = 0,
+      down = 0
+    for (let g = f; g <= until; g++) {
+      knee += look.knee[g] / (until - f + 1)
+      down += look.down[g] / (until - f + 1)
+    }
+    const a = Math.max(0, f - clip.fps / 3),
+      b = Math.min(e, f + (clip.fps * 2) / 3)
+    const pace =
+      (Math.hypot(clip.x[b] - clip.x[a], clip.z[b] - clip.z[a]) * clip.fps) /
+      (b - a)
+    let swing = 1
+    if (pace > 0.9 && Math.abs(clip.yaw[b] - clip.yaw[a]) < 0.35)
+      swing = Math.min(
+        ...look.hands.map((h) => {
+          const part = h.subarray(a, b + 1)
+          return Math.max(...part) - Math.min(...part)
+        }),
+      )
+    dislike[r] =
+      liking.knee * over(knee, 24, 10) +
+      liking.head * over(down, 18, 10) +
+      liking.arm * over(-swing, -0.45, 0.2)
+  }
+
   const scaled = new Float32Array(size)
   const ends = clips.map((_, c) => starts[c + 1] ?? count)
   function search(
@@ -147,7 +241,7 @@ export function database(clips: Clip[], skeleton: Skeleton): Database {
     queries.forEach((query, v) => {
       for (let k = 0; k < size; k++) scaled[k] = query[k] * weight[k]
       const cost = (r: number, limit: number) => {
-        let sum = price[v]
+        let sum = price[v] + dislike[r]
         for (let k = 0, i = r * size; k < size; k++, i++) {
           const d = table[i] - scaled[k]
           sum += d * d
@@ -188,6 +282,7 @@ export function database(clips: Clip[], skeleton: Skeleton): Database {
   return {
     clips,
     feet,
+    tall,
     search,
     compare(clip, frame, query) {
       const r = (starts[clip] + frame - 1) * size
