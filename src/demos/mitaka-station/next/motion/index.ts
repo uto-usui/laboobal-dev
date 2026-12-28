@@ -18,6 +18,7 @@ import {
 import { plant } from './plant'
 import { database } from './search'
 import { watcher } from './watch'
+import { shoe } from './feet'
 import { displaced } from '../../gait'
 import info from './matching.json'
 import dataUrl from './matching.bin?url'
@@ -81,6 +82,15 @@ export async function setup(): Promise<
   }
 }
 
+const spring = () => ({ value: 0, speed: 0 })
+function follow(s: ReturnType<typeof spring>, goal: number, rate: number) {
+  const far = s.value - goal,
+    c = s.speed + rate * far,
+    decay = Math.exp(-rate * dt)
+  s.speed = (s.speed - rate * c * dt) * decay
+  s.value = goal + (far + c * dt) * decay
+}
+
 function connect(
   library: ReturnType<typeof decode>,
   skeleton: Skeleton,
@@ -120,6 +130,8 @@ function connect(
     // 階段で合わせ直す前のつま先。
     last: 0,
   }))
+  // 階段の途中で止まったときに、体を足の上へ移す量と、靴底を平らにする割合。
+  const perch = { x: spring(), y: spring(), z: spring(), flat: spring() }
   const watch = watcher()
   const eyes = gazer(skeleton)
   const joints = placed(skeleton)
@@ -260,6 +272,7 @@ function connect(
     if (jumped) {
       since = gone = Infinity
       hold.reset()
+      for (const s of Object.values(perch)) s.value = s.speed = 0
     } else if (started) leave(actor.feet, rig, upright)
     if (align) {
       hold.align(ankles.map((a, i) => ({ ...a, planted: planted[i] })))
@@ -331,8 +344,8 @@ function connect(
     // 階段に入ると今の足運びの位相が飛ぶので、飛んだあとの姿勢だけを見る。
     const from = control.state.ramp || turned ? next : last
     ease.start(now.pose, before.pose, from.pose, next.pose, dt)
-    shift.x = now.root.x - last.root.x
-    shift.z = now.root.z - last.root.z
+    shift.x = now.root.x - last.root.x - perch.x.value
+    shift.z = now.root.z - last.root.z - perch.z.value
     shift.yaw = wrap(now.root.yaw - last.root.yaw)
     reach.forEach((r, i) => {
       const last = ankles[i]
@@ -425,7 +438,11 @@ function connect(
         planted[i] = leg.planted
       })
       const steady = control.reduced || Boolean(frame.ramp)
-      if (since < fade || !steady || rig.flipped || hold.busy())
+      rise(frame, rig)
+      const moved = Object.values(perch).some(
+        (s) => Math.abs(s.value) > 1e-4 || Math.abs(s.speed) > 1e-3,
+      )
+      if (since < fade || !steady || rig.flipped || hold.busy() || moved)
         settle(frame, rig, root)
       else hold.reset()
       read(swap(shown), root)
@@ -439,6 +456,24 @@ function connect(
       f.getWorldPosition(ankles[i].place)
       f.getWorldQuaternion(ankles[i].turn)
     })
+  }
+
+  // 階段では、体が段の中心を結ぶ斜めの線の上にあり、足は踏面の中央に着く。止まると体が
+  // 足より前や上に残り、踵を上げないと届かない。体のほうを足の上へ移す。
+  function rise(frame: Frame, rig: Rig) {
+    const { state } = rig.actor
+    const still =
+      climbing &&
+      Math.hypot(frame.target.x, frame.target.z) < 0.1 &&
+      state.speed < 0.4
+    const [a, b] = state.legs
+    // 立ったときの足首は、体の中心より少し後ろにある。
+    const ahead = still ? (a.z + b.z) / 2 + 0.05 : 0
+    const yaw = frame.heading
+    follow(perch.x, ahead * Math.sin(yaw), 9)
+    follow(perch.z, ahead * Math.cos(yaw), 9)
+    follow(perch.y, still ? (a.y + b.y) / 2 - shoe.ankle : 0, 9)
+    follow(perch.flat, still ? 1 : 0, 14)
   }
 
   // 今の足運びの姿勢に、切り替えの残りと、足を床に留める補正を加える。
@@ -465,8 +500,17 @@ function connect(
         ends[i].place.lerp(ankle, early)
       })
     }
-    root.x += shift.x * left
-    root.z += shift.z * left
+    const flat = clamp(perch.flat.value, 0, 1)
+    if (flat)
+      for (const { place, turn } of ends) {
+        // つま先側を床に残したまま、踵を下ろす。
+        place.add(ankle.set(0, -shoe.ankle, shoe.ball).applyQuaternion(turn))
+        turn.slerp(spin.setFromAxisAngle(up, root.yaw), flat)
+        place.sub(ankle.set(0, -shoe.ankle, shoe.ball).applyQuaternion(turn))
+      }
+    root.x += shift.x * left + perch.x.value
+    root.y += perch.y.value
+    root.z += shift.z * left + perch.z.value
     root.yaw += shift.yaw * left
     const { pose } = out
     const [x, y, z] = pose.subarray(count * 4)
@@ -478,7 +522,12 @@ function connect(
     ends.forEach((end, i) => {
       end.turn.premultiply(still.identity().slerp(reach[i].turn, quick))
     })
-    const { sink, raise, follow, ...held } = hold.step(
+    const {
+      sink,
+      raise,
+      follow: near,
+      ...held
+    } = hold.step(
       ends,
       stances(rig),
       joints,
@@ -507,8 +556,9 @@ function connect(
     for (const i of [0, 1]) {
       planted[i] = held.planted[i]
       const { rotation } = toe(rig, i)
-      if (follow[i] < 1)
-        rotation.x = reach[i].last + (rotation.x - reach[i].last) * follow[i]
+      rotation.x *= 1 - flat
+      if (near[i] < 1)
+        rotation.x = reach[i].last + (rotation.x - reach[i].last) * near[i]
       else
         rotation.x += reach[i].toe * quick - raise[i] * (planted[i] ? 1 : 0.35)
     }
