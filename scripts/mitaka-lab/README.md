@@ -105,7 +105,7 @@ node --test scripts/mitaka-lab/comparison.test.mjs
 
 各回の `order` は実行順、`pair` は比較ごとの組番号です。`before` はページを開く直前、`after` は計測結果を受け取った直後の値で、UTC の時刻 `at`、GPU 使用率 `gpuPercent`、CPU の 1 分間の負荷平均 `cpuLoad1m` を含みます。負荷平均はパーセントではありません。
 
-各回の `loaded` は実際に差し替えた処理、`bytes` は取得した GLB、bin、gzip、KTX2、JSON の圧縮後のバイト数、`decoderBytes` はデコーダーで受け取った量、`encodedBytes` は開発用のコードなども含めたリソースの合計です。`slip` に足のずれ、`frames` に主人公へ渡した各コマの値を記録します。
+各回の `loaded` は実際に差し替えた処理、`bytes` は取得した GLB、bin、gzip、KTX2、JSON、WebP の圧縮後のバイト数、`decoderBytes` はデコーダーで受け取った量、`encodedBytes` は開発用のコードなども含めたリソースの合計です。`slip` に足のずれ、`frames` に主人公へ渡した各コマの値を記録します。
 
 ## 録画する
 

@@ -329,7 +329,7 @@ export async function launch() {
       loaded: settings.loaded,
       decoderBytes: bytes,
       bytes: resources
-        .filter((r) => /\.(glb|bin|gzip|ktx2|json)$/.test(r.name))
+        .filter((r) => /\.(glb|bin|gzip|ktx2|json|webp)$/i.test(r.name))
         .reduce((sum, r) => sum + r.encodedBodySize, 0),
       encodedBytes: resources.reduce((sum, r) => sum + r.encodedBodySize, 0),
       slip: hero.slip(),
