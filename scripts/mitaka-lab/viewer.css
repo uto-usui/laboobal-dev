@@ -150,6 +150,7 @@ footer {
   padding-block: 16px;
 }
 #choices,
+#response-options,
 #zoom-choices {
   display: flex;
   overflow-x: auto;
@@ -410,8 +411,80 @@ fieldset {
   padding: 0;
 }
 #pace {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px 24px;
   padding: 12px;
   text-align: center;
   color: var(--sun);
   font-size: 16px;
+}
+
+#pace p {
+  max-width: 52em;
+  text-wrap: balance;
+}
+#response-options {
+  color: var(--text);
+}
+#play {
+  background: var(--sun);
+  color: var(--base);
+  min-width: 6em;
+}
+#play:disabled {
+  opacity: 0.6;
+}
+@media (max-width: 700px) {
+  #pace {
+    font-size: 14px;
+    text-align: left;
+  }
+  #playback {
+    position: sticky;
+    bottom: 0;
+    background: var(--base);
+    padding-block: 10px;
+  }
+  #compare:has(video) {
+    padding-block: 12px;
+  }
+  #compare:has(video) #focus {
+    margin-bottom: 12px;
+  }
+  #compare:has(video) .pair {
+    gap: 8px;
+  }
+}
+#chapters {
+  display: none;
+}
+@media (max-width: 1000px) {
+  nav {
+    display: none;
+  }
+  #chapters {
+    display: block;
+    max-width: 60vw;
+    background: var(--base);
+    color: var(--text);
+    border: 1px solid #57595b;
+    border-radius: 6px;
+    padding: 8px 10px;
+    font: inherit;
+    font-size: 14px;
+  }
+}
+@media (min-width: 701px) {
+  #compare:has(video) {
+    padding-block: 18px;
+  }
+  #compare:has(video) #focus {
+    margin-bottom: 22px;
+  }
+  #compare:has(video) .pair {
+    max-width: calc(var(--columns) * max(420px, (100dvh - 405px) * 16 / 9));
+  }
 }
