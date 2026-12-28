@@ -65,8 +65,8 @@ export async function setup(): Promise<PlatformLight> {
       extendBallast(scene)
       trains(scene, field, station, sunGLSL)
     },
-    actor() {
-      return actor(field)
+    actor(_mesh, material) {
+      return actor(field, material.defines?.PASSENGER_SKIN === 1)
     },
     sunMask(surface, station) {
       const { sunShadow, sunMatrix } = station.uniforms

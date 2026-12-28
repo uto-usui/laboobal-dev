@@ -16,6 +16,17 @@ const side = /* glsl */ `
   }
 `
 
+// 車体の帯の元色は側面と前面で少し違う。黄色の帯、表示器と車内は対象外。
+const stripe = /* glsl */ `
+  if(mat==0. && !lining && finish.r>.89 && abs(finish.g-.125)<.016 && finish.b<.012){
+    const vec3 luma=vec3(.2126,.7152,.0722);
+    const vec3 orange=vec3(1.,.275,.03);
+    // 旧照明の倍率を外した分を補い、階調を調整した後も帯の輝度を保つ。
+    float level=dot(color,luma)*.8;
+    color=mix(color,orange*level/dot(orange,luma),weight);
+  }
+`
+
 export function trains(
   scene: T.Scene,
   field: Field,
@@ -39,8 +50,19 @@ export function trains(
       sunMatrix,
       platformGrid: field.uniforms.platformGrid,
     })
+    // 車内の判定に使う車幅方向だけ、最後尾の向きを駅の法線に合わせる。
+    material.vertexShader = replace(
+      material.vertexShader,
+      'car=position;',
+      'car=position; car.z*=sign(world[2].z);',
+    )
     const color = 'vec3 color=finish.rgb*fill;'
     let source = replace(material.fragmentShader, color, side + color)
+    source = replace(
+      source,
+      'color*=.68+.28*spot+.2*n.y;',
+      'color*=mix(.68+.28*spot+.2*n.y,1.,weight);',
+    )
     // 旧式の側板の照明を格子の範囲内で重ねない。窓、行先表示と灯具はそのまま残す。
     source = replace(
       source,
@@ -49,8 +71,8 @@ export function trains(
     )
     source = replace(
       source,
-      '*.000034);',
-      '*.000034);fog*=1.-.75*coveredView();',
+      'float fog=1.-exp(-dist*dist*.000034);',
+      `${stripe}float fog=(1.-exp(-dist*dist*.000034))*(1.-.75*coveredView());`,
     )
     material.fragmentShader = `uniform sampler2D sunShadow;
       uniform mat4 sunMatrix;

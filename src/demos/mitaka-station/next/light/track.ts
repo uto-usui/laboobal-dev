@@ -38,6 +38,7 @@ export const viewGLSL = /* glsl */ `
   }
 
   float coveredView(){
+    if(cameraPosition.z>=9.5 || cameraPosition.z< -28.5)return 0.;
     return (1.-smoothstep(4.,6.,cameraPosition.y))*westWeight(cameraPosition.x)*
       (1.-smoothstep(5.5,8.,abs(mod(cameraPosition.z+9.5,19.)-9.5)));
   }

@@ -49,6 +49,26 @@ export function architecture(
   patch(
     'float fog=1.-exp(-dist*dist*(hall?.000013:.000034));',
     `
+    // platforms.ts の南側の奥の列から、窓のない2棟だけを選ぶ。
+    if(extent.y>27. && abs(n.y)<.1 && abs(extent.x-9.95)<.01){
+      vec3 center=p-localPos*extent;
+      if(abs(center.z-62.)<.01 && (abs(center.x+125.)<.01 || abs(center.x+155.)<.01)){
+        bool front=abs(n.x)>.5;
+        float u=front?localPos.z:localPos.x;
+        vec2 cell=(vec2(u,localPos.y)+.5)*vec2(front?6.:5.,center.x< -140.?10.:9.);
+        vec2 phase=fract(cell);
+        vec2 aa=max(fwidth(cell),vec2(.01));
+        vec2 border=abs(phase-.5);
+        vec2 pane=1.-smoothstep(vec2(.39,.226)-aa,vec2(.39,.226)+aa,border);
+        float ledge=1.-smoothstep(.037,.037+aa.y,abs(phase.y-.193));
+        float variation=grain(floor(cell)+floor(center.x+.5));
+        vec3 wall=mix(vec3(.142,.155,.18),vec3(.19,.185,.18),front?.16:.92);
+        wall*=1.-.21*ledge;
+        vec3 glass=vec3(.052,.074,.104)*(.83+.54*variation);
+        if(variation>.92)glass=vec3(.57,.397,.232);
+        color=mix(wall,glass,pane.x*pane.y);
+      }
+    }
     float fog=1.-exp(-dist*dist*(hall?.000013:.000034));
     fog*=1.-.75*coveredView();`,
   )
@@ -118,7 +138,10 @@ const illumination = /* glsl */ `
     float amount=platformWeight(world,normalize(face));
     if(zone==6 && world.y<-.01){
       vec3 faceNormal=normalize(face);
-      vec3 incident=trackLight(world,faceNormal)+platformSun(world,faceNormal);
+      vec3 indirect=trackLight(world,faceNormal);
+      vec3 direct=platformSun(world,faceNormal);
+      if(finish==100)indirect*=mix(2.65,1.,smoothstep(.02,.38,direct.r));
+      vec3 incident=indirect+direct;
       float weight=westWeight(world.x)*(1.-smoothstep(9.5,12.,abs(lightCoords(world).z-6.)));
       bounce=mix(bounce,incident,weight);
       incoming*=1.-weight;
