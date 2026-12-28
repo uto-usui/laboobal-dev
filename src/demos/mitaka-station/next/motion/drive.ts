@@ -9,6 +9,11 @@ interface Turn {
   vz: number
   yaw: number
   angle: number
+  // 向き直ったあとの速度と、その変わる速さ。途中で入力が変わっても 1 コマで跳ばさない。
+  x: number
+  z: number
+  ax: number
+  az: number
 }
 
 export interface State {
@@ -90,6 +95,10 @@ export function advance(s: State, x: number, z: number, dt: number, f: Feel) {
         vz: s.vz,
         yaw: s.yaw,
         angle,
+        x,
+        z,
+        ax: 0,
+        az: 0,
       }
   }
   const { turn } = s
@@ -101,8 +110,11 @@ export function advance(s: State, x: number, z: number, dt: number, f: Feel) {
     const blend =
       1 -
       (1 - Math.min(1, turn.time / turn.span / f.regain)) ** (1.35 * f.regain)
-    s.vx = turn.vx + (x - turn.vx) * blend
-    s.vz = turn.vz + (z - turn.vz) * blend
+    const rate = Math.max(goal, speed) > 2.6 ? f.run : f.corner
+    ;[turn.x, turn.ax] = spring(turn.x, turn.ax, x, rate, dt)
+    ;[turn.z, turn.az] = spring(turn.z, turn.az, z, rate, dt)
+    s.vx = turn.vx + (turn.x - turn.vx) * blend
+    s.vz = turn.vz + (turn.z - turn.vz) * blend
     const w = Math.min(1, Math.max(0, (u - 0.12) / 0.88))
     s.yaw = turn.yaw + turn.angle * (0.55 * w + 0.45 * ease(w))
     s.ax = (s.vx - vx) / dt
