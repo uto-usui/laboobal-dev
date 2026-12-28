@@ -147,6 +147,7 @@ export function body(
     fresh = true,
     // 位置が飛んだコマ。差を消さずに置き直す。
     settling = false,
+    halting = false,
     rate = 1,
     stride = 1,
     drop = 0,
@@ -390,6 +391,7 @@ export function body(
     const over = clip >= 0 && at > db.clips[clip].frames - 4
     // 立っている間は、いちばん近いコマに戻し続けると止まって見えるので、流したままにする。
     const stopped = still(input)
+    halting = Math.hypot(input.target.x, input.target.z) < 0.05
     const resting =
       clip >= 0 && stopped && (!!db.clips[clip].stand || staying(clip, at))
     rested = resting ? rested + dt : 0
@@ -713,6 +715,8 @@ export function body(
         hurry,
         ahead,
         near ? nudge : null,
+        halting && other.planted ? other : null,
+        side,
         root.y,
         support(below, land.x, land.z, root.yaw),
         below,
