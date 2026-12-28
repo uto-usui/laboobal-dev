@@ -22,19 +22,20 @@
 
 ## 光
 
-左から右へ、判定の順に並べています。絵を押すと大きく開きます。L1 と L3 は日の届かない 4 番線側、S1 と S4 は 3 番線と 5 番線の日なた、L7 は床の材質が変わる所、W1 と E1 は日なたに立つ主人公です。
+左から右へ、判定の順に並べています。絵を押すと大きく開きます。L1 と L3 は日の届かない 4 番線側、S1 と S4 は 3 番線と 5 番線の日なた、L7 は床の材質が変わる所、W1 と E1 は日なたに立つ主人公です。5 回目は、1・2 番線の光を変えた回です。1・2 番線から西を見る S3 は、この回から並べています。
 
-| 画角 | 作業前                                    | 1 回目                                    | 2 回目                                    | 3 回目                                    | 4 回目                                    |
-| ---- | ----------------------------------------- | ----------------------------------------- | ----------------------------------------- | ----------------------------------------- | ----------------------------------------- |
-| S1   | [![S1](light-0/S1.webp)](light-0/S1.webp) | [![S1](light-1/S1.webp)](light-1/S1.webp) | [![S1](light-2/S1.webp)](light-2/S1.webp) | [![S1](light-3/S1.webp)](light-3/S1.webp) | [![S1](light-4/S1.webp)](light-4/S1.webp) |
-| L3   | [![L3](light-0/L3.webp)](light-0/L3.webp) | [![L3](light-1/L3.webp)](light-1/L3.webp) | [![L3](light-2/L3.webp)](light-2/L3.webp) | [![L3](light-3/L3.webp)](light-3/L3.webp) | [![L3](light-4/L3.webp)](light-4/L3.webp) |
-| E1   | [![E1](light-0/E1.webp)](light-0/E1.webp) | [![E1](light-1/E1.webp)](light-1/E1.webp) | [![E1](light-2/E1.webp)](light-2/E1.webp) | [![E1](light-3/E1.webp)](light-3/E1.webp) | [![E1](light-4/E1.webp)](light-4/E1.webp) |
-| W1   | [![W1](light-0/W1.webp)](light-0/W1.webp) | [![W1](light-1/W1.webp)](light-1/W1.webp) | [![W1](light-2/W1.webp)](light-2/W1.webp) | [![W1](light-3/W1.webp)](light-3/W1.webp) | [![W1](light-4/W1.webp)](light-4/W1.webp) |
-| S4   | [![S4](light-0/S4.webp)](light-0/S4.webp) | [![S4](light-1/S4.webp)](light-1/S4.webp) | [![S4](light-2/S4.webp)](light-2/S4.webp) | [![S4](light-3/S4.webp)](light-3/S4.webp) | [![S4](light-4/S4.webp)](light-4/S4.webp) |
-| L1   | [![L1](light-0/L1.webp)](light-0/L1.webp) | [![L1](light-1/L1.webp)](light-1/L1.webp) | [![L1](light-2/L1.webp)](light-2/L1.webp) | [![L1](light-3/L1.webp)](light-3/L1.webp) | [![L1](light-4/L1.webp)](light-4/L1.webp) |
-| L7   | [![L7](light-0/L7.webp)](light-0/L7.webp) | [![L7](light-1/L7.webp)](light-1/L7.webp) | [![L7](light-2/L7.webp)](light-2/L7.webp) | [![L7](light-3/L7.webp)](light-3/L7.webp) | [![L7](light-4/L7.webp)](light-4/L7.webp) |
+| 画角 | 作業前                                    | 1 回目                                    | 2 回目                                    | 3 回目                                    | 4 回目                                    | 5 回目                                    |
+| ---- | ----------------------------------------- | ----------------------------------------- | ----------------------------------------- | ----------------------------------------- | ----------------------------------------- | ----------------------------------------- |
+| S1   | [![S1](light-0/S1.webp)](light-0/S1.webp) | [![S1](light-1/S1.webp)](light-1/S1.webp) | [![S1](light-2/S1.webp)](light-2/S1.webp) | [![S1](light-3/S1.webp)](light-3/S1.webp) | [![S1](light-4/S1.webp)](light-4/S1.webp) | [![S1](light-5/S1.webp)](light-5/S1.webp) |
+| L3   | [![L3](light-0/L3.webp)](light-0/L3.webp) | [![L3](light-1/L3.webp)](light-1/L3.webp) | [![L3](light-2/L3.webp)](light-2/L3.webp) | [![L3](light-3/L3.webp)](light-3/L3.webp) | [![L3](light-4/L3.webp)](light-4/L3.webp) | [![L3](light-5/L3.webp)](light-5/L3.webp) |
+| E1   | [![E1](light-0/E1.webp)](light-0/E1.webp) | [![E1](light-1/E1.webp)](light-1/E1.webp) | [![E1](light-2/E1.webp)](light-2/E1.webp) | [![E1](light-3/E1.webp)](light-3/E1.webp) | [![E1](light-4/E1.webp)](light-4/E1.webp) | [![E1](light-5/E1.webp)](light-5/E1.webp) |
+| W1   | [![W1](light-0/W1.webp)](light-0/W1.webp) | [![W1](light-1/W1.webp)](light-1/W1.webp) | [![W1](light-2/W1.webp)](light-2/W1.webp) | [![W1](light-3/W1.webp)](light-3/W1.webp) | [![W1](light-4/W1.webp)](light-4/W1.webp) | [![W1](light-5/W1.webp)](light-5/W1.webp) |
+| S4   | [![S4](light-0/S4.webp)](light-0/S4.webp) | [![S4](light-1/S4.webp)](light-1/S4.webp) | [![S4](light-2/S4.webp)](light-2/S4.webp) | [![S4](light-3/S4.webp)](light-3/S4.webp) | [![S4](light-4/S4.webp)](light-4/S4.webp) | 撮っていない                              |
+| L1   | [![L1](light-0/L1.webp)](light-0/L1.webp) | [![L1](light-1/L1.webp)](light-1/L1.webp) | [![L1](light-2/L1.webp)](light-2/L1.webp) | [![L1](light-3/L1.webp)](light-3/L1.webp) | [![L1](light-4/L1.webp)](light-4/L1.webp) | [![L1](light-5/L1.webp)](light-5/L1.webp) |
+| L7   | [![L7](light-0/L7.webp)](light-0/L7.webp) | [![L7](light-1/L7.webp)](light-1/L7.webp) | [![L7](light-2/L7.webp)](light-2/L7.webp) | [![L7](light-3/L7.webp)](light-3/L7.webp) | [![L7](light-4/L7.webp)](light-4/L7.webp) | [![L7](light-5/L7.webp)](light-5/L7.webp) |
+| S3   | [![S3](light-0/S3.webp)](light-0/S3.webp) | 撮っていない                              | 撮っていない                              | 撮っていない                              | [![S3](light-4/S3.webp)](light-4/S3.webp) | [![S3](light-5/S3.webp)](light-5/S3.webp) |
 
-顔は、人物の光を替えた 2 回目から撮りました。4 回目は F2 だけです。
+顔は、人物の光を替えた 2 回目から撮りました。4 回目は F2 だけで、5 回目はどちらも撮っていません。
 
 | 画角 | 作業前                                    | 2 回目                                    | 3 回目                                    | 4 回目                                    |
 | ---- | ----------------------------------------- | ----------------------------------------- | ----------------------------------------- | ----------------------------------------- |
@@ -43,7 +44,7 @@
 
 追従カメラで歩いた動画（G1、7.5 秒）は、[作業前](../r51-baseline/play.mp4)、[1 回目](light-1/G1.mp4)、[4 回目](light-4/G1.mp4)を残しました。2 回目と 3 回目も撮って判定しましたが、大きさを抑えるために省いています。
 
-2 回目からは、同じ画角を Blender の Cycles で直接描いた絵とも比べました（[S1](light-cycles/S1.webp)、[S4](light-cycles/S4.webp)、[L1](light-cycles/L1.webp)、[L3](light-cycles/L3.webp)、[L7](light-cycles/L7.webp)、[W1](light-cycles/W1.webp)、[E1](light-cycles/E1.webp)、[F1](light-cycles/F1.webp)、[F2](light-cycles/F2.webp)）。光の届き方を確かめるための絵で、材質は近似です。かすみ、ガラス、映り込みは入っていません。
+2 回目からは、同じ画角を Blender の Cycles で直接描いた絵とも比べました（[S1](light-cycles/S1.webp)、[S4](light-cycles/S4.webp)、[L1](light-cycles/L1.webp)、[L3](light-cycles/L3.webp)、[L7](light-cycles/L7.webp)、[W1](light-cycles/W1.webp)、[E1](light-cycles/E1.webp)、[S3](light-cycles/S3.webp)、[F1](light-cycles/F1.webp)、[F2](light-cycles/F2.webp)）。光の届き方を確かめるための絵で、材質は近似です。かすみ、ガラス、映り込みは入っていません。
 
 ### 1 回目: 西日と影を入れ、蛍光灯を下げた（c0be04b）
 
@@ -79,16 +80,30 @@
 
 このほか、L7 の点字ブロックの左に短い暗い筋が残っています。床を横切る線には見えないので、L7 は合格のままにし、次に床を触るときに直します。F1 の髪が灰色に光る点は、髪を替えるときに確かめます。
 
+### 5 回目: 1・2 番線の光と、右上の棟を直した（c653832、c3ed27c、b983de5）
+
+駅全体へ広げる作業の 1 回目です。[4 回目と 5 回目の比較](light-5/fixes.webp)のとおり、1・2 番線の明るさ（L7 の左、E1 の右上）、L3 の右上の 2 棟、L7 の床の短い筋は、どれも直りました。3〜6 番線の見え方は変わっていません。このうち `mitaka-2` に入っているのは床の筋だけです。残りの 2 つは、光と動きと服と髪を合わせた計測が終わってから入れます。
+
+1・2 番線の照明は、3〜6 番線の 1.5 倍の強さです。物理の値ではありませんが、L7 に並んで写る 2 つのホームの日陰の床が同じ明るさに見えるので、このままにします。
+
+次の違いは残しています。
+
+1. 1・2 番線の南側の建物が、青く明るい（S3 の左、L7 の左奥）。階段とコンコースへ広げる前に直す
+2. `x = −20` から東の階段と壁が、白く浮いている（E1 の中央の奥）。1・2 番線から東を見ると、直す前より明るくなった。階段へ広げるとき、最初に直す
+3. 1・2 番線の屋根の裏が黒くつぶれ、梁と板の形が分からない（S3 の上）。1 と一緒に直す
+
+S4、F1、F2、G1 は、この光では撮っていません。S1、W1、L1 は、1・2 番線の柱を計算に足す前の光で撮った絵です。3〜6 番線の光の値は、足した後と同じです。S3 の 4 回目の絵は、床の筋だけを直した状態で撮りました。
+
 ### 明るさの移り変わり
 
 [作業前の記録と同じ方法](../r51-baseline/README.md#測った値)で測った、画面の明るさの中央値と明暗の差（段）です。目安は、中央値が 0.10 以下、差が 7 段以上です。2 回目に差が縮んだのは、つぶれていた暗い所が見えるようになったためなので、7 段に合わせる調整はしていません。
 
-| 画角 | 作業前    | 1 回目    | 2 回目    | 3 回目    | 4 回目    |
-| ---- | --------- | --------- | --------- | --------- | --------- |
-| L1   | 0.28、4.8 | 0.05、6.7 | 0.06、6.2 | 0.06、6.2 | 0.06、6.1 |
-| L3   | 0.22、5.7 | 0.05、7.5 | 0.05、6.4 | 0.05、6.9 | 0.05、6.5 |
-| S1   | 0.23、5.8 | 0.06、7.7 | 0.06、6.5 | 0.05、6.6 | 0.05、6.6 |
-| S4   | 0.22、6.0 | 0.04、7.3 | 0.05、6.3 | 0.04、6.7 | 0.04、6.6 |
+| 画角 | 作業前    | 1 回目    | 2 回目    | 3 回目    | 4 回目    | 5 回目       |
+| ---- | --------- | --------- | --------- | --------- | --------- | ------------ |
+| L1   | 0.28、4.8 | 0.05、6.7 | 0.06、6.2 | 0.06、6.2 | 0.06、6.1 | 0.06、6.1    |
+| L3   | 0.22、5.7 | 0.05、7.5 | 0.05、6.4 | 0.05、6.9 | 0.05、6.5 | 0.05、6.5    |
+| S1   | 0.23、5.8 | 0.06、7.7 | 0.06、6.5 | 0.05、6.6 | 0.05、6.6 | 0.05、6.5    |
+| S4   | 0.22、6.0 | 0.04、7.3 | 0.05、6.3 | 0.04、6.7 | 0.04、6.6 | 撮っていない |
 
 ## 動き
 
@@ -133,14 +148,14 @@
 
 ## 撮り方
 
-- 光の画角は、L1、L3、L7、S1、S4、F1、F2、G1 が[作業前の記録の表](../r51-baseline/README.md#座標と操作)、W1 と E1 が[作業計画](../../../../../docs/mitaka-platform-plan.md)にあります。どの回も、同じカメラ、時刻、操作で撮りました
+- 光の画角は、L1、L3、L7、S1、S3、S4、F1、F2、G1 が[作業前の記録の表](../r51-baseline/README.md#座標と操作)、W1 と E1 が[作業計画](../../../../../docs/mitaka-platform-plan.md)にあります。どの回も、同じカメラ、時刻、操作で撮りました
 - この記録では、判定に使った絵を縮めています。光は幅 1280 px（L1 は 720 px）の WebP、作者に見せた絵は 1920 px の WebP、動画は高さ 540 px か 720 px の MP4 です
 
 ## 次の回を足すとき
 
 判定するたびに、このフォルダに足してコミットします。
 
-1. 光は `light-5`、動きは `motion-3` のように、続きの番号でフォルダを作る。前の回と同じ画角と操作、同じ大きさで入れ、直した所を前の回と並べた `fixes.webp` か連続写真を付ける
+1. 光は `light-6`、動きは `motion-3` のように、続きの番号でフォルダを作る。前の回と同じ画角と操作、同じ大きさで入れ、直した所を前の回と並べた `fixes.webp` か連続写真を付ける
 2. この README の表に列を足し、直したコミット、直ったこと、残っている違いを書く
 3. 作者に見せたときは `shown-2` のように入れ、見るところの一文と感想を書く。感想は、作者の言葉のまま残す
 
