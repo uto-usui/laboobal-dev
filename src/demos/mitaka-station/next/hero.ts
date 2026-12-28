@@ -1,5 +1,7 @@
 import * as T from 'three'
 import type { ActorFactory } from '../people/actor'
+import type { controller } from '../control'
+import { measureAfter } from '../../../../scripts/mitaka-lab/inputs'
 import { dt } from '../../../../scripts/mitaka-lab/replay'
 import { footMeter, shoe } from '../../../../scripts/mitaka-lab/feet'
 import type { Frame, MotionFrame } from './types'
@@ -20,10 +22,13 @@ export interface Motion {
   ): Pick<MotionFrame, 'current' | 'previous' | 'blend' | 'fallback'>
   blend: Stage
   look: Stage
-  pin: Stage
+  pin(frame: MotionFrame, rig: Rig): readonly [boolean, boolean]
 }
 export interface HeroOptions {
+  controller?: typeof controller
+  create?: (create: ActorFactory) => Actor
   motion?: Motion
+  prepare?: (root: T.Object3D) => void
   cloth?: Stage
   hair?: Stage
   vertex?: (mesh: T.SkinnedMesh) =>
@@ -101,8 +106,9 @@ export function createHero(
   create: ActorFactory,
   scene: T.Scene,
   options: HeroOptions = {},
+  test = 'platform',
 ) {
-  const actor = create()
+  const actor = options.create?.(create) ?? create()
   const rig: Rig = { actor, bones: new Map(), materials: new Map(), shoe }
   actor.root.traverse((node) => {
     if (node instanceof T.Bone) rig.bones.set(node.name, node)
@@ -122,6 +128,7 @@ export function createHero(
         fallback: true,
       }),
     }
+    let contact: readonly [boolean, boolean] | undefined
     if (pose.fallback) {
       actor.update(
         frame.x,
@@ -135,12 +142,14 @@ export function createHero(
     } else if (motion) {
       motion.blend(pose, rig)
       motion.look(pose, rig)
-      motion.pin(pose, rig)
+      contact = motion.pin(pose, rig)
+      if (!contact) throw Error('左右の足の接地を指定してください')
     }
     cloth?.(pose, rig)
     hair?.(pose, rig)
     actor.root.updateMatrixWorld(true)
-    meter.read(frame.tick, actor.feet, actor.state.legs)
+    if (frame.tick > measureAfter(test))
+      meter.read(frame.tick, actor.feet, contact ?? actor.state.legs)
     return pose
   }
   return {

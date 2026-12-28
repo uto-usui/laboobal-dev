@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { chromium } from '@playwright/test'
-const [url = 'http://localhost:4321', speed = '1.7'] = process.argv.slice(2)
+const [url = 'http://localhost:4321', speed = '1.7', motion = 'old'] =
+  process.argv.slice(2)
 if (!['1.7', '1.4'].includes(speed))
   throw Error('速さは 1.7 か 1.4 を指定してください')
 const browser = await chromium.launch({ channel: 'chrome' })
@@ -10,11 +11,16 @@ try {
     route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }),
   )
   await page.goto(new URL('/measure.html', url).href)
-  const report = await page.evaluate(async (pace) => {
-    const { measure } = await import('/scripts/mitaka-lab/scenarios.ts')
-    return measure(pace)
-  }, Number(speed))
-  if (speed === '1.7') {
+  const report = await page.evaluate(
+    async ({ pace, motion }) => {
+      const { measure, measureNext } = await import(
+        '/scripts/mitaka-lab/scenarios.ts'
+      )
+      return motion === 'new' ? measureNext(pace) : measure(pace)
+    },
+    { pace: Number(speed), motion },
+  )
+  if (speed === '1.7' && motion === 'old') {
     // progress/r50-motion の表は一歩ごとのずれを集計してから mm 単位に丸めている。
     const expected = {
       walk: [0, 0],
@@ -34,6 +40,8 @@ try {
     }
   }
   console.log(JSON.stringify(report))
+  for (const [name, entry] of Object.entries(report))
+    assert.ok(entry.valid, `${name} で接地を測れませんでした`)
 } finally {
   await browser.close()
 }

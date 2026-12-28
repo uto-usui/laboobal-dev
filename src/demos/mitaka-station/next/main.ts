@@ -13,12 +13,12 @@ import { actors } from '../people/actor'
 import { configurePassengerTextures } from '../people/decoder'
 import { loadStationPassengers } from '../people/station-passengers'
 import { createHero, type HeroOptions } from './hero'
+import { dt, playback, start } from '../../../../scripts/mitaka-lab/replay'
 import {
-  dt,
-  playback,
-  sample,
-  start,
-} from '../../../../scripts/mitaka-lab/replay'
+  testInput,
+  names,
+  duration,
+} from '../../../../scripts/mitaka-lab/inputs'
 import { timing } from '../../../../scripts/mitaka-lab/timing'
 import type { MotionFrame } from './types'
 
@@ -41,8 +41,10 @@ async function options() {
     return result as T
   }
   const light = await load<PlatformLight>('light')
-  const motion = await load<Pick<HeroOptions, 'motion'>>('motion')
-  const cloth = await load<Omit<HeroOptions, 'motion'>>('cloth')
+  const motion =
+    await load<Pick<HeroOptions, 'motion' | 'controller' | 'create'>>('motion')
+  const cloth =
+    await load<Omit<HeroOptions, 'motion' | 'controller' | 'create'>>('cloth')
   return { loaded, light, hero: { ...motion, ...cloth } }
 }
 
@@ -76,6 +78,7 @@ export async function launch() {
   )
   const settings = await options()
   const scene = new T.Scene()
+  for (const foot of feet) foot.set(0, -100, 0)
   const ready = loadStationPassengers()
   const {
     material,
@@ -104,16 +107,26 @@ export async function launch() {
   let yaw = number('yaw', Math.PI / 2 - origin.heading),
     pitch = number('pitch', 0.12)
   const waiting: Obstacle[] = []
-  const game = playback(origin, (p, x, z) => move(p, x, z, waiting))
+  const test = params.get('test') ?? 'platform'
+  if (!names.includes(test)) throw Error('未知の操作です')
+  const length = duration(test)
+  const game = playback(origin, move, settings.hero.controller, waiting)
   const { p } = game
   const [library] = await Promise.all([ready, stationReady])
-  const create = actors(library, material, software)
-  const hero = createHero(create, scene, settings.hero)
+  const create = actors(
+    library,
+    material,
+    software,
+    settings.light,
+    settings.hero.prepare,
+  )
+  const hero = createHero(create, scene, settings.hero, test)
   scene.add(hero.root)
-  const updateCrowd = crowd(scene, waiting, camera, create)
+  const updateCrowd = params.has('solo')
+    ? undefined
+    : crowd(scene, waiting, camera, create)
   const keys = new Set<string>()
   let automatic = mode !== 'live'
-  let followTurn = !params.has('yaw') && !params.has('camera')
   let drag: PointerEvent | undefined
   window.addEventListener('keydown', (e) => {
     if (
@@ -139,7 +152,6 @@ export async function launch() {
   })
   canvas.addEventListener('pointermove', (e) => {
     if (drag?.pointerId !== e.pointerId) return
-    followTurn = false
     yaw += (e.clientX - drag.clientX) * 0.006
     pitch = clamp(pitch + (e.clientY - drag.clientY) * 0.004, -0.45, 0.8)
     drag = e
@@ -150,7 +162,7 @@ export async function launch() {
   const pressed = (a: string, b: string) => Number(keys.has(a) || keys.has(b))
   let tick = 0
   function target() {
-    if (automatic) return sample(Math.min(tick, 599), speed)
+    if (automatic) return testInput(test, tick, speed)
     const forward = pressed('KeyW', 'ArrowUp') - pressed('KeyS', 'ArrowDown')
     const right = pressed('KeyD', 'ArrowRight') - pressed('KeyA', 'ArrowLeft')
     const pace =
@@ -179,7 +191,7 @@ export async function launch() {
   resize()
   onResize(canvas, () => {
     resize()
-    if (manual) paint()
+    if (manual && tick) paint()
   })
   const fixed = params.get('camera')?.split(',').map(Number)
   function world(time: number, delta: number, vx: number, vz: number) {
@@ -190,28 +202,42 @@ export async function launch() {
       camera.lookAt(fixed[3], fixed[4], fixed[5])
       distance = camera.position.distanceTo(hero.root.position)
     }
+    if (params.has('relative') && fixed?.length === 6) {
+      const h = hero.root.rotation.y,
+        c = Math.cos(h),
+        s = Math.sin(h)
+      const point = (i: number) =>
+        new T.Vector3(
+          p.x + fixed[i] * c + fixed[i + 2] * s,
+          p.y + fixed[i + 1],
+          p.z + fixed[i + 2] * c - fixed[i] * s,
+        )
+      camera.position.copy(point(0))
+      camera.lookAt(point(3))
+    }
+    if (params.has('shot')) distance = 3
     const close =
       0.42 + 0.68 * (1 - T.MathUtils.smoothstep(pitch, -0.2, -0.035))
     hero.show(distance, clamp((distance - close) / (1.56 - close), 0, 1))
+    if (params.has('hide')) hero.root.visible = false
     hero.feet.forEach((foot, i) => foot.getWorldPosition(feet[i]))
     updateTrains(time, p, true)
-    updateCrowd(delta, time, p, true, vx, vz)
+    updateCrowd?.(delta, time, p, true, vx, vz)
   }
   const frames: MotionFrame[] = []
-  function step() {
-    const f = game.step(target())
+  function step(input = target()) {
+    const f = game.step(input)
     tick = f.tick
-    if (automatic && followTurn && tick >= 510) {
-      yaw = Math.PI * (1 - T.MathUtils.smoothstep(tick, 510, 590))
-    }
     const pose = hero.advance(f)
-    if (mode !== 'live' && tick <= 600) frames.push(pose)
+    if (mode !== 'live' && tick <= length) frames.push(pose)
     world(f.time, dt, f.vx, f.vz)
-    if (tick === 600) automatic = false
+    if (tick === length) automatic = false
   }
   const silhouette = new T.MeshBasicMaterial({ color: 0 })
   function paint() {
-    if (!params.has('silhouette')) return render(manual)
+    if (!params.has('silhouette')) {
+      return render(false, false, manual ? dt : undefined)
+    }
     const hidden = scene.children.filter((c) => c !== hero.root && c.visible)
     for (const obj of hidden) obj.visible = false
     scene.overrideMaterial = silhouette
@@ -258,12 +284,18 @@ export async function launch() {
     get tick() {
       return tick
     },
-    step(count = 1) {
+    settle(count = 120) {
+      if (!manual) throw Error('mode=manual が必要です')
+      for (let i = 0; i < count; i++) paint()
+    },
+    step(count = 1, input?: { x: number; z: number }) {
       if (!manual) throw Error('mode=manual が必要です')
       if (!Number.isInteger(count) || count < 1 || count > 600)
         throw Error('1〜600 コマを指定してください')
-      for (let i = 0; i < count; i++) step()
-      paint()
+      for (let i = 0; i < count; i++) {
+        step(input)
+        paint()
+      }
     },
     async finish() {
       await done.promise
@@ -280,7 +312,7 @@ export async function launch() {
   function loop(now: number) {
     if (last) remaining += Math.min(0.25, (now - last) / 1000)
     last = now
-    while (remaining >= dt && (!bench || tick < 600)) {
+    while (remaining >= dt && (!bench || tick < length)) {
       step()
       remaining -= dt
     }
@@ -294,7 +326,7 @@ export async function launch() {
     }
     if (bench) stats.draw(paint)
     else paint()
-    if (bench && tick === 600) {
+    if (bench && tick === length) {
       done.resolve()
       return
     }
