@@ -116,7 +116,7 @@ export async function launch() {
     heading: number('heading', start.heading),
     time: number('time', start.time),
   }
-  const speed = number('speed', 1.7) === 1.4 ? 1.4 : 1.7
+  let speed = number('speed', 1.7) === 1.4 ? 1.4 : 1.7
   let yaw = number('yaw', Math.PI / 2 - origin.heading),
     pitch = number('pitch', 0.12)
   const waiting: Obstacle[] = []
@@ -329,7 +329,7 @@ export async function launch() {
       loaded: settings.loaded,
       decoderBytes: bytes,
       bytes: resources
-        .filter((r) => /\.(glb|bin|gzip|ktx2|json)$/.test(r.name))
+        .filter((r) => /\.(glb|bin|gzip|ktx2|json|webp)$/i.test(r.name))
         .reduce((sum, r) => sum + r.encodedBodySize, 0),
       encodedBytes: resources.reduce((sum, r) => sum + r.encodedBodySize, 0),
       slip: hero.slip(),
@@ -342,6 +342,9 @@ export async function launch() {
     scene,
     view,
     report,
+    setSpeed(value: number) {
+      if (mode === 'live' && (value === 1.4 || value === 1.7)) speed = value
+    },
     get tick() {
       return tick
     },
@@ -364,6 +367,8 @@ export async function launch() {
     },
   }
   Object.assign(window, { lab })
+  if (params.has('present'))
+    window.frameElement?.dispatchEvent(new Event('mitaka-ready'))
   if (!bench) done.resolve()
   if (manual) {
     return

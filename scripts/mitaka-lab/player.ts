@@ -7,6 +7,11 @@ export function player(
 ) {
   const seek = controls.querySelector('input')!
   const play = controls.querySelector<HTMLButtonElement>('#play')!
+  const detail = controls.querySelector<HTMLButtonElement>('#detail')!
+  const feet = scene.id === 'half'
+  detail.hidden = !feet && scene.id !== 'face'
+  detail.textContent = feet ? '足元をスローで見る' : '顔を拡大'
+  detail.setAttribute('aria-pressed', 'false')
   const slow = controls.querySelector<HTMLButtonElement>('#slow')!
   const silhouette = controls.querySelector<HTMLButtonElement>('#silhouette')!
   const videos = frames.map((frame, i) => {
@@ -14,12 +19,17 @@ export function player(
     video.muted = video.playsInline = true
     video.setAttribute('aria-label', scene.pictures[i].label)
     video.preload = 'auto'
-    frame.append(video)
+    const viewport = document.createElement('div')
+    viewport.className = 'video-frame'
+    viewport.append(video)
+    frame.append(viewport)
     return video
   })
   let raf = 0
   let time = 0
+  let start = 0
   let end = 0
+  let duration = 0
   let playing = false
   let generation = 0
   slow.setAttribute('aria-pressed', 'false')
@@ -39,8 +49,8 @@ export function player(
   }
   function position(t: number) {
     time = t
-    seek.value = String(t / end)
-    for (const v of videos) v.currentTime = t
+    seek.value = String((t - start) / (end - start))
+    for (const v of videos) if (v.currentTime !== t) v.currentTime = t
   }
   function sync() {
     const [first, ...rest] = videos
@@ -52,12 +62,13 @@ export function player(
       return
     }
     for (const v of rest)
-      if (Math.abs(v.currentTime - time) > 1 / 30) v.currentTime = time
-    seek.value = String(time / end)
+      if (!v.seeking && Math.abs(v.currentTime - time) > 1 / 30)
+        v.currentTime = time
+    seek.value = String((time - start) / (end - start))
     raf = requestAnimationFrame(sync)
   }
   async function resume() {
-    if (time >= end) position(0)
+    if (time >= end) position(start)
     play.textContent = '一時停止'
     playing = true
     const id = generation
@@ -72,10 +83,11 @@ export function player(
     generation++
     const wasPlaying = playing
     pause()
-    play.disabled = seek.disabled = silhouette.disabled = true
+    play.disabled = seek.disabled = detail.disabled = silhouette.disabled = true
     let ready = 0
     for (const [i, v] of videos.entries()) {
       v.onended = () => {
+        if (!playing) return
         pause()
         position(end)
       }
@@ -84,7 +96,7 @@ export function player(
       }
       v.onloadeddata = () => {
         if (++ready !== videos.length) return
-        end = Math.min(...videos.map((v) => v.duration))
+        duration = end = Math.min(...videos.map((v) => v.duration))
         if (
           !Number.isFinite(end) ||
           end <= 0 ||
@@ -94,7 +106,11 @@ export function player(
           return
         }
         position(Math.min(time, end))
-        play.disabled = seek.disabled = silhouette.disabled = false
+        play.disabled =
+          seek.disabled =
+          detail.disabled =
+          silhouette.disabled =
+            false
         if (wasPlaying) void resume()
       }
       const part = scene.pictures[i]
@@ -109,11 +125,25 @@ export function player(
   }
   seek.oninput = () => {
     pause()
-    position(seek.valueAsNumber * end)
+    position(start + seek.valueAsNumber * (end - start))
   }
-  slow.onclick = () => {
-    const rate = toggle(slow) ? 0.25 : 1
+  function rateFor(slowly: boolean) {
+    const rate = slowly ? 0.25 : 1
     for (const v of videos) v.defaultPlaybackRate = v.playbackRate = rate
+  }
+  slow.onclick = () => rateFor(toggle(slow))
+  detail.onclick = () => {
+    const active = toggle(detail)
+    for (const v of videos) v.className = active ? (feet ? 'feet' : 'face') : ''
+    if (!feet) return
+    pause()
+    start = active ? 1.25 : 0
+    end = active ? 2.15 : duration
+    slow.hidden = active
+    rateFor(active || slow.getAttribute('aria-pressed') === 'true')
+    detail.textContent = active ? '全体に戻す' : '足元をスローで見る'
+    position(start)
+    if (active) void resume()
   }
   silhouette.onclick = () => sources(toggle(silhouette))
   sources(false)
@@ -125,6 +155,12 @@ export function player(
       v.removeAttribute('src')
       v.load()
     }
-    play.onclick = slow.onclick = silhouette.onclick = seek.oninput = null
+    slow.hidden = false
+    play.onclick =
+      slow.onclick =
+      detail.onclick =
+      silhouette.onclick =
+      seek.oninput =
+        null
   }
 }
