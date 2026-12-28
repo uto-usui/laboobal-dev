@@ -1,5 +1,12 @@
 import { current } from './features'
-import { chapters, preview, versions, type Scene, type Still } from './scenes'
+import {
+  chapters,
+  preview,
+  versions,
+  motions,
+  type Scene,
+  type Still,
+} from './scenes'
 import { player } from './player'
 import './viewer.css'
 
@@ -60,6 +67,7 @@ function select(
 }
 
 function live(scene: Scene) {
+  const remembered = history.state?.mitaka
   const speed = scene.kind === 'speed'
   const response = scene.kind === 'response'
   let pace: 1.4 | 1.7 = 1.4
@@ -78,9 +86,13 @@ function live(scene: Scene) {
   release = () => frame.removeEventListener('mitaka-ready', ready)
   select(
     response ? responseOptions : choices,
-    speed ? ['ゆっくり歩く', '速めに歩く'] : versions,
-    speed ? 0 : 1,
+    speed ? ['ゆっくり歩く', '速めに歩く'] : response ? motions : versions,
+    remembered?.id === scene.id ? remembered.index : speed ? 0 : 1,
     (i) => {
+      history.replaceState(
+        { ...history.state, mitaka: { id: scene.id, index: i } },
+        '',
+      )
       if (speed) pace = i ? 1.7 : 1.4
       if (
         speed &&
@@ -100,11 +112,39 @@ function live(scene: Scene) {
       if (response) params.set('motion', i ? 'new' : 'old')
       else if (!speed && !i) current(params)
       frame.dataset.scene = scene.id
-      frame.title = `三鷹駅を歩く　${speed ? scene.title : versions[i]}`
+      frame.title = `三鷹駅を歩く　${speed ? scene.title : response ? motions[i] : versions[i]}`
       frame.src = `/lab/mitaka-platform/?${params}`
     },
   )
 }
+// 操作中に説明文をクリックすると、キー入力は iframe の外に届く。
+function forwardKey(event: KeyboardEvent) {
+  if (
+    walk.hidden ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.altKey ||
+    !/^(Key[WASD]|Arrow(Up|Down|Left|Right)|Shift(Left|Right))$/.test(
+      event.code,
+    )
+  )
+    return
+  if (
+    event.target instanceof Element &&
+    event.target.closest('select,input,textarea')
+  )
+    return
+  event.preventDefault()
+  frame.contentWindow?.dispatchEvent(
+    new KeyboardEvent(event.type, { code: event.code }),
+  )
+}
+window.addEventListener('keydown', forwardKey)
+window.addEventListener('keyup', forwardKey)
+window.addEventListener('blur', () => {
+  if (!walk.hidden && document.activeElement !== frame)
+    frame.contentWindow?.dispatchEvent(new Event('blur'))
+})
 for (const button of document.querySelectorAll<HTMLButtonElement>(
   '[data-key]',
 )) {
@@ -149,11 +189,24 @@ function show() {
   const candidate = pages[(index + 1) % pages.length]
   const following =
     !chapter.extra && candidate.chapter.extra ? pages[0] : candidate
-  const walking = !('pictures' in scene)
+  const notes = scene.kind === 'notes'
+  const walking = !notes && !('pictures' in scene)
+  get('#notes-list').hidden = !notes
+  get('#focus').hidden = notes
   walk.hidden = !walking
   compare.hidden = walking
   controls.hidden = true
-  get('#hint').hidden = !walking || scene.kind === 'response'
+  get('#hint').hidden = !walking
+  get('#feedback').hidden = scene.kind !== 'walk'
+  get('#motion-note').hidden = !(
+    (scene.kind === 'clip' && scene.pictures.length === 2) ||
+    scene.kind === 'response'
+  )
+  get('#choice-question').hidden = scene.id !== 'response'
+  get('#optional').hidden = !notes
+  const name = get('#scene-name')
+  name.hidden = scene.kind !== 'clip' && scene.kind !== 'still'
+  name.textContent = scene.title
   document.title = `${scene.title} ｜ 三鷹駅`
   nav.forEach((item, i) => {
     if (chapters[i] === chapter) {
@@ -164,7 +217,7 @@ function show() {
   next.href = `#${following.scene.id}`
   get('#continue span').textContent =
     following.chapter === chapter
-      ? '次の場面'
+      ? following.scene.title
       : following.scene.kind === 'walk'
         ? 'もう一度歩く'
         : following.chapter.title
@@ -189,6 +242,9 @@ function show() {
   frame.removeAttribute('src')
   title.textContent = chapter.question || scene.title
   get('#focus').textContent = scene.focus
+  title.focus({ preventScroll: true })
+  window.scrollTo(0, 0)
+  if (notes) return
   pair.style.setProperty('--columns', String(scene.pictures.length))
   const frames = scene.pictures.map(({ label }) => {
     const figure = document.createElement('figure')
@@ -206,15 +262,15 @@ function show() {
       img.alt = `${scene.title}　${label}`
       b.setAttribute('aria-label', `${label}を拡大`)
       b.onclick = () => enlarge(scene, i)
-      b.append(img)
+      const zoomHint = document.createElement('span')
+      zoomHint.textContent = '拡大'
+      b.append(img, zoomHint)
       frames[i].append(b)
     })
   } else {
     controls.hidden = false
     release = player(controls, frames, scene)
   }
-  title.focus({ preventScroll: true })
-  window.scrollTo(0, 0)
 }
 window.addEventListener('hashchange', show)
 show()
