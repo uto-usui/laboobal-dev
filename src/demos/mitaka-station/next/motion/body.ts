@@ -1,5 +1,5 @@
 import { Quaternion, Vector3 } from 'three'
-import { move, type Obstacle } from '../../movement'
+import { move, type Obstacle, type Walker } from '../../movement'
 import type { Drive } from './drive'
 import {
   bottom,
@@ -73,9 +73,10 @@ export interface Options {
   // 縁の外や柱の中へ出た体を戻す速さの目安（秒）と、加速の上限（m/s²）。
   edge: number
   brake: number
-  // 縁や柱があって体を寄せられないとき、両足の真ん中が横にこれ（m）よりずれていたら
-  // 踏み直す。
+  // 縁や柱があって体を寄せられないとき、両足の真ん中が体から横にこれ（m）より離れていたら
+  // 踏み直す。もう片方の足が free（m）よりずれているなら、その足のそばへは寄せない。
   astray: number
+  free: number
   // 立ち姿で、腰が両足の真ん中から横へ寄ってよい量（m）。
   tilt: number
   // 立ったまましぐさを入れるまでの間隔（秒）。
@@ -117,7 +118,8 @@ export const defaults: Options = {
   sway: 0.2,
   edge: 0.05,
   brake: 30,
-  astray: 0.1,
+  astray: 0.11,
+  free: 0.05,
   ease: 0.25,
   tilt: 0.05,
   wave: 12,
@@ -550,8 +552,19 @@ export function body(
 
   // 操作の位置から歩いて、縁や柱や人に当たらずに届く所。
   function reachable({ x, y, z, waiting }: Input, dx: number, dz: number) {
-    const spot = { x, y, z }
-    move(spot, dx, dz, waiting)
+    // 階段には、操作の位置が入るまで体も入れない。段の高さは操作の位置で決まる。
+    const n = Math.ceil(Math.hypot(dx, dz) / 0.01)
+    let spot: Walker = { x, y, z }
+    for (let i = 0; i < n; i++) {
+      const next = { ...spot }
+      move(next, dx / n, dz / n, waiting)
+      if (next.ramp) {
+        next.x = spot.x
+        next.ramp = undefined
+        next.y = y
+      }
+      spot = next
+    }
     return spot
   }
 
@@ -593,9 +606,10 @@ export function body(
       Math.hypot(spot.x - input.x - to * cos, spot.z - input.z - to * sin) >
       0.01
     if (down.length < 2) return
-    aside.set(to * cos, 0, to * sin)
-    root.x += (to - now) * k * cos
-    root.z += (to - now) * k * sin
+    const side = (spot.x - input.x) * cos + (spot.z - input.z) * sin
+    aside.set(side * cos, 0, side * sin)
+    root.x += (side - now) * k * cos
+    root.z += (side - now) * k * sin
   }
 
   // 別の動きの途中から始める。姿勢の差は切り替えと同じように消し、床の足は残す。
@@ -789,7 +803,7 @@ export function body(
         if (!feet[i].near)
           loose[i] =
             away(1 - i) > o.stray ||
-            (caught && Math.abs(beside(1 - i)) > o.astray / 2)
+            (caught && Math.abs(beside(1 - i)) > o.free)
         const dx = aims[i].x - other.position.x,
           dz = aims[i].z - other.position.z
         const across = dx * cos - dz * sin,
@@ -872,11 +886,14 @@ export function body(
         dz = feet[1].position.z - feet[0].position.z
       const i = turn
       const p = feet[i]
+      const middle =
+        ((feet[0].position.x + feet[1].position.x) / 2 - root.x) * cos -
+        ((feet[0].position.z + feet[1].position.z) / 2 - root.z) * sin
       const off =
         dx * cos - dz * sin < o.narrow ||
         Math.hypot(dx, dz) > o.apart ||
         (loose[1 - i] && strain[i] > o.stray) ||
-        (caught && Math.abs(beside(0) + beside(1)) / 2 > o.astray)
+        (caught && Math.abs(middle) > o.astray)
       if (off && p.held > 0.1 && feet[1 - i].held > 0.05) {
         release(p, restep)
         p.forced++
