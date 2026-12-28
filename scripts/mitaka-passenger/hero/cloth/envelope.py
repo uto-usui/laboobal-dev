@@ -13,12 +13,13 @@ import pose
 PELVIS = pose.NAMES.index("pelvis")
 # 包みの格子。角度と高さの数、高さの範囲（腰の骨を初期姿勢に戻した座標、m）
 TURNS, STEPS, LOW, HIGH = 72, 20, 0.62, 1.0
-# 包みを広げる傾きと、布を離しておく距離（m）
-SLOPE, MARGIN = 1.2, 0.012
+# 包みを広げる傾きと、布を離しておく距離（m）。急にすると、後ろへ引いた腿の上で布が棚のように張り出し、
+# 上を向いた所だけが空の色になって、汚れのように見える
+SLOPE, MARGIN = 0.6, 0.012
 # 押す頂点の上の端と、余裕を弱め始める高さ（裁断の座標、m）。パンツの上の端 0.971 より上に置く
 TOP, FADE = 1.05, 1.0
 # 1 つの点が包みを広げる範囲（m）
-REACH = 0.09
+REACH = 0.12
 # 点のまわりを平らにする範囲（m）。格子の目の半分より狭いと、目のあいだで包みがやせる
 FLAT = 0.012
 # 軸の近くでは押す向きが 1 コマで大きく回るので、裁断の向きをこの長さだけ混ぜる（m）
@@ -33,6 +34,14 @@ NEAR, FAR = 0.012, 0.03
 AXIS = -0.01
 # 袖口へ近づくほど布の差を 0 にし、骨に留める範囲。手首から腕に沿った距離（m）
 CUFF = -0.12, -0.05
+# 袖の中心のずれだけを 0 に戻す範囲（m）。しわと同じ範囲で戻すと、袖が手首の手前で急に曲がり、袖口の上がふくらんで見える
+BEND = -0.24, -0.05
+# 襟ぐりへ近づくほど布の差を 0 にする範囲。フードと向かい合う縁からの距離（m）。
+# フードの付け根は骨に留まっているので、襟ぐりだけがずれると、間から中の服が見える。身頃とフードの両側に掛ける
+NECK = 0.02, 0.10
+# 腕を大きく振る収録で、前の裾が手に乗って持ち上がるのを弱める範囲。裁断した形の高さ（m）で、下では布の差を part 倍にする。
+# 前身頃だけを弱めると、脇で裾が裂けて見えるので、裾の全周に掛ける
+HOOK = dict(part=0.2, low=0.85, high=1.35)
 # 袖の輪切りの間隔（m）と、太さの下限（初期姿勢の太さに対する割合）
 SLICE, FULL = 0.04, 0.97
 # 太さを戻し始める所と、戻しきる所。上腕の付け根からひじまでの割合。脇では布が腕と胴に挟まれて薄くなる
@@ -44,14 +53,55 @@ def ease(t):
     return t * t * (3 - 2 * t)
 
 
-def cuff(M):
+def cuff(M, span):
     """頂点ごとの、布の差を残す割合。袖口で 0 にする"""
     v, bone, out = M["v"].astype(float), pose.NAMES.index, np.ones(len(M["v"]))
     for s, sleeve in arms(M):
         b, c = (pose.REST[bone(f"{n}_{s}")] for n in ("lowerarm", "hand"))
         wrist = (v - c) @ unit(c - b)
-        out[sleeve] = 1 - ease((wrist[sleeve] - CUFF[0]) / (CUFF[1] - CUFF[0]))
+        out[sleeve] = 1 - ease((wrist[sleeve] - span[0]) / (span[1] - span[0]))
     return out
+
+
+def torso(M):
+    """袖とフードを除く身頃の頂点か"""
+    arm = [i for i, n in enumerate(pose.NAMES) if n.startswith(("upperarm", "lowerarm", "hand"))]
+    return (np.arange(len(M["v"])) < int(M["jacket"])) & (M["w"][:, arm].sum(1) < 0.5)
+
+
+def unhook(M):
+    """頂点ごとの、布の差を残す割合。裾の全周で弱める"""
+    share = HOOK["part"] + (1 - HOOK["part"]) * ease((M["rest"][:, 1] - HOOK["low"]) / (HOOK["high"] - HOOK["low"]))
+    return np.where(torso(M), share, 1)
+
+
+def edges(M):
+    """辺の両端の頂点と、辺を使う面の数。1 なら布の端"""
+    t = M["tris"]
+    e, n = np.unique(np.sort(np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]]), 1), axis=0, return_counts=True)
+    return *e.T, n
+
+
+def neck(M):
+    """頂点ごとの、布の差を残す割合。襟ぐりで 0 にする"""
+    v, jacket = M["v"].astype(float), int(M["jacket"])
+    a, b, count = edges(M)
+    rim = np.unique(np.r_[a[count == 1], b[count == 1]])
+    far = lambda a, b: np.sqrt(((a[:, None] - b) ** 2).sum(2)).min(1)
+    own = rim[rim < jacket]
+    seam = own[far(v[own], v[rim[rim >= jacket]]) < 0.03]
+    return ease((far(v, v[seam]) - NECK[0]) / (NECK[1] - NECK[0]))
+
+
+def tidy(M):
+    """布の差に掛け、袖口と襟ぐりで骨に留める行列（頂点×頂点）"""
+    from scipy import sparse
+
+    k, i, u, *_ = rings(M)
+    ring = sparse.csr_matrix((np.r_[1 - u, u], (np.r_[k, k], np.r_[i, i + 1])), (len(M["v"]), i.max() + 2))
+    middle = ring @ sparse.diags(1 / np.asarray(ring.sum(0))[0]) @ ring.T
+    fold, bend = cuff(M, CUFF), cuff(M, BEND)
+    return (sparse.diags(neck(M)) @ (sparse.diags(fold) + sparse.diags(bend - fold) @ middle)).tocsr()
 
 
 def arms(M):

@@ -134,7 +134,9 @@ if __name__ == "__main__":
     v = M["show"]
     coat = M["show_f"][((abs(v[:, 0]) < 0.24) & (v[:, 1] < 1.06))[M["show_f"]].all(1)]
     at, pick, rings, sleeves = envelope.rows(M), envelope.points(M), envelope.rings(M) if "sleeve" in cloth.info["parts"] else None, Sleeves(M, lib)
-    envelope.ASIDE = cloth.info["hull"].get("aside", 1)
+    # 押し出しの値は、ページと同じく布のファイルから取る。今の envelope.py の値で前の布を着せると、比べられない
+    hull = cloth.info["hull"]
+    envelope.SLOPE, envelope.REACH, envelope.ASIDE = hull["slope"], hull["reach"], hull.get("aside", 1)
     thick = cloth.info.get("restThickness", False)
     pants = {i: around(lib, pose.skin(M["check_v"], M["check_w"], R[i : i + 1], T[i : i + 1])[0], M["check_f"], R[i], T[i]) for i in look}
     # 骨だけ、布、布を押し出したもの

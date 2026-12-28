@@ -27,6 +27,10 @@ RATE = 30
 STEP = 0.001
 
 
+# 手に乗った前の裾が 10 cm より高く持ち上がる収録。布の厚みを変えても直らないので、書き出すときに弱める
+HOOKED = {"08_01"}
+
+
 def load(name):
     S = np.load(pose.WORK / f"sim-{name}.npz")
     k = pose.LEAD
@@ -119,14 +123,16 @@ if __name__ == "__main__":
     # 誤差を見るコマは、全部で 600 コマほどに間引く。奇数おきなので、保存したコマと、その間のコマの両方が入る
     # 短い収録でも 5 コマは見る
     step = max(7, sum(len(t["at"]) for t in takes) // 600 | 1)
-    keep = envelope.cuff(M)[:, None].astype(np.float32)
+    tidy = envelope.tidy(M)
     # 全部のコマを持つと、本計算では 20 GB を超える。1 本ずつ、残すコマだけを取り出す
     for t in takes:
-        D = (pose.unskin(t["x"], M["w"], t["R"], t["T"]) - M["v"]).astype(np.float32)
+        raw = (pose.unskin(t["x"], M["w"], t["R"], t["T"]) - M["v"]).astype(np.float32)
+        D = np.stack([tidy @ d for d in raw]).astype(np.float32)
+        if t["opt"]["clip"] in HOOKED:
+            D *= envelope.unhook(M)[:, None].astype(np.float32)
         some = min(step, max(1, ((len(t["at"]) - 1) // 4 - 1) | 1))
         t["q"] = np.arange(0, len(t["at"]), some)
-        t["raw"], t["x"] = D[t["q"]], t["x"][t["q"]].astype(float)
-        D *= keep
+        t["raw"], t["x"] = raw[t["q"]], t["x"][t["q"]].astype(float)
         n = int(np.floor(round((t["at"][-1] - t["at"][0]) * RATE, 4))) + 1
         t["grid"] = t["at"][0] + np.arange(n) / RATE
         f = np.interp(t["grid"], t["at"], np.arange(len(t["at"])))

@@ -108,11 +108,11 @@ def measure(name):
     # 配布中のモデルは、上着の下の胴と上腕の面を持たないので、体は遮る物に入れない
     first = len(rest), len(rest) + len(M["check_v"])
     solid = flat(np.concatenate([t, lid(M), *(M[f"{k}_f"] + o for k, o in zip(("check", "tee"), first))]), np.int32)
-    sleeves, rings, keep = Sleeves(M, lib), envelope.rings(M), envelope.cuff(M)[:, None]
+    sleeves, rings, tidy = Sleeves(M, lib), envelope.rings(M), envelope.tidy(M)
     rows = []
     for i, f in enumerate(look):
         R, T = S["R"][f], S["T"][f]
-        D = (pose.unskin(x[f : f + 1], M["w"], R[None], T[None])[0] - M["v"]) * keep
+        D = tidy @ (pose.unskin(x[f : f + 1], M["w"], R[None], T[None])[0] - M["v"])
         plain, worn, _ = envelope.wear(M, None, None, D, R, T, 0, rings)
         page, old = envelope.dress(M, plain, worn, R, T, 1), envelope.dress(M, plain, plain, R, T)
         P = pierce(lib, x[f], e, t)
