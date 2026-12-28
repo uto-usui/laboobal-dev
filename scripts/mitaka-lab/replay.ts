@@ -58,6 +58,7 @@ export function playback(
       heading: drive.heading,
       ramp: p.ramp ?? null,
       travel,
+      waiting,
     }
   }
   return { p, step, stop: drive.stop }
