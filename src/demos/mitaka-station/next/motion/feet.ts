@@ -80,6 +80,10 @@ function sole(f: Foot, end: number, out: Vector3) {
     .add(f.position)
 }
 
+// 靴底のいちばん低い所の高さ。
+export const bottom = (f: Foot) =>
+  Math.min(sole(f, shoe.heel, heel).y, sole(f, shoe.ball, ball).y)
+
 const heel = new Vector3(),
   ball = new Vector3(),
   arm = new Vector3(),
@@ -187,7 +191,7 @@ export function place(
     f.fall = down ? Math.min(1, f.fall + dt / 0.1) : 0
     // 収録と靴の厚さが違うので、振り出しの間は靴底を床から離しておく。
     const above = level + clearance * Math.sin(Math.PI * swing) ** 0.7
-    let low = Math.min(sole(f, shoe.heel, heel).y, sole(f, shoe.ball, ball).y)
+    let low = bottom(f)
     const height =
       low < above
         ? above + (level - above) * f.fall
