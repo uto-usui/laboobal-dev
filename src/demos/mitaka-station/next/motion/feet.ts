@@ -1,0 +1,200 @@
+import { Euler, Quaternion, Vector3 } from 'three'
+
+export const shoe = { ankle: 0.078, heel: -0.064, ball: 0.12 }
+
+const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
+const euler = new Euler()
+const turn = new Quaternion()
+
+export interface Foot {
+  planted: boolean
+  // 床に固定している点の世界座標と、踵なら heel、母指球なら ball。
+  pivot: Vector3
+  end: number
+  position: Vector3
+  yaw: number
+  pitch: number
+  roll: number
+  // 収録の足との差。振り出しの間に消す。
+  offset: Vector3
+  // 収録での足首の位置と、靴の傾き・向き。
+  wanted: Vector3
+  aim: { pitch: number; yaw: number; roll: number }
+  turn: number
+  tip: number
+  lean: number
+  held: number
+  // 踏み直しの残り（秒）。
+  step: number
+  forced: number
+  // 収録より早く離した。収録の足が離れるまで、着き直さない。
+  early: boolean
+  // 急いで下ろしている割合。
+  fall: number
+  // 収録の足ではなく、次に着く位置へ向かっている。
+  ahead: boolean
+}
+
+export const foot = (): Foot => ({
+  planted: false,
+  pivot: new Vector3(),
+  end: shoe.ball,
+  position: new Vector3(),
+  yaw: 0,
+  pitch: 0,
+  roll: 0,
+  offset: new Vector3(),
+  wanted: new Vector3(),
+  aim: { pitch: 0, yaw: 0, roll: 0 },
+  turn: 0,
+  tip: 0,
+  lean: 0,
+  held: 0,
+  step: 0,
+  forced: 0,
+  early: false,
+  fall: 0,
+  ahead: false,
+})
+
+export const orient = (f: Foot, out: Quaternion) =>
+  out.setFromEuler(euler.set(f.pitch, f.yaw, f.roll, 'YXZ'))
+
+function sole(f: Foot, end: number, out: Vector3) {
+  return out
+    .set(0, -shoe.ankle, end)
+    .applyQuaternion(orient(f, turn))
+    .add(f.position)
+}
+
+const heel = new Vector3(),
+  ball = new Vector3(),
+  arm = new Vector3()
+
+export const restep = 0.3
+const clearance = 0.022
+
+export function clear(f: Foot) {
+  f.offset.set(0, 0, 0)
+  f.turn = f.tip = f.lean = f.step = f.held = f.fall = 0
+  f.planted = f.early = f.ahead = false
+}
+
+// wanted は収録どおりに置いたときの足首。contact は収録で足が床に着いているか。
+export function place(
+  f: Foot,
+  wanted: Vector3,
+  rotation: Quaternion,
+  contact: boolean,
+  // 収録で次に足が着くまでの秒数。
+  landing: number,
+  hurry: boolean,
+  ahead: boolean,
+  floor: number,
+  dt: number,
+) {
+  euler.setFromQuaternion(rotation, 'YXZ')
+  const { x: pitch, y: yaw, z: roll } = euler
+  const leap = f.wanted.distanceTo(wanted) > 0.1
+  f.wanted.copy(wanted)
+  f.aim = { pitch, yaw, roll }
+  // 向かう先が変わったら、今の足の位置から改めて寄せる。
+  if (!f.planted && (leap || ahead !== f.ahead)) aside(f)
+  f.ahead = ahead
+  if (!contact) f.early = false
+  if (f.planted && !contact && f.held > 0.08) release(f)
+  if (!f.planted) {
+    f.held += dt
+    // 差は、次に着くまでに消しきる。
+    // 離した直後は床に近いので、ゆっくり寄せ始める。
+    const ease = Math.min(1, f.held / 0.05)
+    const fade = Math.exp(
+      (-dt * ease) / Math.min(0.09, Math.max(0.03, landing / 3)),
+    )
+    const far = f.offset.length()
+    // 遠くへ離れた足を、1 コマで飛ばさない。
+    f.offset.multiplyScalar(far ? Math.max(fade, 1 - (4 * dt * ease) / far) : 0)
+    f.turn *= fade
+    f.tip *= fade
+    f.lean *= fade
+    f.step = Math.max(0, f.step - dt)
+    f.position.copy(wanted).add(f.offset)
+    f.yaw = yaw + f.turn
+    f.pitch = pitch + f.tip
+    f.roll = roll + f.lean
+    if (f.step) f.position.y += 0.045 * Math.sin((Math.PI * f.step) / restep)
+    f.fall = hurry ? Math.min(1, f.fall + dt / 0.1) : 0
+    // 収録と靴の厚さが違うので、振り出しの間は靴底を床から離しておく。
+    const swing = f.held / (f.held + landing)
+    const above =
+      floor + clearance * Math.sin(Math.PI * Math.min(1, swing)) ** 0.7
+    let low = Math.min(sole(f, shoe.heel, heel).y, sole(f, shoe.ball, ball).y)
+    const goal =
+      low < above
+        ? above + (floor - above) * f.fall
+        : low + (floor - low) * f.fall
+    f.position.y += goal - low
+    heel.y += goal - low
+    ball.y += goal - low
+    low = goal
+    if (contact && (hurry || (!f.early && !f.step)) && low < floor + 0.018) {
+      f.planted = true
+      f.held = 0
+      f.end = heel.y < ball.y ? shoe.heel : shoe.ball
+      f.pivot.copy(f.end === shoe.heel ? heel : ball)
+    }
+    return
+  }
+  f.held += dt
+  // 踵から着き、平らになり、つま先を残して離れる。平らなときに支点を移す。
+  const next = pitch + f.tip
+  f.tip *= Math.exp(-dt / 0.06)
+  const end = next < 0 ? shoe.heel : shoe.ball
+  const goal = Math.abs(next) < 0.035 ? 0 : next - Math.sign(next) * 0.035
+  // 踵が着いてから靴底が平らになるまでを、1 コマで飛ばさない。
+  const most = 9 * dt
+  if (end !== f.end && Math.abs(f.pitch) > most)
+    f.pitch -= Math.sign(f.pitch) * most
+  else {
+    swap(f, end)
+    f.pitch += Math.min(most, Math.max(-most, goal - f.pitch))
+  }
+  f.roll *= Math.exp(-dt / 0.04)
+  // 体が大きく回ったら、支点の上で靴を回す。
+  const twist = wrap(yaw - f.yaw)
+  const slack = f.pitch > 0.12 ? 0.25 : 0.6
+  if (Math.abs(twist) > slack)
+    f.yaw += (Math.abs(twist) - slack) * Math.sign(twist)
+  f.pivot.y += (floor - f.pivot.y) * (1 - Math.exp(-dt / 0.03))
+  settle(f)
+}
+
+// 平らにしてから、支点を踵と母指球の間で移す。
+export function swap(f: Foot, end: number) {
+  if (end === f.end) return
+  f.pitch = 0
+  f.roll = 0
+  settle(f)
+  sole(f, end, f.pivot)
+  f.end = end
+}
+
+export function settle(f: Foot) {
+  f.position
+    .copy(f.pivot)
+    .sub(arm.set(0, -shoe.ankle, f.end).applyQuaternion(orient(f, turn)))
+}
+
+export function release(f: Foot, step = 0) {
+  f.planted = false
+  f.held = 0
+  f.step = step
+  aside(f)
+}
+
+function aside(f: Foot) {
+  f.offset.subVectors(f.position, f.wanted)
+  f.turn = wrap(f.yaw - f.aim.yaw)
+  f.tip = f.pitch - f.aim.pitch
+  f.lean = f.roll - f.aim.roll
+}
