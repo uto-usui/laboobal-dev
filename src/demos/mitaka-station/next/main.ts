@@ -84,7 +84,8 @@ export async function launch() {
     () => {},
     (delta) => {
       bytes += delta
-      status.textContent = `三鷹駅を読み込んでいます　${Math.round(bytes / 1e6)} MB`
+      if (!params.has('present'))
+        status.textContent = `三鷹駅を読み込んでいます　${Math.round(bytes / 1e6)} MB`
     },
   )
   const settings = await options()

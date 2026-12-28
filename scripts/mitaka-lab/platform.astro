@@ -12,6 +12,11 @@
     <p role="status">三鷹駅を読み込んでいます</p>
     <script>
       import { launch } from '../../src/demos/mitaka-station/next/main'
+      const params = new URLSearchParams(location.search)
+      if (params.has('present')) {
+        document.querySelector('p')!.dataset.preview =
+          params.get('light') === 'old' ? 'old' : 'new'
+      }
       launch().catch((error) => {
         document.querySelector('p')!.textContent = String(error)
         console.error(error)
@@ -36,6 +41,42 @@
         bottom: 1rem;
         background: #17181bcc;
         padding: 1rem;
+      }
+      p[data-preview] {
+        --poster: url("./assets/light/new/S1.jpg");
+        inset: 0;
+        padding: 0;
+        margin: 0;
+        background:
+          linear-gradient(#1012147a, #101214ce),
+          var(--poster) center / cover;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 14px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+      }
+      p[data-preview="old"] {
+        --poster: url("./assets/light/old/S1.jpg");
+      }
+      p[data-preview]::before {
+        content: "";
+        width: 18px;
+        height: 18px;
+        border: 2px solid #ffffff52;
+        border-top-color: #ffbd76;
+        border-radius: 50%;
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        p[data-preview]::before {
+          animation: spin 1s linear infinite;
+        }
+      }
+      @keyframes spin {
+        to {
+          transform: rotate(1turn);
+        }
       }
     </style>
   </body>
