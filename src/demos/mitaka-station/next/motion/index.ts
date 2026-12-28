@@ -470,9 +470,11 @@ function connect(
     // 立ったときの足首は、体の中心より少し後ろにある。
     const ahead = still ? (a.z + b.z) / 2 + 0.05 : 0
     const yaw = frame.heading
-    follow(perch.x, ahead * Math.sin(yaw), 9)
-    follow(perch.z, ahead * Math.cos(yaw), 9)
-    follow(perch.y, still ? (a.y + b.y) / 2 - shoe.ankle : 0, 9)
+    // 歩き出すときは、次の足が着くまでに戻しきる。
+    const rate = still ? 9 : 13
+    follow(perch.x, ahead * Math.sin(yaw), rate)
+    follow(perch.z, ahead * Math.cos(yaw), rate)
+    follow(perch.y, still ? (a.y + b.y) / 2 - shoe.ankle : 0, rate)
     follow(perch.flat, still ? 1 : 0, 14)
   }
 
