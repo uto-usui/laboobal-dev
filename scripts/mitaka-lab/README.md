@@ -6,7 +6,7 @@
 - [作者に見せるページ](http://localhost:4321/lab/mitaka-compare/)では、まず自分で歩き、次に光の違いを同じ画角の写真で見比べます。[撮影と場面の追加方法](presentation.md)を参照してください。
 - [作業用の比較](http://localhost:4321/lab/mitaka-compare/?tools=1)では現行と変更後を 1 枚ずつ切り替えます。「見本の操作」を外すと最初から自分で操作できます。「録画を並べる」で同じ操作の動画を 2 本選び、再生位置と速さをそろえて見ます。
 
-撮影や計測では[共通のロック](../../docs/mitaka-platform-plan.md#gpu-と-cpu-を順番に使うためのルール)を使います。以下のコマンド例は、リポジトリのルートで `L="$(git rev-parse --path-format=absolute --git-common-dir)"` を実行してから使います。
+撮影や計測では[共通のロック](../../docs/mitaka-platform-plan.md#gpu-と-cpu-を順番に使うためのルール)を使います。以下のコマンドは、リポジトリのルートで実行します。
 
 ## 場所と操作を指定する
 
@@ -35,9 +35,9 @@
 `scripts/mitaka-review/` の撮影条件と測光スクリプトを使います。別のフォルダにあるときは `--review` でパスを指定します。静止画の測光には uv、動画の作成には ffmpeg が必要です。
 
 ```sh
-lockf -k "$L/mitaka-gpu.lock" node scripts/mitaka-lab/shoot.mjs --url http://localhost:4321 --old L1 L3 S1 S4 W1 E1 --out .work/before
-lockf -k "$L/mitaka-gpu.lock" node scripts/mitaka-lab/shoot.mjs --url http://localhost:4321 L1 L3 S1 S4 W1 E1 --out .work/after
-lockf -k "$L/mitaka-gpu.lock" node scripts/mitaka-lab/shoot.mjs --url 'http://localhost:4321/?speed=1.4' --video G3 --out .work/walk
+python3 scripts/mitaka-lab/lock.py gpu -- node scripts/mitaka-lab/shoot.mjs --url http://localhost:4321 --old L1 L3 S1 S4 W1 E1 --out .work/before
+python3 scripts/mitaka-lab/lock.py gpu -- node scripts/mitaka-lab/shoot.mjs --url http://localhost:4321 L1 L3 S1 S4 W1 E1 --out .work/after
+python3 scripts/mitaka-lab/lock.py gpu -- node scripts/mitaka-lab/shoot.mjs --url 'http://localhost:4321/?speed=1.4' --video G3 --out .work/walk
 ```
 
 各画角を別のページで撮ります。主人公を隠す画角では足元の影も消します。人物を追う相対カメラは操作から求めた向きを基準にします。開始位置を変える場合は、例えば `--url 'http://localhost:4321/?z=3.2'` と指定します。静止画では駅と人の時計を止めたまま 120 コマ描きます。画像を幅 640 px に縮め、線形に直した輝度の 5% 目、中央値、95% 目と明暗差の段数を表示します。W1 と E1 は 108 秒の同じ場所を西向きと東向きで撮ります。G3 は見本の 10 秒を 1280 × 720 で録画します。G1、G2、G3 は常に動画です。長さを設定したほかの画角は `--video` で動画にできます。動画を作ったあとも各コマの JPEG は残ります。
@@ -47,7 +47,7 @@ lockf -k "$L/mitaka-gpu.lock" node scripts/mitaka-lab/shoot.mjs --url 'http://lo
 リポジトリのルートで実行します。Chrome を使います。出力を保存する場合は、例えば `mkdir -p .work` で作ったフォルダに保存してください。
 
 ```sh
-lockf -k "$L/mitaka-gpu.lock" node scripts/mitaka-lab/measure.mjs http://localhost:4321 1.7 > .work/steps.json
+python3 scripts/mitaka-lab/lock.py gpu -- node scripts/mitaka-lab/measure.mjs http://localhost:4321 1.7 > .work/steps.json
 ```
 
 駅を描かずに現行の主人公を動かします。第 3 引数に `new` を渡すと `next/motion/index.ts` の `setup()` を操作ごとに呼びます。[過去の計測](../../src/demos/mitaka-station/progress/r50-motion/README.md)と同じ 9 項目に加え、前後と左右を等間隔で切り返す `z0.4`、`x0.4`、`z0.7`、`x0.7` と、ホームの見本 `platform` を出します。過去の `zig` は最後の切り返しまでが 0.9 秒です。`walk` と `run` では最初の 35% を集計から外します。`platform` は駅の壁を考慮します。乗客との衝突も含めるときは下の計測を使います。
@@ -72,7 +72,7 @@ lockf -k "$L/mitaka-gpu.lock" node scripts/mitaka-lab/measure.mjs http://localho
 [作業計画の測り方](../../docs/mitaka-platform-plan.md#描く間隔の測り方)に従い、リーダーと時間を合わせ、ほかの撮影や計算、デモの再生を止めてから実行します。出力先には未使用のフォルダ名を指定します。
 
 ```sh
-lockf -k "$L/mitaka-gpu.lock" lockf -k "$L/mitaka-cpu.lock" node scripts/mitaka-lab/run.mjs http://localhost:4321 --suite .work/mitaka-timing
+python3 scripts/mitaka-lab/lock.py gpu cpu --limit 2400 -- node scripts/mitaka-lab/run.mjs http://localhost:4321 --suite .work/mitaka-timing
 ```
 
 Mac で `ioreg` の GPU 使用率を 3 秒おきに 3 回読み、すべて 10% 以下なら始めます。取得できない場合や 10% を超えた場合は止まります。10% は開始時の目安です。測定中は毎回の負荷を記録します。
@@ -94,8 +94,8 @@ Mac で `ioreg` の GPU 使用率を 3 秒おきに 3 回読み、すべて 10% 
 ### 作業中の確認
 
 ```sh
-lockf -k "$L/mitaka-gpu.lock" lockf -k "$L/mitaka-cpu.lock" node scripts/mitaka-lab/run.mjs http://localhost:4321 --smoke > .work/smoke.json
-lockf -k "$L/mitaka-gpu.lock" lockf -k "$L/mitaka-cpu.lock" node scripts/mitaka-lab/run.mjs 'http://localhost:4321/?speed=1.7' > .work/timing.json
+python3 scripts/mitaka-lab/lock.py gpu cpu -- node scripts/mitaka-lab/run.mjs http://localhost:4321 --smoke > .work/smoke.json
+python3 scripts/mitaka-lab/lock.py gpu cpu -- node scripts/mitaka-lab/run.mjs 'http://localhost:4321/?speed=1.7' > .work/timing.json
 node --test scripts/mitaka-lab/comparison.test.mjs
 ```
 
@@ -110,8 +110,8 @@ node --test scripts/mitaka-lab/comparison.test.mjs
 ## 録画する
 
 ```sh
-lockf -k "$L/mitaka-gpu.lock" node scripts/mitaka-lab/run.mjs 'http://localhost:4321/?motion=old&light=old&cloth=old&hair=old&skin=old' .work/old.mp4 > .work/old.json
-lockf -k "$L/mitaka-gpu.lock" node scripts/mitaka-lab/run.mjs 'http://localhost:4321/' .work/new.mp4 > .work/new.json
+python3 scripts/mitaka-lab/lock.py gpu -- node scripts/mitaka-lab/run.mjs 'http://localhost:4321/?motion=old&light=old&cloth=old&hair=old&skin=old' .work/old.mp4 > .work/old.json
+python3 scripts/mitaka-lab/lock.py gpu -- node scripts/mitaka-lab/run.mjs 'http://localhost:4321/' .work/new.mp4 > .work/new.json
 ```
 
 録画には ffmpeg が必要です。出力先の後ろにコマ数を指定できます。省略時は 600 コマです。手動では `mode=manual` で開き、`window.lab` ができてから `window.lab.step()` で 1 コマ進め、canvas を読みます。`step(60)` なら 60 コマ分進めて描きます。`window.lab.report()` でその時点の記録を取得できます。録画は露出補正 0 段から始め、露出も 1/60 秒ずつ更新します。
@@ -129,8 +129,8 @@ lockf -k "$L/mitaka-gpu.lock" node scripts/mitaka-lab/run.mjs 'http://localhost:
 `baseline.mjs` は開発サーバーを起動します。第 2 引数にコミットを指定すると、`src/demos/mitaka-station/` 以下で読み込まれる TypeScript ファイルをその時点の内容に差し替えます。`next/` とモデルや画像などの素材は作業中のファイルを使います。標準では Playwright の Chromium を使います。Mac で GPU を使う場合は `METAL=1` を指定します。現行ページを時刻 0 で開き、乗客を登録してから素材がそろうまで描画を止めます。9 区画のモデルを取得できなかったり、簡易表示が残ったりすると検査に失敗します。HTTP で取得したファイルの一覧からは Vite のキャッシュ用の引数 `t` と `v` を除きます。
 
 ```sh
-lockf -k "$L/mitaka-gpu.lock" node scripts/mitaka-lab/baseline.mjs .work/before 1d85dc8
-lockf -k "$L/mitaka-gpu.lock" node scripts/mitaka-lab/baseline.mjs .work/after
+python3 scripts/mitaka-lab/lock.py gpu -- node scripts/mitaka-lab/baseline.mjs .work/before 1d85dc8
+python3 scripts/mitaka-lab/lock.py gpu -- node scripts/mitaka-lab/baseline.mjs .work/after
 cmp .work/before.json .work/after.json
 cmp .work/before.png .work/after.png
 ```
@@ -138,10 +138,10 @@ cmp .work/before.png .work/after.png
 ホームと人物も確認するときは `--views` を付けます。Chrome で `scripts/mitaka-review/` の撮影ページを開き、L1、S4、L7、P4（2 枚）、C1（6 枚）を撮ります。各画像の名前は `before-L1.jpg`、`before-C1-0001.jpg` などです。画素に差があれば、同じコードをもう一度撮り、撮り直しでも生じる差と比べます。
 
 ```sh
-lockf -k "$L/mitaka-gpu.lock" node scripts/mitaka-lab/baseline.mjs --views .work/before 1d85dc8
-lockf -k "$L/mitaka-gpu.lock" node scripts/mitaka-lab/baseline.mjs --views .work/after
+python3 scripts/mitaka-lab/lock.py gpu -- node scripts/mitaka-lab/baseline.mjs --views .work/before 1d85dc8
+python3 scripts/mitaka-lab/lock.py gpu -- node scripts/mitaka-lab/baseline.mjs --views .work/after
 ```
 
 ## Mac で WebGL の E2E がタイムアウトするとき
 
-マージ時にリーダーが `lockf -k "$L/mitaka-gpu.lock" lockf -k "$L/mitaka-cpu.lock" pnpm verify --config scripts/mitaka-lab/metal.config.ts --workers=5 --retries=2 --timeout=120000` で、WebGL のデモを Playwright の Chromium で Metal を使って描きます。デモの `meta.ts` から WebGL を使う名前を集め、テスト名に含むものと残りを分けます。後者は標準設定で実行します。
+マージ時にリーダーが `python3 scripts/mitaka-lab/lock.py gpu --first --limit 1200 -- pnpm test:e2e --config scripts/mitaka-lab/metal.config.ts --workers=5 --retries=2 --timeout=120000` で、WebGL のデモを Playwright の Chromium で Metal を使って描きます。デモの `meta.ts` から WebGL を使う名前を集め、テスト名に含むものと残りを分けます。後者は標準設定で実行します。
