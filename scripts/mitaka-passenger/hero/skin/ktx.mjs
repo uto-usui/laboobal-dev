@@ -1,6 +1,7 @@
 // 主人公の KTX2 の画像を PPM に直す。node ktx.mjs <画像.ktx2...>
 import { readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { join, parse } from 'node:path'
 import vm from 'node:vm'
 
 const require = createRequire(import.meta.url)
@@ -29,7 +30,8 @@ for (const input of process.argv.slice(2)) {
   )
   if (!file.transcodeImage(pixels, 0, 0, 0, rgba32, 0, -1, -1))
     throw new Error(`画素に直せません（${input}）`)
-  const output = input.replace(/\.ktx2$/, '.ppm')
+  const { dir, name } = parse(input)
+  const output = join(dir, `${name}.ppm`)
   const rgb = pixels.filter((_, i) => i % 4 < 3)
   writeFileSync(
     output,
