@@ -7,7 +7,8 @@ const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v))
 
 // 画面に出している足を、今の足運び（gait.ts）の状態に書き込む。次の stride() は
 // この足の続きから始まる。位相は、床の足が体のどれだけ前か後ろにあるかから決める。
-export function handoff(state: Gait, feet: Foot[]) {
+// 足運びの高さは床から測るので、床の高さ floor を引いて渡す。
+export function handoff(state: Gait, feet: Foot[], floor: number) {
   const { x, z, heading } = state
   const sin = Math.sin(heading),
     cos = Math.cos(heading)
@@ -52,7 +53,7 @@ export function handoff(state: Gait, feet: Foot[]) {
     leg.worldZ = f.position.z
     leg.x = px * cos - pz * sin
     leg.z = front[i]
-    leg.y = leg.lastY = f.position.y
+    leg.y = leg.lastY = f.position.y - floor
     leg.pitch = leg.lastPitch = f.pitch
     leg.facing = f.yaw
     leg.planted = planted
@@ -75,10 +76,42 @@ export function handoff(state: Gait, feet: Foot[]) {
     leg.rate = state.walking ? 0 : 1 / 0.3
     leg.fromX = f.position.x
     leg.fromZ = f.position.z
-    leg.fromY = f.position.y
+    leg.fromY = f.position.y - floor
     leg.fromPitch = f.pitch
     leg.fromYaw = f.yaw
   })
+}
+
+// 左右反転して使っていた足運びを、反転しないで同じ姿勢の続きになるように書き換える。
+export function unflip(state: Gait) {
+  const { x, z, heading } = state
+  const sin = Math.sin(heading),
+    cos = Math.cos(heading)
+  const [right, left] = state.legs.map((leg) => ({
+    ...leg,
+    offset: [...leg.offset],
+  }))
+  state.legs.forEach((leg, i) => {
+    Object.assign(leg, i ? right : left, { side: leg.side })
+    leg.x = -leg.x
+    leg.hipX = -leg.hipX
+    leg.toX = -leg.toX
+    leg.yaw = -leg.yaw
+    leg.roll = -leg.roll
+    leg.offset[0] = -leg.offset[0]
+    leg.facing = 2 * heading - leg.facing
+    leg.fromYaw = 2 * heading - leg.fromYaw
+    const across = (px: number, pz: number) => {
+      const side = (px - x) * cos - (pz - z) * sin
+      return [px - 2 * side * cos, pz + 2 * side * sin]
+    }
+    ;[leg.worldX, leg.worldZ] = across(leg.worldX, leg.worldZ)
+    ;[leg.anchorX, leg.anchorZ] = across(leg.anchorX, leg.anchorZ)
+    ;[leg.fromX, leg.fromZ] = across(leg.fromX, leg.fromZ)
+    ;[leg.restX, leg.restZ] = across(leg.restX, leg.restZ)
+  })
+  state.skipped -= 0.5
+  state.phase = (state.phase + 0.5) % 1
 }
 
 // 片足が着いて位相が飛ぶと、離れたばかりのもう片足が 1 コマで何割も進む。

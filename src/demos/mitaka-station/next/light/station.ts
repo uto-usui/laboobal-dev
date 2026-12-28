@@ -1,5 +1,6 @@
 import type { ShaderMaterial } from 'three'
 import { lightGLSL, type loadLight } from './field'
+import { alignEdge, trackGLSL } from './track'
 
 export type Field = Awaited<ReturnType<typeof loadLight>>
 
@@ -28,7 +29,7 @@ const tile = /* glsl */ `
 
 function attach(surface: ShaderMaterial, field: Field) {
   Object.assign(surface.uniforms, field.uniforms)
-  surface.fragmentShader = lightGLSL + tile + surface.fragmentShader
+  surface.fragmentShader = lightGLSL + trackGLSL + tile + surface.fragmentShader
 }
 
 export function architecture(
@@ -37,10 +38,53 @@ export function architecture(
   sunGLSL: string,
 ) {
   attach(surface, field)
+  surface.vertexShader = replace(
+    surface.vertexShader,
+    'tint=instanceColor;',
+    `${alignEdge}tint=instanceColor;`,
+  )
   const patch = (marker: string, next: string) => {
     surface.fragmentShader = replace(surface.fragmentShader, marker, next)
   }
-  patch('float sunMask(vec3 point){', sunGLSL + 'float sunMask(vec3 point){')
+  patch(
+    'float fog=1.-exp(-dist*dist*(hall?.000013:.000034));',
+    `
+    // platforms.ts の南側の奥の列から、窓のない2棟だけを選ぶ。
+    if(extent.y>27. && abs(n.y)<.1 && abs(extent.x-9.95)<.01){
+      vec3 center=p-localPos*extent;
+      if(abs(center.z-62.)<.01 && (abs(center.x+125.)<.01 || abs(center.x+155.)<.01)){
+        bool front=abs(n.x)>.5;
+        float u=front?localPos.z:localPos.x;
+        vec2 cell=(vec2(u,localPos.y)+.5)*vec2(front?6.:5.,center.x< -140.?10.:9.);
+        vec2 phase=fract(cell);
+        vec2 aa=max(fwidth(cell),vec2(.01));
+        vec2 border=abs(phase-.5);
+        vec2 pane=1.-smoothstep(vec2(.39,.226)-aa,vec2(.39,.226)+aa,border);
+        float ledge=1.-smoothstep(.037,.037+aa.y,abs(phase.y-.193));
+        float variation=grain(floor(cell)+floor(center.x+.5));
+        vec3 wall=mix(vec3(.142,.155,.18),vec3(.19,.185,.18),front?.16:.92);
+        wall*=1.-.21*ledge;
+        vec3 glass=vec3(.052,.074,.104)*(.83+.54*variation);
+        if(variation>.92)glass=vec3(.57,.397,.232);
+        color=mix(wall,glass,pane.x*pane.y);
+      }
+    }
+    float fog=1.-exp(-dist*dist*(hall?.000013:.000034));
+    fog*=1.-.75*coveredView();`,
+  )
+  patch(
+    'color=mix(color,vec3(.114,.102,.083),',
+    'color=mix(color,mix(vec3(.114,.102,.083),color*.45,platformBlend),',
+  )
+  patch('float sunMask(vec3 point){', `${sunGLSL}float sunMask(vec3 point){`)
+  patch(
+    'vec3(.029,.022,.019)*(.64+micro.a)',
+    'mix(vec3(.029,.022,.019),color*.32,platformBlend)*(.64+micro.a)',
+  )
+  patch(
+    'vec3(.26,.235,.198),chip',
+    'mix(vec3(.26,.235,.198),color*.72,platformBlend),chip',
+  )
   patch(
     'float sunlit=sunMask(p);',
     'float sunlit=platformBlend>0.?sunMask(p,n):sunMask(p);',
@@ -49,6 +93,8 @@ export function architecture(
     'float edge=pow(1.-clamp(dot(n,view)',
     `
     float platformBlend=hall?0.:platformWeight(p,n);
+    float trackWidth=abs(lightCoords(p).z-6.);
+    float railBlend=westWeight(p.x)*smoothstep(5.,5.5,trackWidth)*(1.-smoothstep(9.6,13.,trackWidth));
     float edge=pow(1.-clamp(dot(n,view)`,
   )
   patch(
@@ -58,6 +104,7 @@ export function architecture(
       vec3 local=abs(p.y)<.035 && n.y>.9 ? bakedFloor(p):bakedLight(p+.12*n,n);
       light=mix(light,local,platformBlend);
     }
+    if(railBlend>0. && p.y<0.)light=mix(light,trackLight(p,n),railBlend);
     light+=vec3(1.,.628,.31)`,
   )
   patch(
@@ -74,13 +121,38 @@ export function architecture(
     'color*=1.-.53*transition*(1.-platformBlend);',
   )
   patch('color+=pool;', 'color+=pool*(1.-platformBlend);')
+  patch(
+    'if(n.y>.85){',
+    `
+    if(platformBlend>0. && p.y>-.001 && p.y<.028 && lane(p.z,19.)>4.49){
+      vec3 up=vec3(0.,1.,0.);
+      vec3 deck=bakedFloor(p)+platformSun(p,up);
+      color=mix(color,edgeMaterial(p,n)*deck,platformBlend*(1.-smoothstep(-26.,-20.,p.x)));
+    }
+    if(n.y>.85){`,
+  )
 }
 
 const illumination = /* glsl */ `
   if(opacity==1. && all(equal(emission,vec3(0.)))){
     float amount=platformWeight(world,normalize(face));
-    if(zone==6 && world.z>8.8 && world.z<10. && world.x< -50. && world.y<4.){
-      vec3 sideLight=bakedLight(vec3(world.x,world.y,5.75),vec3(0.,0.,-1.));
+    if(zone==6 && world.y<-.01){
+      vec3 faceNormal=normalize(face);
+      vec3 indirect=trackLight(world,faceNormal);
+      vec3 direct=platformSun(world,faceNormal);
+      if(finish==100)indirect*=mix(2.65,1.,smoothstep(.02,.38,direct.r));
+      vec3 incident=indirect+direct;
+      float weight=westWeight(world.x)*(1.-smoothstep(9.5,12.,abs(lightCoords(world).z-6.)));
+      bounce=mix(bounce,incident,weight);
+      incoming*=1.-weight;
+      environment*=1.-.82*weight;
+      sheen*=1.-.85*weight;
+      amount*=1.-weight;
+    }
+    bool southWall=world.z>8.8 && world.z<10. && world.y<4.;
+    bool northWall=world.z< -28. && world.z> -31.;
+    if(zone==6 && (southWall || northWall) && world.x< -35.){
+      vec3 sideLight=trackLight(world,normalize(face));
       bounce=sideLight+platformSun(world,normalize(face));
       incoming=vec3(0.);
       environment*=.22;
@@ -143,7 +215,26 @@ const illumination = /* glsl */ `
 export function place(surface: ShaderMaterial, field: Field) {
   attach(surface, field)
   const marker = 'float trans=opacity;'
-  const source = replace(surface.fragmentShader, marker, illumination + marker)
+  let source = replace(surface.fragmentShader, marker, illumination + marker)
+  source = replace(
+    source,
+    'color=mix(color,vec3(.832,1.026,1.004),.759);',
+    `
+    vec3 glassLight=bakedLight(world+.1*normalize(face),n);
+    vec3 frost=vec3(.832,1.026,1.004);
+    color=mix(color,frost*mix(vec3(1.),glassLight,platformWeight(world,n)),.759);`,
+  )
+  source = replace(
+    source,
+    'float fog=1.-exp(-.000084*depth*depth);',
+    `
+    if(zone==6 && world.y>-.001 && world.y<.035 && lane(world.z,19.)>4.49 && world.x> -43.){
+      vec3 deck=bakedFloor(world)+platformSun(world,vec3(0.,1.,0.));
+      color=mix(color,edgeMaterial(world,face)*deck,platformWeight(world,face)*smoothstep(-43.,-38.,world.x));
+    }
+    float fog=1.-exp(-.000084*depth*depth);
+    fog*=1.-.75*coveredView();`,
+  )
   surface.fragmentShader = replace(
     source,
     'ambient*=1.-.183*underBench;',

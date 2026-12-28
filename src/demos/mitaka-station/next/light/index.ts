@@ -1,7 +1,8 @@
 import type { PlatformLight } from '../../render'
 import { actor } from './actor'
 import { loadLight } from './field'
-import { architecture, place } from './station'
+import { architecture, place, replace } from './station'
+import { extendBallast, platformBoxes, viewGLSL } from './track'
 import { trains } from './trains'
 
 const sunGLSL = /* glsl */ `
@@ -43,17 +44,29 @@ export async function setup(): Promise<PlatformLight> {
   const field = await loadLight()
   performance.measure('mitaka.loadLight', { start })
   return {
+    platformBoxes,
+    sky(material) {
+      // 線路の奥の白さは、霧のほかに東の稜線の色からも来る。
+      material.fragmentShader =
+        viewGLSL +
+        replace(
+          material.fragmentShader,
+          'vec3(.265,.292,.36)',
+          'vec3(.265,.292,.36)*(1.-.42*coveredView()*smoothstep(.45,.92,ray.x))',
+        )
+    },
     architecture(surface) {
       architecture(surface, field, sunGLSL)
     },
     place(surface) {
       place(surface, field)
     },
-    trains(scene) {
-      trains(scene, field)
+    trains(scene, station) {
+      extendBallast(scene)
+      trains(scene, field, station, sunGLSL)
     },
-    actor() {
-      return actor(field)
+    actor(_mesh, material) {
+      return actor(field, material.defines?.PASSENGER_SKIN === 1)
     },
     sunMask(surface, station) {
       const { sunShadow, sunMatrix } = station.uniforms

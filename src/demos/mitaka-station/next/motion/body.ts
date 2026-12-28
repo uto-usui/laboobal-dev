@@ -1,6 +1,7 @@
 import { Quaternion, Vector3 } from 'three'
 import type { Drive } from './drive'
 import {
+  clear,
   foot,
   orient,
   place,
@@ -9,7 +10,6 @@ import {
   settle,
   shoe,
   swap,
-  clear,
   seat,
 } from './feet'
 import { inertia } from './ease'
@@ -40,6 +40,9 @@ export interface Options {
   tall: number
   // 支える足が収録と左右逆のまま、これだけ続いたら収録を選び直す（秒）。
   sync: number
+  // 立ち姿で踏み替えるときの、両足の横と前後の間隔の上限（m）。
+  wide: number
+  fore: number
   // 立ったまましぐさを入れるまでの間隔（秒）。
   wave: number
   // 止まってから立ち姿へ移るまで（秒）と、立ち姿どうしのつなぎの時間（秒）。
@@ -50,7 +53,7 @@ export const defaults: Options = {
   interval: 0.12,
   keep: 0.75,
   pull: 0.3,
-  chase: 0.3,
+  chase: 0.32,
   half: 0.09,
   rate: [0.9, 1.15],
   stride: [0.8, 1.25],
@@ -60,6 +63,8 @@ export const defaults: Options = {
   lift: 0.05,
   tall: 0.985,
   sync: 0.02,
+  wide: 0.2,
+  fore: 0.08,
   wave: 12,
   settle: 0.35,
   soft: 0.22,
@@ -538,7 +543,9 @@ export function body(
     feet.forEach((p, i) => trail[i].copy(p.position))
     forward(skeleton, rotations, 0, hips, joints)
     heading.setFromAxisAngle(up, root.yaw)
-    const { contact, frames, fps, x, z, yaw } = db.clips[clip]
+    const sin = Math.sin(root.yaw),
+      cos = Math.cos(root.yaw)
+    const { contact, frames, fps, x, z, yaw, stand } = db.clips[clip]
     const f = Math.min(frames - 1, Math.round(at))
     // 歩幅の倍率は、進む向きにだけ掛ける。
     const g = Math.min(frames - 1, f + 3),
@@ -551,16 +558,16 @@ export function body(
     const ux = v ? (vx * c - vz * s) / v : 0,
       uz = v ? (vz * c + vx * s) / v : 0
     const extra = (stride - 1) * smoothstep(v, 0.2, 0.6)
-    if (reset) feet.forEach(clear)
     limbs.forEach((limb, i) => {
       let n = f
+      if (reset) clear(feet[i])
       const { early, step, planted } = feet[i]
       // 早く離した足は、収録で着いている間を飛ばして、その次に着くところを見る。
       if (early || step || (hurry && !planted))
         while (n < frames - 1 && contact[i][n]) n++
       while (n < frames - 1 && !contact[i][n]) n++
       // 踏み直すときと早く下ろすときは、体の前の、次に着く位置へ踏み出す。
-      const ahead = !planted && v > 0.4 && (step > 0 || hurry)
+      const ahead = !reset && !planted && v > 0.4 && (step > 0 || hurry)
       const p = ahead
         ? knee.fromArray(db.feet[clip], n * 6 + i * 3).setY(shoe.ankle)
         : joints.position[limb.foot]
@@ -573,6 +580,22 @@ export function body(
       world[i].z += root.z
       if (ahead) spin.copy(heading)
       else spin.multiplyQuaternions(heading, joints.rotation[limb.foot])
+      if (reset) {
+        seat(feet[i], world[i], spin, contact[i][f] === 1)
+      }
+      // 収録には足を大きく開いて立つものがある。もう片方の足に寄せて着く。
+      const other = feet[1 - i]
+      if (stand && !reset && !planted && other.planted) {
+        const side = i ? 1 : -1
+        const dx = world[i].x - other.position.x,
+          dz = world[i].z - other.position.z
+        const across = dx * cos - dz * sin,
+          front = dz * cos + dx * sin
+        const a = side * clamp(side * across, 0.16, o.wide) - across,
+          b = clamp(front, -o.fore, o.fore) - front
+        world[i].x += a * cos + b * sin
+        world[i].z += b * cos - a * sin
+      }
       // 歩いている間は、もう片方が着くまで床の足を離さない。
       late[i] = contact[i][f] || !feet[i].planted ? 0 : late[i] + dt
       const wait = !feet[1 - i].planted && late[i] < 0.4
@@ -587,6 +610,7 @@ export function body(
         root.y,
         dt,
       )
+      if (reset) trail[i].copy(feet[i].position)
     })
     // 体から離れすぎた足は、もう片方が着いているときに踏み直す。
     const strain = feet.map((p, i) =>

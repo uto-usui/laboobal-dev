@@ -13,7 +13,7 @@ const lighting = /* glsl */ `
   #include <aomap_fragment>
 `
 
-export function actor(field: Field) {
+export function actor(field: Field, skin: boolean) {
   return {
     key: 'platform-grid',
     compile(program: WebGLProgramParametersWithUniforms) {
@@ -34,6 +34,13 @@ export function actor(field: Field) {
         `
         outgoingLight*=mix(.735+vec3(.36,.34,.31)*floorLight+amber*direct*.085,vec3(1.),fieldWeight);`,
       )
+      // 肌を上向きほど明るくする補正は、元の天井灯の下だけに残す。
+      if (skin)
+        source = replace(
+          source,
+          'reflectedLight.indirectDiffuse *= 1.34+.46*sky;',
+          'reflectedLight.indirectDiffuse *= mix(1.34+.46*sky,1.,fieldWeight);',
+        )
       if (source.includes('vec3 neutral=mix(')) {
         source = source.replace(
           /(vec3 neutral=mix|reflectedLight\.(?:in)?directSpecular=mix)([^;]+),\.88\);/g,

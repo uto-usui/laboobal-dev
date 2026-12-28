@@ -5,7 +5,7 @@
 - [retarget.py](retarget.py): BVH の収録を主人公の 24 本の骨に移し、進んだ道のり、向き、足の接地を付ける
 - [export.py](export.py): [clips.json](clips.json) の区間を 30 コマ/秒の表にして、`src/demos/mitaka-station/next/motion/` の `matching.bin` と `matching.json` に書き出す
 
-書き出した表は 43 区間、219 秒、1.04 MB です。読み込んだときに左右を反転したものも作るので、実際に探す長さは倍になります。
+書き出した表は 43 区間、218 秒、1.03 MB です。読み込んだときに左右を反転したものも作るので、実際に探す長さは倍になります。
 
 `clips.json` の `clip` は収録の名前で、`Neutral_` で始まるものが 100STYLE、ほかは CMU です。`from` と `to` は秒で、`to` のコマは含みません。`stand` は立ち姿で使う区間に付け、`calm` は体重の移動と見回しだけのもの、`gesture` は手を使うしぐさです。しぐさは 12 秒以上立ち続けてから 1 回ずつ入れます。CMU の時刻は、先頭の T ポーズの 1 コマを除いて数えます。
 
@@ -18,7 +18,7 @@
 | CMU 16_29、16_33、104_27                            | 直角の旋回、停止             | 12   |
 | CMU 36_03、38_04、39_11、69_11、69_12、69_16、69_23 | 折り返しと旋回               | 95   |
 | CMU 77_02、111_28、113_21、100STYLE Neutral_ID      | 立ち姿（体重の移動と見回し） | 25   |
-| CMU 40_10、111_28                                   | 立ち姿（しぐさ）             | 11   |
+| CMU 40_10、111_28                                   | 立ち姿（しぐさ）             | 9    |
 | 100STYLE Neutral_FW、Neutral_TR1                    | 歩き、歩きながらの旋回       | 29   |
 
 **CMU Graphics Lab Motion Capture Database**: 複製、改変、再配布が自由で、製品に含めることもできます。変換したものも含めて、データそのものを売ることはできません。Bruce Hahne が BVH に変換したものを、[GitHub の配布](https://github.com/una-dinosauria/cmu-mocap)から取得しました。変換による追加の制限はありません（[変換データの説明](https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/master/READMEFIRST.txt)）。

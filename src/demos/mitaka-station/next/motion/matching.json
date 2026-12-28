@@ -75,6 +75,6 @@
     { "id": "Neutral_ID", "start": 6170, "frames": 84, "stand": "calm" },
     { "id": "40_10_a", "start": 6254, "frames": 84, "stand": "gesture" },
     { "id": "40_10_b", "start": 6338, "frames": 111, "stand": "gesture" },
-    { "id": "111_28_b", "start": 6449, "frames": 135, "stand": "gesture" }
+    { "id": "111_28_b", "start": 6449, "frames": 81, "stand": "gesture" }
   ]
 }
