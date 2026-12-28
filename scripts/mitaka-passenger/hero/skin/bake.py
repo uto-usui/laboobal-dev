@@ -94,6 +94,14 @@ def regions(where):
     return face * (1 - keep), brow, beard.clip(0, 1), keep, lids, crease, lips, relief
 
 
+def oval(where, at, extent):
+    """左右の同じ所にある楕円の範囲。縁は半径の半分の幅でぼかす。"""
+    a, y = abs(where[..., 0]), where[..., 1]
+    return ramp(
+        1.5 - np.hypot((a - at[0]) / extent[0], (y - at[1]) / extent[1]), 0, 0.5
+    )
+
+
 def throat(where):
     """首の範囲。横では耳の下まで首なので、正面より高い所まで含める。"""
     y, z = where[..., 1], where[..., 2]
@@ -129,13 +137,13 @@ def shave(log, brow, beard):
     return around + detail * (1 - brow)[..., None]
 
 
-def borrow(image, trust):
-    """スキャンが重ならない耳の前は、同じ側の頬の細部で埋める。"""
+def borrow(image, trust, down, strength=1.0):
+    """スキャンを使えない所を、同じ側の頬の細部で埋める。down は借りる所までの下向きの長さ（mm）。"""
     row, column = np.mgrid[0:SIZE, 0:SIZE]
-    row = (row + round(SIZE * 20 / 310)).clip(0, SIZE - 1)
+    row = (row + round(SIZE * down / 310)).clip(0, SIZE - 1)
     column = column + np.where(column < SIZE / 2, 1, -1) * round(SIZE * 0.108)
     weight = trust if image.ndim == 2 else trust[..., None]
-    return image * weight + (image * weight)[row, column] * (1 - weight)
+    return image * weight + (image * weight)[row, column] * (1 - weight) * strength
 
 
 def main():
@@ -148,6 +156,15 @@ def main():
     coords = enlarge(found, SIZE)
     trust = enlarge(trust[..., None], SIZE)[..., 0]
     mask, brow, beard, keep, lids, crease, lips, relief = regions(where)
+    # 目尻と眉間のしわは、その人の年齢が出るので使わない。
+    corner = oval(where, (60, 1584), (15, 13))
+    bridge = oval(where, (0, 1591), (11, 8))
+
+    def detail(image):
+        # 目尻の肌は頬よりきめが細かいので、借りた細部を弱める。
+        image = borrow(borrow(image, trust, 20), 1 - corner, 42, 0.5)
+        calm = 1 - 0.8 * bridge
+        return image * (calm if image.ndim == 2 else calm[..., None])
 
     skin = linear(load(folder / "lambertian.jpg")).astype(np.float32)
     n = skin.shape[0]
@@ -156,7 +173,8 @@ def main():
 
     # 広い色の差は、スキャンした人の平均からの違いだけを使う。ひげの青みはさらに弱める。
     # 眉の下には、まわりの肌の色を広げる。
-    clear = mask * trust * (1 - brow) ** 2 + 1e-3
+    sure = trust * (1 - corner) * (1 - bridge)
+    clear = mask * sure * (1 - brow) ** 2 + 1e-3
     broad = blur(log, 9, clear)
     mean = (broad * clear[..., None]).sum((0, 1)) / clear.sum()
     middle = blur(log, 1.6, clear) - broad
@@ -166,7 +184,11 @@ def main():
     zone = (broad - mean) * (0.4 - 0.32 * beard)[..., None]
     # この人は頬と鼻の赤みが強い。赤と緑の差は、測定値の人たちに合わせて半分にする。
     level = zone.mean(-1, keepdims=True)
-    zone = level + (zone - level) * 0.5
+    # 鼻筋の両脇の濃淡と、鼻筋に沿った明るい帯は、撮影の光と陰が残ったもの。毛穴だけを使う。
+    nose = oval(where, (0, 1570), (17, 16))[..., None]
+    middle *= 1 - 0.75 * nose
+    fine -= gaussian_filter(fine, (40, 1.5, 0)) * nose
+    zone = level * (1 - 0.7 * nose) + (zone - level) * 0.5
     # 首の広い濃淡は、撮影の陰と、横のしわの赤みが大半を占める。
     neck = throat(where)[..., None]
     zone *= 1 - 0.8 * neck
@@ -174,9 +196,10 @@ def main():
     # 鼻筋の白い線は、撮影の照明の映り込みが残ったもの。
     ridge = spot(where[..., 0], where[..., 1], (0, 1568), (7, 20))
     middle *= ((0.9 - 0.65 * beard) * (1 - 0.8 * ridge))[..., None]
-    sure = trust[..., None]
-    zone = zone * sure + blur(zone, 9, mask * trust + 1e-4) * (1 - sure)
-    made = tone(where) + zone + middle * sure + borrow(fine, trust) * 1.3
+    near = blur(zone, 9, mask * sure + 1e-4)
+    sure = sure[..., None]
+    zone = zone * sure + near * (1 - sure)
+    made = tone(where) + zone + middle * sure + detail(fine) * 1.3
 
     # 元の画像は、額の色が測定値に重なる倍率を掛けて明るさをそろえる。
     old = linear(enlarge(load(source / "Complexion.ppm"), SIZE)).astype(np.float32)
@@ -206,7 +229,7 @@ def main():
     height = height - blur(height, 1.4)
     cheek = (mask > 0.95) & (where[..., 1] > 1545) & (where[..., 1] < 1572)
     height *= RELIEF / height[cheek].std()
-    height = borrow(height.clip(-0.2, 0.13), trust) * relief
+    height = detail(height.clip(-0.2, 0.13)) * relief
     # 頬の横では UV が伸びる。頭の表面での実際の長さで傾きを求める。
     across = np.linalg.norm(np.gradient(blur(where, 1), axis=1), axis=-1).clip(0.05)
     along = np.linalg.norm(np.gradient(blur(where, 1), axis=0), axis=-1).clip(0.05)
@@ -217,7 +240,7 @@ def main():
     normal = enlarge(load(source / "FlameNormal.ppm"), SIZE) * 2 - 1
     # 元の法線からは、計算で足した毛穴、額の線、唇の縦の線を除き、鼻と口の広い形だけを使う。
     normal = normal[..., :2] / normal[..., 2:].clip(0.2)
-    smooth = np.maximum(mask, lips)[..., None]
+    smooth = np.maximum.reduce([mask, lips, corner])[..., None]
     slope += blur(normal, 1.3) * smooth + normal * (1 - smooth)
     normal = np.concatenate([slope, np.ones_like(slope[..., :1])], -1)
     normal /= np.linalg.norm(normal, axis=-1, keepdims=True)
