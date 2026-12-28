@@ -153,6 +153,8 @@ export function place(
   floor: number,
   coming: number,
   under: (x: number, z: number) => number,
+  // ここに着いてよいか。
+  clear: (position: Vector3, yaw: number) => boolean,
   dt: number,
 ) {
   euler.setFromQuaternion(rotation, 'YXZ')
@@ -211,14 +213,28 @@ export function place(
       f.yaw,
     )
     // 急いで下ろす足は、行き先より手前で着く。
-    const landed = contact && !waiting && (hurry || !f.step)
+    const off = !clear(f.position, f.yaw)
+    const landed = contact && !waiting && !off && (hurry || !f.step)
     const to = (landed ? here : coming) - floor
     const part = landed ? 1 : to < f.from ? (swing - 0.3) / 0.7 : swing / 0.7
     const path = f.from + (to - f.from) * smooth(part)
     // 下りる足は、靴が段の角を越えるまで下ろさない。
     const rise =
       to < f.from ? Math.max(path, Math.min(f.from, here - floor)) : path
-    f.rise += Math.min(climb * dt, Math.max(-climb * dt, rise - f.rise))
+    // 段から手前へ戻す足は、つま先と踵が段の角を越えるまで下ろさない。
+    const corner = off
+      ? Math.max(
+          ...[toe, back].map((d) =>
+            under(
+              f.position.x + d * Math.sin(f.yaw),
+              f.position.z + d * Math.cos(f.yaw),
+            ),
+          ),
+        ) - floor
+      : -Infinity
+    // 下の段から戻す足は、先に上げる。
+    const kept = Math.max(rise, f.rise < 0 ? corner : Math.min(f.rise, corner))
+    f.rise += Math.min(climb * dt, Math.max(-climb * dt, kept - f.rise))
     const level = floor + f.rise
     f.position.y += lift(f) + f.rise
     // 立ち姿の収録には、靴底が床から 2 cm ほど浮いたものがあり、下ろさないと着かない。
@@ -238,6 +254,7 @@ export function place(
     if (
       contact &&
       !waiting &&
+      !off &&
       (hurry || (!f.early && !f.step)) &&
       low < level + 0.018 &&
       Math.abs(level - here) < 0.02
