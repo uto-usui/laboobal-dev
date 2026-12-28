@@ -1,6 +1,7 @@
 import { Quaternion, Vector3 } from 'three'
 import type { Drive } from './drive'
 import {
+  bottom,
   clear,
   foot,
   orient,
@@ -34,6 +35,8 @@ export interface Options {
   sink: number
   // 着いた足の脚をどこまで伸ばすか（脚の長さに対する比）。
   extend: number
+  // 浮いた足の膝が曲がる速さの上限（ラジアン/秒）。
+  flex: number
   // 支えている脚が収録より縮むときに、腰を上げてよい量（m）。
   lift: number
   // 収録ごとに違う膝の曲がり方を揃えるときの、支えている脚の長さの目安（脚の長さに対する比）。
@@ -70,6 +73,7 @@ export const defaults: Options = {
   price: 40,
   sink: 0.025,
   extend: 0.995,
+  flex: 14,
   lift: 0.05,
   tall: 0.985,
   sync: 0.02,
@@ -116,7 +120,7 @@ export function body(
 ) {
   const o = { ...defaults, ...options }
   const count = skeleton.bones.length
-  const { limbs, full, solve } = legs(skeleton)
+  const { limbs, full, solve, fold } = legs(skeleton)
 
   const root = { x: 0, y: 0, z: 0, yaw: 0 }
   const rotations = new Float32Array(count * 4)
@@ -532,6 +536,9 @@ export function body(
     shown[0].set(now.pose)
     shown[1].set(last.pose)
     entry = q
+    limbs.forEach(({ thigh, foot: j }, i) => {
+      spans[i] = joints.position[thigh].distanceTo(joints.position[j])
+    })
     clip = -1
     fresh = hurry = false
     loose.fill(false)
@@ -554,6 +561,8 @@ export function body(
     knee = new Vector3(),
     ankle = new Vector3(),
     inverse = new Quaternion()
+  // 前のコマの、股関節から足首までの長さ。
+  const spans = [0, 0]
   const bends = [0, 0],
     nudge = new Vector3(),
     draw = new Vector3()
@@ -800,6 +809,29 @@ export function body(
     hips.y += drop
     inverse.copy(heading).invert()
     feet.forEach((p, i) => {
+      hip.copy(joints.position[limbs[i].thigh]).applyQuaternion(heading)
+      hip.x += root.x
+      hip.y += root.y + drop
+      hip.z += root.z
+      // 伸びきった脚は、足首が数 cm 近づくだけで膝が大きく曲がる。浮いた足で曲がる速さが
+      // 上限を超えるときは、足を前のコマの位置に近いところで止める。
+      const shortest = fold(spans[i], o.flex * dt)
+      if (!reset && !p.planted && hip.distanceTo(p.position) < shortest) {
+        ankle.copy(p.position)
+        let a = 0,
+          b = 1
+        for (let n = 0; n < 8; n++) {
+          const m = (a + b) / 2
+          p.position.lerpVectors(trail[i], ankle, m)
+          if (hip.distanceTo(p.position) < shortest) b = m
+          else a = m
+        }
+        p.position.lerpVectors(trail[i], ankle, a)
+        // 靴の傾きは今のコマのままなので、位置だけを戻すと靴底が床に入ることがある。
+        p.position.y += Math.max(0, root.y - bottom(p))
+        p.offset.add(p.position).sub(ankle)
+      }
+      spans[i] = hip.distanceTo(p.position)
       ankle
         .set(
           p.position.x - root.x,
