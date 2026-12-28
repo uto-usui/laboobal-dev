@@ -148,6 +148,53 @@ export const framesIn = (
   return found
 }
 
+/** 化石を 1 つ置く区切り（m）と、区切りの両端で空けておく長さ（m） */
+const FOSSIL_EVERY = 80
+const FOSSIL_MARGIN = 10
+
+/** 化石を付ける 1 m。鉱石の穴、枝道の口、木枠を避け、なるべくランプから 2〜3 m の所を選ぶ */
+const fossilAt = (seed: number, path: Path, n: number) => {
+  const has = (row: number) => !!veinAt(seed, row, path)
+  const spots: number[] = []
+  for (let i = FOSSIL_MARGIN; i < FOSSIL_EVERY - FOSSIL_MARGIN; i++) {
+    const row = n * FOSSIL_EVERY + i
+    // 本道では、交差点どうしの間の、口に接しない 2 m だけ
+    const between = row % JUNCTION_EVERY
+    if (!path.side && between !== 2 && between !== 3) continue
+    if (has(row - 1) || has(row) || has(row + 1)) continue
+    if (framesIn(seed, path, row - 1, row + 3).length) continue
+    spots.push(row)
+  }
+  const lit = spots.filter((row) =>
+    [-3, -2, 2, 3].some((off) => has(row + off)),
+  )
+  const pool = lit.length ? lit : spots
+  return pool[Math.floor(hash(pathSeed(seed, path), n, 91) * pool.length)]
+}
+
+/** 道の from 以上 to 未満で、左の壁か天井の岩に化石がある所（奥行きの番号） */
+export const fossilsIn = (
+  seed: number,
+  path: Path,
+  from: number,
+  to: number,
+) => {
+  const found: number[] = []
+  for (
+    let n = Math.max(0, Math.floor(from / FOSSIL_EVERY));
+    n * FOSSIL_EVERY < to;
+    n++
+  ) {
+    // 枝道は口の数 m しか描かないことが多い。区切りの端だけなら探さない
+    const start = n * FOSSIL_EVERY
+    if (to <= start + FOSSIL_MARGIN) break
+    if (from >= start + FOSSIL_EVERY - FOSSIL_MARGIN) continue
+    const row = fossilAt(seed, path, n)
+    if (row >= from && row < to) found.push(row)
+  }
+  return found
+}
+
 /** その 1 m で崩すものを、崩す順に並べる。鉱石があれば最後に 1 拍だけ増える */
 export const targetsAt = (
   seed: number,

@@ -17,6 +17,7 @@ import {
   emberGeometry,
   instanced,
   LAMPS_PER_ROCK,
+  MAX_FOSSILS,
   MAX_LAMPS,
   material,
   rockGeometry,
@@ -27,6 +28,7 @@ import {
   type Cell,
   createMine,
   hash,
+  fossilsIn,
   framesIn,
   JUNCTION_EVERY,
   LAMP_BEHIND,
@@ -411,6 +413,7 @@ function start(renderer: THREE.WebGLRenderer) {
     q: THREE.Quaternion,
     s: THREE.Vector3,
     c: THREE.Color,
+    fossil = 0,
   ) => {
     const i = mesh.count
     if (i >= mesh.instanceMatrix.count) return
@@ -429,7 +432,7 @@ function start(renderer: THREE.WebGLRenderer) {
       wrap(x + 32) - 32,
       look.wall ? wrap(row) : -1,
     )
-    aCell.setXYZ(i, cell.at.x, cell.at.z, cell.open)
+    aCell.setXYZ(i, cell.at.x, cell.at.z, cell.open + fossil * 512)
     aLamps.setXYZW(i, ...cell.lamps.toArray())
     mesh.count++
   }
@@ -654,6 +657,47 @@ function start(renderer: THREE.WebGLRenderer) {
     return bits
   }
 
+  /** 描いている化石。面での真ん中と、岩の中へ向かう向き */
+  const fossils: { at: THREE.Vector3; into: THREE.Vector3; size: number }[] = []
+  /** 縦長の画面には横の壁がほとんど映らない。画面を回したときに移らないよう、開いたときに決める */
+  const onRoof = root.clientWidth < root.clientHeight
+  const putFossils = (from: Path, start: number, to: number) => {
+    const own = pathSeed(seed, from)
+    for (const row of fossilsIn(seed, from, start - 1, to + 1)) {
+      const i = fossils.length
+      if (i === MAX_FOSSILS) return
+      const r = (n: number) => hash(own, row, 92, n)
+      const [x, y] = onRoof ? [-0.42, 2.05] : [-0.95, 1.46]
+      const spot = (side: number, deep: number) =>
+        place(from, x + side, y, row + 0.5 + deep, new THREE.Vector3())
+      const at = spot(0, 0)
+      const along = spot(0, 1).sub(at)
+      const into = onRoof ? up : spot(-1, 0).sub(at)
+      const size = 0.52 + r(1) * 0.08
+      shared.uFossilAt.value[i].set(...at.toArray(), r(2) < 0.5 ? -size : size)
+      shared.uFossilTo.value[i].set(
+        along.x,
+        along.z,
+        r(3) * Math.PI * 2,
+        onRoof ? 1 : 0,
+      )
+      shared.uFossilLook.value[i].set(
+        1.9 + r(4) * 0.5,
+        13 + Math.floor(r(5) * 6),
+        0.1 + r(6) * 0.08,
+        r(7) * Math.PI * 2,
+      )
+      fossils.push({ at, into, size })
+    }
+  }
+  /** その岩に付く化石の番号。面のすぐ奥の岩に限らないと、奥の岩や天井にも輪郭が写る */
+  const fossilOn = (p: THREE.Vector3) =>
+    fossils.findIndex(({ at, into, size }) => {
+      const off = p.clone().sub(at)
+      const deep = off.dot(into)
+      return deep > 0.3 && deep < 0.75 && off.length() < size + 0.9
+    }) + 1
+
   const putRock = (from: Path, spot: { x: number; y: number; row: number }) => {
     inCell(from, spot.x, spot.row)
     const { x, row } =
@@ -684,6 +728,7 @@ function start(renderer: THREE.WebGLRenderer) {
       rock.turn,
       scale.setScalar(rock.scale),
       room ? evenOut(rock.color, mean) : rock.color,
+      room ? 0 : fossilOn(position),
     )
   }
 
@@ -1067,6 +1112,9 @@ function start(renderer: THREE.WebGLRenderer) {
 
     for (const { pieces } of cracks.values())
       for (const { mesh } of pieces) mesh.visible = false
+    fossils.length = 0
+    for (const { path: from, from: start, to } of reach)
+      putFossils(from, start, to)
     for (const { path: from, from: start, to } of reach)
       for (const spot of mine.rocksAlong(from, start, to, from === path))
         putRock(from, spot)

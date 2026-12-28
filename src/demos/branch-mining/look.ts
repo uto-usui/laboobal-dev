@@ -10,6 +10,9 @@ export const ROOM_LAMPS = 4
 /** 部屋の岩に影を落とす物の数 */
 export const MAX_BOXES = 8
 
+/** 一度に描く化石の数。本道の 89 m に 2 つと、奥まで見える枝道の 4 本に 1 つずつで足りる */
+export const MAX_FOSSILS = 6
+
 /** 全部の材質が同じ値を見る */
 export const shared = {
   uHead: { value: new THREE.Vector3() },
@@ -40,6 +43,18 @@ export const shared = {
     value: Array.from({ length: MAX_BOXES }, () => new THREE.Vector3()),
   },
   uTime: { value: 0 },
+  /** 化石。xyz が岩の面での真ん中、w が半径。左巻きは半径をマイナスにする */
+  uFossilAt: {
+    value: Array.from({ length: MAX_FOSSILS }, () => new THREE.Vector4()),
+  },
+  /** 化石の、道の奥へ向かう向き（xz）、回す角度、天井なら 1 */
+  uFossilTo: {
+    value: Array.from({ length: MAX_FOSSILS }, () => new THREE.Vector4()),
+  },
+  /** 化石の、1 周で広がる割合、1 周の筋の数、筋の強さ、岩に埋もれている向き */
+  uFossilLook: {
+    value: Array.from({ length: MAX_FOSSILS }, () => new THREE.Vector4()),
+  },
 }
 
 /** 落ちたかたまりの大きさ。割れる前を 1 とする。もとの大きさのままだと足元に詰まる */
@@ -173,6 +188,9 @@ uniform vec3 uLampColor[${MAX_LAMPS}];
 uniform float uRoomGain;
 uniform float uFace;
 uniform float uTime;
+uniform vec4 uFossilAt[${MAX_FOSSILS}];
+uniform vec4 uFossilTo[${MAX_FOSSILS}];
+uniform vec4 uFossilLook[${MAX_FOSSILS}];
 varying vec3 vLocal;
 varying vec3 vGrain;
 varying vec3 vWorld;
@@ -273,6 +291,76 @@ vec3 stone(float cloud, float pixel, inout vec3 tilt) {
 }
 #endif
 
+#if defined(ROCK) && !defined(ROOM) && !defined(CHUNK)
+#define FOSSIL
+
+// 巻き貝。x が高さ、y が巻きの間の溝、z が貝の中かどうか。p は貝の面の座標で、口の先までの長さを 1 とする
+vec3 shell(vec2 p, float pixel, vec4 look) {
+  float r = max(length(p), 0.012);
+  // atan(0, 0) は結果が決まっていない
+  float turn = atan(p.y, abs(p.x) < 1e-6 ? 1e-6 : p.x) / 6.2831853;
+  float grow = log(look.x);
+  // 口から中心へ向かって、何回り目か
+  float outer = turn <= 0.0 ? turn : turn - 1.0;
+  float s = log(r) / grow - outer;
+  float q = outer + floor(s);
+  float edge = exp(grow * (q + 1.0));
+  float inner = edge / look.x;
+  float width = edge - inner;
+  float c = (r - inner) / width * 2.0 - 1.0;
+  float inside = 1.0 - step(0.0, s);
+  float bulge = pow(max(0.0, 1.0 - c * c), 0.62);
+  // 中心へ行くほど筋が細かくなるので、2 回り目から消す
+  float ribs = smoothstep(-2.2, -1.2, q + 1.0) * (1.0 - smoothstep(0.1, 0.35, pixel * look.y / (6.28 * r)));
+  float rib = cos(6.2831853 * (look.y * q + 0.25 * c * c));
+  float mouth = smoothstep(0.0, 0.05, -q - 1.0);
+  float h = width * 0.4 * bulge * (1.0 + look.z * ribs * rib * (0.35 + 0.65 * smoothstep(-0.9, 0.5, c)));
+  float groove = smoothstep(0.62, 1.0, abs(c)) * smoothstep(0.02, 0.09, width);
+  // 1 画素に近い細さの巻きは、動くとちらつくので消す
+  float fine = smoothstep(1.5, 5.0, width / pixel);
+  return vec3(h * mouth * fine, groove * fine, mouth) * inside;
+}
+
+const vec2 AROUND[5] = vec2[](vec2(1, 0), vec2(-1, 0), vec2(0, 1), vec2(0, -1), vec2(0));
+// 岩に付いた巻き貝。x がもとの起伏を消す割合、y が明るさの変化。press に面の傾きを返す
+vec2 fossil(int id, float pixel, float worn, float broad, out vec3 press) {
+  vec4 at = uFossilAt[id];
+  vec4 to = uFossilTo[id];
+  vec4 look = uFossilLook[id];
+  float radius = abs(at.w);
+  bool roof = to.w > 0.5;
+  vec3 off = vWorld - at.xyz;
+  vec3 u = vec3(to.x, 0.0, to.y);
+  vec3 v = roof ? vec3(-to.y, 0.0, to.x) : vec3(0.0, 1.0, 0.0);
+  mat2 spin = mat2(cos(to.z), -sin(to.z), sin(to.z), cos(to.z));
+  vec2 p = spin * vec2(dot(off, u), dot(off, v) * sign(at.w)) / radius;
+  // 岩の丸みで奥へ回り込んだ所には彫らない。外の巻きは、丸みに沿って垂れて見える前に岩へ沈める
+  float keep = (1.0 - smoothstep(0.2, 0.34, abs(dot(off, cross(u, v))))) * (1.0 - smoothstep(0.24, 0.4, length(p) * radius));
+  press = vec3(0.0);
+  if (keep <= 0.0) return vec2(0.0);
+  pixel = max(pixel / radius, 1e-5);
+  float e = max(0.006, pixel * 0.35);
+  // まわりの 4 点から傾きを、最後に真ん中を求める。GPU のない環境では、5 回並べて書くより 1 コマが軽い
+  vec3 here;
+  vec2 slope = vec2(0.0);
+  for (int i = 0; i < 5; i++) {
+    here = shell(p + AROUND[i] * e, pixel, look);
+    slope += AROUND[i] * here.x;
+  }
+  slope /= 2.0 * e;
+  // 急なふちは黒くつぶれるので、傾きを抑える
+  slope = slope / (1.0 + length(slope) / 1.2) * spin;
+  slope.y *= sign(at.w);
+  // 1 つの向きの外側を、岩の起伏に沿って埋もれさせる。中心は残す
+  float uneven = (broad * 0.7 + worn * 0.3 - 0.5) * 0.9 * smoothstep(0.1, 0.6, length(p));
+  float bury = 0.62 - 0.55 * dot(p, vec2(cos(look.w), sin(look.w))) + uneven;
+  keep *= smoothstep(0.3, 0.5, bury);
+  // 天井は頭の灯りが浅く当たり、同じ彫りでも明暗が強く出る
+  press = (u * slope.x + v * slope.y) * keep * (roof ? 0.4 : 1.0);
+  return vec2(here.z, 0.04 * here.z - 0.22 * here.y) * keep;
+}
+#endif
+
 #ifdef ROOM
 // 部屋は場所ごとに天井の高さが違うので、縦も含めたまわりの 27 升から求める
 float occlusion() {
@@ -300,9 +388,9 @@ float occlusion() {
 }
 #else
 // 坑道の内側の面から、岩のすき間へどれだけ引っ込んでいるか。
-// vCell は升の真ん中（x、z）と、まわりの 9 升のうち道になっている所（1 升 1 ビット）
+// vCell は升の真ん中（x、z）と、まわりの 9 升のうち道になっている所（1 升 1 ビット）。その上の桁は化石の番号
 float occlusion() {
-  int open = int(vCell.z + 0.5);
+  int open = int(vCell.z + 0.5) & 511;
   float toOpen = 1.0;
   float toRock = 1.0;
   for (int i = 0; i < 9; i++) {
@@ -379,8 +467,22 @@ void main() {
       vec3 tilt = big.xyz * mix(0.26, 0.1, vCut) + mid.xyz * 0.385;
       if (seen.y > 0.0) tilt += wave(vGrain * 17.0 + vSeed * 61.0).xyz * mix(0.12, 0.2, vCut) * seen.y;
       albedo *= (0.74 + 0.34 * big.w + 0.18 * mid.w) * stone(big.w, pixel, tilt);
+      #ifdef FOSSIL
+        int mark = int(vCell.z + 0.5) >> 9;
+        vec3 press = vec3(0.0);
+        if (mark > 0) {
+          float facing = smoothstep(0.12, 0.42, dot(n, view));
+          vec2 worn = fossil(mark - 1, pixel, mid.w, big.w, press) * facing;
+          press *= facing;
+          tilt *= 1.0 - 0.7 * worn.x;
+          albedo *= 1.0 + worn.y;
+        }
+      #endif
       // 斜めから見る所では、小さな傾きでも光が大きく変わり、黒いすじに見える
       tilt = vTurn * tilt * mix(0.55, 1.0, smoothstep(0.1, 0.7, dot(n, view)));
+      #ifdef FOSSIL
+        tilt += press;
+      #endif
       n = normalize(n - (tilt - n * dot(tilt, n)));
     }
   #elif defined(WOOD)

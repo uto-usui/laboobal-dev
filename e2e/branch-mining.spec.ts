@@ -1,4 +1,11 @@
 import { expect, type Page, test } from '@playwright/test'
+import {
+  fossilsIn,
+  framesIn,
+  JUNCTION_EVERY,
+  type Path,
+  veinAt,
+} from '../src/demos/branch-mining/mine'
 import { skipOnCi } from './meta'
 
 const OLD_KEY = 'labobal:branch-mining'
@@ -437,4 +444,40 @@ test('ただ掘る: 記事をスクロールして画面の外へ出たら、キ
   await page.keyboard.press(' ')
   await page.waitForTimeout(500)
   await expect(html).toHaveAttribute('data-audio', 'suspended')
+})
+
+// 場所の計算だけを見る。ブラウザは開かない。expect は遅いので、食い違いを集めて 1 回で比べる
+test('ただ掘る: 化石は 80 m の区切りに 1 つずつあり、鉱石、枝道の口、木枠と重ならない', () => {
+  const LENGTH = 800
+  const wrong: string[] = []
+  for (let seed = 1; seed <= 100; seed++) {
+    for (const side of [0, 1, -1] as const) {
+      const path: Path = { at: side && 60, side, len: 0, hit: 0, lit: [] }
+      const rows = fossilsIn(seed, path, 0, LENGTH)
+      const report = (what: string) =>
+        wrong.push(`種 ${seed} 向き ${side}: ${what}（${rows}）`)
+      if (
+        rows.map((row) => Math.floor(row / 80)).join() !== '0,1,2,3,4,5,6,7,8,9'
+      )
+        report('区切りに 1 つずつでない')
+
+      // 見ている範囲が違っても、同じ所にある
+      const parts: number[] = []
+      for (let from = 0; from < LENGTH; from += 25)
+        parts.push(...fossilsIn(seed, path, from, from + 25))
+      if (parts.join() !== rows.join()) report(`範囲で変わる ${parts}`)
+
+      const frames = framesIn(seed, path, 0, LENGTH + 10)
+      for (const row of rows) {
+        if ([-1, 0, 1].some((off) => veinAt(seed, row + off, path)))
+          report(`${row} m に鉱石`)
+        if (frames.some((frame) => Math.abs(frame - (row + 0.5)) <= 1.5))
+          report(`${row} m に木枠`)
+        // 枝道の口は、交差点の手前と先の 1 m ずつ。その隣の岩も口の角になる
+        if (!side && ![2, 3].includes(row % JUNCTION_EVERY))
+          report(`${row} m に枝道の口`)
+      }
+    }
+  }
+  expect(wrong).toEqual([])
 })
