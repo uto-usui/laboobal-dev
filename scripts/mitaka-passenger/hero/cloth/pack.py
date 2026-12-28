@@ -37,10 +37,27 @@ def components(D, top):
     mean = D.mean(0, dtype=np.float64).astype(np.float32)
     X = D - mean
     n = len(D)
-    val, vec = eigh((X @ X.T).astype(np.float64), subset_by_index=[n - min(top, n - 1), n - 1])
-    val, vec = val[::-1], vec[:, ::-1].astype(np.float32)
-    B = (vec.T @ X) / np.sqrt(np.maximum(val, 1e-12)).astype(np.float32)[:, None]
-    return mean, B, X @ B.T
+    # 単精度で掛けると、値の小さい主成分の長さが 1 からずれる。倍精度の写しは大きいので、列を分けて掛ける
+    part = range(0, X.shape[1], 1024)
+    take = lambda k: X[:, k : k + 1024].astype(np.float64)
+    G = np.zeros((n, n))
+    for k in part:
+        a = take(k)
+        G += a @ a.T
+    val, vec = eigh(G, subset_by_index=[n - min(top, n - 1), n - 1])
+    val, vec = val[::-1], vec[:, ::-1]
+    live = val > 1e-12
+    B = np.concatenate([vec.T @ take(k) for k in part], 1) / np.sqrt(np.where(live, val, 1))[:, None] * live[:, None]
+    coef = sum(take(k) @ B[:, k : k + 1024].T for k in part)
+    return mean, B.astype(np.float32), coef.astype(np.float32)
+
+
+def unit(basis):
+    """主成分の長さが 1 から離れていたら止める。動かない主成分は 0 のまま"""
+    size = np.linalg.norm(basis.astype(np.float64), axis=1)
+    bad = np.nonzero((size > 0) & (abs(size - 1) > 0.001))[0]
+    if len(bad):
+        sys.exit(f"主成分の長さが 1 から離れています: {[(int(k), round(float(size[k]), 5)) for k in bad]}")
 
 
 def quantize(a, bits, axis=None):
@@ -52,7 +69,8 @@ def quantize(a, bits, axis=None):
 def coarse(coef, basis):
     """係数 (F,K) を 16 bit にする。刻みは、全頂点の動きの二乗和の平方根で STEP まで粗くする。値が小さくまとまり、gzip で縮む"""
     size = np.maximum(abs(coef).max(0, keepdims=True), 1e-9) / 32767
-    size = np.maximum(size, STEP / np.linalg.norm(basis, axis=1))
+    long = np.linalg.norm(basis, axis=1)
+    size = np.maximum(size, np.where(long > 0, STEP / np.where(long > 0, long, 1), 0))
     return np.round(coef / size).astype(np.int16), size
 
 
@@ -98,21 +116,24 @@ if __name__ == "__main__":
     V = len(M["v"])
     region = {k: q[M["bind_i"][:, 0]] for k, q in parts(M).items()}
     # 誤差を見るコマは、全部で 600 コマほどに間引く。奇数おきなので、保存したコマと、その間のコマの両方が入る
+    # 短い収録でも 5 コマは見る
     step = max(7, sum(len(t["at"]) for t in takes) // 600 | 1)
     # 全部のコマを持つと、本計算では 20 GB を超える。1 本ずつ、残すコマだけを取り出す
     for t in takes:
         D = (pose.unskin(t["x"], M["w"], t["R"], t["T"]) - M["v"]).astype(np.float32)
+        some = min(step, max(1, ((len(t["at"]) - 1) // 4 - 1) | 1))
+        t["q"] = np.arange(0, len(t["at"]), some)
+        t["D"], t["x"] = D[t["q"]], t["x"][t["q"]].astype(float)
         n = int(np.floor(round((t["at"][-1] - t["at"][0]) * RATE, 4))) + 1
         t["grid"] = t["at"][0] + np.arange(n) / RATE
         f = np.interp(t["grid"], t["at"], np.arange(len(t["at"])))
         i = np.minimum(f.astype(int), len(t["at"]) - 2)
         g = (f - i)[:, None, None].astype(np.float32)
         t["K"] = D[i] * (1 - g) + D[i + 1] * g
-        t["q"] = np.arange(0, len(t["at"]), step)
-        t["D"], t["x"] = D[t["q"]], t["x"][t["q"]].astype(float)
     A = np.concatenate([t.pop("K") for t in takes]).reshape(-1, V * 3)
     print(f"{len(takes)} 本、{len(A)} コマ（{len(A) / RATE:.1f} 秒）、{V} 頂点")
     mean, basis, coef = components(A, max([top, *check]))
+    unit(basis)
 
     def pack(K, bits=8):
         K = min(K, len(basis))
