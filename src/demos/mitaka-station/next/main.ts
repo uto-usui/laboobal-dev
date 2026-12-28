@@ -194,7 +194,15 @@ export async function launch() {
     if (manual && tick) paint()
   })
   const fixed = params.get('camera')?.split(',').map(Number)
-  function world(time: number, delta: number, vx: number, vz: number) {
+  function world(
+    {
+      time,
+      heading,
+      vx,
+      vz,
+    }: Pick<MotionFrame, 'time' | 'heading' | 'vx' | 'vz'>,
+    delta: number,
+  ) {
     updateBelts(time)
     let distance = updateCamera(p, yaw, pitch, delta, false)
     if (fixed?.length === 6 && fixed.every(Number.isFinite)) {
@@ -203,9 +211,8 @@ export async function launch() {
       distance = camera.position.distanceTo(hero.root.position)
     }
     if (params.has('relative') && fixed?.length === 6) {
-      const h = hero.root.rotation.y,
-        c = Math.cos(h),
-        s = Math.sin(h)
+      const c = Math.cos(heading),
+        s = Math.sin(heading)
       const point = (i: number) =>
         new T.Vector3(
           p.x + fixed[i] * c + fixed[i + 2] * s,
@@ -219,8 +226,12 @@ export async function launch() {
     const close =
       0.42 + 0.68 * (1 - T.MathUtils.smoothstep(pitch, -0.2, -0.035))
     hero.show(distance, clamp((distance - close) / (1.56 - close), 0, 1))
-    if (params.has('hide')) hero.root.visible = false
     hero.feet.forEach((foot, i) => foot.getWorldPosition(feet[i]))
+    if (params.has('hide')) {
+      hero.root.visible = false
+      // 足の水平位置は乗客の影を描く範囲にも使う。
+      for (const foot of feet) foot.y -= 1.5
+    }
     updateTrains(time, p, true)
     updateCrowd?.(delta, time, p, true, vx, vz)
   }
@@ -230,7 +241,7 @@ export async function launch() {
     tick = f.tick
     const pose = hero.advance(f)
     if (mode !== 'live' && tick <= length) frames.push(pose)
-    world(f.time, dt, f.vx, f.vz)
+    world(f, dt)
     if (tick === length) automatic = false
   }
   const silhouette = new T.MeshBasicMaterial({ color: 0 })
@@ -250,7 +261,7 @@ export async function launch() {
     for (const obj of hidden) obj.visible = true
   }
   hero.update(p.x, p.y, p.z, origin.heading, 0)
-  world(origin.time, 0, 0, 0)
+  world({ ...origin, vx: 0, vz: 0 }, 0)
   paint()
   status.remove()
   const stats = timing(gl)
