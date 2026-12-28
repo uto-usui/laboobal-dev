@@ -534,10 +534,14 @@ export function body(
       q.set([side, (b.y - a.y) / dt, front], k)
       k += 3
       const { y, yaw } = now.root
+      seat(feet[i], b, spots[1][i].turn, planted[i])
+      // 段の端では、靴の中央が下の段の上にあっても、つま先で上の床に立っていることがある。
       const rise =
         ground(b.x + middle * Math.sin(yaw), b.z + middle * Math.cos(yaw), y) -
         y
-      seat(feet[i], b, spots[1][i].turn, planted[i], rise)
+      const height = bottom(feet[i]) - y
+      if (Math.abs(height - rise) < Math.abs(height))
+        feet[i].rise = feet[i].from = rise
     })
     q.set(speed(now.root.x - last.root.x, now.root.z - last.root.z), k)
     q[k + 2] = wrap(now.root.yaw - last.root.yaw) / dt

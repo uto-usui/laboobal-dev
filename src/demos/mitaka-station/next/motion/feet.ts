@@ -247,7 +247,7 @@ export function seat(
   position: Vector3,
   rotation: Quaternion,
   planted: boolean,
-  rise: number,
+  rise = 0,
 ) {
   clear(f)
   f.rise = f.from = rise
