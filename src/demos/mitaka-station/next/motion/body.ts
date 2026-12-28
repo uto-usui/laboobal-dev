@@ -282,7 +282,6 @@ export function body(
       const d = db.compare(c, 1, pose)
       if (d < least) [best, least] = [c, d]
     }
-    used.set(db.clips[best].id, Math.max(0, ...used.values()) + 1)
     cost = least
     return { clip: best, frame: 1 }
   }
@@ -391,6 +390,8 @@ export function body(
         clip = found.clip
         at = found.frame
         entry = undefined
+        const { id, stand } = db.clips[clip]
+        if (stand) used.set(id, Math.max(0, ...used.values()) + 1)
       }
     }
     const { x, z, yaw, fps, frames } = db.clips[clip]
@@ -455,6 +456,14 @@ export function body(
 
     sample(clip, at, source)
     settling = reset
+    // 差の減り方に合わせる（ease.ts と同じ臨界減衰）。
+    passed += dt
+    const y = ((2 * Math.LN2) / (slow ? o.soft : o.half)) * passed
+    blend = y < 20 ? 1 - (1 + y) * Math.exp(-y) : 1
+    if (blend > 0.99) {
+      blend = 1
+      previous = undefined
+    }
   }
 
   // 別の動きの途中から始める。姿勢の差は切り替えと同じように消し、床の足は残す。
@@ -508,16 +517,7 @@ export function body(
   function mix(dt: number) {
     const [now, before] = shown
     before.set(now)
-    const half = slow ? o.soft : o.half
-    gap.apply(source, now, dt, half)
-    // 差の減り方に合わせる（ease.ts と同じ臨界減衰）。
-    passed += dt
-    const y = ((2 * Math.LN2) / half) * passed
-    blend = 1 - (1 + y) * Math.exp(-y)
-    if (blend > 0.99) {
-      blend = 1
-      previous = undefined
-    }
+    gap.apply(source, now, dt, slow ? o.soft : o.half)
     rotations.set(now.subarray(0, count * 4))
     hips.fromArray(now, count * 4)
     if (settling) before.set(now)
