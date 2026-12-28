@@ -1,3 +1,4 @@
+import type { Box } from './boxes'
 import { windowReflection } from './cafe-glass'
 import { entrance, lantern } from './atrium-layout'
 import * as T from 'three'
@@ -732,7 +733,9 @@ export interface PlatformLight {
     base: T.MeshStandardMaterial,
   ): void
   sunMask?(surface: T.ShaderMaterial, station: T.ShaderMaterial): void
-  trains?(scene: T.Scene): void
+  sky?(material: T.ShaderMaterial): void
+  platformBoxes?(box: Box): Box
+  trains?(scene: T.Scene, station: T.ShaderMaterial): void
   lights?(
     lights: {
       fill: T.HemisphereLight
@@ -767,6 +770,7 @@ export function lighting(
   common.sunMatrix.value = depth.matrix
   // ソフトウェア描画でも使えるよう、最初の深度には駅の共通部分だけを残す。
   const dome = sky(scene)
+  platformLight?.sky?.(dome.material)
   const staticDepth = () => {
     dome.visible = false
     try {
@@ -916,7 +920,7 @@ export function lighting(
     }`)
   return (reduced: boolean, changed = false, elapsed?: number) => {
     const { width, height } = renderer.domElement
-    if (first) platformLight?.trains?.(scene)
+    if (first) platformLight?.trains?.(scene, material)
     const onPlatform = camera.position.y < 5.5
     // ホームでは列車と歩行者も西日を遮る。屋内では静止物の環境光を使う。
     if (onPlatform && !software) {
