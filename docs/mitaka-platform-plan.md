@@ -169,7 +169,7 @@ Astro の `injectRoute` を開発時だけ使い、公開ビルドに含めず�
 | 担当 | 作るもの | 触るファイル | 始める条件 | 向くモデル |
 | --- | --- | --- | --- | --- |
 | 土台 | 新しいページ、固定時間の再生、決まった画角の撮影、計測、差し替え口、主人公の受け渡し | `astro.config.mjs`、`scripts/mitaka-lab/`、`next/main.ts`、`next/hero.ts`、`next/types.ts`、下の表の差し替え口 | すぐ | Codex |
-| 光 | 3〜6 番線の西日と影、蛍光灯の明るさ、事前計算した光、服の影 | `scripts/mitaka-light/`、`next/light/`、土台から引き継ぐ `station.ts`・`places.ts`・`render.ts`、`platform-light.ts`、`stair-light.ts`、`lens.ts`、`reflection.ts`、`ground-shade.ts`、`people/actor.ts`、`people/light.ts`、`people/hero-cloth.ts` | 事前計算の試しはすぐ。西日と影は差し替え口ができしだい | どちらでもよい |
+| 光 | 3〜6 番線の西日と影、蛍光灯の明るさ、事前計算した光、服の影 | `scripts/mitaka-light/`、`next/light/`、土台から引き継ぐ `station.ts`・`places.ts`・`render.ts`、`platform-light.ts`、`stair-light.ts`、`lens.ts`、`reflection.ts`、`ground-shade.ts`、`train-model.ts`、`people/actor.ts`、`people/light.ts`、`people/hero-cloth.ts`、`people/hero-skin.ts` | 事前計算の試しはすぐ。西日と影は差し替え口ができしだい | どちらでもよい |
 | 動き | 収録の書き出し、場面を探してつなぐ処理、向きを変える速さ、立ち姿、視線 | `scripts/mitaka-passenger/matching/`、`next/motion/`、土台から引き継ぐ `next/hero.ts` | 試しは計測器ができてから。組み込みは土台のあと | Claude Opus 5.6 |
 | 服と髪 | 布の計算、再生、風、後頭部と襟足の髪 | `scripts/mitaka-passenger/hero/cloth/`、`next/cloth/` | 試しは土台のあと。本計算は動きの区間が決まったあと | Claude Opus 5.6 |
 
@@ -182,7 +182,7 @@ Astro の `injectRoute` を開発時だけ使い、公開ビルドに含めず�
 - 表にあるファイルは、その担当だけが直します。ほかの担当のファイルや、表に無い既存のファイルを直したくなったら、リーダーに伝えます
 - 土台の差し替え口をリーダーがマージしてから、光と動きの担当が組み込みを始めます。マージしたあと、共有ファイルは光の担当に、`next/hero.ts` は動きの担当に移ります
 - `next/main.ts`、`next/types.ts`、`scripts/mitaka-lab/` は、土台が終わったあとはリーダーが指名した 1 人だけが直します。操作や計測を足したいときも、その 1 人に頼みます
-- 共有ファイルに書かれた光の式は、直接書き換えません。今のデモの絵も変わるためです。新しいページから渡す関数で、シェーダーの該当する部分を差し替えます
+- 共有ファイルに書かれた光の式は、直接書き換えません。今のデモの絵も変わるためです。新しいページから渡す関数で、シェーダーの該当する部分を差し替えます。`train-model.ts` と `people/hero-skin.ts` も今のデモが使っているので、同じように `next/light/` から差し替えます
 - 新しい素材は `next/` に置き、`public/` には置きません。`public/` に置くと、どこからも読んでいなくても公開されます
 - `main.ts`、`control.ts`、`people/passenger.ts`、`gait.ts`、`people/motion.ts`、`people/hero.glb` は誰も変えません。乗客と今のデモが使っているためです
 - 共有ファイルから `next/` を直接 import しません。新しい処理は `next/main.ts` から引数で渡します。import すると、公開ビルドに入ります
@@ -454,7 +454,7 @@ G3 はカメラが西を向いたままなので、`x = −36` の境目は E1 �
 | P3（乗客の立ち姿） | 乗客は次の段階で作るので、今の段階では合否に入れない |
 | F1、F2（顔） | 肌と顔立ちは次の段階で作るので、顔の明るい側が光の向きと合うことだけを見る |
 
-遠くの建物、電車の映り込み、床や柱の汚れは、光が入ったあとの絵を見て、直す範囲をアートディレクターと決めます。ゲームや CG の専門家に説明なしで見てもらうのは、駅全体に広げたあとの仕上げの段階にします。
+遠くの建物は、W1 と S1 に写る近い 2 棟だけ、作者に見せる前に窓と壁の濃淡を足す候補にします。遠くを白くするかすみを直したあとの W1 と S1 をアートディレクターが見て、要るかどうかを決めます。足すときは光の担当が受け持ちます。建物の箱を並べる `skyline.ts` は今のデモも使っているので変えず、箱の材質を `next/light/` から差し替えて描きます。ほかの建物は駅全体に広げるときに直します。電車の映り込みと、床や柱の汚れは、この段階では直さず、線路の向こう側の光を直した絵でもう一度見ます。ゲームや CG の専門家に説明なしで見てもらうのは、駅全体に広げたあとの仕上げの段階にします。
 
 ## 確かめ方と上限
 
