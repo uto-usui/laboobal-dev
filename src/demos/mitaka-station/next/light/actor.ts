@@ -23,6 +23,12 @@ export function actor(field: Field, skin: boolean) {
         '#include <aomap_fragment>',
         lighting,
       )
+      // 近くの影と遠くの影は 0.27〜0.72 m の間で入れ替わる。掛けると、一様に遮られた所にも直射が最大 25% 残る。
+      source = replace(
+        source,
+        '(sum/total)*(1.-roof)',
+        'max(0.,sum/total-roof)',
+      )
       source = replace(
         source,
         'float floorLight=sunlight(',

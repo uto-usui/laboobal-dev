@@ -1,0 +1,131 @@
+"""再生のときに、粗い布を骨で動かしたあとの位置で、裾をパンツの外へ押し出し、表示用の頂点へ移す。
+
+足を床に留める処理で、腿の向きは収録から 6 度ほど変わる。計算した布はその変化を知らない。
+next/cloth/wear.ts と index.ts のシェーダーも同じ手順で動く。
+
+押し出しは、パンツの点から、腰の縦の軸を中心にした包みを作り、その外へ出す。包みの半径は、
+どの点からも傾き SLOPE で下がるので、腿と腿のあいだに布が落ち込まない。
+"""
+
+import numpy as np
+import pose
+
+PELVIS = pose.NAMES.index("pelvis")
+# 包みの格子。角度と高さの数、高さの範囲（腰の骨を初期姿勢に戻した座標、m）
+TURNS, STEPS, LOW, HIGH = 72, 20, 0.62, 1.0
+# 包みを広げる傾きと、布を離しておく距離（m）
+SLOPE, MARGIN = 1.2, 0.012
+# 押す頂点の上の端と、余裕を弱め始める高さ（裁断の座標、m）。パンツの上の端 0.971 より上に置く
+TOP, FADE = 1.05, 1.0
+# 1 つの点が包みを広げる範囲（m）
+REACH = 0.09
+# 点のまわりを平らにする範囲（m）。格子の目の半分より狭いと、目のあいだで包みがやせる
+FLAT = 0.012
+# 軸の近くでは押す向きが 1 コマで大きく回るので、裁断の向きをこの長さだけ混ぜる（m）
+LEAN = 0.05
+# 布の厚みを面の向きに合わせて回す隔たりと、回すのをやめる隔たり（m）
+NEAR, FAR = 0.012, 0.03
+# 軸の前後の位置（m）
+AXIS = -0.01
+
+
+def points(M, size=0.022):
+    """包みを作る、画面に出るパンツの点。size ごとに 1 点へ間引き、いちばん外側の点を残す"""
+    v = M["check_v"].astype(float)
+    ok = np.nonzero((v[:, 1] > 0.5) & (v[:, 1] < HIGH + 0.02))[0]
+    cell = np.floor(v[ok] / size).astype(int)
+    out = np.hypot(v[ok, 0], v[ok, 2] - AXIS)
+    order = np.argsort(-out, kind="stable")
+    _, first = np.unique(cell[order], axis=0, return_index=True)
+    return np.sort(ok[order[first]])
+
+
+def rows(M):
+    """押し出す頂点（袖とフードを除く、腰から下）"""
+    r = M["rest"]
+    return np.nonzero((np.arange(len(r)) < int(M["jacket"])) & (abs(r[:, 0]) < 0.235) & (r[:, 1] < TOP))[0]
+
+
+def lean(M, at):
+    """頂点ごとの、混ぜる向き (x, z) と、パンツから離す距離"""
+    side = M["rest"][at][:, [0, 2]] - [0, AXIS]
+    side *= LEAN / np.linalg.norm(side, axis=1, keepdims=True)
+    # 上の端で段が付かないように、余裕だけを弱める
+    margin = MARGIN * np.clip((TOP - M["rest"][at, 1]) / (TOP - FADE), 0, 1)
+    return np.concatenate([side, margin[:, None]], 1)
+
+
+def envelope(p):
+    """包みの半径（高さ、角度）。p は腰の座標でのパンツの点"""
+    a = np.arctan2(p[:, 0], p[:, 2] - AXIS)
+    r = np.hypot(p[:, 0], p[:, 2] - AXIS)
+    turn = np.arange(TURNS) * 2 * np.pi / TURNS
+    y = np.linspace(LOW, HIGH, STEPS)
+    # 点から角度で離れた所では、点までの距離ではなく、弧の長さで下げる
+    d = abs((turn[:, None] - a + np.pi) % (2 * np.pi) - np.pi) * r
+    out = np.empty((STEPS, TURNS))
+    for i in range(STEPS):
+        gap = np.hypot(d, y[i] - p[:, 1])
+        out[i] = np.where(gap < REACH, r - SLOPE * np.maximum(0, gap - FLAT), 0).max(1)
+    return out
+
+
+def push(M, at, hull, q):
+    """腰の座標での布の位置 q を、包みの外へ出す量（V,3）"""
+    x, z = q[:, 0], q[:, 2] - AXIS
+    side = lean(M, at)
+    dx, dz = x + side[:, 0], z + side[:, 1]
+    k = np.maximum(np.hypot(dx, dz), 1e-6)
+    dx, dz = dx / k, dz / k
+    r = x * dx + z * dz
+    u = (np.arctan2(dx, dz) / (2 * np.pi) * TURNS) % TURNS
+    v = np.clip((q[:, 1] - LOW) / (HIGH - LOW) * (STEPS - 1), 0, STEPS - 1.001)
+    i, j = np.floor(u).astype(int) % TURNS, v.astype(int)
+    s, t, n = u - np.floor(u), v - v.astype(int), (i + 1) % TURNS
+    far = (hull[j, i] * (1 - s) + hull[j, n] * s) * (1 - t) + (hull[j + 1, i] * (1 - s) + hull[j + 1, n] * s) * t
+    deep = np.maximum(0, far + side[:, 2] - r)
+    # 重なった布の順番を保つため、深いものほど少しだけ内側に残す
+    move = (deep - 0.1 * np.minimum(deep, 0.04)) 
+    return np.stack([dx * move, 0 * move, dz * move], 1)
+
+
+def wear(M, at, pick, D, R, T, clear=1.0):
+    """差 D (V,3) を着せた粗い布の、骨だけで動かした位置と、押し出したあとの位置。clear は押し出す割合"""
+    A, b = pose.blend(R, T, M["w"])
+    plain = np.einsum("vab,vb->va", A, M["v"].astype(float)) + b
+    x = plain + np.einsum("vab,vb->va", A, D.astype(float))
+    if clear:
+        home = lambda q: (q - T[PELVIS]) @ R[PELVIS]
+        B, c = pose.blend(R, T, M["check_w"][pick])
+        hull = envelope(home(np.einsum("vab,vb->va", B, M["check_v"][pick]) + c))
+        x[at] += push(M, at, hull, home(x[at])) @ R[PELVIS].T * clear
+    return plain, x, A
+
+
+unit = lambda n: n / np.maximum(np.linalg.norm(n, axis=-1, keepdims=True), 1e-12)
+
+
+def normals(x, t):
+    n = np.zeros_like(x)
+    c = np.cross(x[t[:, 1]] - x[t[:, 0]], x[t[:, 2]] - x[t[:, 0]])
+    for k in range(3):
+        np.add.at(n, t[:, k], c)
+    return unit(n)
+
+
+def turn(v, a, b):
+    """a を b に重ねる回転で v を回す。dress.ts の clothTurn"""
+    c, d = np.cross(a, b), (a * b).sum(1, keepdims=True)
+    return v * d + np.cross(c, v) + c * (c * v).sum(1, keepdims=True) / np.maximum(1 + d, 0.05)
+
+
+def dress(M, plain, x, R, T, normal=None):
+    """粗い布の位置 plain → x の動きを、表示用の頂点へ移した位置。normal を渡すと、画面で使う法線も返す"""
+    at = lambda q: (q[M["bind_i"]] * M["bind_b"][:, :, None]).sum(1)
+    a, b = (unit(at(normals(q, M["tris"]))) for q in (plain, x))
+    S, off = pose.blend(R, T, M["show_w"])
+    o = np.einsum("vab,vb->va", S, M["show"].astype(float)) + off - at(plain)
+    # 袖口のリブのように粗い布の端より先にある頂点では、法線の小さな揺れが大きなずれになるので、回さない
+    k = np.clip((np.linalg.norm(o, axis=1, keepdims=True) - NEAR) / (FAR - NEAR), 0, 1)
+    out = at(x) + o + (turn(o, a, b) - o) * (1 - k * k * (3 - 2 * k))
+    return out if normal is None else (out, unit(turn(unit(np.einsum("vab,vb->va", S, normal)), a, b)))

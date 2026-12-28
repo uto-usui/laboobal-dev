@@ -172,12 +172,14 @@ const illumination = /* glsl */ `
         local=mix(local,max(local,roomLight),room*inside*.65);
       }
       vec3 contact=vec3(1.);
+      // 西側の床の小口と、その下の目地材が、境目に細く見える。隣の床と同じ舗装として描く。
+      bool butt=ground && zone==6 && world.x> -36.01 && (finish==81 || finish==83 || finish==85);
       if(ground){
         for(int i=0;i<2;i++){
           vec3 gap=platformFeet[i]-world;
           contact*=1.-.737*bell(length(gap.xz)/.126)*bell(gap.y/.242);
         }
-        bool paving=finish==72 || finish==81 || finish==85;
+        bool paving=finish==72 || finish==81 || finish==85 || butt;
         float seam=1.-smoothstep(1.,5.,abs(world.x+36.));
         if(paving){
           // 階段と上屋の足元では反射に使う環境マップが異なる。
@@ -185,13 +187,14 @@ const illumination = /* glsl */ `
           environment=mix(environment,reflectedFloor,amount*seam);
           fresnel=mix(fresnel,vec3(.038+.12*glancing),amount*seam);
           float sharedTile=zone==0?1.:seam;
-          base=mix(base,platformTile(world,base),amount*sharedTile);
+          vec3 tile=butt?vec3(-36.05,world.yz):world;
+          base=mix(base,platformTile(tile,base),amount*sharedTile);
           if(zone==6)contact=mix(ambient,contact,sharedTile);
         }else if(zone==6 && finish>=82 && finish<=87)contact=ambient;
       }
       ambient=mix(ambient,contact,amount);
       vec3 normalSun=ground?vec3(0.,1.,0.):normalize(face);
-      if(ground && floorMaterial){
+      if(ground && floorMaterial && !butt){
         float bevel=1.-smoothstep(.15,.96,face.y);
         base*=1.-.56*amount*bevel;
         fresnel*=1.-.85*amount*bevel;
