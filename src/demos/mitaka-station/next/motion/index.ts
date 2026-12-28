@@ -175,6 +175,8 @@ function connect(
     calm = settled ? calm + dt : 0
     since += dt
     const jumped = Math.hypot(frame.x - state.x, frame.z - state.z) > 0.8
+    // 移動する前の姿勢から収録を始めないように、着いてから待つ。
+    if (jumped) calm = 0
 
     let started = false
     if (matching && (busy || jumped)) {
@@ -233,7 +235,8 @@ function connect(
       const f = person.feet[i]
       ends[i].getWorldPosition(ankle)
       ends[i].getWorldQuaternion(spin)
-      hold.start(i, ankle.subVectors(f.position, ankle), f.planted)
+      const { planted: down, swing } = rig.actor.state.legs[i]
+      hold.start(i, ankle.subVectors(f.position, ankle), down ? 0 : swing)
       orient(f, r.turn).multiply(spin.invert())
       r.toe = toes[i] - toe(rig, i).rotation.x
     })

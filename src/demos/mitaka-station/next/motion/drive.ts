@@ -178,6 +178,7 @@ export function drive(heading: number, f: Feel = feel) {
     // 向きは steer() で決める。運ばれている間と、壁や人に沿って滑っている間は、
     // 実際に進む向きに合わせる。
     face(x: number, z: number, dt: number, reduced: boolean) {
+      still = reduced
       if (Math.hypot(state.vx, state.vz) > 0.001) {
         const way = Math.atan2(x, z)
         if (

@@ -69,12 +69,12 @@ export function plant({ full, limbs }: ReturnType<typeof legs>) {
     }
   }
   // 別の姿勢から移るとき、その足首との差から始める。
-  function start(i: number, gap: Vector3, planted: boolean) {
+  function start(i: number, gap: Vector3, swing: number) {
     const f = feet[i]
     f.gap.copy(gap)
     f.last = null
     f.down = f.free = false
-    f.swing = planted ? 0 : f.swing
+    f.swing = swing
     f.raise = 0
     sink = 0
   }
@@ -126,7 +126,7 @@ export function plant({ full, limbs }: ReturnType<typeof legs>) {
           Math.sqrt(Math.max(0, (full - 0.004) ** 2 - tall ** 2))
         if (far > 0) place.addScaledVector(flat.normalize(), -far)
       }
-      if (!stance.planted) f.free = false
+      if (!stance.planted || !hold) f.free = false
       else if (f.free) {
         // 体の前で離した足は、届くようになったら着き直す。
         fore.set(0, 0, 1).applyQuaternion(turn)
