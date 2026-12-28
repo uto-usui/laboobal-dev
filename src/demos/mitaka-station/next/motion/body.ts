@@ -48,6 +48,9 @@ export interface Options {
   // 止まってから立ち姿へ移るまで（秒）と、立ち姿どうしのつなぎの時間（秒）。
   settle: number
   soft: number
+  // 次に使う立ち姿を、db.clips の番号で決める。使い始めに 1 回（first が true）と、使っている
+  // 収録が終わるたびに呼ぶ。undefined を返したときと、指定しないときは、近い姿勢から選ぶ。
+  next?: (first: boolean) => number | undefined
 }
 export const defaults: Options = {
   interval: 0.12,
@@ -383,8 +386,15 @@ export function body(
       (crossed > o.sync && since > o.sync && !resting)
     ) {
       since = 0
+      const first = clip < 0
+      const ended = resting && (over || leave)
+      const picked = ended || (first && stopped) ? o.next?.(first) : undefined
       const found =
-        resting && (over || leave) && calm.length ? next() : ask(input)
+        picked !== undefined
+          ? { clip: picked, frame: 1 }
+          : ended && calm.length
+            ? next()
+            : ask(input)
       if (found.clip !== clip || Math.abs(found.frame - at) > 2.5) {
         if (clip >= 0 || entry) {
           previous = entry ? undefined : { clip, at, rate }
