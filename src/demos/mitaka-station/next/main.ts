@@ -10,6 +10,7 @@ import { traffic } from '../traffic'
 import { crowd } from '../crowd'
 import { move, type Obstacle } from '../movement'
 import { actors } from '../people/actor'
+import { preparePeople } from '../people/prepare'
 import { configurePassengerTextures } from '../people/decoder'
 import { loadStationPassengers } from '../people/station-passengers'
 import { createHero, type HeroOptions } from './hero'
@@ -142,9 +143,14 @@ export async function launch() {
   )
   const hero = createHero(create, scene, settings.hero, test)
   scene.add(hero.root)
+  // 撮影と計測では、同じコマに同じ乗客がそろうようにその場で作る。
+  const enqueue =
+    mode === 'live' && !params.has('solo')
+      ? preparePeople(renderer, scene, () => {}, software).enqueue
+      : undefined
   const updateCrowd = params.has('solo')
     ? undefined
-    : crowd(scene, waiting, camera, create)
+    : crowd(scene, waiting, camera, create, enqueue)
   const keys = new Set<string>()
   let automatic = mode !== 'live'
   let drag: PointerEvent | undefined
