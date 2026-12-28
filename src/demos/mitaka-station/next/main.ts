@@ -110,7 +110,14 @@ export async function launch() {
   const test = params.get('test') ?? 'platform'
   if (!names.includes(test)) throw Error('未知の操作です')
   const length = duration(test)
-  const game = playback(origin, move, settings.hero.controller, waiting)
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+  const game = playback(
+    origin,
+    move,
+    settings.hero.controller,
+    waiting,
+    () => reduced.matches,
+  )
   const { p } = game
   const [library] = await Promise.all([ready, stationReady])
   const create = actors(
@@ -193,6 +200,15 @@ export async function launch() {
     resize()
     if (manual && tick) paint()
   })
+  const eyes = [0, 1].map(() => ({
+    position: new T.Vector3(),
+    rotation: new T.Quaternion(),
+  }))
+  function updateFeet() {
+    hero.feet.forEach((foot, i) => foot.getWorldPosition(feet[i]))
+    // 足の水平位置は乗客の影を描く範囲にも使う。
+    if (params.has('hide')) for (const foot of feet) foot.y -= 1.5
+  }
   const fixed = params.get('camera')?.split(',').map(Number)
   function world(
     {
@@ -204,7 +220,7 @@ export async function launch() {
     delta: number,
   ) {
     updateBelts(time)
-    let distance = updateCamera(p, yaw, pitch, delta, false)
+    let distance = updateCamera(p, yaw, pitch, delta, reduced.matches)
     if (fixed?.length === 6 && fixed.every(Number.isFinite)) {
       camera.position.set(fixed[0], fixed[1], fixed[2])
       camera.lookAt(fixed[3], fixed[4], fixed[5])
@@ -226,17 +242,35 @@ export async function launch() {
     const close =
       0.42 + 0.68 * (1 - T.MathUtils.smoothstep(pitch, -0.2, -0.035))
     hero.show(distance, clamp((distance - close) / (1.56 - close), 0, 1))
-    hero.feet.forEach((foot, i) => foot.getWorldPosition(feet[i]))
-    if (params.has('hide')) {
-      hero.root.visible = false
-      // 足の水平位置は乗客の影を描く範囲にも使う。
-      for (const foot of feet) foot.y -= 1.5
+    if (params.has('hide')) hero.root.visible = false
+    updateFeet()
+    eyes.reverse()
+    eyes[1].position.copy(camera.position)
+    eyes[1].rotation.copy(camera.quaternion)
+    if (!tick) {
+      eyes[0].position.copy(camera.position)
+      eyes[0].rotation.copy(camera.quaternion)
     }
-    updateTrains(time, p, true)
     updateCrowd?.(delta, time, p, true, vx, vz)
+  }
+  let fraction = 1
+  function view(t: number) {
+    // 最初の更新までは主人公の補間用の骨が初期位置にある。
+    if (!tick) return
+    fraction = clamp(t, 0, 1)
+    hero.view(fraction)
+    camera.position.lerpVectors(eyes[0].position, eyes[1].position, fraction)
+    camera.quaternion.slerpQuaternions(
+      eyes[0].rotation,
+      eyes[1].rotation,
+      fraction,
+    )
+    camera.updateMatrixWorld()
+    updateFeet()
   }
   const frames: MotionFrame[] = []
   function step(input = target()) {
+    if (fraction !== 1) view(1)
     const f = game.step(input)
     tick = f.tick
     const pose = hero.advance(f)
@@ -246,6 +280,8 @@ export async function launch() {
   }
   const silhouette = new T.MeshBasicMaterial({ color: 0 })
   function paint() {
+    // 列車の更新はドアと発車案内も進めるため、表示する時刻で一度だけ呼ぶ。
+    updateTrains(origin.time + (tick - 1 + fraction) * dt, p, true)
     if (!params.has('silhouette')) {
       return render(false, false, manual ? dt : undefined)
     }
@@ -291,6 +327,7 @@ export async function launch() {
     hero,
     camera,
     scene,
+    view,
     report,
     get tick() {
       return tick
@@ -335,8 +372,15 @@ export async function launch() {
       }
       gl.deleteSync(pending)
     }
-    if (bench) stats.draw(paint)
-    else paint()
+    const interpolate =
+      tick > 0 && !reduced.matches && !(bench && tick === length)
+    if (interpolate) view(remaining / dt)
+    try {
+      if (bench) stats.draw(paint)
+      else paint()
+    } finally {
+      if (interpolate) view(1)
+    }
     if (bench && tick === length) {
       done.resolve()
       return

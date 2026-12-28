@@ -18,27 +18,29 @@ export function playback(
   move: (p: Walker, dx: number, dz: number, waiting: Obstacle[]) => void,
   control = controller,
   waiting: Obstacle[] = [],
+  reducedMotion: () => boolean = () => false,
 ) {
   const p: Walker = { x: origin.x, y: origin.y, z: origin.z, ramp: origin.ramp }
   const drive = control(origin.heading)
   let riding: Ride | undefined
   let tick = 0
   function step(target: Frame['target']): Frame {
+    const reduced = reducedMotion()
     const time = origin.time + ++tick * dt
     const { x, z } = p
     let travel = 0
     if (p.ramp?.belt) {
       const ride = (riding ??= board(p.ramp, time, p))
       const { done, walking } = carry(p, ride, time)
-      drive.face(-ride.r.sign, 0, dt, false)
+      drive.face(-ride.r.sign, 0, dt, reduced)
       if (walking) travel = Math.abs(p.x - x)
       if (done) riding = undefined
     } else {
-      drive.steer(target.x, target.z, dt, false)
+      drive.steer(target.x, target.z, dt, reduced)
       if (Math.hypot(drive.x, drive.z) > 0.001)
         move(p, drive.x * dt, drive.z * dt, waiting)
       travel = Math.hypot(p.x - x, p.z - z)
-      if (travel > 0.0001) drive.face(p.x - x, p.z - z, dt, false)
+      if (travel > 0.0001) drive.face(p.x - x, p.z - z, dt, reduced)
       if (p.ramp?.belt) {
         drive.stop()
         riding = board(p.ramp, time, p)
