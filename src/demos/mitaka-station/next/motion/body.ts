@@ -43,6 +43,8 @@ export interface Options {
   // 立ち姿で踏み替えるときの、両足の横と前後の間隔の上限（m）。
   wide: number
   fore: number
+  // 立ち姿で、両足の横の間隔がこれより狭ければ踏み直す（m）。
+  narrow: number
   // 立ったまましぐさを入れるまでの間隔（秒）。
   wave: number
   // 止まってから立ち姿へ移るまで（秒）と、立ち姿どうしのつなぎの時間（秒）。
@@ -69,6 +71,7 @@ export const defaults: Options = {
   sync: 0.02,
   wide: 0.2,
   fore: 0.08,
+  narrow: 0.125,
   wave: 12,
   settle: 0.35,
   soft: 0.22,
@@ -638,6 +641,21 @@ export function body(
         feet[1 - i].planted &&
         strain[i] >= strain[1 - i] &&
         p.held > 0.1
+      ) {
+        release(p, restep)
+        p.forced++
+      }
+    }
+    // 曲がった直後に止まると、体の向きだけが変わって、足の間隔が狭いまま残る。
+    if (stand && feet[0].planted && feet[1].planted) {
+      const dx = feet[1].position.x - feet[0].position.x,
+        dz = feet[1].position.z - feet[0].position.z
+      const i = strain[0] >= strain[1] ? 0 : 1
+      const p = feet[i]
+      if (
+        dx * cos - dz * sin < o.narrow &&
+        p.held > 0.1 &&
+        feet[1 - i].held > 0.05
       ) {
         release(p, restep)
         p.forced++
