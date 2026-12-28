@@ -1,4 +1,5 @@
 import { Quaternion, Vector3 } from 'three'
+import { move, type Obstacle } from '../../movement'
 import type { Drive } from './drive'
 import {
   bottom,
@@ -69,6 +70,12 @@ export interface Options {
   // 止まるとき、両足の真ん中へ体を横に寄せてよい量（m）と、寄せる速さの目安（秒）。
   sway: number
   ease: number
+  // 縁の外や柱の中へ出た体を戻す速さの目安（秒）と、加速の上限（m/s²）。
+  edge: number
+  brake: number
+  // 縁や柱があって体を寄せられないとき、両足の真ん中が横にこれ（m）よりずれていたら
+  // 踏み直す。
+  astray: number
   // 立ち姿で、腰が両足の真ん中から横へ寄ってよい量（m）。
   tilt: number
   // 立ったまましぐさを入れるまでの間隔（秒）。
@@ -108,6 +115,9 @@ export const defaults: Options = {
   veer: 2,
   rush: 40,
   sway: 0.2,
+  edge: 0.05,
+  brake: 30,
+  astray: 0.1,
   ease: 0.25,
   tilt: 0.05,
   wave: 12,
@@ -123,6 +133,8 @@ export interface Input {
   // 壁や人に当たったあとの、実際の速度。
   vx: number
   vz: number
+  // 主人公がよける、待っている人。
+  waiting?: Obstacle[]
 }
 
 // 画面に出した姿勢。回転と腰の位置は shown と同じ並び。
@@ -199,6 +211,10 @@ export function body(
   let lapse = 1 / 60
   // 当たって進めない向き。
   const wall = { x: 0, z: 0 }
+  // 縁の外や柱の中へ出た体を戻す速度。
+  const push = { x: 0, z: 0 }
+  // 縁や柱があって、両足の真ん中まで体を寄せられない。
+  let caught = false
 
   // 壁や人に当たっている間は、進めない向きの分を除いた、先の位置。
   function path(input: Input, times: number[]) {
@@ -384,6 +400,8 @@ export function body(
       root.z = input.z
       root.yaw = drive.heading
       aside.set(0, 0, 0)
+      push.x = push.z = 0
+      caught = false
       clip = -1
       gap.clear()
       drop = dip = 0
@@ -514,6 +532,7 @@ export function body(
       root.x += (input.x + aside.x - root.x) * pull
       root.z += (input.z + aside.z - root.z) * pull
       root.yaw += wrap(drive.heading - root.yaw) * pull * 0.8
+      keep(input, dt)
     }
     root.y = input.y
 
@@ -529,23 +548,51 @@ export function body(
     }
   }
 
+  // 操作の位置から歩いて、縁や柱や人に当たらずに届く所。
+  function reachable({ x, y, z, waiting }: Input, dx: number, dz: number) {
+    const spot = { x, y, z }
+    move(spot, dx, dz, waiting)
+    return spot
+  }
+
+  // 体が、操作の位置から歩いて届かない所（縁の外や柱の中）へ出た分を戻す。曲がったときや
+  // 止まったときは当たっていないので、wall では止まらない。
+  function keep(input: Input, dt: number) {
+    const spot = reachable(input, root.x - input.x, root.z - input.z)
+    const dx = spot.x - root.x,
+      dz = spot.z - root.z
+    // 柱の角では、戻す先が急に変わる。
+    const k = (1 - Math.exp(-dt / o.edge)) / dt
+    const ax = dx * k - push.x,
+      az = dz * k - push.z
+    const cut = Math.min(1, (o.brake * dt) / (Math.hypot(ax, az) || 1))
+    push.x += ax * cut
+    push.z += az * cut
+    root.x += push.x * dt
+    root.z += push.z * dt
+  }
+
   // 止まるときは、着いた両足の真ん中へ体を横に寄せる。操作の位置に体を戻すと、足だけが
   // 片側に残り、体が斜めに立つか、着いた足の向こうへ踏み直すことになる。
   function sway(input: Input, dt: number) {
     const k = 1 - Math.exp(-dt / o.ease)
-    if (!halting) aside.multiplyScalar(1 - k)
-    if (!halting || !feet[0].planted || !feet[1].planted) return
+    if (!halting) {
+      aside.multiplyScalar(1 - k)
+      caught = false
+      return
+    }
+    const down = [0, 1].filter((i) => feet[i].planted)
+    if (!down.length) return
     const cos = Math.cos(root.yaw),
       sin = -Math.sin(root.yaw)
-    const off = feet.reduce(
-      (sum, p, i) =>
-        sum +
-        ((p.position.x - aims[i].x) * cos + (p.position.z - aims[i].z) * sin) /
-          2,
-      0,
-    )
+    const off = down.reduce((sum, i) => sum + beside(i), 0) / down.length
     const now = (root.x - input.x) * cos + (root.z - input.z) * sin
     const to = clamp(now + off, -o.sway, o.sway)
+    const spot = reachable(input, to * cos, to * sin)
+    caught ||=
+      Math.hypot(spot.x - input.x - to * cos, spot.z - input.z - to * sin) >
+      0.01
+    if (down.length < 2) return
     aside.set(to * cos, 0, to * sin)
     root.x += (to - now) * k * cos
     root.z += (to - now) * k * sin
@@ -612,6 +659,8 @@ export function body(
     fresh = hurry = false
     loose.fill(false)
     aside.set(0, 0, 0)
+    push.x = push.z = 0
+    caught = false
     drop = dip = 0
     rate = stride = 1
     late.fill(0)
@@ -644,6 +693,10 @@ export function body(
   const aside = new Vector3()
   const away = (i: number) =>
     Math.hypot(feet[i].position.x - aims[i].x, feet[i].position.z - aims[i].z)
+  // 足が、体から見て横にずれている量。
+  const beside = (i: number) =>
+    (feet[i].position.x - aims[i].x) * Math.cos(root.yaw) -
+    (feet[i].position.z - aims[i].z) * Math.sin(root.yaw)
   // 寄せすぎずに着いた足。もう片方が続けて踏み直すまで残す。
   const loose = [false, false]
 
@@ -733,7 +786,10 @@ export function body(
       const near = standing && !planted && other.planted
       if (near) {
         // もう片方も離れているなら、そちらも続けて踏み直すので、寄せすぎない。
-        if (!feet[i].near) loose[i] = away(1 - i) > o.stray
+        if (!feet[i].near)
+          loose[i] =
+            away(1 - i) > o.stray ||
+            (caught && Math.abs(beside(1 - i)) > o.astray / 2)
         const dx = aims[i].x - other.position.x,
           dz = aims[i].z - other.position.z
         const across = dx * cos - dz * sin,
@@ -819,7 +875,8 @@ export function body(
       const off =
         dx * cos - dz * sin < o.narrow ||
         Math.hypot(dx, dz) > o.apart ||
-        (loose[1 - i] && strain[i] > o.stray)
+        (loose[1 - i] && strain[i] > o.stray) ||
+        (caught && Math.abs(beside(0) + beside(1)) / 2 > o.astray)
       if (off && p.held > 0.1 && feet[1 - i].held > 0.05) {
         release(p, restep)
         p.forced++
