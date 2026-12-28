@@ -740,11 +740,15 @@ export function body(
     })
     // 体から離れすぎた足は、もう片方が着いているときに踏み直す。
     const strain = feet.map((p, i) => (p.planted ? away(i) : 0))
+    // 寄せすぎずに着いた足があれば、次はもう片方の番。ずれの大きさだけで選ぶと、
+    // 同じ足を同じ所へ踏み直し続けることがある。
+    const paired = loose.findIndex((l, i) => l && strain[1 - i] > o.stray)
+    const turn = paired < 0 ? (strain[0] >= strain[1] ? 0 : 1) : 1 - paired
     for (const [i, p] of feet.entries()) {
       if (
         strain[i] > 0.2 &&
         feet[1 - i].planted &&
-        strain[i] >= strain[1 - i] &&
+        i === turn &&
         p.held > 0.1
       ) {
         release(p, restep)
@@ -756,7 +760,7 @@ export function body(
     if (stand && feet[0].planted && feet[1].planted) {
       const dx = feet[1].position.x - feet[0].position.x,
         dz = feet[1].position.z - feet[0].position.z
-      const i = strain[0] >= strain[1] ? 0 : 1
+      const i = turn
       const p = feet[i]
       const off =
         dx * cos - dz * sin < o.narrow ||
@@ -817,6 +821,7 @@ export function body(
         } else {
           release(p, restep)
           p.forced++
+          loose[1 - i] = false
         }
         return
       }
@@ -824,7 +829,8 @@ export function body(
     })
     // 支えている足に届かないときは、足を引きずらず、体を引き留める。
     const most = 0.06
-    hurry = low < -0.7 * most && feet[0].planted !== feet[1].planted
+    hurry =
+      !standing && low < -0.7 * most && feet[0].planted !== feet[1].planted
     if (low < -most) {
       limbs.forEach((limb, i) => {
         const p = feet[i]
