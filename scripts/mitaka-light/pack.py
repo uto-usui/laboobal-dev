@@ -99,7 +99,25 @@ def smooth(floor):
         weight = np.exp(-.5 * distance) * (lit[y:y+height, x:x+width] == lit[2:-2, 2:-2])
         total += neighbor * weight[:, :, None]
         weights += weight[:, :, None]
-    return total / weights
+    light = total / weights
+    # 橋の下の暗い部分には、10 cm ごとのサンプル差が雲のように残る。
+    # 境目では西側の床に連続するよう、東へ 2 m かけて平均する範囲を広げる。
+    x = origins[0, 0] + (np.arange(width) + .5) * step
+    blend = np.clip((x + 36) / 2, 0, 1)
+    filtered = light
+    for axis in (0, 1):
+        total = np.zeros_like(light)
+        weights = np.zeros_like(light[:, :, :1])
+        indices = np.arange(light.shape[axis])
+        mask = lit[2:-2, 2:-2]
+        for offset in range(-7, 8):
+            at = np.clip(indices + offset, 0, len(indices) - 1)
+            same = mask.take(at, axis=axis) == mask
+            weight = np.exp(-.5 * (offset / 2.8) ** 2) * same[:, :, None]
+            total += filtered.take(at, axis=axis) * weight
+            weights += weight
+        filtered = total / weights
+    return light + blend[None, :, None] * (filtered - light)
 
 
 strengths = {"bounce": 1., "lamps": 1., "sky": 1.}
