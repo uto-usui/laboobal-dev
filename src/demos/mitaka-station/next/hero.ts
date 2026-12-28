@@ -13,6 +13,8 @@ export interface Rig {
   materials: Map<T.SkinnedMesh, T.MeshStandardMaterial>
   gaze?: T.Vector3
   shoe: typeof shoe
+  // 右足、左足が床に着いているか。
+  contact: readonly [boolean, boolean]
 }
 type Stage = (frame: MotionFrame, rig: Rig) => void
 export interface Motion {
@@ -140,7 +142,13 @@ export function createHero(
   test = 'platform',
 ) {
   const actor = options.create?.(create) ?? create()
-  const rig: Rig = { actor, bones: new Map(), materials: new Map(), shoe }
+  const rig: Rig = {
+    actor,
+    bones: new Map(),
+    materials: new Map(),
+    shoe,
+    contact: [true, true],
+  }
   actor.root.traverse((node) => {
     if (node instanceof T.Bone) rig.bones.set(node.name, node)
     if (node instanceof T.SkinnedMesh)
@@ -160,12 +168,11 @@ export function createHero(
         fallback: true,
       }),
     }
-    let contact: readonly [boolean, boolean] | undefined
     if (motion) {
       motion.blend(pose, rig)
       motion.look(pose, rig)
-      contact = motion.pin(pose, rig)
-    } else
+      rig.contact = motion.pin(pose, rig)
+    } else {
       actor.update(
         frame.x,
         frame.y,
@@ -175,12 +182,15 @@ export function createHero(
         frame.ramp ?? undefined,
         frame.travel,
       )
+      const [right, left] = actor.state.legs
+      rig.contact = [right.planted, left.planted]
+    }
     cloth?.(pose, rig)
     hair?.(pose, rig)
     actor.root.updateMatrixWorld(true)
     poses.keep()
     if (frame.tick > measureAfter(test))
-      meter.read(frame.tick, actor.feet, contact ?? actor.state.legs)
+      meter.read(frame.tick, actor.feet, rig.contact)
     return pose
   }
   return {
