@@ -112,7 +112,7 @@ export function table(meta, results) {
   const lines = [
     '# ホームの描画間隔',
     '',
-    `${meta.model}、${meta.cpu}、${results[0].old.runs[0].device}、Chrome ${meta.chrome}、1920 × 1080、1.7 m/s、10 秒`,
+    `${meta.model}、${meta.cpu}、${results[0].old.runs[0].device}、Chrome ${meta.chrome}、1920 × 1080、${meta.speed} m/s、10 秒`,
     `開始 ${meta.startedAt}、終了 ${meta.finishedAt}、コミット ${meta.commit}`,
     '',
     `開始前の GPU 使用率は ${meta.preflight.map((s) => `${s.gpuPercent}%`).join('、')} でした。`,
