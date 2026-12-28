@@ -101,7 +101,7 @@ export function place(
   landing: number,
   hurry: boolean,
   ahead: boolean,
-  // もう片方の足に寄せる量。寄せないときは undefined。
+  // もう片方の足に寄せる量。寄せないときは null。
   shift: Vector3 | null,
   floor: number,
   dt: number,
@@ -129,6 +129,9 @@ export function place(
   if (!f.planted) {
     f.held += dt
     f.since += dt
+    // 寄せきる前に着くと、足の間隔が狭いまま残る。もう片方の足で立っているので、着くのを待つ。
+    const waiting = near && !hurry && Math.hypot(f.offset.x, f.offset.z) > 0.01
+    if (waiting) landing = Math.max(landing, 0.08)
     // 差は、次に着くまでに消しきる。
     // 離した直後は床に近いので、ゆっくり寄せ始める。行き先が変わったときも同じ。
     const ease = Math.min(1, f.since / 0.05)
@@ -161,7 +164,12 @@ export function place(
     heel.y += goal - low
     ball.y += goal - low
     low = goal
-    if (contact && (hurry || (!f.early && !f.step)) && low < floor + 0.018) {
+    if (
+      contact &&
+      !waiting &&
+      (hurry || (!f.early && !f.step)) &&
+      low < floor + 0.018
+    ) {
       f.planted = true
       f.held = 0
       f.end = heel.y < ball.y ? shoe.heel : shoe.ball
