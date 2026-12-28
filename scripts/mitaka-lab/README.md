@@ -1,0 +1,99 @@
+# 三鷹駅のホームを比べる
+
+`pnpm dev` で表示された URL を使います。以下はポートが 4321 の場合です。公開ビルドにはこの 2 ページを含めません。
+
+- [ホーム](http://localhost:4321/lab/mitaka-platform/)では WASD か方向キーで歩きます。Shift を押すと走り、ドラッグするとカメラが回ります。
+- [比較](http://localhost:4321/lab/mitaka-compare/)では現行と変更後を 1 枚ずつ切り替えます。「見本の操作」を外すと最初から自分で操作できます。「録画を並べる」で同じ操作の動画を 2 本選び、再生位置と速さをそろえて見ます。
+
+## 場所と操作を指定する
+
+[見本の 10 秒](http://localhost:4321/lab/mitaka-platform/?mode=sample)では、デモの 98 秒から西へ約 8 m 歩いて止まり、106.5 秒から東へ引き返します。カメラは西を向いたままです。途中で移動キーを押すと自分の操作に切り替わります。開始時点の乗客は指定時刻から動き始めます。開始前の移動は再現しません。
+
+| URL の引数                                            | 内容                                                                                                                               |
+| ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `x=-52&y=0&z=3.6&heading=-1.5707963267948966&time=98` | 初期位置（m）、体の向き（+z から +x へラジアン）、開始時刻（秒）です。                                                             |
+| `yaw=3.141592653589793&pitch=0.12&fov=55`             | 追従カメラの向き（+x から +z へラジアン）、俯角（ラジアン）、縦の画角（度）です。                                                  |
+| `camera=-52,1.6,-1.2,-62,1.35,-5.2`                   | カメラの位置と見る点を x, y, z の順で指定するとカメラを固定します。                                                                |
+| `speed=1.4`                                           | 歩く速さを 1.7 m/s から 1.4 m/s に変えます。                                                                                       |
+| `motion=old&light=old&cloth=old`                      | 指定した処理に現行のものを使います。省略時と `new` は追加した処理を使います。未実装の処理は現行のままです。                        |
+| `silhouette=1`                                        | 白い背景に主人公だけを黒で描きます。                                                                                               |
+| `mode=live`                                           | ホームでの初期設定です。`sample` は見本、`bench` は計測、`manual` は録画に使います。比較ページではチェックボックスで切り替えます。 |
+
+`solo=1` を付けると乗客を外します。`test=walk` などで見本の代わりに計測用の操作を再生できます。
+
+## 名前で画角を指定する
+
+`scripts/mitaka-review/` の撮影条件と測光スクリプトを使います。別のフォルダにあるときは `--review` でパスを指定します。静止画の測光には uv、動画の作成には ffmpeg が必要です。
+
+```sh
+node scripts/mitaka-lab/shoot.mjs --url http://localhost:4321 --old L1 L3 S1 S4 W1 E1 --out .work/before
+node scripts/mitaka-lab/shoot.mjs --url http://localhost:4321 L1 L3 S1 S4 W1 E1 --out .work/after
+node scripts/mitaka-lab/shoot.mjs --url 'http://localhost:4321/?speed=1.4' --video G3 --out .work/walk
+```
+
+各画角を別のページで撮ります。開始位置を変える場合は、例えば `--url 'http://localhost:4321/?z=3.2'` と指定します。静止画では駅と人の時計を止めたまま 120 コマ描きます。画像を幅 640 px に縮め、線形に直した輝度の 5% 目、中央値、95% 目と明暗差の段数を表示します。W1 と E1 は 108 秒の同じ場所を西向きと東向きで撮ります。G3 は見本の 10 秒を 1280 × 720 で録画します。G1、G2、G3 は常に動画です。他の画角は `--video` で動画にできます。動画を作ったあとも各コマの JPEG は残ります。
+
+## 操作と足のずれを JSON に出す
+
+リポジトリのルートで実行します。Chrome を使います。出力を保存する場合は、例えば `mkdir -p .work` で作ったフォルダに保存してください。
+
+```sh
+node scripts/mitaka-lab/measure.mjs http://localhost:4321 1.7 > .work/steps.json
+```
+
+駅を描かずに現行の主人公を動かします。第 3 引数に `new` を渡すと `next/motion/index.ts` の `setup()` を操作ごとに呼びます。[過去の計測](../../src/demos/mitaka-station/progress/r50-motion/README.md)と同じ 9 項目に加え、前後と左右を等間隔で切り返す `z0.4`、`x0.4`、`z0.7`、`x0.7` と、ホームの見本 `platform` を出します。過去の `zig` は最後の切り返しまでが 0.9 秒です。`walk` と `run` では最初の 35% を集計から外します。`platform` は駅の壁を考慮します。乗客との衝突も含めるときは下の計測を使います。
+
+各項目は初期値 `origin`、毎秒 60 コマの `frames`、一歩ごとの `steps`、平均 `meanMm` と最大 `maxMm` を持ちます。`frames` の型は [Frame](../../src/demos/mitaka-station/next/types.ts) です。`tick` は 1 から始まり、`time` は移動後の秒数です。`target` は目標速度、`vx` と `vz` は移動結果から求めた速度（m/s）、`travel` は足運びに使う移動距離（m）、`ramp` は階段やエスカレーターの情報です。
+
+`footMeter().read(tick, feet, state.legs)` を骨のワールド行列の更新後に呼びます。連続して接地したコマで踵と母指球の水平移動を比べ、小さいほうを足します。`result().steps` には足の番号 `foot`（右 0、左 1）、接地の開始と終了のコマ `start`、`end`、ずれ `mm` が入ります。左右の接地回数の合計は `contacts`、合計時間は `contactSeconds` です。連続した 2 コマでの接地を一度も測れなければ `valid` は false になり、コマンドは失敗します。
+
+1.7 m/s で等間隔に切り返したときの現行の基準です。最初に 1.2 秒直進し、指定の間隔で 6 回向きを変えます。過去の `zig`、`zag` は入力が異なるので別に比べます。
+
+| 向き | 間隔   | 平均（mm） | 最大（mm） | 接地回数 |
+| ---- | ------ | ---------- | ---------- | -------- |
+| 前後 | 0.4 秒 | 24.66      | 97.90      | 16       |
+| 左右 | 0.4 秒 | 27.56      | 100.63     | 14       |
+| 前後 | 0.7 秒 | 29.78      | 103.30     | 22       |
+| 左右 | 0.7 秒 | 44.09      | 103.83     | 21       |
+
+## 性能を測る
+
+```sh
+node scripts/mitaka-lab/run.mjs 'http://localhost:4321/?speed=1.7' > .work/timing.json
+```
+
+1920 × 1080 で素材の読み込みと初回描画を済ませ、現行と変更後を交互に 3 回ずつ測ります。`old` と `new` のそれぞれに、3 回分をまとめた描画間隔 `intervalMs`、GPU 時間 `gpuMs`、前の描画を待って描かなかった回数 `skipped` と、各回の `runs` が入ります。`mean` は平均、`p95` は遅いほうから 5% の境目です。GPU のタイマーを使えないときは各回の `gpuMs` が null になります。
+
+各回の `loaded` は実際に差し替えた処理、`bytes` は取得した GLB、bin、gzip、KTX2、JSON の圧縮後のバイト数、`decoderBytes` はデコーダーで受け取った量、`encodedBytes` は開発用のコードなども含めたリソースの合計です。`slip` に足のずれ、`frames` に主人公へ渡した各コマの値を記録します。
+
+## 録画する
+
+```sh
+node scripts/mitaka-lab/run.mjs 'http://localhost:4321/?motion=old&light=old&cloth=old' .work/old.mp4 > .work/old.json
+node scripts/mitaka-lab/run.mjs 'http://localhost:4321/' .work/new.mp4 > .work/new.json
+```
+
+録画には ffmpeg が必要です。出力先の後ろにコマ数を指定できます。省略時は 600 コマです。手動では `mode=manual` で開き、`window.lab` ができてから `window.lab.step()` で 1 コマ進め、canvas を読みます。`step(60)` なら 60 コマ分進めて描きます。`window.lab.report()` でその時点の記録を取得できます。録画は露出補正 0 段から始め、露出も 1/60 秒ずつ更新します。
+
+## 新しい処理を組み込む
+
+`next/` の下で各フォルダの `index.ts` から `setup()` を export します。非同期でも使えます。
+
+- `light` は [PlatformLight](../../src/demos/mitaka-station/render.ts) を返します。`architecture` は駅共通の材質、`place` と `sunMask` はホームの GLB と階段の GLB の床（PlatformStone、Tarmac）の材質、`lights` は描画時のライトを受け取ります。`actor(mesh, material, root, id)` は主人公と乗客の材質ごとに `{ key, compile(program), update(position) }` を返します。主人公の id は undefined です。
+- `motion` は [HeroOptions](../../src/demos/mitaka-station/next/hero.ts) の `{ controller, create, motion }` を返します。`select` が返す `current` と `previous` に収録の ID、秒、再生速度、左右反転の有無を入れます。`blend` は現在の収録の割合です。`fallback` が真なら現行の更新を呼び、それ以外は `blend`、`look`、`pin` の順に呼びます。`pin` の戻り値は右、左の順に 2 つの真偽値です。`controller(heading)` は速度と向きの追従処理を返し、`create(createActor)` は主人公を作ります。どちらも省略できます。布の試しを終えるまで MotionFrame は仮の型です。
+- `cloth` は `{ prepare, cloth, hair, vertex }` を返します。髪を追加するときは材質の登録前に呼ばれる `prepare(root)` を使います。姿勢が決まると `cloth` と `hair` が同じ MotionFrame と rig を受け取ります。`rig.bones` は骨名、`rig.materials` はメッシュをキーにします。`rig.gaze` は目のシェーダーを初めてコンパイルした後に使えます。`rig.shoe` の値は m です。`vertex(mesh)` は対象だけに `{ key, apply(program) }` を返します。変形が異なるシェーダーには別のキーを使います。通常の描画、半透明の深度、反射、西日と床の影に同じ処理が入ります。
+
+## 現行ページへの影響を確かめる
+
+`baseline.mjs` は開発サーバーを起動します。第 2 引数にコミットを指定すると、共有する `station.ts`、`places.ts`、`render.ts`、`lens.ts`、`people/actor.ts` の 5 ファイルだけをその時点の内容で読み込みます。標準では Playwright の Chromium を使います。Mac で GPU を使う場合は `METAL=1` を指定します。現行ページを時刻 0 で開き、乗客を登録してから素材がそろうまで描画を止めます。9 区画のモデルを取得できなかったり、簡易表示が残ったりすると検査に失敗します。HTTP で取得したファイルの一覧からは Vite のキャッシュ用の引数 `t` と `v` を除きます。
+
+```sh
+node scripts/mitaka-lab/baseline.mjs .work/before 1d85dc8
+node scripts/mitaka-lab/baseline.mjs .work/after
+cmp .work/before.json .work/after.json
+cmp .work/before.png .work/after.png
+```
+
+## Mac で WebGL の E2E がタイムアウトするとき
+
+`pnpm verify --config scripts/mitaka-lab/metal.config.ts --workers=5 --retries=2 --timeout=120000` で、WebGL のデモを Playwright の Chromium で Metal を使って描きます。デモの `meta.ts` から WebGL を使う名前を集め、テスト名に含むものと残りを分けます。後者は標準設定で実行します。

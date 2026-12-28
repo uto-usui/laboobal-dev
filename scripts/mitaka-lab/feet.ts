@@ -9,9 +9,14 @@ export function footMeter() {
     ball: new Vector3(),
     last: -Infinity,
   }))
-  function read(tick: number, feet: Object3D[], legs: { planted: boolean }[]) {
+  function read(
+    tick: number,
+    feet: Object3D[],
+    legs: readonly (boolean | { planted: boolean })[],
+  ) {
     feet.forEach((foot, i) => {
-      if (!legs[i].planted) return
+      const leg = legs[i]
+      if (!(typeof leg === 'boolean' ? leg : leg.planted)) return
       const track = tracks[i]
       const point = (z: number) =>
         new Vector3(0, -shoe.ankle, z).applyMatrix4(foot.matrixWorld)
@@ -40,6 +45,9 @@ export function footMeter() {
     const values = steps.map((s) => s.mm)
     return {
       steps,
+      valid: steps.length > 0,
+      contacts: steps.length,
+      contactSeconds: steps.reduce((sum, s) => sum + (s.end - s.start) / 60, 0),
       meanMm: values.length
         ? values.reduce((a, b) => a + b, 0) / values.length
         : null,

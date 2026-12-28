@@ -1,0 +1,339 @@
+import * as T from 'three'
+import { createGlStage } from '../../../shared/gl'
+import { clamp } from '../../../shared/math'
+import { onResize, pixelRatio } from '../../../shared/dom'
+import { station } from '../station'
+import { lighting, feet, type PlatformLight } from '../render'
+import { stationCamera } from '../depth'
+import { follow } from '../camera'
+import { traffic } from '../traffic'
+import { crowd } from '../crowd'
+import { move, type Obstacle } from '../movement'
+import { actors } from '../people/actor'
+import { configurePassengerTextures } from '../people/decoder'
+import { loadStationPassengers } from '../people/station-passengers'
+import { createHero, type HeroOptions } from './hero'
+import { dt, playback, start } from '../../../../scripts/mitaka-lab/replay'
+import {
+  testInput,
+  names,
+  duration,
+} from '../../../../scripts/mitaka-lab/inputs'
+import { timing } from '../../../../scripts/mitaka-lab/timing'
+import type { MotionFrame } from './types'
+
+const params = new URLSearchParams(location.search)
+function number(key: string, fallback: number) {
+  const value = Number(params.get(key))
+  return params.has(key) && Number.isFinite(value) ? value : fallback
+}
+type Setup<T> = { setup: () => Promise<T> | T }
+async function options() {
+  const modules = import.meta.glob<Setup<PlatformLight | HeroOptions>>(
+    './*/index.ts',
+  )
+  const loaded: string[] = []
+  async function load<T>(name: string) {
+    const module = modules[`./${name}/index.ts`]
+    if (!module || params.get(name) === 'old') return
+    const result = await (await module()).setup()
+    loaded.push(name)
+    return result as T
+  }
+  const light = await load<PlatformLight>('light')
+  const motion =
+    await load<Pick<HeroOptions, 'motion' | 'controller' | 'create'>>('motion')
+  const cloth =
+    await load<Omit<HeroOptions, 'motion' | 'controller' | 'create'>>('cloth')
+  return { loaded, light, hero: { ...motion, ...cloth } }
+}
+
+export async function launch() {
+  performance.setResourceTimingBufferSize(5000)
+  const canvas = document.querySelector('canvas')!
+  const status = document.querySelector('p')!
+  const mode = params.get('mode') ?? 'live'
+  const manual = mode === 'manual'
+  const bench = mode === 'bench'
+  const renderer = createGlStage(canvas, {
+    antialias: false,
+    reversedDepthBuffer: true,
+    preserveDrawingBuffer: manual,
+  })
+  if (!renderer) throw Error('WebGL 2 を利用できません')
+  const gl = renderer.getContext() as WebGL2RenderingContext
+  const info = gl.getExtension('WEBGL_debug_renderer_info')
+  const device = info
+    ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL))
+    : ''
+  const software = /SwiftShader|llvmpipe|software rasterizer/i.test(device)
+  let bytes = 0
+  configurePassengerTextures(
+    renderer,
+    () => {},
+    (delta) => {
+      bytes += delta
+      status.textContent = `三鷹駅を読み込んでいます　${Math.round(bytes / 1e6)} MB`
+    },
+  )
+  const settings = await options()
+  const scene = new T.Scene()
+  for (const foot of feet) foot.set(0, -100, 0)
+  const ready = loadStationPassengers()
+  const {
+    material,
+    updateBelts,
+    ready: stationReady,
+  } = station(scene, software ? undefined : renderer, undefined, settings.light)
+  const camera = stationCamera()
+  const render = lighting(
+    renderer,
+    scene,
+    camera,
+    material,
+    software,
+    settings.light,
+  )
+  const updateCamera = follow(camera)
+  const updateTrains = traffic(scene, material.uniforms.bridgeMap)
+  const origin = {
+    x: number('x', start.x),
+    y: number('y', start.y),
+    z: number('z', start.z),
+    heading: number('heading', start.heading),
+    time: number('time', start.time),
+  }
+  const speed = number('speed', 1.7) === 1.4 ? 1.4 : 1.7
+  let yaw = number('yaw', Math.PI / 2 - origin.heading),
+    pitch = number('pitch', 0.12)
+  const waiting: Obstacle[] = []
+  const test = params.get('test') ?? 'platform'
+  if (!names.includes(test)) throw Error('未知の操作です')
+  const length = duration(test)
+  const game = playback(origin, move, settings.hero.controller, waiting)
+  const { p } = game
+  const [library] = await Promise.all([ready, stationReady])
+  const create = actors(
+    library,
+    material,
+    software,
+    settings.light,
+    settings.hero.prepare,
+  )
+  const hero = createHero(create, scene, settings.hero, test)
+  scene.add(hero.root)
+  const updateCrowd = params.has('solo')
+    ? undefined
+    : crowd(scene, waiting, camera, create)
+  const keys = new Set<string>()
+  let automatic = mode !== 'live'
+  let drag: PointerEvent | undefined
+  window.addEventListener('keydown', (e) => {
+    if (
+      e.metaKey ||
+      e.ctrlKey ||
+      e.altKey ||
+      !/^(Key[WASD]|Arrow(Up|Down|Left|Right)|Shift(Left|Right))$/.test(e.code)
+    )
+      return
+    e.preventDefault()
+    automatic = false
+    keys.add(e.code)
+  })
+  window.addEventListener('keyup', (e) => keys.delete(e.code))
+  window.addEventListener('blur', () => {
+    keys.clear()
+    drag = undefined
+    if (!automatic) game.stop()
+  })
+  canvas.addEventListener('pointerdown', (e) => {
+    canvas.setPointerCapture(e.pointerId)
+    drag = e
+  })
+  canvas.addEventListener('pointermove', (e) => {
+    if (drag?.pointerId !== e.pointerId) return
+    yaw += (e.clientX - drag.clientX) * 0.006
+    pitch = clamp(pitch + (e.clientY - drag.clientY) * 0.004, -0.45, 0.8)
+    drag = e
+  })
+  canvas.addEventListener('lostpointercapture', () => {
+    drag = undefined
+  })
+  const pressed = (a: string, b: string) => Number(keys.has(a) || keys.has(b))
+  let tick = 0
+  function target() {
+    if (automatic) return testInput(test, tick, speed)
+    const forward = pressed('KeyW', 'ArrowUp') - pressed('KeyS', 'ArrowDown')
+    const right = pressed('KeyD', 'ArrowRight') - pressed('KeyA', 'ArrowLeft')
+    const pace =
+      (pressed('ShiftLeft', 'ShiftRight') ? 4.6 : speed) /
+      Math.max(1, Math.hypot(forward, right))
+    return {
+      x: (forward * Math.cos(yaw) - right * Math.sin(yaw)) * pace,
+      z: (forward * Math.sin(yaw) + right * Math.cos(yaw)) * pace,
+    }
+  }
+  function resize() {
+    const { clientWidth: w, clientHeight: h } = canvas
+    if (!w || !h) return
+    camera.aspect = w / h
+    camera.fov = number('fov', 55 + Math.max(0, 1 - camera.aspect) * 26)
+    camera.updateProjectionMatrix()
+    renderer!.setDrawingBufferSize(
+      w,
+      h,
+      Math.min(
+        pixelRatio(),
+        Math.sqrt((software ? 125000 : 3200000) / (w * h)),
+      ),
+    )
+  }
+  resize()
+  onResize(canvas, () => {
+    resize()
+    if (manual && tick) paint()
+  })
+  const fixed = params.get('camera')?.split(',').map(Number)
+  function world(time: number, delta: number, vx: number, vz: number) {
+    updateBelts(time)
+    let distance = updateCamera(p, yaw, pitch, delta, false)
+    if (fixed?.length === 6 && fixed.every(Number.isFinite)) {
+      camera.position.set(fixed[0], fixed[1], fixed[2])
+      camera.lookAt(fixed[3], fixed[4], fixed[5])
+      distance = camera.position.distanceTo(hero.root.position)
+    }
+    if (params.has('relative') && fixed?.length === 6) {
+      const h = hero.root.rotation.y,
+        c = Math.cos(h),
+        s = Math.sin(h)
+      const point = (i: number) =>
+        new T.Vector3(
+          p.x + fixed[i] * c + fixed[i + 2] * s,
+          p.y + fixed[i + 1],
+          p.z + fixed[i + 2] * c - fixed[i] * s,
+        )
+      camera.position.copy(point(0))
+      camera.lookAt(point(3))
+    }
+    if (params.has('shot')) distance = 3
+    const close =
+      0.42 + 0.68 * (1 - T.MathUtils.smoothstep(pitch, -0.2, -0.035))
+    hero.show(distance, clamp((distance - close) / (1.56 - close), 0, 1))
+    if (params.has('hide')) hero.root.visible = false
+    hero.feet.forEach((foot, i) => foot.getWorldPosition(feet[i]))
+    updateTrains(time, p, true)
+    updateCrowd?.(delta, time, p, true, vx, vz)
+  }
+  const frames: MotionFrame[] = []
+  function step(input = target()) {
+    const f = game.step(input)
+    tick = f.tick
+    const pose = hero.advance(f)
+    if (mode !== 'live' && tick <= length) frames.push(pose)
+    world(f.time, dt, f.vx, f.vz)
+    if (tick === length) automatic = false
+  }
+  const silhouette = new T.MeshBasicMaterial({ color: 0 })
+  function paint() {
+    if (!params.has('silhouette')) {
+      return render(false, false, manual ? dt : undefined)
+    }
+    const hidden = scene.children.filter((c) => c !== hero.root && c.visible)
+    for (const obj of hidden) obj.visible = false
+    scene.overrideMaterial = silhouette
+    const background = scene.background
+    scene.background = new T.Color(0xffffff)
+    renderer!.setRenderTarget(null)
+    renderer!.render(scene, camera)
+    scene.background = background
+    scene.overrideMaterial = null
+    for (const obj of hidden) obj.visible = true
+  }
+  hero.update(p.x, p.y, p.z, origin.heading, 0)
+  world(origin.time, 0, 0, 0)
+  paint()
+  status.remove()
+  const stats = timing(gl)
+  let pending: WebGLSync | null = null
+  const done = Promise.withResolvers<void>()
+  function report() {
+    const resources = performance.getEntriesByType(
+      'resource',
+    ) as PerformanceResourceTiming[]
+    return {
+      origin,
+      speed,
+      device,
+      width: canvas.width,
+      height: canvas.height,
+      loaded: settings.loaded,
+      decoderBytes: bytes,
+      bytes: resources
+        .filter((r) => /\.(glb|bin|gzip|ktx2|json)$/.test(r.name))
+        .reduce((sum, r) => sum + r.encodedBodySize, 0),
+      encodedBytes: resources.reduce((sum, r) => sum + r.encodedBodySize, 0),
+      slip: hero.slip(),
+      frames,
+    }
+  }
+  const lab = {
+    hero,
+    camera,
+    scene,
+    report,
+    get tick() {
+      return tick
+    },
+    settle(count = 120) {
+      if (!manual) throw Error('mode=manual が必要です')
+      for (let i = 0; i < count; i++) paint()
+    },
+    step(count = 1, input?: { x: number; z: number }) {
+      if (!manual) throw Error('mode=manual が必要です')
+      if (!Number.isInteger(count) || count < 1 || count > 600)
+        throw Error('1〜600 コマを指定してください')
+      for (let i = 0; i < count; i++) {
+        step(input)
+        paint()
+      }
+    },
+    async finish() {
+      await done.promise
+      return { ...report(), ...(await stats.finish()) }
+    },
+  }
+  Object.assign(window, { lab })
+  if (!bench) done.resolve()
+  if (manual) {
+    return
+  }
+  let last = 0,
+    remaining = 0
+  function loop(now: number) {
+    if (last) remaining += Math.min(0.25, (now - last) / 1000)
+    last = now
+    while (remaining >= dt && (!bench || tick < length)) {
+      step()
+      remaining -= dt
+    }
+    if (pending) {
+      if (gl.clientWaitSync(pending, 0, 0) === gl.TIMEOUT_EXPIRED) {
+        if (bench) stats.skip()
+        requestAnimationFrame(loop)
+        return
+      }
+      gl.deleteSync(pending)
+    }
+    if (bench) stats.draw(paint)
+    else paint()
+    if (bench && tick === length) {
+      done.resolve()
+      return
+    }
+    pending = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
+    gl.flush()
+    requestAnimationFrame(loop)
+  }
+  gl.finish()
+  requestAnimationFrame(loop)
+}

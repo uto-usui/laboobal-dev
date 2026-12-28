@@ -1,6 +1,22 @@
 import { defineConfig } from 'astro/config'
 
 export default defineConfig({
+  integrations: [
+    {
+      name: 'mitaka-lab',
+      hooks: {
+        'astro:config:setup'({ command, injectRoute }) {
+          if (command !== 'dev') return
+          for (const page of ['platform', 'compare']) {
+            injectRoute({
+              pattern: `/lab/mitaka-${page}/`,
+              entrypoint: `./scripts/mitaka-lab/${page}.astro`,
+            })
+          }
+        },
+      },
+    },
+  ],
   site: 'https://labobal.dev',
   trailingSlash: 'always',
   build: { format: 'directory' },
