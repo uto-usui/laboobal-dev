@@ -6,6 +6,7 @@ export function player(
   scene: Clip,
 ) {
   const seek = controls.querySelector('input')!
+  const clock = controls.querySelector<HTMLElement>('#time')!
   const play = controls.querySelector<HTMLButtonElement>('#play')!
   const detail = controls.querySelector<HTMLButtonElement>('#detail')!
   const feet = scene.id === 'half'
@@ -36,6 +37,7 @@ export function player(
   silhouette.hidden = !scene.pictures.every((p) => p.silhouette)
   silhouette.setAttribute('aria-pressed', 'false')
   seek.value = '0'
+  clock.textContent = ''
   function toggle(button: HTMLButtonElement) {
     const active = button.getAttribute('aria-pressed') !== 'true'
     button.setAttribute('aria-pressed', String(active))
@@ -47,24 +49,31 @@ export function player(
     for (const v of videos) v.pause()
     play.textContent = '再生'
   }
-  function position(t: number) {
+  function progress(t: number) {
     time = t
     seek.value = String((t - start) / (end - start))
+    const label = `${t.toFixed(1)} 秒`
+    if (clock.textContent !== label) {
+      clock.textContent = label
+      seek.setAttribute('aria-valuetext', label)
+    }
+  }
+  function position(t: number) {
+    progress(t)
     for (const v of videos) if (v.currentTime !== t) v.currentTime = t
   }
   function sync() {
     const [first, ...rest] = videos
     if (!playing) return
-    time = first.currentTime
-    if (time >= end) {
+    if (first.currentTime >= end) {
       pause()
       position(end)
       return
     }
+    progress(first.currentTime)
     for (const v of rest)
       if (!v.seeking && Math.abs(v.currentTime - time) > 1 / 30)
         v.currentTime = time
-    seek.value = String((time - start) / (end - start))
     raf = requestAnimationFrame(sync)
   }
   async function resume() {
