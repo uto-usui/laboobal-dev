@@ -9,6 +9,7 @@ import { skipOnCi } from './meta'
 
 // ひとりでに動き続けるデモ。動きを減らす設定では止まった絵になる
 const AUTOPLAY = [
+  'branch-mining',
   'toy-town',
   'amoeba',
   'blob',
@@ -78,6 +79,9 @@ const AUTOPLAY_WITHOUT_GL = [
   'vhs-rewind',
 ]
 
+// 止まるまでに 10〜20 コマほど描くデモ。CI では 1 コマに 0.5 秒以上かかることがある
+const SLOW_TO_STOP = ['branch-mining', 'toy-town']
+
 /** gap ミリ秒あけた 2 枚のスクショが同じか */
 const isStill = async (page: Page, gap = 500) => {
   const a = await page.screenshot()
@@ -99,6 +103,7 @@ test.describe('動きを減らす設定', () => {
     test(`${slug} は止まった絵になる`, async ({ page }) => {
       test.skip(skipOnCi(slug), 'CI では飛ばす（e2e/meta.ts の SKIP_ON_CI）')
       if (slug === 'river-boulder') test.setTimeout(45_000)
+      if (SLOW_TO_STOP.includes(slug)) test.setTimeout(90_000)
       if (slug === 'mitaka-station') test.setTimeout(300_000)
       const errors = watchErrors(page)
       await page.goto(`/${slug}/`)
@@ -118,7 +123,10 @@ test.describe('動きを減らす設定', () => {
         await expect(page.locator('.demo-fallback')).toHaveCount(0)
       }
       // 写真やフォントを読み終えて絵が落ち着くまで待ち、そのあと 3.5 秒（自動で進むスライダーの間隔より長い）止まっているかを見る
-      await expect.poll(() => isStill(page), { timeout: 15_000 }).toBe(true)
+      const [gap, timeout] = SLOW_TO_STOP.includes(slug)
+        ? [3500, 60_000]
+        : [500, 15_000]
+      await expect.poll(() => isStill(page, gap), { timeout }).toBe(true)
       expect(await isStill(page, 3500)).toBe(true)
       expect(errors).toEqual([])
     })
