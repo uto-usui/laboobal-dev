@@ -243,17 +243,37 @@ const saves = async (page: Page) =>
 
 const holdUntilSaved = async (page: Page) => {
   const before = await saves(page)
-  await page.bringToFront()
   await page.locator('.mine .view').focus()
   await page.keyboard.down(' ')
   await expect.poll(() => saves(page), HOLD).toBeGreaterThan(before)
   await page.keyboard.up(' ')
 }
 
+/**
+ * page を前に出し、もう片方を裏に回す。画面のない Chromium では裏のタブも見えている扱いになり、描き続ける。
+ * 両方が描くと、GPU のない CI では時間内に終わらない
+ */
+const switchTo = async (page: Page, back: Page) => {
+  for (const [tab, hidden] of [
+    [back, true],
+    [page, false],
+  ] as const)
+    await tab.evaluate((hidden) => {
+      Object.defineProperty(document, 'hidden', {
+        configurable: true,
+        value: hidden,
+      })
+      document.dispatchEvent(new Event('visibilitychange'))
+    }, hidden)
+  await page.bringToFront()
+}
+
 test('ただ掘る: 2 つのタブで開いていても、もう片方で掘った分を消さない', async ({
   page: a,
   context,
 }) => {
+  // 掘る、歩く、戻って掘るを続けるので、ほかより長くかかる
+  test.setTimeout(80_000 * SLOW)
   const old = {
     v: 1,
     seed: 7,
@@ -266,14 +286,14 @@ test('ただ掘る: 2 つのタブで開いていても、もう片方で掘っ�
   await openWith(a, OLD_KEY, old)
   await openWith(b, OLD_KEY, old)
 
-  await a.bringToFront()
+  await switchTo(a, b)
   await a.getByRole('button', { name: '右を向く' }).click()
   await holdUntil(a, ({ branches }) => branches[0]?.len === 1)
   await settle(a)
   const dug = await saved(a)
 
   // 歩いてランプを灯したとき
-  await b.bringToFront()
+  await switchTo(b, a)
   await b.getByRole('button', { name: '振り返る' }).click()
   await holdUntilSaved(b)
   const walked = await saved(b)
@@ -303,10 +323,11 @@ test('ただ掘る: 初めて開いた 2 つのタブが、同じ坑道から始
   await b.goto('/branch-mining/')
   await expect(meters(b)).toHaveText('0')
 
-  await a.bringToFront()
+  await switchTo(a, b)
   await holdUntil(a, ({ main }) => main.hit > 1)
   await settle(a)
   const first = await saved(a)
+  await switchTo(b, a)
   await holdUntilSaved(b)
   const second = await saved(b)
   expect(second?.seed).toBe(first?.seed)
