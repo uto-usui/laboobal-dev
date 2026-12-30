@@ -46,6 +46,14 @@ export interface Options {
   flex: number
   // 支えている脚が収録より縮むときに、腰を上げてよい量（m）。
   lift: number
+  // 足が着くこれだけ前から、届くように腰を下げ始める（秒）。
+  ready: number
+  // 着いた足が届いているときに、上げた腰を戻す速さの上限（m/s）。
+  lower: number
+  // 腰が下がる速さを、1 コマで増やしてよい量（m）。
+  plunge: number
+  // 下げた腰を戻し始める加速の上限（m/s²）。
+  spring: number
   // 収録ごとに違う膝の曲がり方を揃えるときの、支えている脚の長さの目安（脚の長さに対する比）。
   tall: number
   // 支える足が収録と左右逆のまま、これだけ続いたら収録を選び直す（秒）。
@@ -118,6 +126,10 @@ export const defaults: Options = {
   extend: 0.995,
   flex: 14,
   lift: 0.05,
+  ready: 0.25,
+  lower: 0.35,
+  plunge: 0.013,
+  spring: 20,
   tall: 0.985,
   sync: 0.02,
   wide: 0.2,
@@ -213,6 +225,8 @@ export function body(
     rate = 1,
     stride = 1,
     drop = 0,
+    // 前のコマで腰の下げ幅が変わった量。
+    bob = 0,
     // 段にかかった足に合わせて腰を動かす量。
     dip = 0,
     // 支えている足が届かなくなりそうなので、浮いた足を早く下ろす。
@@ -454,9 +468,10 @@ export function body(
       aside.set(0, 0, 0)
       push.x = push.z = 0
       caught = walked = false
+      paused = 0
       clip = -1
       gap.clear()
-      drop = dip = 0
+      drop = dip = bob = 0
       rate = stride = blend = 1
       passed = Infinity
       previous = undefined
@@ -748,7 +763,7 @@ export function body(
     caught = false
     walked ||=
       Math.hypot(now.root.x - last.root.x, now.root.z - last.root.z) > 1e-3
-    drop = dip = 0
+    drop = dip = bob = 0
     rate = stride = 1
     late.fill(0)
   }
@@ -1141,6 +1156,16 @@ export function body(
       })
       low = -most
     }
+    // 足首が高さ y にあるとき、脚が届くところまで腰を上げられる量。
+    const headroom = (i: number, y: number, long = full * o.extend) => {
+      hip.copy(joints.position[limbs[i].thigh]).applyQuaternion(heading)
+      const flat =
+        (hip.x + root.x - feet[i].position.x) ** 2 +
+        (hip.z + root.z - feet[i].position.z) ** 2
+      return (
+        y + Math.sqrt(Math.max(0.25, long * long - flat)) - hip.y - root.y - dip
+      )
+    }
     // 足を留めると、腰の上下と足の運びの時刻が収録からずれ、足が真下に来たときに
     // 膝が深く曲がる。支えている脚の長さが収録と同じになるまで腰を上げる。
     if (low === 0) {
@@ -1158,44 +1183,49 @@ export function body(
           full * o.extend,
           own + (full * o.extend - own) * upright,
         )
-        hip.applyQuaternion(heading)
-        const flat =
-          (hip.x + root.x - p.position.x) ** 2 +
-          (hip.z + root.z - p.position.z) ** 2
-        rise = Math.min(
-          rise,
-          p.position.y +
-            Math.sqrt(Math.max(0.25, long * long - flat)) -
-            hip.y -
-            root.y -
-            dip,
-        )
+        rise = Math.min(rise, headroom(i, p.position.y, long))
       })
       if (rise < Infinity) low = clamp(rise, 0, roof)
     }
+    // もうすぐ着く足に届くように、着く前から腰を下げる。
+    feet.forEach((p, i) => {
+      // 離したばかりの足は、着くまでの時間がまだ決まっていない。
+      if (reset || entering || p.planted || !p.held) return
+      const need = headroom(i, root.y + p.rise + shoe.ankle)
+      // 踏み直しでは収録の足が着いたままなので、残りの時間で見る。
+      const left = contact[i][f] && !p.early ? p.step : p.landing
+      if (need < low)
+        low +=
+          (Math.max(-most, need) - low) * (1 - smoothstep(left, 0.02, o.ready))
+    })
     // 下の段へ下りる足には、着く前から届くように腰を下げる。着いてから下げると、
     // 1 コマで腰が落ちる。
-    limbs.forEach((limb, i) => {
-      const p = feet[i]
+    feet.forEach((p, i) => {
       if (reset || !entering || p.planted || p.rise >= 0) return
-      hip.copy(joints.position[limb.thigh]).applyQuaternion(heading)
-      const flat =
-        (hip.x + root.x - p.position.x) ** 2 +
-        (hip.z + root.z - p.position.z) ** 2
-      const need =
-        p.position.y +
-        Math.sqrt(Math.max(0.25, (full * o.extend) ** 2 - flat)) -
-        hip.y -
-        root.y -
-        dip
+      const need = headroom(i, p.position.y)
       const ready =
         low + (Math.max(-most, need) - low) * smoothstep(-p.rise, 0, 0.06)
       // 途中から急に下げない。
       low = Math.min(low, Math.max(ready, Math.min(low, drop) - o.sag * dt))
     })
+    // 着いた足が届く間は、上げていた腰を 1 コマで戻さない。
+    let reachable = Infinity
+    feet.forEach((p, i) => {
+      if (p.planted) reachable = Math.min(reachable, headroom(i, p.position.y))
+    })
+    const high = reset ? low : drop
     if (reset) drop = low
-    else if (low < drop) drop = low
-    else drop += (low - drop) * (1 - Math.exp(-dt / 0.09))
+    else if (low < drop) {
+      const goal = Math.max(low, Math.min(reachable, drop - o.lower * dt))
+      // 1 コマで急に下げると、頭まで落ちて見える。脚が伸びきるまでの余裕の分だけ待つ。
+      const held = drop + Math.min(0, bob) - o.plunge
+      drop = Math.max(goal, Math.min(held, reachable + full * (1 - o.extend)))
+    } else
+      drop += Math.min(
+        (low - drop) * (1 - Math.exp(-dt / 0.09)),
+        Math.max(0, bob) + o.spring * dt * dt,
+      )
+    bob = drop - high
     hips.y += drop + dip
     inverse.copy(heading).invert()
     feet.forEach((p, i) => {
