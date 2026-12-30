@@ -10,6 +10,7 @@ import { traffic } from '../traffic'
 import { crowd } from '../crowd'
 import { move, type Obstacle } from '../movement'
 import { actors } from '../people/actor'
+import { preparePeople, type Enqueue } from '../people/prepare'
 import { configurePassengerTextures } from '../people/decoder'
 import { loadStationPassengers } from '../people/station-passengers'
 import { createHero, type HeroOptions } from './hero'
@@ -142,9 +143,21 @@ export async function launch() {
   )
   const hero = createHero(create, scene, settings.hero, test)
   scene.add(hero.root)
+  // 乗客が一人もいないと ready は完了しないので、最初の依頼で準備を始める。
+  let people: ReturnType<typeof preparePeople> | undefined
+  const enqueue: Enqueue = (entry) => {
+    people ??= preparePeople(renderer, scene, () => {}, software)
+    people.enqueue(entry)
+  }
   const updateCrowd = params.has('solo')
     ? undefined
-    : crowd(scene, waiting, camera, create)
+    : crowd(
+        scene,
+        waiting,
+        camera,
+        create,
+        mode === 'live' ? enqueue : undefined,
+      )
   const keys = new Set<string>()
   let automatic = mode !== 'live'
   let drag: PointerEvent | undefined
@@ -310,7 +323,13 @@ export async function launch() {
     for (const obj of hidden) obj.visible = true
   }
   hero.update(p.x, p.y, p.z, origin.heading, 0)
-  world({ ...origin, vx: 0, vz: 0 }, 0)
+  const initial = { ...origin, vx: 0, vz: 0 }
+  world(initial, 0)
+  if (people) {
+    await people.ready
+    // 準備用の姿勢から、時刻を進めずにホーム上の位置へ戻す。
+    world(initial, 0)
+  }
   paint()
   status.remove()
   const stats = timing(gl)

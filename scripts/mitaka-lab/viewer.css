@@ -260,6 +260,11 @@ video {
   margin: 22px auto 0;
   gap: 10px;
 }
+#time {
+  min-width: 4em;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
 #playback button {
   border: 1px solid var(--line);
 }
@@ -375,6 +380,9 @@ dialog img {
   }
   #choices > * {
     flex: 1;
+    white-space: normal;
+    text-align: center;
+    text-wrap: balance;
   }
   #choices a,
   #choices button {
@@ -396,7 +404,10 @@ dialog img {
   }
   #playback input {
     order: -1;
-    flex-basis: 100%;
+    flex-basis: calc(100% - 5em);
+  }
+  #time {
+    order: -1;
   }
   #playback button {
     padding-inline: 8px;
@@ -478,14 +489,38 @@ fieldset {
   }
 }
 @media (min-width: 701px) {
+  #viewer:has(video) {
+    height: 100dvh;
+  }
+  main:has(video) {
+    display: flex;
+    align-items: stretch;
+  }
   #compare:has(video) {
+    display: flex;
+    flex-direction: column;
     padding-block: 18px;
   }
   #compare:has(video) #focus {
     margin-bottom: 22px;
   }
   #compare:has(video) .pair {
-    max-width: calc(var(--columns) * max(420px, (100dvh - 405px) * 16 / 9));
+    display: flex;
+    flex: 1;
+    container-type: size;
+    min-height: 210px;
+    width: 100%;
+    max-width: none;
+    align-items: center;
+    justify-content: center;
+  }
+  #compare:has(video) figure {
+    /* キャプションの分を引き、残った高さに動画を収める。 */
+    width: calc((100cqh - 35px) * 16 / 9);
+    min-width: 0;
+  }
+  #playback {
+    width: 100%;
   }
 }
 

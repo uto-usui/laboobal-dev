@@ -112,6 +112,9 @@ function surfaces(scene: T.Scene, rig: Rig, vertex: HeroOptions['vertex']) {
 
 // 更新は毎秒 60 回に固定し、描く時刻が更新の間に来たときは前後の姿勢から求める。
 function between(root: T.Object3D, bones: T.Bone[]) {
+  // 向きは rotation.y だけで書き換えられる。XYZ の順だと、view() が quaternion を戻したときに
+  // 90 度を超える向きの x と z が 180 度になり、次の更新で体が反転する。
+  root.rotation.order = 'YXZ'
   const parts = [root, ...bones]
   const take = () =>
     parts.map((o) => ({ p: o.position.clone(), q: o.quaternion.clone() }))
