@@ -18,7 +18,7 @@ import {
   seat,
 } from './feet'
 import { inertia } from './ease'
-import { back, ground, shun } from './ground'
+import { back, brink, ground, shun } from './ground'
 import { legs } from './legs'
 import { forward, placed, type Skeleton, type Stand } from './library'
 import { horizons, size, type Database, type Feature } from './search'
@@ -987,6 +987,9 @@ export function body(
       }
       const side = i ? 1 : -1
       if (!standing) aims[i].copy(world[i])
+      const rim = reset ? 0 : brink(aims[i].z, root.y)
+      aims[i].z += rim
+      if (!standing) world[i].z += rim
       const kept = pulls[i],
         pull = { rest: 0, near: 0 }
       shifts[i] = 0
@@ -1018,6 +1021,7 @@ export function body(
           b = clamp(front, -fore, fore) - front
         nudge.set(a * cos + b * sin, 0, b * cos - a * sin)
         nudge.add(aims[i])
+        nudge.z += brink(nudge.z, root.y)
         if (!entering) {
           const x = retreat(nudge, i)
           nudge.x += x
@@ -1095,6 +1099,7 @@ export function body(
         support(below, land.x, land.z, root.yaw),
         below,
         (x, z, yaw) => (reset || entering ? 0 : shun(x, root.y, z, yaw)),
+        (z) => (reset ? 0 : brink(z, root.y)),
         dt,
       )
       if (reset) trail[i].copy(feet[i].position)

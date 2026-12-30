@@ -1,6 +1,8 @@
 import {
   along,
+  halfWidth,
   height,
+  nearestIsland,
   ramps,
   run,
   stairDistance,
@@ -63,4 +65,13 @@ const margin = 0.12
 export function back(x: number, y: number, z: number) {
   const e = edge(x, y, z)
   return e ? -e.side * Math.max(0, margin - e.gap) : 0
+}
+
+// 足首を z に置いた足を、ホームの縁の内側へ戻す量（z）。着いたあと踵が上がると足首が前へ
+// 動くので、縁から lip だけ手前で止める（m）。
+const lip = 0.03
+export function brink(z: number, y: number) {
+  if (y > 0.01) return 0
+  const off = z - nearestIsland(z)
+  return -Math.sign(off) * Math.max(0, Math.abs(off) - halfWidth + lip)
 }
