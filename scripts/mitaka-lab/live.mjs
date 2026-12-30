@@ -303,13 +303,13 @@ async function record(browser, url, name, baseline = false) {
   }
 }
 
-async function round(browser, url, dir, reference, group) {
+async function round(browser, url, dir, reference, group, control) {
   if (!resolve(dir).startsWith(resolve('.work') + sep))
     throw Error('処理名を含む記録は .work/ に保存してください')
   await mkdir(dir, { recursive: true })
   const files = (await readdir(dir))
     .filter((f) => /^round-\d+\.json$/.test(f))
-    .sort()
+    .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
   const read = async (path) => JSON.parse(await readFile(path, 'utf8'))
   const history = []
   const meta = {
@@ -317,6 +317,7 @@ async function round(browser, url, dir, reference, group) {
     query: url.search,
     cloth: fabrics(),
     group,
+    control: control.origin,
   }
   const prior = reference ? await read(reference) : null
   const sameHost = (m) =>
@@ -338,22 +339,32 @@ async function round(browser, url, dir, reference, group) {
   const normal = prior?.normal ?? history[0]?.reference
   if (history.length && history[0].reference !== normal)
     throw Error('途中で基準を変更できません')
-  if (judge(history, normal, group).verdict !== 'pending')
-    throw Error('判定済みです')
+  const { verdict } = judge(history, normal, group)
+  if (verdict === 'unknown') {
+    if (
+      new Date(history.at(-1).end.at).toDateString() ===
+      new Date().toDateString()
+    )
+      throw Error('除外が 3 回になりました。日を改めて続けてください')
+  } else if (verdict !== 'pending') throw Error('判定済みです')
   if (history.length && Date.now() - Date.parse(history.at(-1).end.at) < 600000)
     throw Error('前の計測の終了から 10 分以上あけてください')
   const id = history.length + 1
   const row = { id, meta, reference: normal, start: load(), results: {} }
   for (const key of sequence(group)) {
     const baseline = key === 'before' || key === 'after'
-    const data = await record(browser, url, baseline ? 'west' : key, baseline)
+    const check = key === 'controlBefore' || key === 'controlAfter'
+    const data = check
+      ? await record(browser, control, 'toward')
+      : await record(browser, url, baseline ? 'west' : key, baseline)
     if (
       key === 'east' &&
       data.frames.at(-1).position[0] - data.frames[0].position[0] < 1
     )
       throw Error('東への前進を確認できません')
     row.results[key] = data
-    row[key] = baseline ? data.result.intervalMs : intervals(data.frames)
+    row[key] =
+      baseline || check ? data.result.intervalMs : intervals(data.frames)
     console.log(key, JSON.stringify(data.result))
   }
   row.end = load()
@@ -378,6 +389,7 @@ async function main() {
       once: { type: 'boolean' },
       round: { type: 'boolean' },
       reference: { type: 'string' },
+      control: { type: 'string' },
       'with-east': { type: 'boolean' },
       'east-only': { type: 'boolean' },
       integration: { type: 'boolean' },
@@ -390,7 +402,7 @@ async function main() {
     selected.some((k) => !Object.hasOwn(routes, k))
   )
     throw Error(
-      'live.mjs URL 保存先 [west east east-back toward cross stop up down hall directions] [--once] または --round [--with-east | --east-only | --integration] [--reference 基準の判定ファイル]',
+      'live.mjs URL 保存先 [west east east-back toward cross stop up down hall directions] [--once] または --round --control e1b195c5のURL [--with-east | --east-only | --integration] [--reference 基準の判定ファイル]',
     )
   const names = selected.length ? selected : Object.keys(routes)
   const url = new URL(address)
@@ -420,9 +432,17 @@ async function main() {
     groups.length > 1 ||
     (values.round
       ? values.once || selected.length
-      : values.reference || groups.length)
+      : values.reference || values.control || groups.length)
   )
     throw Error('計測の指定を確認してください')
+  const control = values.control ? new URL(values.control) : null
+  if (
+    values.round &&
+    (!control || control.origin === url.origin || control.search)
+  )
+    throw Error(
+      '--control に e1b195c5 の別サーバーの URL を引数なしで指定してください',
+    )
   const initialLoad = checkLoad()
   if (!values.round) await mkdir(dir)
   const save = (file, data) =>
@@ -438,6 +458,7 @@ async function main() {
         dir,
         values.reference,
         groups[0] ?? 'standard',
+        control,
       )
     const meta = machine(browser)
     const runs = []

@@ -9,7 +9,7 @@ const groups = {
 }
 
 export function sequence(group) {
-  return ['before', ...groups[group], 'after']
+  return ['controlBefore', 'before', ...groups[group], 'after', 'controlAfter']
 }
 
 export function intervals(frames) {
@@ -53,9 +53,17 @@ export function judge(rounds, reference, group = 'standard') {
     const slow = ['before', 'after'].filter(
       (key) => row[key].mean > normal + normal * 0.15,
     )
+    // この確認を足す前に取った回も、元の基準で数える。
+    if (row.meta?.control || row.controlBefore || row.controlAfter) {
+      for (const key of ['controlBefore', 'controlAfter']) {
+        if (!Number.isFinite(row[key]?.over35))
+          throw Error('比較用の歩行記録が足りません')
+        if (row[key].over35 > 0.1) slow.push(key)
+      }
+    }
     if (slow.length) {
       excluded.push({ id: row.id, slow })
-      if (excluded.length === 3)
+      if (excluded.length % 3 === 0 && row === rounds.at(-1))
         return { normal, used, excluded, verdict: 'unknown' }
       continue
     }
