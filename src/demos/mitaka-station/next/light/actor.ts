@@ -23,6 +23,22 @@ export function actor(field: Field, skin: boolean) {
         '#include <aomap_fragment>',
         lighting,
       )
+      // 2 画素おきに読む位置が奇数と偶数で入れ替わると、髪や袖の細い影がちらつく。
+      source = replace(
+        source,
+        'vec2 pixel=q.xy*size-.5;',
+        'vec2 pixel=q.xy*size-.5, cell=floor(pixel*.5+.5)*2.;',
+      )
+      source = replace(
+        source,
+        'vec2 d=offset-fract(pixel);',
+        'vec2 d=offset+cell-pixel;',
+      )
+      source = replace(
+        source,
+        '(floor(pixel)+offset+.5)/size',
+        '(cell+offset+.5)/size',
+      )
       // 近くの影と遠くの影は 0.27〜0.72 m の間で入れ替わる。掛けると、一様に遮られた所にも直射が最大 25% 残る。
       source = replace(
         source,
