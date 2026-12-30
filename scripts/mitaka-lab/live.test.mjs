@@ -50,4 +50,8 @@ test('歩行中は前後のコマの中間からずれた距離を画素で記�
   const r = recording([0, 0, 0])
   r.frames[1].head = [803, 454]
   assert.equal(analyze('toward', r).towardPx, 5)
+  r.frames.at(-1).position[0] = -2
+  assert.ok(
+    analyze('toward', r).failures.includes('カメラに向かって歩いていない'),
+  )
 })
