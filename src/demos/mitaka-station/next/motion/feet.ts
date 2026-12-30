@@ -41,8 +41,18 @@ export interface Foot {
   drift: Vector3
   // 行き先が変わってからの秒数。
   since: number
-  // 前のコマの位置。
+  // 前のコマに描いた位置と傾き、そのコマで動いた量と回った量。
   last: Vector3
+  was: { pitch: number; yaw: number }
+  pace: Vector3
+  whirl: { pitch: number; yaw: number }
+  // 行き先が 1 コマで動く量と、前のコマで行き先が飛んだか。
+  trend: Vector3
+  leapt: boolean
+  // 収録で次に着くまでの秒数。
+  landing: number
+  // 振り出しの間、靴底を床から離しておく高さ。
+  gap: number
   // 体のいる床から見た、足の下の床の高さと、床を離したときのその高さ。
   rise: number
   from: number
@@ -74,6 +84,13 @@ export const foot = (): Foot => ({
   drift: new Vector3(),
   since: 0,
   last: new Vector3(),
+  was: { pitch: 0, yaw: 0 },
+  whirl: { pitch: 0, yaw: 0 },
+  pace: new Vector3(),
+  trend: new Vector3(),
+  leapt: true,
+  landing: 0,
+  gap: 0,
   rise: 0,
   from: 0,
 })
@@ -120,6 +137,8 @@ const grip = 0.045
 const climb = 1.2
 // 浮いた足が速くなる割合の上限（m/s²）。
 const brisk = 120
+// 浮いた足の速さと向きが変わる割合の上限（m/s²）。
+const steer = 86
 const smooth = (v: number) => {
   const t = Math.min(1, Math.max(0, v))
   return t * t * (3 - 2 * t)
@@ -127,8 +146,10 @@ const smooth = (v: number) => {
 
 export function clear(f: Foot) {
   f.offset.set(0, 0, 0)
-  f.turn = f.tip = f.lean = f.step = f.held = f.fall = 0
+  f.turn = f.tip = f.lean = f.step = f.held = f.fall = f.gap = 0
   f.planted = f.early = f.ahead = f.near = false
+  f.leapt = true
+  f.trend.set(0, 0, 0)
   f.shift.set(0, 0, 0)
   f.dodge.set(0, 0, 0)
   f.drift.set(0, 0, 0)
@@ -162,9 +183,11 @@ export function place(
   shun: (x: number, z: number, yaw: number) => number,
   dt: number,
 ) {
-  const ago = f.position.x - f.last.x,
-    gone = f.position.z - f.last.z
+  f.pace.subVectors(f.position, f.last)
+  const { x: ago, z: gone } = f.pace
   f.last.copy(f.position)
+  f.whirl = { pitch: f.pitch - f.was.pitch, yaw: wrap(f.yaw - f.was.yaw) }
+  f.was = { pitch: f.pitch, yaw: f.yaw }
   euler.setFromQuaternion(rotation, 'YXZ')
   const { x: pitch, y: yaw, z: roll } = euler
   // 寄せ始めと寄せ終わりで行き先が飛ぶ分は、差に移して少しずつ消す。
@@ -177,20 +200,33 @@ export function place(
   }
   f.near = near
   f.shift.copy(shift ?? none)
-  const leap = f.wanted.distanceTo(wanted) > 0.1
+  // 行き先が、前のコマの動きから外れて飛んだか。
+  slip.subVectors(wanted, f.wanted)
+  const leap = f.leapt ? slip.length() > 0.1 : slip.distanceTo(f.trend) > 0.03
+  if (!leap) f.trend.copy(slip)
+  f.leapt = leap
   f.wanted.copy(wanted)
   f.aim = { pitch, yaw, roll }
   // 向かう先が変わったら、今の足の位置から改めて寄せる。
-  if (!f.planted && (leap || ahead !== f.ahead)) aside(f)
+  // 今の速さのまま動かし始めないと、足が 1 コマだけ止まるか、逆へ動く。
+  if (!f.planted && (leap || ahead !== f.ahead)) {
+    aside(f)
+    coast(f)
+  }
   f.ahead = ahead
-  if (!contact) f.early = false
-  if (f.planted && !contact && f.held > 0.08) release(f)
+  // 立ち姿では収録の足が離れないので、ここで戻さないと着けなくなる。
+  if (!contact || near) f.early = false
+  // 収録の足がすぐ着き直すときは、離さない。
+  if (f.planted && !contact && f.held > 0.08 && landing > 0.1) {
+    release(f)
+  }
   if (!f.planted) {
     f.held += dt
     f.since += dt
     // 寄せきる前に着くと、足の間隔が狭いまま残る。もう片方の足で立っているので、着くのを待つ。
     const waiting = near && !hurry && Math.hypot(f.offset.x, f.offset.z) > 0.01
     if (waiting) landing = Math.max(landing, 0.08)
+    f.landing = landing
     // 差は、次に着くまでに消しきる。
     // 離した直後は床に近いので、ゆっくり寄せ始める。行き先が変わったときも同じ。
     const ease = Math.min(1, f.since / 0.05)
@@ -200,8 +236,8 @@ export function place(
     const far = f.offset.length()
     // 遠くへ離れた足を、1 コマで飛ばさない。
     f.offset.multiplyScalar(far ? Math.max(fade, 1 - (4 * dt * ease) / far) : 0)
-    f.turn *= fade
-    f.tip *= fade
+    f.turn = ebb(f.turn, fade, dt)
+    f.tip = ebb(f.tip, fade, dt)
     f.lean *= fade
     f.step = Math.max(0, f.step - dt)
     f.position.copy(wanted).add(f.offset)
@@ -215,6 +251,17 @@ export function place(
     const most = Math.max(0, along) + brisk * dt * dt
     if (moved > most) {
       slip.multiplyScalar(most / moved - 1)
+      f.position.add(slip)
+      f.offset.add(slip)
+    }
+    // 逆向きにも、1 コマで動きを変えない。
+    slip.subVectors(f.last, f.position).setY(0)
+    slip.x += ago
+    slip.z += gone
+    const swerve = slip.length(),
+      bend = steer * dt * dt
+    if (swerve > bend) {
+      slip.multiplyScalar(1 - bend / swerve)
       f.position.add(slip)
       f.offset.add(slip)
     }
@@ -260,7 +307,11 @@ export function place(
     const down = hurry || (near && contact && !waiting && !f.step)
     f.fall = down ? Math.min(1, f.fall + dt / 0.1) : 0
     // 収録と靴の厚さが違うので、振り出しの間は靴底を床から離しておく。
-    const above = level + clearance * Math.sin(Math.PI * swing) ** 0.7
+    const gap = clearance * Math.sin(Math.PI * swing) ** 0.7
+    // 振り出しの後半では、着くまでの時間が延びても上げ直さない。
+    const up = swing > 0.5 && f.gap > 0 ? 0 : 0.9 * dt
+    f.gap += Math.min(up, Math.max(-0.6 * dt, gap - f.gap))
+    const above = level + f.gap
     let low = bottom(f)
     const height =
       low < above
@@ -270,8 +321,10 @@ export function place(
     heel.y += height - low
     ball.y += height - low
     low = height
+    // 離した直後に収録が切り替わっても、すぐには着き直さない。
     if (
       contact &&
+      f.held > 0.2 &&
       !waiting &&
       !off &&
       (hurry || (!f.early && !f.step)) &&
@@ -292,7 +345,9 @@ export function place(
   const next = pitch + f.tip
   f.tip *= Math.exp(-dt / 0.06)
   const end = next < 0 ? shoe.heel : shoe.ball
-  const goal = Math.abs(next) < 0.035 ? 0 : next - Math.sign(next) * 0.035
+  const flat = Math.abs(next) < 0.035 ? 0 : next - Math.sign(next) * 0.035
+  // 着いた足のつま先は、下ろし始めたら上げ直さない。
+  const goal = Math.max(flat, Math.min(0, f.pitch))
   // 踵が着いてから靴底が平らになるまでを、1 コマで飛ばさない。
   const most = 9 * dt
   if (end !== f.end && Math.abs(f.pitch) > most)
@@ -329,6 +384,7 @@ export function seat(
   f.roll = euler.z
   f.position.copy(position)
   f.last.copy(last)
+  f.was = { pitch: f.pitch, yaw: f.yaw }
   f.wanted.copy(position).addScalar(9)
   f.planted = planted
   f.held = 0.1
@@ -353,8 +409,13 @@ export function settle(f: Foot) {
 }
 
 export function release(f: Foot, step = 0) {
+  // 着いている足は、体に合わせて踵を上げ直していることがある。描いた姿から離さないと、
+  // 伸びた脚の膝が 1 コマだけ大きく動く。
+  f.position.copy(f.last).add(f.pace)
+  f.pitch = f.was.pitch + f.whirl.pitch
+  f.yaw = f.was.yaw + f.whirl.yaw
   f.planted = false
-  f.held = f.since = 0
+  f.held = f.since = f.gap = 0
   f.from = f.rise
   f.step = step
   f.dodge.set(0, 0, 0)
@@ -438,6 +499,17 @@ function avoid(
 // 踏み直す間、足を持ち上げる高さ。
 const lift = (f: Foot) =>
   f.step ? 0.045 * Math.sin((Math.PI * f.step) / restep) : 0
+
+// 向きの差を消す。1 コマに回す角度には上限を付ける。
+const ebb = (a: number, fade: number, dt: number) =>
+  a - Math.min(Math.abs(a) * (1 - fade), swivel * dt) * Math.sign(a)
+const swivel = 5
+
+// 行き先との差を、足が前のコマと同じだけ動いた所から取る。
+function coast(f: Foot) {
+  f.offset.add(f.pace)
+  f.since = 0
+}
 
 function aside(f: Foot) {
   f.offset.subVectors(f.position, f.wanted).sub(f.dodge)

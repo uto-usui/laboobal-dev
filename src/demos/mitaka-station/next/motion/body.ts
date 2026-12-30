@@ -1076,9 +1076,13 @@ export function body(
       if (behind > 0.05 && p.pitch >= 0 && hip.distanceTo(p.position) > limit) {
         swap(p, shoe.ball)
         const start = p.pitch
+        // 踵を急に上げ始めると、膝が 1 コマだけ逆へ動く。遅らせた分をまとめて上げると、
+        // 踵が跳ぶ。moved は、このコマで place() がもう上げた分。
+        const moved = Math.max(0, start - p.was.pitch)
+        const more = Math.max(0, Math.min(moved + 0.05, 7.2 * dt - moved))
         const most = Math.max(
           start,
-          Math.min(start + 9 * dt, tiptoe * smoothstep(behind, 0.05, 0.25)),
+          Math.min(start + more, tiptoe * smoothstep(behind, 0.05, 0.25)),
         )
         let a = start,
           b = most
@@ -1100,6 +1104,14 @@ export function body(
         if (behind > 0.15 && soon) {
           release(p)
           p.early = true
+          // 足首が前の位置に残ると、膝が 1 コマだけ伸びて戻る。一度に
+          // 脚が届く所まで引くと足が跳ぶので、3 割だけ引く。
+          const far = hip.distanceTo(p.position)
+          if (far > limit) {
+            ankle.copy(p.position).lerp(hip, (1 - limit / far) * 0.3)
+            p.offset.add(ankle).sub(p.position)
+            p.position.copy(ankle)
+          }
         } else {
           release(p, restep)
           p.forced++
