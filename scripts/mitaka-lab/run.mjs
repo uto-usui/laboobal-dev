@@ -1,22 +1,31 @@
 import { chromium } from '@playwright/test'
 import { existsSync } from 'node:fs'
-import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdir, writeFile } from 'node:fs/promises'
-import { cpus, loadavg } from 'node:os'
-import { join } from 'node:path'
-import { setTimeout as sleep } from 'node:timers/promises'
+import { mkdir, writeFile, readFile } from 'node:fs/promises'
+import { cpus } from 'node:os'
+import { join, resolve, sep } from 'node:path'
 import { parseArgs } from 'node:util'
 import { features, parts, pairHair } from './features.ts'
-import { pairs, suite, table } from './comparison.mjs'
+import { pairs, suite, table, cases, verdict } from './comparison.mjs'
+import { checkLoad, load, machine, fabrics } from './machine.mjs'
 
 const {
   positionals: [address = 'http://localhost:4321', output, limit = '600'],
-  values: { suite: directory, smoke },
+  values: { suite: directory, smoke, row, skin = false },
 } = parseArgs({
   allowPositionals: true,
-  options: { suite: { type: 'string' }, smoke: { type: 'boolean' } },
+  options: {
+    suite: { type: 'string' },
+    smoke: { type: 'boolean' },
+    row: { type: 'string' },
+    skin: { type: 'boolean' },
+  },
 })
+if ((row || skin) && !directory)
+  throw Error('--row と --skin は --suite と併用してください')
+if (row !== undefined && !cases.some(([id]) => id === row))
+  throw Error('--row は noise, all, light, motion, cloth のいずれかです')
 if (directory === '') throw Error('出力先を指定してください')
 if ([output, directory, smoke].filter(Boolean).length > 1)
   throw Error('録画、--smoke、--suite は同時に指定できません')
@@ -27,15 +36,15 @@ url.searchParams.set('mode', output ? 'manual' : 'bench')
 if (smoke) url.searchParams.set('smoke', '1')
 else url.searchParams.delete('smoke')
 if (directory) {
+  if (!row) throw Error('--suite は --row で 1 行ずつ計測してください')
   const query = new URL(address).searchParams
-  const speed = query.get('speed') ?? '1.4'
   if (
     [...query.keys()].some((key) => key !== 'speed') ||
-    !['1.4', '1.7'].includes(speed)
+    (query.has('speed') && query.get('speed') !== '1.4')
   )
-    throw Error('--suite は speed=1.4 または speed=1.7 のみ指定できます')
-  url.searchParams.set('speed', speed)
-  for (const part of parts)
+    throw Error('--suite は 1.4 m/s で測ります')
+  url.searchParams.set('speed', '1.4')
+  for (const part of skin ? features : parts)
     if (
       !existsSync(
         new URL(
@@ -45,7 +54,8 @@ if (directory) {
       )
     )
       throw Error(`next/${part}/index.ts がないため合否を判定できません`)
-  if (existsSync(directory)) throw Error('新しい出力フォルダを指定してください')
+  if (!resolve(directory).startsWith(resolve('.work') + sep))
+    throw Error('処理名を含む記録は .work/ に保存してください')
 }
 if (output) {
   if (existsSync(output)) throw Error('録画の保存先に同名のファイルがあります')
@@ -58,38 +68,19 @@ if (output) {
   if (spawnSync('ffmpeg', ['-version']).status !== 0)
     throw Error('録画には ffmpeg が必要です')
 }
-function load() {
-  const stats = spawnSync('ioreg', ['-r', '-d1', '-c', 'IOAccelerator'], {
-    encoding: 'utf8',
-    maxBuffer: 8 * 1024 * 1024,
-  })
-  const devices = [
-    ...(stats.stdout ?? '').matchAll(/"Device Utilization %"\s*=\s*(\d+)/g),
-  ].map((m) => Number(m[1]))
-  const gpuPercent = devices.length ? Math.max(...devices) : null
-  if (directory && gpuPercent === null)
-    throw Error('GPU の使用率を取得できませんでした')
-  return { at: new Date().toISOString(), gpuPercent, cpuLoad1m: loadavg()[0] }
-}
-const preflight = []
-if (directory) {
-  for (let i = 0; i < 3; i++) {
-    if (i) await sleep(3000)
-    preflight.push(load())
-    console.error(preflight.at(-1))
-  }
-  if (preflight.some((s) => s.gpuPercent > 10))
-    throw Error(
-      '開始前の GPU 使用率が 10% を超えています。ほかの作業の負荷を確認してください',
-    )
-  await mkdir(directory, { recursive: true })
-}
+checkLoad()
+if (directory) await mkdir(directory, { recursive: true })
 const browser = await chromium.launch({ channel: 'chrome' })
 async function open() {
   const page = await browser.newPage({
     viewport: { width: 1920, height: 1080 },
   })
   const errors = []
+  const clothFiles = new Set()
+  page.on('response', (response) => {
+    const path = new URL(response.url()).pathname
+    if (response.ok() && path.endsWith('/cloth.bin.gzip')) clothFiles.add(path)
+  })
   page.on('pageerror', (error) => errors.push(error.message))
   page.on('console', (msg) => {
     if (msg.type() === 'error' || msg.text().includes('簡易表示'))
@@ -98,6 +89,12 @@ async function open() {
   await page.goto(url.href)
   await page.waitForFunction(() => window.lab, null, { timeout: 180000 })
   function check() {
+    if (
+      directory &&
+      url.searchParams.get('cloth') === 'new' &&
+      clothFiles.size !== 2
+    )
+      throw Error('上着とズボンの両方を読み込めませんでした')
     if (errors.length) throw Error(errors.join('\n'))
   }
   check()
@@ -152,11 +149,11 @@ let order = 0
 async function measure({ side, pair, enabled }) {
   for (const name of features)
     url.searchParams.set(name, enabled.includes(name) ? 'new' : 'old')
-  const before = load()
+  const before = load(Boolean(directory))
   const { page, check } = await open()
   try {
     const data = await page.evaluate(() => window.lab.finish())
-    const after = load()
+    const after = load(Boolean(directory))
     check()
     if (
       data.frames.length !== (smoke ? 12 : 600) ||
@@ -177,8 +174,8 @@ async function measure({ side, pair, enabled }) {
       side,
       data.intervalMs,
       data.loaded,
-      before,
-      after,
+      before.cpuLoad1m,
+      after.cpuLoad1m,
     )
     return { order, before, after, ...data }
   } finally {
@@ -190,34 +187,70 @@ async function compare() {
   const enabled = features.filter(
     (name) => url.searchParams.get(name) !== 'old',
   )
-  const result = await pairs(measure, enabled, smoke ? 1 : 3)
+  const result = await pairs(measure, enabled, smoke ? 1 : 6)
   return { smoke: Boolean(smoke), ...result }
 }
 
 async function runSuite() {
   const meta = {
     startedAt: new Date().toISOString(),
-    commit: execFileSync('git', ['rev-parse', 'HEAD'], {
-      encoding: 'utf8',
-    }).trim(),
-    model: execFileSync('sysctl', ['-n', 'hw.model'], {
-      encoding: 'utf8',
-    }).trim(),
+    ...machine(browser),
     cpu: cpus()[0].model,
-    chrome: browser.version(),
     speed: Number(url.searchParams.get('speed')),
-    preflight,
+    skin,
+    cloth: fabrics(),
   }
-  const results = await suite(measure, async (result) => {
-    await writeFile(
-      join(directory, `${result.id}.json`),
-      `${JSON.stringify({ meta, ...result })}\n`,
-      { flag: 'wx' },
+  const previous = []
+  for (const [id] of cases) {
+    const file = [`${id}-12.json`, `${id}.json`]
+      .map((name) => join(directory, name))
+      .find((path) => existsSync(path))
+    if (!file) continue
+    const { meta: old, ...result } = JSON.parse(await readFile(file, 'utf8'))
+    if (
+      !['commit', 'chrome', 'os', 'model', 'speed', 'skin', 'cloth'].every(
+        (key) => JSON.stringify(meta[key]) === JSON.stringify(old[key]),
+      )
     )
-  })
-  meta.finishedAt = new Date().toISOString()
+      throw Error('保存済みの計測と条件が違います')
+    previous.push(result)
+    for (const r of [...result.old.runs, ...result.new.runs])
+      order = Math.max(order, r.order)
+  }
+  if (previous.some((r) => r.id === row)) {
+    const noise = previous.find((r) => r.id === 'noise')
+    const all = previous.find((r) => r.id === 'all')
+    const next =
+      noise &&
+      all &&
+      (verdict(noise, all) === 'repeat'
+        ? 'noise'
+        : noise.old.runs.length === 12 && all.old.runs.length === 6
+          ? 'all'
+          : null)
+    if (row !== next) throw Error('この組み合わせは計測済みです')
+  }
+  const results = await suite(
+    measure,
+    async (result) => {
+      meta.finishedAt = new Date().toISOString()
+      await writeFile(
+        join(
+          directory,
+          `${result.id}${result.old.runs.length === 12 ? '-12' : ''}.json`,
+        ),
+        `${JSON.stringify({ meta, ...result })}\n`,
+        { flag: 'wx' },
+      )
+    },
+    { row, skin, previous },
+  )
+  meta.startedAt = results
+    .flatMap((r) => [...r.old.runs, ...r.new.runs])
+    .map((r) => r.before.at)
+    .sort()[0]
   const report = table(meta, results)
-  await writeFile(join(directory, 'summary.md'), report, { flag: 'wx' })
+  await writeFile(join(directory, 'summary.md'), report)
   console.log(report)
 }
 try {

@@ -119,7 +119,7 @@ export async function launch() {
     heading: number('heading', start.heading),
     time: number('time', start.time),
   }
-  let speed = number('speed', 1.7) === 1.4 ? 1.4 : 1.7
+  let speed = number('speed', 1.4) === 1.7 ? 1.7 : 1.4
   let yaw = number('yaw', Math.PI / 2 - origin.heading),
     pitch = number('pitch', 0.12)
   const waiting: Obstacle[] = []

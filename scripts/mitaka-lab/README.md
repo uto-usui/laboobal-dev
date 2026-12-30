@@ -8,6 +8,39 @@
 
 撮影や計測では[共通のロック](../../docs/mitaka-platform-plan.md#gpu-と-cpu-を順番に使うためのルール)を使います。以下のコマンドは、リポジトリのルートで実行します。
 
+## キー操作中の震えと描く間隔を確かめる
+
+録画用の `manual` では更新の途中の姿勢を描きません。操作中に限って起きる反転は、次のテストと `live` の記録で確かめます。
+
+```sh
+E2E_BASE_URL=http://localhost:4321 pnpm exec playwright test e2e/mitaka-station.spec.ts -g '向きの補間' --output test-results/mitaka-interpolation
+```
+
+このテストはページを開きません。以下は Chrome を開くため、作者が操作していないときに、`uptime` の 1 分の負荷が 40 以下なら実行します。40 を超えたら 10 分後に見直し、まだ超えていたら CPU を多く使う処理をリーダーに伝えます。ほかの処理は止めません。動きだけを試すときは保存先を毎回新しくします。
+
+```sh
+python3 scripts/mitaka-lab/lock.py gpu -- node scripts/mitaka-lab/live.mjs http://localhost:4321 test-results/live-trial --once toward stop directions
+python3 scripts/mitaka-lab/lock.py gpu --limit 1200 -- node scripts/mitaka-lab/live.mjs http://localhost:4321 test-results/live-all
+```
+
+1600 × 900、画素の倍率 2、歩く速さ 1.4 m/s で、新しい光、動き、上着、ズボン、髪を使います。場面名を省くと、ホームを西へ歩く `west`、カメラに向かって歩く `toward`、歩いて止まり電車を見る `stop`、カメラを東に向けた `east`、階段の `up` と `down`、コンコースの `hall` を各 10 秒ずつ 3 回、8 方向の歩きと引き返しの `directions` を 1 回試します。`--once` は各場面を 1 回だけ試します。
+
+動きの検査では、カメラを南へ向けた `cross` も試します。北へ 4 秒歩き、6 秒止まります。西を向いた画面だけでは、体が反転しても頭の位置がほとんど変わらないことがあるためです。描く速さの合否には使いません。
+
+各回の JSON にキー操作と、画面に描く瞬間の時刻、更新番号、補間の割合、根元の向きと傾き（度）、頭の位置（画面の左上からの画素）、根元の位置（m）を残します。`summary.json` の `motion` は補間の有無、根元の傾き、向きの反転、頭のずれを調べた結果です。`toward` と `cross` の歩行中は前後のコマの中間からの最大距離（`towardPx`）を 12 画素以内とします。`cross` で回転順の修正前は 33.46 画素、修正後は 4.13 画素だったので、両方から倍率がほぼ等しくなる値を選びました。キーを離して 2 秒後からは、続く 2 コマで頭が動く距離（`idlePx`）が 2 画素以内かを別に調べます。
+
+### 描く速さの判定
+
+通常の操作では動きの検査に落ちると終了コードが 1 になります。描く速さを判定するときは、次のコマンドを同じ保存先で 3 回実行します。1 回ごとにロックを解放し、終了から次の開始まで 10 分以上あけます。処理名を含むため、保存先は `.work/` の中にします。
+
+```sh
+python3 scripts/mitaka-lab/lock.py gpu cpu -- node scripts/mitaka-lab/live.mjs http://localhost:4321 .work/live-rounds --round
+```
+
+1 回につき現行の西向き（影は `shadow=full`）、新しい `west`、`toward`、`stop`、現行の西向きの順に 10 秒ずつ測ります。`round-N.json` に各コマと前後の負荷、`decision-N.json` に判定と採用した回、除いた回と理由が残ります。最初の 3 回で得た現行の平均 6 個の中央値が `normal` です。別のコミットを比べるときは新しい保存先で、最初に決めた基準を `--reference .work/live-rounds/decision-3.json` で指定します。基準の描き方、Chrome、macOS が変わったときは基準を決め直します。
+
+前後のどちらかが基準を 15% 超えて遅い回は除きます。`pending` の間は同じコマンドで 1 回ずつ追加します。除いた回が 3 回に達すると `unknown` です。`stats` は場面ごとに採用した全コマを合わせた値で、`over35` と `over20` はそれぞれ 35 ms と 20 ms を超えた割合（0〜1）、`max` は最長の間隔です。全場面で平均 34.2 ms 以下、`over35` が 5% 以下なら `pass`、3 回で条件を満たさず全場面で 10% 以下なら 6 回まで測ります。最終的に条件を満たさなければ `fail` です。`fail` と `unknown` は終了コード 1 です。`fps60` は平均 17.5 ms 以下、`over20` が 5% 以下かを示します。動きの検査結果は各回の `results` に別に残します。
+
 ## 場所と操作を指定する
 
 [見本の 10 秒](http://localhost:4321/lab/mitaka-platform/?mode=sample)では、デモの 98 秒から西へ約 8 m 歩いて止まり、106.5 秒から東へ引き返します。カメラは西を向いたままです。途中で移動キーを押すと自分の操作に切り替わります。開始時点の乗客は指定時刻から動き始めます。開始前の移動は再現しません。
@@ -17,7 +50,7 @@
 | `x=-52&y=0&z=3.6&heading=-1.5707963267948966&time=98` | 初期位置（m）、体の向き（+z から +x へラジアン）、開始時刻（秒）です。                                                               |
 | `yaw=3.141592653589793&pitch=0.12&fov=55`             | 追従カメラの向き（+x から +z へラジアン）、俯角（ラジアン）、縦の画角（度）です。                                                    |
 | `camera=-52,1.6,-1.2,-62,1.35,-5.2`                   | カメラの位置と見る点を x, y, z の順で指定するとカメラを固定します。                                                                  |
-| `speed=1.4`                                           | 歩く速さを 1.7 m/s から 1.4 m/s に変えます。                                                                                         |
+| `speed=1.7`                                           | 歩く速さを 1.4 m/s から 1.7 m/s に変えます。                                                                                         |
 | `motion=old&light=old&cloth=old&hair=old&skin=old`    | 指定した処理に現行のものを使います。省略時と `new` は追加した処理を使います。未実装の処理は現行のままです。                          |
 | `silhouette=1`                                        | 白い背景に主人公だけを黒で描きます。                                                                                                 |
 | `mode=live`                                           | ホームでの初期設定です。`sample` は見本、`bench` は計測、`manual` は録画に使います。作業用の比較ではチェックボックスで切り替えます。 |
@@ -69,15 +102,15 @@ python3 scripts/mitaka-lab/lock.py gpu -- node scripts/mitaka-lab/measure.mjs ht
 
 ### まとめの段階で合否を決める
 
-[作業計画の測り方](../../docs/mitaka-platform-plan.md#描く間隔の測り方)に従い、リーダーと時間を合わせ、ほかの撮影や計算、デモの再生を止めてから実行します。出力先には未使用のフォルダ名を指定します。
+[作業計画の測り方](../../docs/mitaka-platform-plan.md#描く間隔の測り方)に従い、同じ保存先を使って表の 1 行ずつ順番に測ります。ほかの処理は止めません。まず `noise` と `all` を続けて測り、残りの 3 行は `--last` を付けて別々に並びます。
 
 ```sh
-python3 scripts/mitaka-lab/lock.py gpu cpu --limit 2400 -- node scripts/mitaka-lab/run.mjs http://localhost:4321 --suite .work/mitaka-timing
+python3 scripts/mitaka-lab/lock.py gpu cpu -- node scripts/mitaka-lab/run.mjs http://localhost:4321 --suite .work/mitaka-timing --row noise
+python3 scripts/mitaka-lab/lock.py gpu cpu -- node scripts/mitaka-lab/run.mjs http://localhost:4321 --suite .work/mitaka-timing --row all
+python3 scripts/mitaka-lab/lock.py gpu cpu --last -- node scripts/mitaka-lab/run.mjs http://localhost:4321 --suite .work/mitaka-timing --row light
 ```
 
-Mac で `ioreg` の GPU 使用率を 3 秒おきに 3 回読み、すべて 10% 以下なら始めます。取得できない場合や 10% を超えた場合は止まります。10% は開始時の目安です。測定中は毎回の負荷を記録します。
-
-1920 × 1080、10 秒の見本で、素材の読み込みと初回描画を済ませてから測ります。速さは作者が選んだものを使います。未決定のときや指定がないときは 1.4 m/s です。1.7 m/s にするには URL に `?speed=1.7` を付けます。まとめの計測では肌は常に現行にし、服と髪は同時に切り替えます。各比較で「現行 → 今回」「今回 → 現行」「現行 → 今回」の 3 組を測り、次の順に JSON を保存します。指定した処理を読み込めなかった場合は判定を止めます。
+1920 × 1080、1.4 m/s、10 秒の見本で、素材の読み込みと初回描画を済ませてから測ります。現行と今回を 6 組、順番を 1 組ごとに入れ替えて測ります。GPU の使用率は記録だけに使います。布は上着とズボンそれぞれの収録区間の本数、データと索引の SHA-256 を記録します。肌を含む比較では新しい保存先を使い、各コマンドに `--skin` を付けます。肌が新しくなるのは `all` の今回側だけです。
 
 | ファイル      | 今回の側に使う処理           |
 | ------------- | ---------------------------- |
@@ -89,7 +122,7 @@ Mac で `ioreg` の GPU 使用率を 3 秒おきに 3 回読み、すべて 10% 
 
 `summary.md` に機種、日時、コミット、描画間隔の平均と上位 5% の境目、現行との差（ms と %）、各回の平均と前後の負荷を出します。合否には `all.json` の全描画間隔から求めた平均と上位 5% の境目だけを使います。GPU 時間と描画を待った回数は記録に残します。
 
-両方が現行以下なら `verdict` は `pass` です。現行を超えた指標の一つでも増加量が `noise.json` の同じ指標の差の絶対値より大きければ `increase` です。増加がすべて揺れの範囲内なら、今回から始める 3 組を追加して 6 組分で判定し直します。このときはどちらかが現行を超えれば `increase` です。最初の 3 組の差は `firstDifference` に残します。
+現行同士の平均の差の絶対値が 5% を超えたら `repeat` です。時間をあけ、同じ保存先で `noise` と `all` をもう一度実行します。`noise-12.json` と `all-12.json` に 12 組分を保存し、まだ 5% を超えていれば `unknown`（見分けられない）です。差が 5% 以内なら平均と上位 5% のそれぞれで増加量を現行同士の差の絶対値と比べます。両方ともその範囲内なら `pass`、どちらかが超えたら `increase` です。
 
 ### 作業中の確認
 
@@ -99,7 +132,7 @@ python3 scripts/mitaka-lab/lock.py gpu cpu -- node scripts/mitaka-lab/run.mjs 'h
 node --test scripts/mitaka-lab/comparison.test.mjs
 ```
 
-`--smoke` は現行と今回を 12 コマずつ動かします。引数なしの個別比較は指定した URL の条件で 3 組測ります。どちらも開始前の負荷の判定と合否の判定を行いません。単体テストには模擬データを使います。
+`--smoke` は現行と今回を 12 コマずつ動かします。引数なしの個別比較は指定した URL の条件で 6 組測ります。どちらも合否の判定を行いません。単体テストには模擬データを使います。
 
 `old` と `new` のそれぞれに、描画間隔 `intervalMs`、GPU 時間 `gpuMs`、前の描画を待って描かなかった回数 `skipped` と、各回の `runs` が入ります。`mean` は平均、`p95` は遅いほうから 5% の境目です。GPU タイマーを使えないとき、各回の `gpuMs` は null になります。
 
