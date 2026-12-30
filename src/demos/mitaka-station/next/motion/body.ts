@@ -85,8 +85,12 @@ export interface Options {
   // 立ち姿で、腰が両足の真ん中から前と後ろへ寄ってよい量（m）。
   lead: number
   trail: number
+  // 止まるときに、足を横へ広く開く収録を選ぶ不利。
+  broad: number
   // 止まるとき、両足の真ん中へ体を前後に寄せてよい量（m）。
   bow: number
+  // 止まるとき、着いた足から見て、もう片方を横へどこまで離して踏み出してよいか（m）。
+  span: number
   // 立ったまましぐさを入れるまでの間隔（秒）。
   wave: number
   // 止まってから立ち姿へ移るまで（秒）。まだ進む収録を流しているときは、linger 秒待ってから
@@ -135,7 +139,9 @@ export const defaults: Options = {
   tilt: 0.05,
   lead: 0.08,
   trail: 0.05,
+  broad: 3,
   bow: 0.15,
+  span: 0.38,
   wave: 12,
   settle: 0.35,
   linger: 0.8,
@@ -343,6 +349,7 @@ export function body(
       crossed ? 1 : o.keep,
       sides.flatMap(() => sizes.map((scale) => o.price * (1 - scale) ** 2)),
       posed,
+      halting ? o.broad : 0,
     )
     if (free && turn)
       turn.angle =
@@ -782,6 +789,8 @@ export function body(
     (feet[i].position.x - aims[i].x) * Math.sin(root.yaw)
   // 足の行き先を段の手前に戻した量。near は、もう片方の足へ寄せる量に含めた分。
   const pulls = [0, 1].map(() => ({ rest: 0, near: 0 }))
+  // 開きすぎないように、行き先をもう片方の足へ寄せている量（m）。
+  const hugs = [0, 0]
   // 寄せすぎずに着いた足。もう片方が続けて踏み直すまで残す。
   const loose = [false, false]
 
@@ -905,6 +914,22 @@ export function body(
         }
         nudge.sub(world[i])
         world[i].add(nudge)
+      }
+      // 曲がってすぐ止まると、着いた足が外に残ったまま、もう片方を反対側へ踏み出して大きく開く。
+      const apart =
+        side *
+        ((world[i].x - other.position.x) * cos -
+          (world[i].z - other.position.z) * sin)
+      const over =
+        halting && !standing && !planted && other.planted
+          ? Math.max(0, apart - o.span)
+          : 0
+      hugs[i] = reset
+        ? 0
+        : hugs[i] + (over - hugs[i]) * (1 - Math.exp(-dt / 0.05))
+      if (!planted) {
+        world[i].x -= side * hugs[i] * cos
+        world[i].z += side * hugs[i] * sin
       }
       // 行き先が段の手前と段の上とで入れ替わる分は、差に移して少しずつ消す。もう片方の足へ
       // 寄せ始めるときと寄せ終わるときの分は、place() が移す。
