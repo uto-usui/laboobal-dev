@@ -89,7 +89,8 @@ export interface Options {
   broad: number
   // 止まるとき、両足の真ん中へ体を前後に寄せてよい量（m）。
   bow: number
-  // 止まるとき、着いた足から見て、もう片方を横へどこまで離して踏み出してよいか（m）。
+  // 止まるとき、両足の横の間隔がこれより広くなるなら、浮いた足の行き先を内側へ寄せる（m）。
+  // 少しずつ寄せるので、一時的に超えることはある。
   span: number
   // 立ったまましぐさを入れるまでの間隔（秒）。
   wave: number
@@ -739,7 +740,9 @@ export function body(
     })
     clip = -1
     fresh = hurry = false
+    paused = 0
     loose.fill(false)
+    hugs.fill(0)
     aside.set(0, 0, 0)
     push.x = push.z = 0
     caught = false
