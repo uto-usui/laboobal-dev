@@ -11,6 +11,7 @@ export function windowReflection(
   camera: T.PerspectiveCamera,
   type: T.TextureDataType,
   uniforms: T.ShaderMaterial['uniforms'],
+  hidden?: (eye: T.Vector3) => boolean,
 ) {
   const pane = 24.833
   const target = new T.WebGLRenderTarget(1, 1, {
@@ -32,6 +33,7 @@ export function windowReflection(
     uniforms.cafeMirror.value = null
     uniforms.cafeVisible.value = false
     if (camera.position.z >= pane - 0.04) return
+    if (hidden?.(camera.position)) return
     camera.updateMatrixWorld()
     matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
     if (!frustum.setFromProjectionMatrix(matrix).intersectsBox(frame)) return

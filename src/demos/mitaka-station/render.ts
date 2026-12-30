@@ -2,6 +2,7 @@ import type { Box } from './boxes'
 import { windowReflection } from './cafe-glass'
 import { entrance, lantern } from './atrium-layout'
 import * as T from 'three'
+import type { ShadowSaving } from './next/shadow'
 import { drawStation } from './architectural-materials'
 import { FULLSCREEN_VERTEX } from '../../shared/gl'
 import { closeShadow } from './people/light'
@@ -753,6 +754,8 @@ export function lighting(
   material: T.ShaderMaterial,
   software: boolean,
   platformLight?: PlatformLight,
+  shadows?: ShadowSaving,
+  cafeHidden?: (eye: T.Vector3) => boolean,
 ) {
   prepareCamera(renderer, camera)
   const depth = sunDepth(renderer, scene, software)
@@ -774,7 +777,7 @@ export function lighting(
   const staticDepth = () => {
     dome.visible = false
     try {
-      captureBuilding(scene, material, depth.draw)
+      captureBuilding(scene, material, () => depth.draw())
     } finally {
       dome.visible = true
     }
@@ -794,7 +797,14 @@ export function lighting(
   const type = hdr ? T.HalfFloatType : T.UnsignedByteType
   if (!software) captureSurroundings(renderer, scene, material, type)
   const reflected = reflection(renderer, scene, camera, type, common)
-  const windows = windowReflection(renderer, scene, camera, type, common)
+  const windows = windowReflection(
+    renderer,
+    scene,
+    camera,
+    type,
+    common,
+    cafeHidden,
+  )
   const samples = software ? [] : frameSamples(renderer, hdr)
   common.coverage = { value: samples.length > 0 }
   const frame = new T.WebGLRenderTarget(1, 1, {
@@ -925,9 +935,9 @@ export function lighting(
     // ホームでは列車と歩行者も西日を遮る。屋内では静止物の環境光を使う。
     if (onPlatform && !software) {
       dome.visible = false
-      depth.draw()
+      depth.draw(shadows?.sun)
       center.lerpVectors(feet[0], feet[1], 0.5)
-      near?.draw(center)
+      near?.draw(center, shadows?.near)
       dome.visible = true
     } else if (changed && !software) staticDepth()
     fill.intensity = onPlatform ? 1.31 : 1.63

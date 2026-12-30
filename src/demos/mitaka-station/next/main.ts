@@ -14,6 +14,8 @@ import { preparePeople, type Enqueue } from '../people/prepare'
 import { configurePassengerTextures } from '../people/decoder'
 import { loadStationPassengers } from '../people/station-passengers'
 import { createHero, type HeroOptions } from './hero'
+import { cafeHidden } from './hidden'
+import { shadowSaving } from './shadow'
 import { dt, playback, start } from '../../../../scripts/mitaka-lab/replay'
 import {
   testInput,
@@ -25,7 +27,7 @@ import {
   type Appearance,
 } from '../../../../scripts/mitaka-lab/appearance'
 import { pairHair } from '../../../../scripts/mitaka-lab/features'
-import { timing } from '../../../../scripts/mitaka-lab/timing'
+import { frameQueue, timing } from '../../../../scripts/mitaka-lab/timing'
 import type { MotionFrame } from './types'
 
 const params = new URLSearchParams(location.search)
@@ -100,6 +102,7 @@ export async function launch() {
     ready: stationReady,
   } = station(scene, software ? undefined : renderer, undefined, settings.light)
   const camera = stationCamera()
+  const full = params.get('shadow') === 'full'
   const render = lighting(
     renderer,
     scene,
@@ -107,6 +110,8 @@ export async function launch() {
     material,
     software,
     settings.light,
+    full ? undefined : shadowSaving(renderer, scene),
+    full ? undefined : cafeHidden,
   )
   const updateCamera = follow(camera)
   const updateTrains = traffic(scene, material.uniforms.bridgeMap)
@@ -222,9 +227,15 @@ export async function launch() {
     )
   }
   resize()
+  let resized = false
   onResize(canvas, () => {
+    if (!manual) {
+      resized = true
+      return
+    }
+    gl.finish()
     resize()
-    if (manual && tick) paint()
+    if (tick) paint()
   })
   const eyes = [0, 1].map(() => ({
     position: new T.Vector3(),
@@ -333,7 +344,7 @@ export async function launch() {
   paint()
   status.remove()
   const stats = timing(gl)
-  let pending: WebGLSync | null = null
+  const queue = frameQueue(gl, params.get('wait') === '1')
   const done = Promise.withResolvers<void>()
   function report() {
     const resources = performance.getEntriesByType(
@@ -346,6 +357,7 @@ export async function launch() {
       width: canvas.width,
       height: canvas.height,
       loaded: settings.loaded,
+      queue: queue.report(),
       decoderBytes: bytes,
       bytes: resources
         .filter((r) => /\.(glb|bin|gzip|ktx2|json|webp)$/i.test(r.name))
@@ -366,6 +378,9 @@ export async function launch() {
     },
     get tick() {
       return tick
+    },
+    get queue() {
+      return queue.report()
     },
     settle(count = 120) {
       if (!manual) throw Error('mode=manual が必要です')
@@ -394,20 +409,37 @@ export async function launch() {
   }
   let last = 0,
     remaining = 0
+  let ending = false
+  canvas.addEventListener('webglcontextlost', () => {
+    queue.lost()
+    last = 0
+    resized = true
+  })
   function loop(now: number) {
+    if (gl.isContextLost()) {
+      requestAnimationFrame(loop)
+      return
+    }
+    if (ending) {
+      if (queue.available(true)) done.resolve()
+      else requestAnimationFrame(loop)
+      return
+    }
     if (last) remaining += Math.min(0.25, (now - last) / 1000)
     last = now
     while (remaining >= dt && (!bench || tick < length)) {
       step()
       remaining -= dt
     }
-    if (pending) {
-      if (gl.clientWaitSync(pending, 0, 0) === gl.TIMEOUT_EXPIRED) {
-        if (bench) stats.skip()
-        requestAnimationFrame(loop)
-        return
-      }
-      gl.deleteSync(pending)
+    // canvas の寸法を変えると前の絵が消えるので、最後のコマが終わるまで待つ。
+    if (!queue.available(resized)) {
+      if (bench) stats.skip()
+      requestAnimationFrame(loop)
+      return
+    }
+    if (resized) {
+      resize()
+      resized = false
     }
     const interpolate =
       tick > 0 && !reduced.matches && !(bench && tick === length)
@@ -418,12 +450,8 @@ export async function launch() {
     } finally {
       if (interpolate) view(1)
     }
-    if (bench && tick === length) {
-      done.resolve()
-      return
-    }
-    pending = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
-    gl.flush()
+    queue.submit()
+    ending = bench && tick === length
     requestAnimationFrame(loop)
   }
   gl.finish()
