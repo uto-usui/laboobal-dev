@@ -824,7 +824,9 @@ export function lighting(
     : occlusion(renderer, camera, { value: frame.depthTexture })
   const history = cavity && temporal(renderer, camera, frame, cavity.texture)
   const picture: T.IUniform<T.Texture> = { value: frame.texture }
-  const ground = software ? undefined : groundShade(renderer, scene)
+  const ground = software
+    ? undefined
+    : groundShade(renderer, scene, Boolean(shadows))
   const inverseView = { value: new T.Matrix4() }
   const exposure: { value: T.Texture | null } = { value: null }
   const texel = new T.Vector2()

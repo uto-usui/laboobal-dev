@@ -7,7 +7,13 @@ const size = 768
 
 // 天井全体が光る駅では、人の影は一方向に伸びず、足元ほど濃く腰の高さほど広くぼける。
 // 床下から見上げて一番低い体の部位の高さを記録し、高さごとに違う幅でぼかして床に落とす。
-export function groundShade(renderer: T.WebGLRenderer, scene: T.Scene) {
+// keepLights: 照明まで隠すと、three は照明の数が変わったとみなし、人の材質の準備を毎コマやり直す。
+// この影は照明を使わないので、残しても絵は変わらない。
+export function groundShade(
+  renderer: T.WebGLRenderer,
+  scene: T.Scene,
+  keepLights = false,
+) {
   const target = new T.WebGLRenderTarget(size, size, {
     generateMipmaps: true,
     minFilter: T.LinearMipmapLinearFilter,
@@ -69,7 +75,7 @@ export function groundShade(renderer: T.WebGLRenderer, scene: T.Scene) {
       const hidden: T.Object3D[] = []
       const toggles: ((active: boolean) => void)[] = []
       for (const child of scene.children) {
-        if (!child.visible) continue
+        if (!child.visible || (keepLights && child instanceof T.Light)) continue
         if (transient.has(child) && isPerson(child)) {
           const toggle = inMirror.get(child)
           if (toggle) {
