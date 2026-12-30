@@ -176,6 +176,8 @@ export function createHero(
     const { motion, cloth, hair } = options
     const pose: MotionFrame = {
       ...frame,
+      // 毎コマ書き換わる 1 つの配列なので、姿勢の記録には残さない。
+      waiting: undefined,
       ...(motion?.select(frame, rig) ?? {
         current: null,
         previous: null,

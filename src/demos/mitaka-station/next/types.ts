@@ -1,4 +1,5 @@
 import type { Ramp } from '../layout'
+import type { Obstacle } from '../movement'
 
 export interface Frame {
   tick: number
@@ -12,6 +13,8 @@ export interface Frame {
   heading: number
   ramp: Ramp | null
   travel: number
+  // 主人公がよける、待っている人。
+  waiting?: Obstacle[]
 }
 
 export interface Clip {
