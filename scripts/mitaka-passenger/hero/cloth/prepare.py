@@ -129,6 +129,12 @@ at, bary = nearest(jr, jt, lR[low[own]])
 ti[own], tb[own] = jt[at], bary
 at, bary = nearest(np.c_[hparam, 0 * hparam[:, 0]], ht, flat[low[~own]])
 ti[~own], tb[~own] = ht[at] + o, bary
+# 裁断の座標では、裾の折り返しの裏と表が離れた三角形に結ばれ、動くと裏が表へ抜ける。裾は初期姿勢でいちばん近い所に結び直す
+arm = [i for i, n in enumerate(pose.NAMES) if n.startswith(("upperarm", "lowerarm", "hand"))]
+edge = np.nonzero(own & (ow[:, arm].sum(1) < 0.5) & (op[:, 1] < 0.9))[0]
+near = jt[(abs(jr[jt][:, :, 0]).max(1) < 0.235) & (jv[jt][:, :, 1].min(1) < 0.96)]
+at, bary = nearest(jv, near, op[edge])
+ti[edge], tb[edge] = near[at], bary
 
 # 裾、袖口、腰、前端、首まわりの重み。jacket_drape.py と同じ式を、裁断した形の座標で計算する
 x, y, z = jr.T

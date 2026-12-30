@@ -16,6 +16,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve()
 TABLE = HERE.parents[2] / "matching/cloth.md"
 MOTION = HERE.parents[4] / "src/demos/mitaka-station/next/motion/matching.json"
+# 1 本だけ変える設定（収録の名前、左右反転）。82_12 は、旋回で右の裾が袖口に引っかかり、前身頃が開いたままになる
+CHANGE = {("82_12", False): dict(thickness=0.005, gap=0.004)}
 
 
 def ranges():
@@ -49,5 +51,5 @@ if __name__ == "__main__":
         min(groups, key=lambda g: sum(q - p + 1.25 for _, p, q in g)).append((name, a, b))
     for name, a, b in groups[k - 1]:
         for mirrored in (False, True):
-            opt = dict(clip=name, start=a, end=round(b, 4), **({"mirrored": True} if mirrored else {}))
+            opt = dict(clip=name, start=a, end=round(b, 4), **({"mirrored": True} if mirrored else {}), **CHANGE.get((name, mirrored), {}))
             print(f"{head}-{name}-{a:g}{'-m' if mirrored else ''}={json.dumps(opt, separators=(',', ':'))}")

@@ -8,6 +8,9 @@ export const inMirror = new WeakMap<T.Object3D, (active: boolean) => void>()
 // 一度撮った環境マップに、差し替える部材や通り過ぎる人・車両を残さない。
 export const transient = new WeakSet<T.Object3D>()
 
+// transient のうち、部品が届くまで使う簡単な形。読み込みに失敗すると残り、動かない。
+export const standIn = new WeakSet<T.Object3D>()
+
 export function captureBuilding(
   scene: T.Scene,
   material: T.ShaderMaterial,
@@ -167,13 +170,16 @@ export function sunDepth(
     depthTexture: new T.DepthTexture(w, h),
   })
   const depth = new T.MeshBasicMaterial({ colorWrite: false })
-  function draw() {
+  function draw(
+    render: (light: T.Camera, target: T.WebGLRenderTarget) => void = () =>
+      renderer.render(scene, light),
+  ) {
     const previous = renderer.getRenderTarget()
     const material = scene.overrideMaterial
     try {
       scene.overrideMaterial = depth
       renderer.setRenderTarget(target)
-      withPlainDepth(renderer, () => renderer.render(scene, light))
+      withPlainDepth(renderer, () => render(light, target))
     } finally {
       renderer.setRenderTarget(previous)
       scene.overrideMaterial = material

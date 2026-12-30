@@ -1,6 +1,6 @@
 import type { PlatformLight } from './render'
 import { baseStation } from './base-station'
-import { transient } from './reflection'
+import { standIn, transient } from './reflection'
 import { stairWall, stairFrames } from './store-layout'
 import { atrium } from './atrium'
 import { loadPlace } from './places'
@@ -56,6 +56,7 @@ export function station(
   const base = baseStation(parts, prints.material)
   scene.add(base.root)
   transient.add(base.root)
+  standIn.add(base.root)
   stores(scene, box, parts.material.uniforms.insideMap, base.east.root)
   elevators(
     scene,
@@ -93,6 +94,7 @@ export function station(
   const ground = boxes(below, parts, true)
   below.add(base.platform.root)
   transient.add(base.platform.root)
+  standIn.add(base.platform.root)
   platforms(
     light?.platformBoxes?.(ground.box) ?? ground.box,
     signs.sign,

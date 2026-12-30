@@ -15,34 +15,68 @@ import sys
 from pathlib import Path
 
 import numpy as np
+from scipy.linalg import eigh
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import envelope
 import pose
 from compare import parts
 
 RATE = 30
+# 係数の刻み（m）。1 つの頂点では、この値よりずっと小さい
+STEP = 0.001
+
+
+# 手に乗った前の裾が 10 cm より高く持ち上がる収録。布の厚みを変えても直らないので、書き出すときに弱める
+HOOKED = {"08_01"}
 
 
 def load(name):
     S = np.load(pose.WORK / f"sim-{name}.npz")
     k = pose.LEAD
-    return dict(name=name, mesh=str(S["mesh"]), opt=json.loads(str(S["options"])), at=S["at"][k:], x=S["x"][k:].astype(float), R=S["R"][k:], T=S["T"][k:])  # fmt: skip
+    return dict(name=name, mesh=str(S["mesh"]), opt=json.loads(str(S["options"])), at=S["at"][k:], x=S["x"][k:], R=S["R"][k:], T=S["T"][k:])  # fmt: skip
 
 
 def components(D, top):
     """D (F,N) の平均と主成分。コマの数のほうが少ないので、コマどうしの積から求める"""
-    mean = D.mean(0)
+    mean = D.mean(0, dtype=np.float64).astype(np.float32)
     X = D - mean
-    val, vec = np.linalg.eigh(X @ X.T)
-    pick = np.argsort(-val)[: min(top, len(D) - 1)]
-    B = (vec[:, pick].T @ X) / np.sqrt(np.maximum(val[pick], 1e-12))[:, None]
-    return mean, B, X @ B.T
+    n = len(D)
+    # 単精度で掛けると、値の小さい主成分の長さが 1 からずれる。倍精度の写しは大きいので、列を分けて掛ける
+    part = range(0, X.shape[1], 1024)
+    take = lambda k: X[:, k : k + 1024].astype(np.float64)
+    G = np.zeros((n, n))
+    for k in part:
+        a = take(k)
+        G += a @ a.T
+    val, vec = eigh(G, subset_by_index=[n - min(top, n - 1), n - 1])
+    val, vec = val[::-1], vec[:, ::-1]
+    live = val > 1e-12
+    B = np.concatenate([vec.T @ take(k) for k in part], 1) / np.sqrt(np.where(live, val, 1))[:, None] * live[:, None]
+    coef = sum(take(k) @ B[:, k : k + 1024].T for k in part)
+    return mean, B.astype(np.float32), coef.astype(np.float32)
+
+
+def unit(basis):
+    """主成分の長さが 1 から離れていたら止める。動かない主成分は 0 のまま"""
+    size = np.linalg.norm(basis.astype(np.float64), axis=1)
+    bad = np.nonzero((size > 0) & (abs(size - 1) > 0.001))[0]
+    if len(bad):
+        sys.exit(f"主成分の長さが 1 から離れています: {[(int(k), round(float(size[k]), 5)) for k in bad]}")
 
 
 def quantize(a, bits, axis=None):
     top = np.maximum(abs(a).max(axis=axis, keepdims=axis is not None), 1e-9)
     size = 2 ** (bits - 1) - 1
     return np.round(a / top * size).astype(np.int8 if bits == 8 else np.int16), top / size
+
+
+def coarse(coef, basis):
+    """係数 (F,K) を 16 bit にする。刻みは、全頂点の動きの二乗和の平方根で STEP まで粗くする。値が小さくまとまり、gzip で縮む"""
+    size = np.maximum(abs(coef).max(0, keepdims=True), 1e-9) / 32767
+    long = np.linalg.norm(basis, axis=1)
+    size = np.maximum(size, np.where(long > 0, STEP / np.where(long > 0, long, 1), 0))
+    return np.round(coef / size).astype(np.int16), size
 
 
 def shown(M, D, R, T):
@@ -86,22 +120,35 @@ if __name__ == "__main__":
     M = dict(np.load(pose.WORK / f"{takes[0]['mesh']}.npz"))
     V = len(M["v"])
     region = {k: q[M["bind_i"][:, 0]] for k, q in parts(M).items()}
+    # 誤差を見るコマは、全部で 600 コマほどに間引く。奇数おきなので、保存したコマと、その間のコマの両方が入る
+    # 短い収録でも 5 コマは見る
+    step = max(7, sum(len(t["at"]) for t in takes) // 600 | 1)
+    tidy = envelope.tidy(M)
+    # 全部のコマを持つと、本計算では 20 GB を超える。1 本ずつ、残すコマだけを取り出す
     for t in takes:
-        t["D"] = pose.unskin(t["x"], M["w"], t["R"], t["T"]) - M["v"]
+        raw = (pose.unskin(t["x"], M["w"], t["R"], t["T"]) - M["v"]).astype(np.float32)
+        D = np.stack([tidy @ d for d in raw]).astype(np.float32)
+        if t["opt"]["clip"] in HOOKED:
+            D *= envelope.unhook(M)[:, None].astype(np.float32)
+        some = min(step, max(1, ((len(t["at"]) - 1) // 4 - 1) | 1))
+        t["q"] = np.arange(0, len(t["at"]), some)
+        t["raw"], t["x"] = raw[t["q"]], t["x"][t["q"]].astype(float)
         n = int(np.floor(round((t["at"][-1] - t["at"][0]) * RATE, 4))) + 1
         t["grid"] = t["at"][0] + np.arange(n) / RATE
         f = np.interp(t["grid"], t["at"], np.arange(len(t["at"])))
         i = np.minimum(f.astype(int), len(t["at"]) - 2)
-        g = (f - i)[:, None, None]
-        t["K"] = t["D"][i] * (1 - g) + t["D"][i + 1] * g
-    A = np.concatenate([t["K"] for t in takes]).reshape(-1, V * 3).astype(np.float64)
+        g = (f - i)[:, None, None].astype(np.float32)
+        t["K"] = D[i] * (1 - g) + D[i + 1] * g
+        t["D"] = D[t["q"]]
+    A = np.concatenate([t.pop("K") for t in takes]).reshape(-1, V * 3)
     print(f"{len(takes)} 本、{len(A)} コマ（{len(A) / RATE:.1f} 秒）、{V} 頂点")
     mean, basis, coef = components(A, max([top, *check]))
+    unit(basis)
 
     def pack(K, bits=8):
         K = min(K, len(basis))
         qb, sb = quantize(basis[:K], bits, 1)
-        qc, sc = quantize(coef[:, :K], 16, 0)
+        qc, sc = coarse(coef[:, :K], qb * sb)
         qm, sm = quantize(mean, 16)
         return qm, sm, qb, sb, qc, sc
 
@@ -109,15 +156,15 @@ if __name__ == "__main__":
         qm, sm, qb, sb, qc, sc = p
         return qm * sm + (qc * sc) @ (qb * sb)
 
-    # 7 コマおきに見ると、保存したコマと、その間のコマの両方が入る。圧縮の後は 30 コマ/秒の間を直線でつないで読む
-    look = [(t, np.arange(0, len(t["at"]), 7)) for t in takes]
-    true = [shown(M, t["D"][q], t["R"][q], t["T"][q]) for t, q in look]
-    e = np.concatenate([np.linalg.norm(a - direct(M, t["x"][q], t["R"][q], t["T"][q]), axis=2) for a, (t, q) in zip(true, look)])
+    # 圧縮の後は 30 コマ/秒の間を直線でつないで読む
+    true = [shown(M, t["D"], t["R"][t["q"]], t["T"][t["q"]]) for t in takes]
+    e = np.concatenate([np.linalg.norm(shown(M, t["raw"], t["R"][t["q"]], t["T"][t["q"]]) - direct(M, t["x"], t["R"][t["q"]], t["T"][t["q"]]), axis=2) for t in takes])
     report("骨へ戻して足し直したときの誤差（圧縮なし）", e, region)
 
     def error(rows):
         es, k = [], 0
-        for a, (t, q) in zip(true, look):
+        for a, t in zip(true, takes):
+            q = t["q"]
             n = len(t["grid"])
             D = rows[k : k + n].reshape(n, V, 3)
             k += n
@@ -135,8 +182,6 @@ if __name__ == "__main__":
         p = pack(top)
         qm, sm, qb, sb, qc, sc = p
         report(f"書き出す形、主成分 {len(qb)} 個", error(unpack(p)), region)
-        import envelope
-
         # 頂点の重み。多いほうから 6 本の骨だけを使う
         def slim(w, each=6):
             j = np.argsort(-w, axis=1)[:, :each]
@@ -146,6 +191,7 @@ if __name__ == "__main__":
         joints, weights = slim(M["w"])
         edge, pants = envelope.rows(M), envelope.points(M)
         pants_joints, pants_weights = slim(M["check_w"][pants])
+        sleeve, ring, along, share, girth = envelope.rings(M)
         blocks = dict(
             mean=qm,
             coef=qc,
@@ -161,6 +207,10 @@ if __name__ == "__main__":
             pants=M["check_v"][pants].astype("<f4"),
             pantsJoints=pants_joints,
             pantsWeights=pants_weights,
+            sleeve=sleeve.astype("<u2"),
+            ring=ring.astype(np.uint8),
+            along=np.stack([along, share], 1).astype("<f4"),
+            girth=girth.astype("<f4"),
         )
         # 4 の倍数の長さに切り上げて、読む側で型付き配列をそのまま重ねられるようにする
         raw, at = b"", {}
@@ -172,9 +222,9 @@ if __name__ == "__main__":
         for t in takes:
             clips.append(dict(id=t["opt"]["clip"], mirrored=bool(t["opt"].get("mirrored")), start=round(float(t["grid"][0]), 4), first=k, frames=len(t["grid"])))  # fmt: skip
             k += len(t["grid"])
-        info = dict(rate=RATE, verts=V, shown=len(M["show"]), components=len(qb), mean=float(sm), basis=[float(v) for v in sb.ravel()], coef=[float(v) for v in sc.ravel()], parts=at, clips=clips)  # fmt: skip
+        info = dict(rate=RATE, verts=V, shown=len(M["show"]), components=len(qb), mean=float(sm), basis=[float(v) for v in sb.ravel()], coef=[float(v) for v in sc.ravel()], restThickness=True, parts=at, clips=clips)  # fmt: skip
         e = envelope
-        info["hull"] = dict(turns=e.TURNS, steps=e.STEPS, low=e.LOW, high=e.HIGH, axis=e.AXIS, slope=e.SLOPE, reach=e.REACH, flat=e.FLAT, each=joints.shape[1], names=pose.NAMES)  # fmt: skip
+        info["hull"] = dict(turns=e.TURNS, steps=e.STEPS, low=e.LOW, high=e.HIGH, axis=e.AXIS, slope=e.SLOPE, reach=e.REACH, flat=e.FLAT, again=e.AGAIN, aside=e.ASIDE, each=joints.shape[1], names=pose.NAMES)  # fmt: skip
         out = Path(out)
         out.mkdir(parents=True, exist_ok=True)
         (out / "cloth.bin.gzip").write_bytes(gzip.compress(raw, 9, mtime=0))

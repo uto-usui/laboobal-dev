@@ -17,7 +17,10 @@ export async function measure(
   for (const name of names) {
     const options = await setup()
     const platform = name === 'platform'
-    const origin = platform ? start : { x: 0, y: 0, z: 0, heading: 0, time: 0 }
+    // 主人公は体が壁や縁を越えないように歩くので、歩く操作がどれも当たらない所から始める。
+    const origin = platform
+      ? start
+      : { x: -35, y: 0, z: -4.1, heading: 0, time: 0 }
     const game = playback(
       origin,
       platform

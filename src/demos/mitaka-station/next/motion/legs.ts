@@ -84,5 +84,13 @@ export function legs(skeleton: Skeleton) {
       .toArray(rotations, limb.foot * 4)
     return bend
   }
-  return { limbs, full, solve }
+  // 股関節から足首までが span の脚で、膝をさらに turn だけ曲げたときの長さ。
+  const fold = (span: number, turn: number) => {
+    const both = upper * upper + lower * lower,
+      twice = 2 * upper * lower
+    const d = clamp(span, 0.2, full - 0.002)
+    const bend = Math.acos(clamp((d * d - both) / twice, -1, 1))
+    return Math.sqrt(both + twice * Math.cos(Math.min(Math.PI, bend + turn)))
+  }
+  return { limbs, full, solve, fold }
 }

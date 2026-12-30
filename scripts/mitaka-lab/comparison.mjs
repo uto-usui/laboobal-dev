@@ -1,7 +1,7 @@
 import { summary } from './timing.ts'
 
 import { parts, features } from './features.ts'
-const cases = [
+export const cases = [
   ['noise', '現行同士', []],
   ['all', 'すべて', parts],
   ['light', '光', ['light']],
@@ -37,7 +37,7 @@ function compare(runs) {
   }
 }
 
-export async function pairs(measure, enabled, count = 3, previous) {
+export async function pairs(measure, enabled, count = 6, previous) {
   const runs = {
     old: [...(previous?.old.runs ?? [])],
     new: [...(previous?.new.runs ?? [])],
@@ -57,20 +57,27 @@ export async function pairs(measure, enabled, count = 3, previous) {
   return compare(runs)
 }
 
-function decide({ difference }, noise, final) {
-  const increases = metrics.filter((key) => difference[key].ms > 0)
-  if (!increases.length) return 'pass'
-  if (
-    final ||
-    increases.some((key) => difference[key].ms > Math.abs(noise[key].ms))
+export function verdict(noise, all) {
+  const count = noise.old.runs.length
+  if (count !== all.old.runs.length) return 'pending'
+  if (Math.abs(noise.difference.mean.percent) > 5)
+    return count === 6 ? 'repeat' : 'unknown'
+  return metrics.some(
+    (key) => all.difference[key].ms > Math.abs(noise.difference[key].ms),
   )
-    return 'increase'
-  return 'repeat'
+    ? 'increase'
+    : 'pass'
 }
 
-export async function suite(measure, save) {
-  const results = []
-  for (const [id, label, enabled] of cases) {
+export async function suite(
+  measure,
+  save,
+  { row, skin = false, previous = [] } = {},
+) {
+  const results = [...previous]
+  for (const [id, label, base] of cases) {
+    if (row && row !== id) continue
+    const enabled = id === 'all' && skin ? features : base
     const sample = async (request) => {
       const data = await measure(request)
       if (
@@ -89,19 +96,16 @@ export async function suite(measure, save) {
         throw Error('描画間隔を取得できませんでした')
       return data
     }
-    const initial = await pairs(sample, enabled)
-    const result = { id, label, ...initial, firstDifference: undefined }
-    if (id === 'all') {
-      const noise = results[0].difference
-      result.verdict = decide(initial, noise, false)
-      if (result.verdict === 'repeat') {
-        const combined = await pairs(sample, enabled, 3, initial)
-        result.firstDifference = initial.difference
-        Object.assign(result, combined)
-        result.verdict = decide(combined, noise, true)
-      }
+    const index = results.findIndex((r) => r.id === id)
+    const result = {
+      id,
+      label,
+      ...(await pairs(sample, enabled, 6, results[index])),
     }
-    results.push(result)
+    if (index < 0) results.push(result)
+    else results[index] = result
+    const noise = results.find((r) => r.id === 'noise')
+    if (id === 'all' && noise) result.verdict = verdict(noise, result)
     await save(result)
   }
   return results
@@ -109,16 +113,24 @@ export async function suite(measure, save) {
 
 export function table(meta, results) {
   const format = (v) => v.toFixed(2)
+  const noise = results.find((r) => r.id === 'noise')
+  const all = results.find((r) => r.id === 'all')
+  const decisions = {
+    pending: '現行同士とすべての変更を同じ組数で測るまで判定を保留します。',
+    pass: '平均と上位 5% の増加はどちらも現行同士の揺れ以下です。',
+    increase: '現行同士の揺れを超えて描画間隔が増えました。',
+    repeat:
+      '現行同士の平均の差が 5% を超えたので、現行同士とすべての変更をもう 6 組ずつ測ります。',
+    unknown:
+      '12 組でも現行同士の平均の差が 5% を超え、違いを見分けられません。',
+  }
   const lines = [
     '# ホームの描画間隔',
     '',
-    `${meta.model}、${meta.cpu}、${results[0].old.runs[0].device}、Chrome ${meta.chrome}、1920 × 1080、1.7 m/s、10 秒`,
+    `${meta.model}、${meta.cpu}、${results[0].old.runs[0].device}、Chrome ${meta.chrome}、1920 × 1080、${meta.speed} m/s、10 秒`,
     `開始 ${meta.startedAt}、終了 ${meta.finishedAt}、コミット ${meta.commit}`,
     '',
-    `開始前の GPU 使用率は ${meta.preflight.map((s) => `${s.gpuPercent}%`).join('、')} でした。`,
-    results[1].verdict === 'pass'
-      ? 'すべての変更を合わせると、平均と上位 5% はどちらも現行以下でした。'
-      : 'すべての変更を合わせると、現行より描画間隔が増えました。',
+    decisions[noise && all ? verdict(noise, all) : 'pending'],
     '',
     '| 比較 | 組数 | 指標 | 現行 (ms) | 今回 (ms) | 差 (ms) | 差 (%) |',
     '| --- | ---: | --- | ---: | ---: | ---: | ---: |',

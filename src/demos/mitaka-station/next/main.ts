@@ -10,9 +10,11 @@ import { traffic } from '../traffic'
 import { crowd } from '../crowd'
 import { move, type Obstacle } from '../movement'
 import { actors } from '../people/actor'
+import { preparePeople, type Enqueue } from '../people/prepare'
 import { configurePassengerTextures } from '../people/decoder'
 import { loadStationPassengers } from '../people/station-passengers'
 import { createHero, type HeroOptions } from './hero'
+import { shadowSaving } from './shadow'
 import { dt, playback, start } from '../../../../scripts/mitaka-lab/replay'
 import {
   testInput,
@@ -24,7 +26,7 @@ import {
   type Appearance,
 } from '../../../../scripts/mitaka-lab/appearance'
 import { pairHair } from '../../../../scripts/mitaka-lab/features'
-import { timing } from '../../../../scripts/mitaka-lab/timing'
+import { frameQueue, timing } from '../../../../scripts/mitaka-lab/timing'
 import type { MotionFrame } from './types'
 
 const params = new URLSearchParams(location.search)
@@ -106,6 +108,7 @@ export async function launch() {
     material,
     software,
     settings.light,
+    params.get('shadow') === 'full' ? undefined : shadowSaving(renderer, scene),
   )
   const updateCamera = follow(camera)
   const updateTrains = traffic(scene, material.uniforms.bridgeMap)
@@ -116,7 +119,7 @@ export async function launch() {
     heading: number('heading', start.heading),
     time: number('time', start.time),
   }
-  const speed = number('speed', 1.7) === 1.4 ? 1.4 : 1.7
+  let speed = number('speed', 1.4) === 1.7 ? 1.7 : 1.4
   let yaw = number('yaw', Math.PI / 2 - origin.heading),
     pitch = number('pitch', 0.12)
   const waiting: Obstacle[] = []
@@ -142,9 +145,21 @@ export async function launch() {
   )
   const hero = createHero(create, scene, settings.hero, test)
   scene.add(hero.root)
+  // 乗客が一人もいないと ready は完了しないので、最初の依頼で準備を始める。
+  let people: ReturnType<typeof preparePeople> | undefined
+  const enqueue: Enqueue = (entry) => {
+    people ??= preparePeople(renderer, scene, () => {}, software)
+    people.enqueue(entry)
+  }
   const updateCrowd = params.has('solo')
     ? undefined
-    : crowd(scene, waiting, camera, create)
+    : crowd(
+        scene,
+        waiting,
+        camera,
+        create,
+        mode === 'live' ? enqueue : undefined,
+      )
   const keys = new Set<string>()
   let automatic = mode !== 'live'
   let drag: PointerEvent | undefined
@@ -209,9 +224,15 @@ export async function launch() {
     )
   }
   resize()
+  let resized = false
   onResize(canvas, () => {
+    if (!manual) {
+      resized = true
+      return
+    }
+    gl.finish()
     resize()
-    if (manual && tick) paint()
+    if (tick) paint()
   })
   const eyes = [0, 1].map(() => ({
     position: new T.Vector3(),
@@ -310,11 +331,17 @@ export async function launch() {
     for (const obj of hidden) obj.visible = true
   }
   hero.update(p.x, p.y, p.z, origin.heading, 0)
-  world({ ...origin, vx: 0, vz: 0 }, 0)
+  const initial = { ...origin, vx: 0, vz: 0 }
+  world(initial, 0)
+  if (people) {
+    await people.ready
+    // 準備用の姿勢から、時刻を進めずにホーム上の位置へ戻す。
+    world(initial, 0)
+  }
   paint()
   status.remove()
   const stats = timing(gl)
-  let pending: WebGLSync | null = null
+  const queue = frameQueue(gl, params.get('wait') === '1')
   const done = Promise.withResolvers<void>()
   function report() {
     const resources = performance.getEntriesByType(
@@ -327,9 +354,10 @@ export async function launch() {
       width: canvas.width,
       height: canvas.height,
       loaded: settings.loaded,
+      queue: queue.report(),
       decoderBytes: bytes,
       bytes: resources
-        .filter((r) => /\.(glb|bin|gzip|ktx2|json)$/.test(r.name))
+        .filter((r) => /\.(glb|bin|gzip|ktx2|json|webp)$/i.test(r.name))
         .reduce((sum, r) => sum + r.encodedBodySize, 0),
       encodedBytes: resources.reduce((sum, r) => sum + r.encodedBodySize, 0),
       slip: hero.slip(),
@@ -342,8 +370,14 @@ export async function launch() {
     scene,
     view,
     report,
+    setSpeed(value: number) {
+      if (mode === 'live' && (value === 1.4 || value === 1.7)) speed = value
+    },
     get tick() {
       return tick
+    },
+    get queue() {
+      return queue.report()
     },
     settle(count = 120) {
       if (!manual) throw Error('mode=manual が必要です')
@@ -364,26 +398,45 @@ export async function launch() {
     },
   }
   Object.assign(window, { lab })
+  if (params.has('present'))
+    window.frameElement?.dispatchEvent(new Event('mitaka-ready'))
   if (!bench) done.resolve()
   if (manual) {
     return
   }
   let last = 0,
     remaining = 0
+  let ending = false
+  canvas.addEventListener('webglcontextlost', () => {
+    queue.lost()
+    last = 0
+    resized = true
+  })
   function loop(now: number) {
+    if (gl.isContextLost()) {
+      requestAnimationFrame(loop)
+      return
+    }
+    if (ending) {
+      if (queue.available(true)) done.resolve()
+      else requestAnimationFrame(loop)
+      return
+    }
     if (last) remaining += Math.min(0.25, (now - last) / 1000)
     last = now
     while (remaining >= dt && (!bench || tick < length)) {
       step()
       remaining -= dt
     }
-    if (pending) {
-      if (gl.clientWaitSync(pending, 0, 0) === gl.TIMEOUT_EXPIRED) {
-        if (bench) stats.skip()
-        requestAnimationFrame(loop)
-        return
-      }
-      gl.deleteSync(pending)
+    // canvas の寸法を変えると前の絵が消えるので、最後のコマが終わるまで待つ。
+    if (!queue.available(resized)) {
+      if (bench) stats.skip()
+      requestAnimationFrame(loop)
+      return
+    }
+    if (resized) {
+      resize()
+      resized = false
     }
     const interpolate =
       tick > 0 && !reduced.matches && !(bench && tick === length)
@@ -394,12 +447,8 @@ export async function launch() {
     } finally {
       if (interpolate) view(1)
     }
-    if (bench && tick === length) {
-      done.resolve()
-      return
-    }
-    pending = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
-    gl.flush()
+    queue.submit()
+    ending = bench && tick === length
     requestAnimationFrame(loop)
   }
   gl.finish()

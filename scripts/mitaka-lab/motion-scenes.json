@@ -1,0 +1,148 @@
+[
+  {
+    "name": "turn",
+    "size": [1280, 720],
+    "fps": 60,
+    "every": 1,
+    "total": 5,
+    "start": {
+      "x": -52,
+      "z": 3.6,
+      "yaw": 3.141592653589793,
+      "time": 107
+    },
+    "keys": [
+      {
+        "from": 0.3,
+        "until": 2.3,
+        "dir": 3.141592653589793,
+        "speed": 1.4
+      },
+      {
+        "from": 2.3,
+        "until": 9,
+        "dir": 0,
+        "speed": 1.4
+      }
+    ],
+    "shot": {
+      "follow": true
+    }
+  },
+  {
+    "name": "face",
+    "size": [1280, 720],
+    "fps": 60,
+    "every": 1,
+    "total": 9,
+    "start": {
+      "x": -62,
+      "z": 3.6,
+      "yaw": 3.141592653589793,
+      "time": 97
+    },
+    "keys": [
+      {
+        "from": 0.3,
+        "until": 3.3,
+        "dir": 0,
+        "speed": 1.4
+      }
+    ],
+    "shot": {
+      "follow": true
+    }
+  },
+  {
+    "name": "runback",
+    "size": [1280, 720],
+    "fps": 60,
+    "every": 1,
+    "total": 5,
+    "start": {
+      "x": -52,
+      "z": 3.6,
+      "yaw": 3.141592653589793,
+      "time": 107
+    },
+    "keys": [
+      {
+        "from": 0.4,
+        "until": 1.8,
+        "dir": 3.141592653589793,
+        "speed": 4.6
+      },
+      {
+        "from": 1.8,
+        "until": 4,
+        "dir": 0,
+        "speed": 4.6
+      }
+    ],
+    "shot": {
+      "follow": true
+    }
+  },
+  {
+    "name": "half",
+    "size": [1280, 720],
+    "fps": 60,
+    "every": 1,
+    "total": 6,
+    "skip": 3,
+    "start": {
+      "x": 20.78,
+      "z": 1,
+      "yaw": 3.141592653589793,
+      "time": 98
+    },
+    "keys": [
+      {
+        "from": 0.3,
+        "until": 3.4,
+        "dir": 3.141592653589793,
+        "speed": 1.4
+      },
+      {
+        "from": 4.6,
+        "until": 6,
+        "dir": 0,
+        "speed": 1.4
+      }
+    ],
+    "shot": {
+      "world": true,
+      "to": [16.85, 1.28, 1],
+      "fov": 45,
+      "from": [16.85, 1.6, -1.82]
+    }
+  },
+  {
+    "name": "down",
+    "size": [1280, 720],
+    "fps": 60,
+    "every": 1,
+    "total": 4,
+    "start": {
+      "x": 4.8,
+      "y": 6,
+      "z": 1,
+      "yaw": 0,
+      "time": 98
+    },
+    "keys": [
+      {
+        "from": 0.3,
+        "until": 4,
+        "dir": 0,
+        "speed": 1.4
+      }
+    ],
+    "shot": {
+      "world": true,
+      "from": [7.3, 6.67, -1.8],
+      "to": [7.3, 6.35, 1],
+      "fov": 62
+    }
+  }
+]

@@ -25,7 +25,7 @@ function fake(intervals = [40]) {
   }
 }
 
-test('5通りを30回で比較し、同じ値ならGPU時間や描画待ちが増えても合格する', async () => {
+test('5通りを60回で比較し、同じ値ならGPU時間や描画待ちが増えても合格する', async () => {
   const saved = []
   const results = await suite(fake(), (r) => saved.push(r.id))
   assert.deepEqual(saved, ['noise', 'all', 'light', 'motion', 'cloth'])
@@ -42,20 +42,22 @@ test('5通りを30回で比較し、同じ値ならGPU時間や描画待ちが�
   )
   for (const [i, r] of results.entries()) {
     assert.deepEqual(
-      r.old.runs.map((x) => x.order - 6 * i),
-      [1, 4, 5],
+      r.old.runs.map((x) => x.order - 12 * i),
+      [1, 4, 5, 8, 9, 12],
     )
     assert.deepEqual(
-      r.new.runs.map((x) => x.order - 6 * i),
-      [2, 3, 6],
+      r.new.runs.map((x) => x.order - 12 * i),
+      [2, 3, 6, 7, 10, 11],
     )
     assert.ok(r.old.runs.every((x) => x.enabled.length === 0))
   }
-  const text = table({ preflight: [] }, results)
-  assert.equal(text.match(/^\| \d+ \|/gm).length, 30)
+  const text = table({ preflight: [], speed: 1.4 }, results)
+  assert.match(text, /1\.4 m\/s/)
+  assert.match(table({ preflight: [], speed: 1.7 }, results), /1\.7 m\/s/)
+  assert.equal(text.match(/^\| \d+ \|/gm).length, 60)
   assert.match(
     text,
-    /\| 30 \| 服と髪 \| 3 \| 今回 \| 40.00 \| 5 \| 5 \| 2.00 \| 2.00 \|/,
+    /\| 60 \| 服と髪 \| 6 \| 現行 \| 40.00 \| 5 \| 5 \| 2.00 \| 2.00 \|/,
   )
 })
 
@@ -66,43 +68,55 @@ test('回ごとの平均を平均せず、全間隔の平均と95パーセンタ
     ),
     [],
   )
-  assert.equal(r.new.intervalMs.mean, 28)
+  assert.equal(r.new.intervalMs.mean, 32.5)
   assert.equal(r.new.intervalMs.p95, 40)
-  assert.deepEqual(r.difference.mean, { ms: -12, percent: -30 })
+  assert.deepEqual(r.difference.mean, { ms: -7.5, percent: -18.75 })
 })
 
 for (const [later, verdict] of [
-  [38, 'pass'],
-  [40, 'increase'],
+  [42, 'pass'],
+  [43, 'increase'],
 ]) {
-  test(`現行同士の差が負でも絶対値までの増加は6組で再判定する（${verdict}）`, async () => {
+  test(`現行同士の差が負でも絶対値までの増加は合格にする（${verdict}）`, async () => {
     const results = await suite(
-      fake(({ side, pair, enabled }) => {
+      fake(({ side, enabled }) => {
         if (side === 'old') return [30, 50]
         if (!enabled.length) return [28, 48]
-        if (enabled.length === 4) return [pair <= 3 ? 34 : 2 * later - 50, 50]
+        if (enabled.length === 4) return [2 * later - 50, 50]
         return [60]
       }),
       () => {},
     )
     const all = results[1]
     assert.equal(all.verdict, verdict)
-    assert.deepEqual(
-      all.old.runs.map((r) => r.order),
-      [7, 10, 11, 14, 15, 18],
-    )
-    assert.equal(all.firstDifference.mean.ms, 2)
-    assert.equal(results[4].new.runs.at(-1).order, 36)
+    assert.equal(all.old.runs.length, 6)
   })
 }
 
-test('平均が改善しても上位5%が揺れを超えたら3組で増加と判定する', async () => {
+test('平均が改善しても上位5%が揺れを超えたら6組で増加と判定する', async () => {
   const results = await suite(
     fake(({ enabled }) => (enabled.length === 4 ? [30, 41] : [40])),
     () => {},
   )
   assert.equal(results[1].verdict, 'increase')
-  assert.equal(results[1].old.runs.length, 3)
+  assert.equal(results[1].old.runs.length, 6)
+})
+
+test('揺れが5%を超えると2行だけ測り直し、12組でも大きければ見分けられない', async () => {
+  const measure = fake(({ side, enabled }) => [
+    side === 'new' && !enabled.length ? 43 : 40,
+  ])
+  const run = (row, previous) =>
+    suite(measure, () => {}, { row, previous, skin: true })
+  const noise = await run('noise')
+  assert.equal(noise.length, 1)
+  const all = await run('all', noise)
+  assert.equal(all[1].verdict, 'repeat')
+  assert.ok(all[1].new.runs.every((r) => r.enabled.includes('skin')))
+  const repeated = await run('all', await run('noise', all))
+  assert.equal(repeated[1].verdict, 'unknown')
+  assert.equal(repeated[0].old.runs.length, 12)
+  assert.equal(repeated[1].new.runs.length, 12)
 })
 
 test('読み込めなかった処理や空の測定結果を合格にしない', async () => {
