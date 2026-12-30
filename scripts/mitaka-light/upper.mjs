@@ -22,7 +22,8 @@ async function survey({ next, seen, seconds }) {
   scene.updateMatrixWorld()
 
   // 窓やロッカーは、まとまりごと見えてくる。1 つでも写ったら、まとまりごと残す。
-  const unit = (path) => `${path[0]}/${path.at(-1).split('-')[0]}`
+  const unit = (path) =>
+    `${path[0]}/${path.at(-1).split('-')[0].replace(/\d+$/, '')}`
   const known = new Set(seen)
   const parts = new Map()
   const leaves = new Map()
@@ -47,7 +48,11 @@ async function survey({ next, seen, seconds }) {
     const { currentProgram } = renderer.properties.get(material)
     if (!currentProgram || material.transparent || !material.depthWrite)
       return false
-    if (material.alphaTest > 0 || material.alphaMap) return false
+    if (material.alphaTest > 0 || material.alphaMap || material.alphaHash)
+      return false
+    if (material.alphaToCoverage || !material.depthTest) return false
+    if (material.clippingPlanes?.length || renderer.clippingPlanes.length)
+      return false
     return gl
       .getAttachedShaders(currentProgram.program)
       .flatMap((shader) => gl.getShaderSource(shader).split('\n'))
@@ -70,6 +75,7 @@ async function survey({ next, seen, seconds }) {
       const material = [node.material].flat()[0]
       const steady =
         node.isMesh &&
+        !Array.isArray(node.material) &&
         !node.isSkinnedMesh &&
         !moving &&
         node.renderOrder !== 10 &&
@@ -81,7 +87,9 @@ async function survey({ next, seen, seconds }) {
           twin(node, new T.MeshBasicMaterial({ side, colorWrite: false })),
         )
       const box = new T.Box3().setFromObject(node)
-      if (!steady || path.includes('') || box.min.y < 5.9) known.add(name)
+      // カフェは、ホームの端や線路の側から窓の奥が見えるので、すべて残す。
+      if (!steady || path.includes('') || path[0] === 'cafe' || box.min.y < 5.9)
+        known.add(name)
       else {
         leaves.set(name, [...(leaves.get(name) ?? []), path.at(-1)])
         // 同じ面に貼った部品どうしが隠し合わないように、少し手前で調べる。
@@ -170,12 +178,16 @@ async function survey({ next, seen, seconds }) {
   const fresh = []
   const settle = async (queries) => {
     const last = queries.at(-1)?.[1]
-    while (last && !gl.getQueryParameter(last, gl.QUERY_RESULT_AVAILABLE))
+    const limit = performance.now() + 20_000
+    while (last && !gl.getQueryParameter(last, gl.QUERY_RESULT_AVAILABLE)) {
+      if (gl.isContextLost() || performance.now() > limit)
+        throw Error('GPU の応答が途切れた')
       await new Promise((resolve) => setTimeout(resolve, 0))
+    }
     for (const [name, query] of queries) {
       if (gl.getQueryParameter(query, gl.QUERY_RESULT) && !known.has(name)) {
         known.add(name)
-        fresh.push(name)
+        fresh.push([name, eye.position.toArray().map((v) => +v.toFixed(1))])
         asked.remove(...parts.get(name))
       }
       gl.deleteQuery(query)
@@ -264,7 +276,8 @@ try {
   console.log(
     `${places} か所を調べ、新しく ${fresh.length} まとまりが写った。描かない部品は ${list.flatMap(([, leaves]) => leaves).length} 個`,
   )
-  for (const name of fresh.slice(-10)) console.log(`  ${name}`)
+  for (const [name, eye] of fresh)
+    console.log(`  ${name} カメラ ${eye.join(', ')}`)
 } finally {
   await browser.close()
 }
