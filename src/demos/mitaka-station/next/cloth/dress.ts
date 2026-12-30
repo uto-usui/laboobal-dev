@@ -2,7 +2,7 @@ import * as T from 'three'
 import type { HeroOptions } from '../hero'
 import type { Clip } from '../types'
 import { decode, type Info, type Library } from './library'
-import { clearShirt } from './shirt'
+import { clearShirt, reachIn } from './shirt'
 import { wear } from './wear'
 
 export type File = () => Promise<string>
@@ -237,7 +237,8 @@ export async function dress(
   // 今の足運びへ移り始めたときの、布と押し出しの割合。
   let leaving: [number, number] | null = null
   let body: ReturnType<typeof wear> | undefined
-  let clean: ReturnType<typeof clearShirt> | undefined
+  let clean: ReturnType<typeof clearShirt> | undefined,
+    arms: ReturnType<typeof reachIn> | undefined
   let drawn = -1,
     tick = 0,
     at = 1
@@ -256,6 +257,7 @@ export async function dress(
           if (own(mesh)) {
             mesh.onBeforeRender = paint
             body = wear(library, mesh)
+            if (clean) arms = reachIn(mesh)
           }
       }
       tick++
@@ -314,6 +316,8 @@ export async function dress(
     for (let k = 0; k < components; k++)
       mixed[k] = last[k] + (now[k] - last[k]) * at
     const mix = ([a, b]: number[]) => a + (b - a) * at
-    skin.draw(mixed, mix(amounts), mix(clears), body, clean)
+    skin.draw(mixed, mix(amounts), mix(clears), body, (shape) => {
+      if (clean && arms) clean(shape, arms())
+    })
   }
 }

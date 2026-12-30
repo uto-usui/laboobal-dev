@@ -37,6 +37,10 @@ TEE_ARM, TEE_LEG = ("upperarm", "lowerarm", "hand"), ("thigh",)
 # その重みに応じて足す距離（m）と、押す量を弱め始める重み、押さなくなる重み
 TEE_LOOSE = 0.05
 TEE_ARM_FADE, TEE_LEG_FADE = (0.7, 1.0), (0.3, 0.7)
+# 上腕が胴の内側へ寄ると、袖の付け根の前の布が T シャツの中へ入る。寄るほど、その腕の重みに応じて足す距離（m）と、
+# 足し始める向きと足し終わる向き。向きは、胴から見た肩から肘への単位ベクトルの、外向きの成分。いつも足すと、脇の布が重なる
+TEE_TUCK = 0.012
+TEE_INWARD = (-0.02, -0.06)
 # 押す量を隣の頂点へ広げる回数。押した所の端で布が折れて、脇にギザギザの継ぎ目が見えるのを防ぐ
 TEE_SPREAD = 4
 # 初めから近い所では、初期姿勢の隙間までしか離さない。布がずれた先では骨の重みが T シャツと違うので、ずれの長さのこの割合を足す
@@ -239,7 +243,7 @@ def shove(M, at, hull, q, part):
 
 
 def tee(M):
-    """T シャツの外側の、軸からの距離の表（高さ、角度）と、当てる頂点、離す距離、初期姿勢の隙間、押す割合、隣の頂点の平均。1 度だけ作る"""
+    """T シャツの外側の、軸からの距離の表（高さ、角度）と、当てる頂点、離す距離、初期姿勢の隙間、押す割合、隣の頂点の平均、左右の腕の重み。1 度だけ作る"""
     g, p = TEE, M["tee_v"].astype(float)
     r, a = np.hypot(p[:, 0], p[:, 2] - g["axis"]), np.arctan2(p[:, 0], p[:, 2] - g["axis"])
     turn = np.arange(g["turns"]) * 2 * np.pi / g["turns"]
@@ -251,10 +255,23 @@ def tee(M):
     v = M["v"].astype(float)
     far, own, _, _ = beyond(table, v)
     arm, leg = (M["w"][:, [i for i, n in enumerate(pose.NAMES) if n.startswith(b)]].sum(1) for b in (TEE_ARM, TEE_LEG))
+    both = np.stack([M["w"][:, [i for i, n in enumerate(pose.NAMES) if n.startswith(TEE_ARM) and n.endswith(d)]].sum(1) for d in ("_l", "_r")], 1)
     fade = lambda x, low, high: 1 - ease((x - low) / (high - low))
     share = fade(arm, *TEE_ARM_FADE) * fade(leg, *TEE_LEG_FADE)
     at = np.nonzero((share > 0) & (v[:, 1] > g["low"]) & (v[:, 1] < TEE_TOP) & (v[:, 2] > TEE_BACK))[0]
-    return table, at, TEE_MARGIN + TEE_LOOSE * (arm + leg)[at], (own - far)[at], share[at], around(M)
+    return table, at, TEE_MARGIN + TEE_LOOSE * (arm + leg)[at], (own - far)[at], share[at], around(M), both[at]
+
+
+def inward(R, T):
+    """左右の上腕が、胴の内側へ寄った割合（0〜1）"""
+    chest, out = pose.NAMES.index("spine_03"), []
+    joint = lambda n: R[n] @ pose.REST[n] + T[n]
+    for d in ("_l", "_r"):
+        shoulder, elbow = pose.NAMES.index("upperarm" + d), pose.NAMES.index("lowerarm" + d)
+        way = R[chest].T @ (joint(elbow) - joint(shoulder))
+        out.append(way[0] / np.linalg.norm(way) * np.sign(pose.REST[shoulder][0]))
+    start, end = TEE_INWARD
+    return ease((np.array(out) - start) / (end - start))
 
 
 def around(M):
@@ -281,10 +298,10 @@ def beyond(table, q):
     return far, r, x / r, z / r
 
 
-def ward(M, shirt, D):
-    """差 D を、T シャツの中へ入らないように直した差。骨で動かす前に掛ける"""
-    table, at, margin, gap, share, mean = shirt
-    margin = np.minimum(margin, gap + TEE_SLIDE * np.linalg.norm(D[at], axis=1))
+def ward(M, shirt, D, tuck):
+    """差 D を、T シャツの中へ入らないように直した差。骨で動かす前に掛ける。tuck は inward() の値"""
+    table, at, margin, gap, share, mean, both = shirt
+    margin = np.minimum(margin + TEE_TUCK * (both @ tuck), gap + TEE_SLIDE * np.linalg.norm(D[at], axis=1))
     far, r, x, z = beyond(table, M["v"] + D)
     deep = np.where(far[at] > 0, np.maximum(0, far[at] + margin - r[at]), 0)
     move = np.zeros(len(D))
@@ -298,7 +315,7 @@ def ward(M, shirt, D):
 def wear(M, at, pick, D, R, T, clear=1.0, rings=None, amount=1.0, shirt=None):
     """差 D (V,3) を着せた粗い布の、骨だけで動かした位置と、押し出したあとの位置。clear は押し出す割合、amount は布を効かせる割合"""
     if shirt:
-        D = ward(M, shirt, D)
+        D = ward(M, shirt, D, inward(R, T))
     A, b = pose.blend(R, T, M["w"])
     plain = np.einsum("vab,vb->va", A, M["v"].astype(float)) + b
     x = plain + np.einsum("vab,vb->va", A, D.astype(float))

@@ -1,4 +1,10 @@
-import type { BufferAttribute, InterleavedBufferAttribute } from 'three'
+import {
+  type BufferAttribute,
+  type InterleavedBufferAttribute,
+  Matrix4,
+  type SkinnedMesh,
+  Vector3,
+} from 'three'
 import type { Library } from './library'
 
 // 値と手順は scripts/mitaka-passenger/hero/cloth/envelope.py の tee と ward と同じ。
@@ -18,17 +24,56 @@ const top = 1.38,
   back = -0.08
 // 腕と腿の骨。脇の前と裾では、上着のほうが T シャツより腕や腿に付いて動くので、初期姿勢で離しても、動かすと重なる。
 const arm = /^(upperarm|lowerarm|hand)/,
+  left = /^(upperarm|lowerarm|hand).*_l$/,
+  right = /^(upperarm|lowerarm|hand).*_r$/,
   leg = /^thigh/
 // その重みに応じて足す距離（m）と、押す量を弱め始める重み、押さなくなる重み。
 const loose = 0.05,
   armFade = [0.7, 1],
   legFade = [0.3, 0.7]
+// 上腕が胴の内側へ寄ると、袖の付け根の前の布が T シャツの中へ入る。寄るほど、その腕の重みに応じて足す距離（m）と、
+// 足し始める向きと足し終わる向き。向きは、胴から見た肩から肘への単位ベクトルの、外向きの成分。いつも足すと、脇の布が重なる。
+const tuck = 0.012,
+  inward = [0.02, 0.06]
 // 押す量を隣の頂点へ広げる回数。押した所の端で布が折れて、脇にギザギザの継ぎ目が見えるのを防ぐ。
 const spread = 4
 // 初めから近い所では、初期姿勢の隙間までしか離さない。ずれた先では骨の重みが T シャツと違うので、ずれの長さの割合を足す。
 const slide = 0.3
 const wide = (Math.PI * 2) / turns,
   tall = (high - low) / (steps - 1)
+
+// 左右の上腕が、胴の内側へ寄った割合（0〜1）を求める。
+export function reachIn({ skeleton, bindMatrix }: SkinnedMesh) {
+  const find = (name: string) => {
+    const i = skeleton.bones.findIndex((b) => b.name === name)
+    if (i < 0) throw Error(`布を動かす骨がありません ${name}`)
+    return i
+  }
+  const chest = find('spine_03')
+  const arms = ['_l', '_r'].map((d) => [
+    skeleton.bones[find(`upperarm${d}`)],
+    skeleton.bones[find(`lowerarm${d}`)],
+  ])
+  const body = new Matrix4(),
+    way = new Vector3(),
+    shoulder = new Vector3()
+  const result = [0, 0]
+  return () => {
+    body.multiplyMatrices(
+      skeleton.bones[chest].matrixWorld,
+      skeleton.boneInverses[chest],
+    )
+    body.multiply(bindMatrix).invert()
+    for (let i = 0; i < 2; i++) {
+      way.setFromMatrixPosition(arms[i][1].matrixWorld)
+      way.sub(shoulder.setFromMatrixPosition(arms[i][0].matrixWorld))
+      // 初期姿勢では、左の腕が x の正の側にある。
+      const x = way.transformDirection(body).x
+      result[i] = ease(i ? x : -x, inward)
+    }
+    return result
+  }
+}
 
 // 収録がつながる途中や圧縮で、布が T シャツの中へ入った分を外へ戻す。初期姿勢の座標では T シャツが動かないので、
 // 表は 1 度だけ作り、骨で動かす前の差に掛ける。
@@ -44,7 +89,8 @@ export function clearShirt(
     return sum
   }
   const at: number[] = [],
-    room: number[] = []
+    room: number[] = [],
+    both: number[] = []
   for (let i = 0; i < verts; i++) {
     const x = rest[i * 3],
       y = rest[i * 3 + 1],
@@ -60,9 +106,11 @@ export function clearShirt(
       Math.hypot(x, z) - read(far, x, y, z),
       share,
     )
+    both.push(weight(i, left), weight(i, right))
   }
   const list = Uint16Array.from(at),
-    keep = Float32Array.from(room)
+    keep = Float32Array.from(room),
+    arms = Float32Array.from(both)
   const { first, near } = beside(tris, verts)
   const push = new Float32Array(verts),
     sum = new Float32Array(verts),
@@ -70,7 +118,8 @@ export function clearShirt(
     active = new Uint16Array(verts),
     listed = new Uint8Array(verts)
 
-  return (shape: Float32Array) => {
+  // l と r は、左右の上腕が内側へ寄った割合。
+  return (shape: Float32Array, [l, r]: number[]) => {
     let count = 0
     for (let e = 0; e < list.length; e++) {
       const i = list[e],
@@ -85,7 +134,8 @@ export function clearShirt(
       if (edge <= 0) continue
       const gap =
         keep[e * 3 + 1] + slide * Math.sqrt(dx * dx + dy * dy + dz * dz)
-      const deep = edge + Math.min(keep[e * 3], gap) - Math.sqrt(x * x + z * z)
+      const away = keep[e * 3] + tuck * (arms[e * 2] * l + arms[e * 2 + 1] * r)
+      const deep = edge + Math.min(away, gap) - Math.sqrt(x * x + z * z)
       if (deep <= 0) continue
       // 重なった布の順番を保つため、深いものほど少しだけ内側に残す。
       push[i] = (deep - 0.1 * Math.min(deep, 0.04)) * keep[e * 3 + 2]
