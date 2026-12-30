@@ -161,6 +161,8 @@ export async function launch() {
     people ??= preparePeople(renderer, scene, () => {}, software)
     people.enqueue(entry)
   }
+  // 1 コマ描く間に何回か更新しても、乗客の骨は描く直前に 1 回だけ書く。
+  const later = full ? undefined : new Set<() => void>()
   const updateCrowd = params.has('solo')
     ? undefined
     : crowd(
@@ -169,6 +171,7 @@ export async function launch() {
         camera,
         create,
         mode === 'live' ? enqueue : undefined,
+        later,
       )
   const keys = new Set<string>()
   let automatic = mode !== 'live'
@@ -327,6 +330,8 @@ export async function launch() {
   }
   const silhouette = new T.MeshBasicMaterial({ color: 0 })
   function paint() {
+    for (const settle of later ?? []) settle()
+    later?.clear()
     // 列車の更新はドアと発車案内も進めるため、表示する時刻で一度だけ呼ぶ。
     updateTrains(origin.time + (tick - 1 + fraction) * dt, p, true)
     if (!params.has('silhouette')) {
