@@ -83,6 +83,7 @@ export function decode(buffer: ArrayBuffer, info: Info) {
     bind: new Uint16Array(buffer, ...parts.bind),
     share: new Uint16Array(buffer, ...parts.share),
     rest,
+    tris,
     restThickness: info.restThickness ?? false,
     hull: info.hull,
     // 押し出す頂点。lean は 3 個で 1 組で、混ぜる向き x, z と、パンツから離す距離。
