@@ -1,4 +1,4 @@
-import { Quaternion, Vector3 } from 'three'
+import { Euler, Quaternion, Vector3 } from 'three'
 import { move, type Obstacle, type Walker } from '../../movement'
 import type { Drive } from './drive'
 import {
@@ -73,6 +73,8 @@ export interface Options {
   brief: number
   // 止まったあと、片足が着いてからもう片方を踏み直すまでの間（秒）。
   pause: number
+  // 止まるときに着く足の、つま先の向きの範囲。体が最後に向く向きから外へ測る（ラジアン）。
+  toes: [number, number]
   // 続けて踏み直す 1 歩目で、両足の横と前後の間隔をどこまで開けてよいか（m）。
   far: number
   // 止まるときに、もう片方の靴を横へ避けてよい量（m）。
@@ -143,9 +145,10 @@ export const defaults: Options = {
   narrow: 0.15,
   apart: 0.25,
   stray: 0.12,
-  bent: 0.58,
+  bent: 0.35,
   brief: 1.5,
   pause: 0.1,
+  toes: [0.1, 0.45],
   far: 0.35,
   reach: 0.22,
   veer: 3,
@@ -459,6 +462,8 @@ export function body(
     entering || Math.abs(shun(x, root.y, z, yaw)) < slack
   // 階段に入らないのに、段に載ったまま残っている足。
   const stranded = (p: Foot) => !entering && Math.abs(p.rise) > 0.01
+  const euler = new Euler(),
+    twist = new Quaternion()
   const spin = new Quaternion(),
     heading = new Quaternion(),
     up = new Vector3(0, 1, 0)
@@ -477,6 +482,7 @@ export function body(
       aside.set(0, 0, 0)
       drift.x = drift.z = 0
       push.x = push.z = 0
+      trims.fill(0)
       caught = walked = false
       paused = 0
       clip = -1
@@ -794,6 +800,7 @@ export function body(
     aside.set(0, 0, 0)
     drift.x = drift.z = 0
     push.x = push.z = 0
+    trims.fill(0)
     dues.fill(false)
     caught = false
     walked ||=
@@ -848,6 +855,9 @@ export function body(
   const pulls = [0, 1].map(() => ({ rest: 0, near: 0 }))
   // 開きすぎないように、行き先をもう片方の足へ寄せている量（m）。
   const hugs = [0, 0]
+  // 止まるときに、つま先の向きを直したい量と、浮いた足で直している量（ラジアン）。
+  const skews = [0, 0],
+    trims = [0, 0]
   // 止まるための踏み直しで浮いている足。収録の足が着くのを待つと、片足で止まって見える。
   const dues = [false, false]
   // 寄せすぎずに着いた足。もう片方が続けて踏み直すまで残す。
@@ -928,6 +938,18 @@ export function body(
       world[i].z += root.z
       if (ahead) spin.copy(heading)
       else spin.multiplyQuaternions(heading, joints.rotation[limb.foot])
+      // 収録のつなぎ目では、つま先が内を向いたまま着くことがある。体は着いたあとも操作の
+      // 向きへ回るので、その向きから測る。
+      const final = root.yaw + clamp(wrap(drive.heading - root.yaw), -0.6, 0.6)
+      const out =
+        (i ? 1 : -1) * wrap(euler.setFromQuaternion(spin, 'YXZ').y - final)
+      skews[i] =
+        halting && !reset ? (i ? 1 : -1) * (clamp(out, ...o.toes) - out) : 0
+      // 着いた足は床の上で回さない。
+      trims[i] = planted
+        ? 0
+        : trims[i] + (skews[i] - trims[i]) * (1 - Math.exp(-dt / 0.05))
+      spin.premultiply(twist.setFromAxisAngle(up, trims[i]))
       if (reset) {
         const rise =
           support(
@@ -1059,9 +1081,9 @@ export function body(
     // 寄せすぎずに着いた足があれば、次はもう片方の番。ずれの大きさだけで選ぶと、
     // 同じ足を同じ所へ踏み直し続けることがある。
     const paired = loose.findIndex((l, i) => l && strain[1 - i] > o.stray)
-    const bent = feet.map((p) =>
+    const bent = feet.map((p, i) =>
       halting && rested < o.brief && p.planted
-        ? Math.abs(wrap(p.yaw - p.aim.yaw))
+        ? Math.abs(wrap(p.yaw - p.aim.yaw - skews[i]))
         : 0,
     )
     const askew = Math.max(...bent) > o.bent
