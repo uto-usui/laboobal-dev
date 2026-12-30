@@ -23,7 +23,7 @@ python3 scripts/mitaka-lab/lock.py gpu -- node scripts/mitaka-lab/live.mjs http:
 python3 scripts/mitaka-lab/lock.py gpu --limit 1200 -- node scripts/mitaka-lab/live.mjs http://localhost:4321 test-results/live-all
 ```
 
-1600 × 900、画素の倍率 2、歩く速さ 1.4 m/s で、新しい光、動き、上着、ズボン、髪を使います。場面名を省くと、ホームを西へ歩く `west`、カメラに向かって歩く `toward`、歩いて止まり電車を見る `stop`、カメラを東に向けた `east`、階段の `up` と `down`、コンコースの `hall` を各 10 秒ずつ 3 回、8 方向の歩きと引き返しの `directions` を 1 回試します。`--once` は各場面を 1 回だけ試します。
+1600 × 900、画素の倍率 2、歩く速さ 1.4 m/s で、新しい光、動き、上着、ズボン、髪を使います。場面名を省くと、ホームを西へ歩く `west`、カメラに向かって歩く `toward`、歩いて止まり電車を見る `stop`、カメラを東へ向けて前進する `east` と後退する `east-back`、階段の `up` と `down`、コンコースの `hall` を各 10 秒ずつ 3 回、8 方向の歩きと引き返しの `directions` を 1 回試します。`--once` は各場面を 1 回だけ試します。以前の `east` と同じ操作を再現するときは `east-back` を使います。
 
 動きの検査では、カメラを南へ向けた `cross` も試します。北へ 4 秒歩き、6 秒止まります。西を向いた画面だけでは、体が反転しても頭の位置がほとんど変わらないことがあるためです。描く速さの合否には使いません。
 
@@ -42,6 +42,16 @@ python3 scripts/mitaka-lab/lock.py gpu --limit 1200 -- node scripts/mitaka-lab/l
 ```sh
 python3 scripts/mitaka-lab/lock.py gpu cpu -- node scripts/mitaka-lab/live.mjs http://localhost:4321 .work/live-rounds --round
 ```
+
+目的に応じて、次の指定を一つだけ `--round` に追加します。指定を変えるときは新しい保存先を使います。
+
+| 指定            | 測る内容                                                                                                                                              |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--integration` | 取り込み後の確認。通常の 3 操作が最初の有効な回で条件を満たせば合格です。満たさなければ、あと 2 回測って 3 回分で決めます。`--reference` が必要です。 |
+| `--east-only`   | 東向きの描画を軽くしたあと、前後の基準と東への前進だけを測ります。                                                                                    |
+| `--with-east`   | 作者に見せる直前の確認。通常の 3 操作のあとに東への前進を加え、4 操作すべてを同じ条件で判定します。                                                   |
+
+東へ進む操作は x = −66、z = 3.6 から始め、↑ を 10 秒押します。東を加えても前後の基準は従来どおり西向きです。
 
 1 回につき現行の西向き（`shadow=full&wait=1`）、新しい `west`、`toward`、`stop`、現行の西向きの順に 10 秒ずつ測ります。`round-N.json` に各コマと前後の負荷、`decision-N.json` に判定と採用した回、除いた回と理由が残ります。最初の 3 回で得た現行の平均 6 個の中央値が `normal` です。別のコミットを比べるときは新しい保存先で、最初に決めた基準を `--reference .work/live-rounds/decision-3.json` で指定します。基準の描き方、Chrome、macOS が変わったときは基準を決め直します。
 

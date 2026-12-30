@@ -15,7 +15,8 @@ const routes = {
     start: { x: -60, yaw: Math.PI / 2, heading: Math.PI },
     keys: [[4000, 'Down'], [6000]],
   },
-  east: { start: { x: -66, ...east }, keys: [[10000, 'Down']] },
+  east: { start: { x: -66, ...east }, keys: [[10000, 'Up']] },
+  'east-back': { start: { x: -66, ...east }, keys: [[10000, 'Down']] },
   stop: { start: { x: -62, time: 94 }, keys: [[3000, 'Down'], [7000]] },
   up: { start: { x: 20.78, z: 1 }, keys: [[10000, 'Up']] },
   down: { start: { ...east, x: 4.8, y: 6, z: 1 }, keys: [[10000, 'Up']] },
@@ -184,6 +185,9 @@ export function analyze(name, { frames, inputs }) {
   const last = frames.at(-1).position
   if (name === 'toward' && last[0] <= first[0])
     failures.push('カメラに向かって歩いていない')
+  if (name === 'east' && last[0] <= first[0]) failures.push('東へ進んでいない')
+  if (name === 'east-back' && last[0] >= first[0])
+    failures.push('東を向いて後退していない')
   if (
     (name === 'up' && last[1] - first[1] < 1) ||
     (name === 'down' && first[1] - last[1] < 1)
@@ -299,7 +303,7 @@ async function record(browser, url, name, baseline = false) {
   }
 }
 
-async function round(browser, url, dir, reference) {
+async function round(browser, url, dir, reference, group) {
   if (!resolve(dir).startsWith(resolve('.work') + sep))
     throw Error('処理名を含む記録は .work/ に保存してください')
   await mkdir(dir, { recursive: true })
@@ -308,7 +312,12 @@ async function round(browser, url, dir, reference) {
     .sort()
   const read = async (path) => JSON.parse(await readFile(path, 'utf8'))
   const history = []
-  const meta = { ...machine(browser), query: url.search, cloth: fabrics() }
+  const meta = {
+    ...machine(browser),
+    query: url.search,
+    cloth: fabrics(),
+    group,
+  }
   const prior = reference ? await read(reference) : null
   const sameHost = (m) =>
     ['chrome', 'model', 'os'].every((k) => meta[k] === m[k])
@@ -318,6 +327,7 @@ async function round(browser, url, dir, reference) {
     const r = await read(join(dir, file))
     if (
       !sameHost(r.meta) ||
+      (r.meta.group ?? 'standard') !== group ||
       meta.commit !== r.meta.commit ||
       meta.query !== r.meta.query ||
       JSON.stringify(meta.cloth) !== JSON.stringify(r.meta.cloth)
@@ -328,20 +338,26 @@ async function round(browser, url, dir, reference) {
   const normal = prior?.normal ?? history[0]?.reference
   if (history.length && history[0].reference !== normal)
     throw Error('途中で基準を変更できません')
-  if (judge(history, normal).verdict !== 'pending') throw Error('判定済みです')
+  if (judge(history, normal, group).verdict !== 'pending')
+    throw Error('判定済みです')
   if (history.length && Date.now() - Date.parse(history.at(-1).end.at) < 600000)
     throw Error('前の計測の終了から 10 分以上あけてください')
   const id = history.length + 1
   const row = { id, meta, reference: normal, start: load(), results: {} }
-  for (const key of sequence) {
+  for (const key of sequence(group)) {
     const baseline = key === 'before' || key === 'after'
     const data = await record(browser, url, baseline ? 'west' : key, baseline)
+    if (
+      key === 'east' &&
+      data.frames.at(-1).position[0] - data.frames[0].position[0] < 1
+    )
+      throw Error('東への前進を確認できません')
     row.results[key] = data
     row[key] = baseline ? data.result.intervalMs : intervals(data.frames)
     console.log(key, JSON.stringify(data.result))
   }
   row.end = load()
-  const decision = judge([...history, row], normal)
+  const decision = judge([...history, row], normal, group)
   const save = (path, obj) =>
     writeFile(join(dir, path), `${JSON.stringify(obj, null, 2)}\n`, {
       flag: 'wx',
@@ -362,6 +378,9 @@ async function main() {
       once: { type: 'boolean' },
       round: { type: 'boolean' },
       reference: { type: 'string' },
+      'with-east': { type: 'boolean' },
+      'east-only': { type: 'boolean' },
+      integration: { type: 'boolean' },
     },
   })
   if (
@@ -371,7 +390,7 @@ async function main() {
     selected.some((k) => !Object.hasOwn(routes, k))
   )
     throw Error(
-      'live.mjs URL 保存先 [west east toward cross stop up down hall directions] [--once] または --round [--reference 基準の判定ファイル]',
+      'live.mjs URL 保存先 [west east east-back toward cross stop up down hall directions] [--once] または --round [--with-east | --east-only | --integration] [--reference 基準の判定ファイル]',
     )
   const names = selected.length ? selected : Object.keys(routes)
   const url = new URL(address)
@@ -394,7 +413,15 @@ async function main() {
     )
   )
     throw Error('開始位置、カメラ、人物の表示は操作ごとに指定します')
-  if (values.round ? values.once || selected.length : values.reference)
+  const groups = ['with-east', 'east-only', 'integration'].filter(
+    (k) => values[k],
+  )
+  if (
+    groups.length > 1 ||
+    (values.round
+      ? values.once || selected.length
+      : values.reference || groups.length)
+  )
     throw Error('計測の指定を確認してください')
   const initialLoad = checkLoad()
   if (!values.round) await mkdir(dir)
@@ -404,7 +431,14 @@ async function main() {
     })
   const browser = await chromium.launch({ channel: 'chrome' })
   try {
-    if (values.round) return await round(browser, url, dir, values.reference)
+    if (values.round)
+      return await round(
+        browser,
+        url,
+        dir,
+        values.reference,
+        groups[0] ?? 'standard',
+      )
     const meta = machine(browser)
     const runs = []
     const totals = {}

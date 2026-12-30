@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { judge } from './rounds.mjs'
+import { judge, sequence } from './rounds.mjs'
 
 function rounds(...means) {
   return means.map((mean, i) => ({
@@ -12,6 +12,44 @@ function rounds(...means) {
     stop: [33],
   }))
 }
+
+test('東へ進む場面は指定したときだけ、後の基準の直前に入れる', () => {
+  const original = ['before', 'west', 'toward', 'stop', 'after']
+  assert.deepEqual(sequence('standard'), original)
+  assert.deepEqual(sequence('integration'), original)
+  assert.deepEqual(sequence('with-east'), [
+    'before',
+    'west',
+    'toward',
+    'stop',
+    'east',
+    'after',
+  ])
+  assert.deepEqual(sequence('east-only'), ['before', 'east', 'after'])
+  const rows = rounds(40, 40, 40).map((r) => ({ ...r, east: [87] }))
+  assert.equal(judge(rows, 40).verdict, 'pass')
+  assert.equal(judge(rows, 40, 'with-east').verdict, 'fail')
+  const east = judge(rows, 40, 'east-only')
+  assert.deepEqual(Object.keys(east.stats), ['east'])
+  assert.equal(east.verdict, 'fail')
+})
+
+test('取り込み時は初回だけで合格できるが、不合格の確定には3回必要', () => {
+  const data = rounds(40, 40, 40)
+  assert.throws(() => judge(data, null, 'integration'), /reference/)
+  assert.equal(judge(data.slice(0, 1), 40, 'integration').verdict, 'pass')
+  data[0].stop = [38]
+  assert.equal(judge(data.slice(0, 1), 40, 'integration').needed, 2)
+  assert.equal(judge(data.slice(0, 2), 40, 'integration').needed, 1)
+  assert.equal(judge(data, 40, 'integration').verdict, 'fail')
+  data[0].stop = [36, 36, ...Array(16).fill(30)]
+  assert.equal(judge(data, 40, 'integration').verdict, 'fail')
+  assert.equal(judge(data, 40).needed, 3)
+  data[0].before.mean = 47
+  const accepted = judge(data.slice(0, 2), 40, 'integration')
+  assert.equal(accepted.verdict, 'pass')
+  assert.deepEqual(accepted.used, [2])
+})
 test('前後の基準6つの中央値を固定し、15%を超えた回だけを除く', () => {
   const r = rounds(40, 42, 40, 40)
   r[1].after.mean = 80
