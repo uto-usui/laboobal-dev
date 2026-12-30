@@ -80,3 +80,15 @@ test('南向きでは北へ歩いている間だけ中間からのずれを調�
   assert.equal(result.towardPx, 31)
   assert.ok(result.failures.includes('歩行中の頭のずれが 12 画素を超えた'))
 })
+
+test('東向きの前進と後退は x 座標が増えるかどうかで区別する', () => {
+  const r = recording([90, 90, 90])
+  assert.deepEqual(analyze('east', r).failures, [])
+  assert.ok(analyze('east-back', r).failures.length)
+  r.frames.reverse().forEach((f, i) => {
+    f.ms = i * 1000
+    f.tick = i * 60
+  })
+  assert.deepEqual(analyze('east-back', r).failures, [])
+  assert.ok(analyze('east', r).failures.length)
+})

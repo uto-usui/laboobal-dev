@@ -1,7 +1,16 @@
 import { summary } from './timing.ts'
 
-export const platform = ['west', 'toward', 'stop']
-export const sequence = ['before', ...platform, 'after']
+const platform = ['west', 'toward', 'stop']
+const groups = {
+  standard: platform,
+  integration: platform,
+  'with-east': [...platform, 'east'],
+  'east-only': ['east'],
+}
+
+export function sequence(group) {
+  return ['controlBefore', 'before', ...groups[group], 'after', 'controlAfter']
+}
 
 export function intervals(frames) {
   return frames.slice(1).map((frame, i) => frame.ms - frames[i].ms)
@@ -21,7 +30,10 @@ export function distribution(values) {
 }
 
 // 最初の 6 個で基準を固定し、以降は前後の基準だけで使う回を選ぶ。
-export function judge(rounds, reference) {
+export function judge(rounds, reference, group = 'standard') {
+  const integration = group === 'integration'
+  if (integration && !(reference > 0))
+    throw Error('取り込み時は --reference で以前の基準を指定してください')
   const normal =
     reference ??
     (rounds.length >= 3
@@ -41,16 +53,25 @@ export function judge(rounds, reference) {
     const slow = ['before', 'after'].filter(
       (key) => row[key].mean > normal + normal * 0.15,
     )
+    // この確認を足す前に取った回も、元の基準で数える。
+    if (row.meta?.control || row.controlBefore || row.controlAfter) {
+      for (const key of ['controlBefore', 'controlAfter']) {
+        if (!Number.isFinite(row[key]?.over35))
+          throw Error('比較用の歩行記録が足りません')
+        if (row[key].over35 > 0.1) slow.push(key)
+      }
+    }
     if (slow.length) {
       excluded.push({ id: row.id, slow })
-      if (excluded.length === 3)
+      if (excluded.length % 3 === 0 && row === rounds.at(-1))
         return { normal, used, excluded, verdict: 'unknown' }
       continue
     }
     used.push(row.id)
-    if (used.length !== 3 && used.length !== 6) continue
+    const firstCheck = integration && used.length === 1
+    if (!firstCheck && used.length !== 3 && used.length !== 6) continue
     const stats = Object.fromEntries(
-      platform.map((name) => [
+      groups[group].map((name) => [
         name,
         distribution(
           rounds.filter((r) => used.includes(r.id)).flatMap((r) => r[name]),
@@ -59,8 +80,12 @@ export function judge(rounds, reference) {
     )
     const all = Object.values(stats)
     const pass = all.every((s) => s.mean <= 34.2 && s.over35 <= 0.05)
+    if (firstCheck && !pass) continue
     const retry =
-      !pass && used.length === 3 && all.every((s) => s.over35 <= 0.1)
+      !integration &&
+      !pass &&
+      used.length === 3 &&
+      all.every((s) => s.over35 <= 0.1)
     if (!retry)
       return {
         normal,
@@ -76,7 +101,8 @@ export function judge(rounds, reference) {
     used,
     excluded,
     verdict: 'pending',
-    needed: (used.length < 3 ? 3 : 6) - used.length,
+    needed:
+      integration && !used.length ? 1 : (used.length < 3 ? 3 : 6) - used.length,
   }
 }
 
