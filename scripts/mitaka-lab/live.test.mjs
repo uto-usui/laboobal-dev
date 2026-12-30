@@ -22,7 +22,7 @@ function recording(yaws) {
 }
 
 test('方位が 180 度をまたいでも、同じ方向に回っていれば反転と数えない', () => {
-  const r = recording([170, 179, -175, -165, -164])
+  const r = recording([170, 179, -175, -165, -164, -164])
   assert.deepEqual(analyze('stop', r).failures, [])
   r.frames[3].yaw = 179
   assert.deepEqual(analyze('stop', r).turns, [3, 4])
@@ -30,23 +30,31 @@ test('方位が 180 度をまたいでも、同じ方向に回っていれば反
 })
 
 test('補間のない記録と、根元の傾きをそれぞれ検出する', () => {
-  const r = recording([0, 0, 0, 0, 0])
+  const r = recording([0, 0, 0, 0, 0, 0])
   for (const f of r.frames) f.fraction = 1
   r.frames[2].tilt = 1.01
   assert.equal(analyze('stop', r).failures.length, 2)
 })
 
-test('停止直後を除き、2 秒後から連続する頭の位置を比べる', () => {
-  const r = recording([0, 0, 0, 0, 0])
+test('停止して 2 秒後から、描く間隔が長くても等速の動きを震えと数えない', () => {
+  const r = recording([0, 0, 0, 0, 0, 0])
   r.frames[2].head = [740, 450]
-  r.frames[4].head = [800, 452]
-  assert.equal(analyze('stop', r).idlePx, 2)
-  assert.deepEqual(analyze('stop', r).failures, [])
+  r.frames[4].tick = 182
+  r.frames[4].fraction = 0
+  r.frames[5].tick = 185
   r.frames[4].head = [800, 453]
+  r.frames[5].head = [800, 460]
+  assert.equal(analyze('stop', r).idlePx, 0)
+  assert.equal(analyze('stop', r).idlePxPerSecond, 120)
+  assert.deepEqual(analyze('stop', r).failures, [])
+  r.frames[4].head = [800, 451]
+  assert.equal(analyze('stop', r).idlePx, 2)
   assert.equal(analyze('stop', r).failures.length, 1)
+  r.frames[4].head = [800, 450]
+  assert.equal(analyze('stop', r).failures.length, 2)
 })
 
-test('歩行中は前後のコマの中間からずれた距離を画素で記録する', () => {
+test('歩行中も前後のコマの時刻と位置で補い、ずれた距離を画素で記録する', () => {
   const r = recording([0, 0, 0])
   r.frames[1].head = [803, 454]
   assert.equal(analyze('toward', r).towardPx, 5)
