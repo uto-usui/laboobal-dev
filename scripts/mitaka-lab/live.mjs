@@ -1,16 +1,21 @@
 import { chromium } from '@playwright/test'
-import { execFileSync } from 'node:child_process'
-import { mkdir, writeFile } from 'node:fs/promises'
-import { loadavg } from 'node:os'
-import { join } from 'node:path'
+import { mkdir, writeFile, readFile, readdir } from 'node:fs/promises'
+import { join, resolve, sep } from 'node:path'
 import { parseArgs } from 'node:util'
-import { summary } from './timing.ts'
+import { features } from './features.ts'
+import { checkLoad, load, machine, fabrics } from './machine.mjs'
+import { distribution, intervals, judge, sequence } from './rounds.mjs'
 
-const platform = ['west', 'toward', 'stop']
 const east = { yaw: 0, heading: Math.PI / 2 }
 const routes = {
   west: { start: {}, keys: [[10000, 'Up']] },
-  toward: { start: { x: -66, heading: Math.PI / 2 }, keys: [[10000, 'Down']] },
+  toward: { start: {}, keys: [[10000, 'Down']] },
+  // 西向きの画面では反転しても頭の差が小さい。南向きにして体の向きが 180 度になる歩きも試す。
+  cross: {
+    start: { x: -60, yaw: Math.PI / 2, heading: Math.PI },
+    keys: [[4000, 'Down'], [6000]],
+  },
+  east: { start: { x: -66, ...east }, keys: [[10000, 'Down']] },
   stop: { start: { x: -62, time: 97 }, keys: [[3000, 'Down'], [7000]] },
   up: { start: { x: 20.78, z: 1 }, keys: [[10000, 'Up']] },
   down: { start: { ...east, x: 4.8, y: 6, z: 1 }, keys: [[10000, 'Up']] },
@@ -133,7 +138,7 @@ export function analyze(name, { frames, inputs }) {
     previous = delta
     if (a.ms >= released + 2000 && !a.keys.length && !b.keys.length)
       idle.push(Math.hypot(...b.head.map((p, k) => p - a.head[k])))
-    if (name === 'toward' && c)
+    if (c && (name === 'toward' || (name === 'cross' && c.ms < released)))
       residuals.push(
         Math.hypot(...b.head.map((p, k) => p - (a.head[k] + c.head[k]) / 2)),
       )
@@ -142,12 +147,15 @@ export function analyze(name, { frames, inputs }) {
   const idlePx = idle.length ? Math.max(...idle) : null
   const towardPx = residuals.length ? Math.max(...residuals) : null
   if (idlePx > 2) failures.push('停止後の頭の移動が 2 画素を超えた')
-  if (['stop', 'directions'].includes(name) && idlePx === null)
+  if (towardPx > 12) failures.push('歩行中の頭のずれが 12 画素を超えた')
+  if (['stop', 'directions', 'cross'].includes(name) && idlePx === null)
     failures.push('停止後の記録がない')
-  if (name === 'toward' && towardPx === null)
+  if (['toward', 'cross'].includes(name) && towardPx === null)
     failures.push('歩行中の頭の記録がない')
   const first = frames[0].position
   const last = frames.at(-1).position
+  if (name === 'toward' && last[0] <= first[0])
+    failures.push('カメラに向かって歩いていない')
   if (
     (name === 'up' && last[1] - first[1] < 1) ||
     (name === 'down' && first[1] - last[1] < 1)
@@ -165,19 +173,22 @@ export function analyze(name, { frames, inputs }) {
         )
       )
         failures.push(`操作が記録されていない ${keys.join('+')}`)
-  } else if (Math.abs(last[0] - first[0]) < 1) failures.push('歩いていない')
+  } else if (
+    name === 'cross' ? first[2] - last[2] < 1 : Math.abs(last[0] - first[0]) < 1
+  )
+    failures.push('歩いていない')
   return {
     mixed,
     maxTilt,
     turns,
     idlePx,
     towardPx,
-    intervalMs: summary(intervals),
+    intervalMs: distribution(intervals),
     failures,
   }
 }
 
-async function record(browser, url, name) {
+async function record(browser, url, name, baseline = false) {
   const page = await browser.newPage({
     viewport: { width: 1600, height: 900 },
     deviceScaleFactor: 2,
@@ -196,7 +207,7 @@ async function record(browser, url, name) {
   })
   try {
     const target = new URL('/lab/mitaka-platform/', url)
-    target.search = url.search
+    if (!baseline) target.search = url.search
     for (const [key, value] of Object.entries({
       mode: 'live',
       speed: 1.4,
@@ -207,6 +218,10 @@ async function record(browser, url, name) {
       ...routes[name].start,
     }))
       target.searchParams.set(key, String(value))
+    if (baseline) {
+      for (const key of features) target.searchParams.set(key, 'old')
+      target.searchParams.set('shadow', 'full')
+    }
     await page.goto(target.href, { timeout: 120000 })
     await page.waitForFunction(() => window.lab?.tick > 1, null, {
       timeout: 180000,
@@ -214,13 +229,16 @@ async function record(browser, url, name) {
     const meta = await page.evaluate(observe)
     if (/SwiftShader|llvmpipe|software rasterizer/i.test(meta.device))
       throw Error('GPU を使っていません')
+    if (baseline && meta.loaded.length)
+      throw Error('基準に新しい機能が含まれています')
     if (
-      !['light', 'motion', 'cloth', 'hair'].every((k) =>
+      !baseline &&
+      (!['light', 'motion', 'cloth', 'hair'].every((k) =>
         meta.loaded.includes(k),
       ) ||
-      !['cloth/cloth.bin.gzip', 'cloth/trousers/cloth.bin.gzip'].every((file) =>
-        [...cloth].some((path) => path.endsWith(`/${file}`)),
-      )
+        !['cloth/cloth.bin.gzip', 'cloth/trousers/cloth.bin.gzip'].every(
+          (file) => [...cloth].some((path) => path.endsWith(`/${file}`)),
+        ))
     )
       throw Error(
         '光、動き、上着、ズボン、髪の読み込みを確認できません ' +
@@ -245,13 +263,70 @@ async function record(browser, url, name) {
   }
 }
 
+async function round(browser, url, dir, reference) {
+  if (!resolve(dir).startsWith(resolve('.work') + sep))
+    throw Error('処理名を含む記録は .work/ に保存してください')
+  await mkdir(dir, { recursive: true })
+  const files = (await readdir(dir))
+    .filter((f) => /^round-\d+\.json$/.test(f))
+    .sort()
+  const read = async (path) => JSON.parse(await readFile(path, 'utf8'))
+  const history = []
+  const meta = { ...machine(browser), query: url.search, cloth: fabrics() }
+  const prior = reference ? await read(reference) : null
+  const sameHost = (m) =>
+    ['chrome', 'model', 'os'].every((k) => meta[k] === m[k])
+  if (prior && (!sameHost(prior.meta) || !prior.normal))
+    throw Error('基準値か実行環境が違います')
+  for (const file of files) {
+    const r = await read(join(dir, file))
+    if (
+      !sameHost(r.meta) ||
+      meta.commit !== r.meta.commit ||
+      meta.query !== r.meta.query ||
+      JSON.stringify(meta.cloth) !== JSON.stringify(r.meta.cloth)
+    )
+      throw Error('計測条件が変わりました。新しい保存先を使ってください')
+    history.push(r)
+  }
+  const normal = prior?.normal ?? history[0]?.reference
+  if (history.length && history[0].reference !== normal)
+    throw Error('途中で基準を変更できません')
+  if (judge(history, normal).verdict !== 'pending') throw Error('判定済みです')
+  if (history.length && Date.now() - Date.parse(history.at(-1).end.at) < 600000)
+    throw Error('前の計測の終了から 10 分以上あけてください')
+  const id = history.length + 1
+  const row = { id, meta, reference: normal, start: load(), results: {} }
+  for (const key of sequence) {
+    const baseline = key === 'before' || key === 'after'
+    const data = await record(browser, url, baseline ? 'west' : key, baseline)
+    row.results[key] = data
+    row[key] = baseline ? data.result.intervalMs : intervals(data.frames)
+    console.log(key, JSON.stringify(data.result))
+  }
+  row.end = load()
+  const decision = judge([...history, row], normal)
+  const save = (path, obj) =>
+    writeFile(join(dir, path), `${JSON.stringify(obj, null, 2)}\n`, {
+      flag: 'wx',
+    })
+  await save(`round-${id}.json`, row)
+  await save(`decision-${id}.json`, { meta, ...decision })
+  console.log(decision)
+  if (['fail', 'unknown'].includes(decision.verdict)) process.exitCode = 1
+}
+
 async function main() {
   const {
     positionals: [address, dir, ...selected],
     values,
   } = parseArgs({
     allowPositionals: true,
-    options: { once: { type: 'boolean' } },
+    options: {
+      once: { type: 'boolean' },
+      round: { type: 'boolean' },
+      reference: { type: 'string' },
+    },
   })
   if (
     !address ||
@@ -260,7 +335,7 @@ async function main() {
     selected.some((k) => !Object.hasOwn(routes, k))
   )
     throw Error(
-      'live.mjs URL 新しい保存先 [west toward stop up down hall directions] [--once]',
+      'live.mjs URL 保存先 [west east toward cross stop up down hall directions] [--once] または --round [--reference 基準の判定ファイル]',
     )
   const names = selected.length ? selected : Object.keys(routes)
   const url = new URL(address)
@@ -283,18 +358,18 @@ async function main() {
     )
   )
     throw Error('開始位置、カメラ、人物の表示は操作ごとに指定します')
-  const load = loadavg()[0]
-  if (load > 18) throw Error(`1 分の負荷が 18 を超えています: ${load}`)
-  const commit = execFileSync('git', ['rev-parse', 'HEAD'], {
-    encoding: 'utf8',
-  }).trim()
-  await mkdir(dir)
+  if (values.round ? values.once || selected.length : values.reference)
+    throw Error('計測の指定を確認してください')
+  const initialLoad = checkLoad()
+  if (!values.round) await mkdir(dir)
   const save = (file, data) =>
     writeFile(join(dir, `${file}.json`), `${JSON.stringify(data, null, 2)}\n`, {
       flag: 'wx',
     })
   const browser = await chromium.launch({ channel: 'chrome' })
   try {
+    if (values.round) return await round(browser, url, dir, values.reference)
+    const meta = machine(browser)
     const runs = []
     const totals = {}
     for (const name of names) {
@@ -310,34 +385,18 @@ async function main() {
         console.log(file, JSON.stringify(result))
         runs.push({ file, ...result })
       }
-      totals[name] = summary(intervals)
+      totals[name] = distribution(intervals)
     }
-    function meets(mean, p95) {
-      return platform.every(
-        (name) => totals[name].mean <= mean && totals[name].p95 <= p95,
-      )
-    }
-    const complete = !values.once && platform.every((name) => totals[name])
     const report = {
-      commit,
-      chrome: browser.version(),
-      load,
+      ...meta,
+      load: initialLoad,
       intervalMs: totals,
       runs,
       motion: runs.every((r) => !r.failures.length),
-      fps30: complete ? meets(33.3, 35) : null,
-      fps60: complete ? meets(16.7, 20) : null,
     }
     await save('summary', report)
-    console.log(
-      '動き',
-      report.motion,
-      '30 コマ',
-      report.fps30,
-      '60 コマ',
-      report.fps60,
-    )
-    if (!report.motion || report.fps30 === false) process.exitCode = 1
+    console.log('動き', report.motion)
+    if (!report.motion) process.exitCode = 1
   } finally {
     await browser.close()
   }
