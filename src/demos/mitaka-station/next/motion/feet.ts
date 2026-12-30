@@ -139,6 +139,8 @@ const climb = 1.2
 const brisk = 120
 // 浮いた足の速さと向きが変わる割合の上限（m/s²）。
 const steer = 86
+// 行き先で止まるときの減速（m/s²）。steer より小さくして、向きを変える余裕を残す。
+const halt = 69
 const smooth = (v: number) => {
   const t = Math.min(1, Math.max(0, v))
   return t * t * (3 - 2 * t)
@@ -254,6 +256,20 @@ export function place(
       f.position.add(slip)
       f.offset.add(slip)
     }
+    // 速さを急に変えないので、行き先で止まれる速さを超えると、外へ行きすぎてから戻る。
+    // 行き先も動いているので、その動きとの差で比べる。
+    bypass(f, wanted, beside, side, facing, reach, shun)
+    const left = slip.add(wanted).sub(f.last).sub(f.trend).setY(0).length()
+    slip.subVectors(f.position, f.last).sub(f.trend).setY(0)
+    const going = slip.length(),
+      safe =
+        Math.max(0, Math.sqrt(2 * halt * left) * dt - 0.5 * halt * dt * dt) +
+        0.002
+    if (going > safe) {
+      slip.multiplyScalar(safe / going - 1)
+      f.position.add(slip)
+      f.offset.add(slip)
+    }
     // 逆向きにも、1 コマで動きを変えない。
     slip.subVectors(f.last, f.position).setY(0)
     slip.x += ago
@@ -333,6 +349,8 @@ export function place(
     ) {
       f.planted = true
       f.early = false
+      // 残すと、収録の足が離れても離さなくなる。
+      f.step = 0
       f.rise = here - floor
       f.held = 0
       f.end = heel.y < ball.y ? shoe.heel : shoe.ball
@@ -361,10 +379,19 @@ export function place(
   // その差を 1 コマで回さない。
   const twist = wrap(yaw - f.yaw)
   const slack = f.pitch > 0.12 ? 0.25 : 0.6
+  const held = f.yaw
   if (Math.abs(twist) > slack)
     f.yaw += Math.min(Math.abs(twist) - slack, 6 * dt) * Math.sign(twist)
   f.pivot.y += (floor + f.rise - f.pivot.y) * (1 - Math.exp(-dt / 0.03))
   settle(f)
+  // 段の手前で回すと、足首が段の中へ入ることがある。そのときは回さない。
+  if (
+    f.yaw !== held &&
+    under(f.position.x, f.position.z) > floor + f.rise + 0.02
+  ) {
+    f.yaw = held
+    settle(f)
+  }
 }
 
 // 今ある場所から始める。浮いた足は、次の place() で行き先との差を取り直す。
@@ -429,26 +456,23 @@ const room = 0.13
 const toe = 0.17,
   back = -0.1
 
-// 振り出している足を、着いている足 other の外側へ通す。靴を避ける量は reach（m）まで。
-// 途中で前後に避けるほうへ切り替えると、足が other の反対側へ出てから戻ることになる。
-function avoid(
+// 足が at にあるとき、着いている足 other と段を避けて動く量を、slip に入れる。
+function bypass(
   f: Foot,
+  at: Vector3,
   other: Foot | null,
   side: number,
   facing: number,
   reach: number,
-  veer: number,
-  rush: number,
   shun: (x: number, z: number, yaw: number) => number,
-  dt: number,
 ) {
   slip.set(0, 0, 0)
   if (other) {
     const sin = Math.sin(other.yaw),
       cos = Math.cos(other.yaw)
     let most = 0
-    const x = f.position.x - other.position.x,
-      y = f.position.z - other.position.z
+    const x = at.x - other.position.x,
+      y = at.z - other.position.z
     for (let k = 0; k <= 6; k++) {
       const z = back + ((toe - back) * k) / 6
       const px = x + z * Math.sin(f.yaw),
@@ -469,11 +493,26 @@ function avoid(
       slip.x -= side * over * c
       slip.z += side * over * s
     }
-    // 避けた先が段にかかると、着けずに宙で待つことになる。下の段から戻す足は、
-    // 寄せると段の角を通り抜ける。
-    if (f.from > -0.01)
-      slip.x += shun(f.position.x + slip.x, f.position.z + slip.z, f.yaw)
   }
+  // 段にかかると、靴の先が段の中を通るか、着けずに宙で待つことになる。下の段から
+  // 戻す足は、寄せると段の角を通り抜ける。
+  if (f.from > -0.01) slip.x += shun(at.x + slip.x, at.z + slip.z, f.yaw)
+}
+
+// 振り出している足を、着いている足 other の外側へ通す。靴を避ける量は reach（m）まで。
+// 途中で前後に避けるほうへ切り替えると、足が other の反対側へ出てから戻ることになる。
+function avoid(
+  f: Foot,
+  other: Foot | null,
+  side: number,
+  facing: number,
+  reach: number,
+  veer: number,
+  rush: number,
+  shun: (x: number, z: number, yaw: number) => number,
+  dt: number,
+) {
+  bypass(f, f.position, other, side, facing, reach, shun)
   // 行き先のほうが外へ動いた分は、避ける量から引く。両方が足されると、足が外へ
   // 開いてから戻る。
   const out = f.dodge.length()

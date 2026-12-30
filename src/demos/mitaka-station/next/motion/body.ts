@@ -71,6 +71,8 @@ export interface Options {
   // （ラジアン）。feet.ts がずれを 0.6 までに抑えるので、それより小さくする。
   bent: number
   brief: number
+  // 止まったあと、片足が着いてからもう片方を踏み直すまでの間（秒）。
+  pause: number
   // 続けて踏み直す 1 歩目で、両足の横と前後の間隔をどこまで開けてよいか（m）。
   far: number
   // 止まるときに、もう片方の靴を横へ避けてよい量（m）。
@@ -143,10 +145,11 @@ export const defaults: Options = {
   stray: 0.12,
   bent: 0.58,
   brief: 1.5,
+  pause: 0.1,
   far: 0.35,
   reach: 0.22,
-  veer: 2,
-  rush: 40,
+  veer: 3,
+  rush: 80,
   sway: 0.45,
   heave: 17,
   poise: 0.06,
@@ -791,6 +794,7 @@ export function body(
     aside.set(0, 0, 0)
     drift.x = drift.z = 0
     push.x = push.z = 0
+    dues.fill(false)
     caught = false
     walked ||=
       Math.hypot(now.root.x - last.root.x, now.root.z - last.root.z) > 1e-3
@@ -844,6 +848,8 @@ export function body(
   const pulls = [0, 1].map(() => ({ rest: 0, near: 0 }))
   // 開きすぎないように、行き先をもう片方の足へ寄せている量（m）。
   const hugs = [0, 0]
+  // 止まるための踏み直しで浮いている足。収録の足が着くのを待つと、片足で止まって見える。
+  const dues = [false, false]
   // 寄せすぎずに着いた足。もう片方が続けて踏み直すまで残す。
   const loose = [false, false]
 
@@ -904,7 +910,12 @@ export function body(
         while (n < frames - 1 && contact[i][n]) n++
       while (n < frames - 1 && !contact[i][n]) n++
       // 踏み直すときと早く下ろすときは、体の前の、次に着く位置へ踏み出す。
-      const ahead = !reset && !planted && v > 0.4 && (step > 0 || hurry)
+      if (planted || !halting || reset) dues[i] = false
+      const due = dues[i]
+      const ahead =
+        !reset &&
+        !planted &&
+        ((v > 0.4 && (step > 0 || hurry)) || (due && !contact[i][f]))
       const p = ahead
         ? knee.fromArray(db.feet[clip], n * 6 + i * 3).setY(shoe.ankle)
         : joints.position[limb.foot]
@@ -1022,8 +1033,10 @@ export function body(
         feet[i],
         world[i],
         spin,
-        contact[i][f] === 1 || hurry || step > 0 || (planted && wait),
-        hurry ? 0.05 : Math.max(feet[i].step, (n - f) / fps / rate),
+        contact[i][f] === 1 || hurry || due || step > 0 || (planted && wait),
+        hurry
+          ? 0.05
+          : Math.max(feet[i].step, due ? 0.03 : (n - f) / fps / rate),
         hurry,
         ahead,
         near ? nudge : null,
@@ -1056,6 +1069,9 @@ export function body(
     const stuck = feet.map(
       (p) => p.planted && (stranded(p) || !vacant(p.position, p.yaw, 0.05)),
     )
+    // 着いたばかりの足で立ったまま、次の足をすぐに離すと、片足で止まって見える。
+    // 段に載ったままの足と、脚が届かなくなった足は待たない。
+    const pause = halting ? o.pause : 0
     const turn =
       stuck[0] !== stuck[1]
         ? +stuck[1]
@@ -1068,10 +1084,12 @@ export function body(
       if (
         (strain[i] > 0.2 || askew || stuck[i]) &&
         feet[1 - i].planted &&
+        feet[1 - i].held >= (stranded(p) ? 0 : pause) &&
         i === turn &&
         p.held > 0.1
       ) {
         release(p, restep)
+        dues[i] = true
         p.forced++
         loose[1 - i] = false
       }
@@ -1082,19 +1100,25 @@ export function body(
     if ((stand || idle) && feet[0].planted && feet[1].planted) {
       const dx = feet[1].position.x - feet[0].position.x,
         dz = feet[1].position.z - feet[0].position.z
-      const i = turn
+      const close = dx * cos - dz * sin < o.narrow
+      // 段の手前に戻される足は、踏み直しても外へ出られない。間を空けるときは、もう片方を動かす。
+      const [mine, others] = [turn, 1 - turn].map((k) =>
+        Math.abs(pulls[k].near),
+      )
+      const i = close && mine > others + 0.03 ? 1 - turn : turn
       const p = feet[i]
       const middle =
         ((feet[0].position.x + feet[1].position.x) / 2 - root.x) * cos -
         ((feet[0].position.z + feet[1].position.z) / 2 - root.z) * sin
       const off =
-        dx * cos - dz * sin < o.narrow ||
+        close ||
         (stand &&
           (Math.hypot(dx, dz) > o.apart ||
             (loose[1 - i] && strain[i] > o.stray) ||
             (caught && Math.abs(middle) > o.astray)))
-      if (off && p.held > 0.1 && feet[1 - i].held > 0.05) {
+      if (off && p.held > 0.1 && feet[1 - i].held >= Math.max(0.06, pause)) {
         release(p, restep)
+        dues[i] = true
         p.forced++
         loose[1 - i] = false
       }
@@ -1162,6 +1186,7 @@ export function body(
           }
         } else {
           release(p, restep)
+          dues[i] = true
           p.forced++
           loose[1 - i] = false
         }
