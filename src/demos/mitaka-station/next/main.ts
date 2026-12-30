@@ -16,6 +16,7 @@ import { loadStationPassengers } from '../people/station-passengers'
 import { createHero, type HeroOptions } from './hero'
 import { cafeHidden } from './hidden'
 import { shadowSaving } from './shadow'
+import { upperHidden } from './upper'
 import { dt, playback, start } from '../../../../scripts/mitaka-lab/replay'
 import {
   testInput,
@@ -112,6 +113,10 @@ export async function launch() {
     settings.light,
     full ? undefined : shadowSaving(renderer, scene),
     full ? undefined : cafeHidden,
+    // 決まった位置から撮るときは、主人公のいない場所にもカメラを置く。
+    full || params.has('camera')
+      ? undefined
+      : upperHidden(scene, stationReady, () => p.y === 0 && !p.ramp),
   )
   const updateCamera = follow(camera)
   const updateTrains = traffic(scene, material.uniforms.bridgeMap)

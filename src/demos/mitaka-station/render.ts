@@ -756,6 +756,7 @@ export function lighting(
   platformLight?: PlatformLight,
   shadows?: ShadowSaving,
   cafeHidden?: (eye: T.Vector3) => boolean,
+  upperHidden?: (camera: T.Camera, draw: () => void) => void,
 ) {
   prepareCamera(renderer, camera)
   const depth = sunDepth(renderer, scene, software)
@@ -962,7 +963,9 @@ export function lighting(
     if (common.mirror.value) scene.matrixWorldAutoUpdate = false
     history?.aim(width, height, !reduced)
     try {
-      drawStation(scene, renderer, camera, frame, software)
+      const draw = () => drawStation(scene, renderer, camera, frame, software)
+      if (upperHidden) upperHidden(camera, draw)
+      else draw()
       // 本体を描き終えた後なら、駅全体の行列を計算し直さずに人の影を描ける。
       scene.matrixWorldAutoUpdate = false
       center.lerpVectors(feet[0], feet[1], 0.5)
