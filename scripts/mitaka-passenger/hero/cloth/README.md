@@ -31,7 +31,8 @@ uv run $C/check.py walk walk-m
 uv run $C/clips.py a 1/3
 
 # 圧縮して書き出す。--check で主成分の数ごとの誤差を出す
-uv run $C/pack.py 112 src/demos/mitaka-station/next/cloth walk walk-m --check 64,112
+# 出力先を next/cloth/ にすると、コミット済みの全収録の布を上書きする。ページで見るために 2 つのファイルを next/cloth/ へコピーしたときは、見たあと git restore で戻す
+uv run $C/pack.py 112 .work/pack/jacket walk walk-m --check 64,112
 ```
 
 計算とブラウザでの撮影は、[計画のロック](../../../../docs/mitaka-platform-plan.md#gpu-と-cpu-を順番に使うためのルール)を取ってから実行します。
