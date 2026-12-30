@@ -929,7 +929,7 @@ export function lighting(
       dome.visible = false
       depth.draw(shadows?.sun)
       center.lerpVectors(feet[0], feet[1], 0.5)
-      near?.draw(center)
+      near?.draw(center, shadows?.near)
       dome.visible = true
     } else if (changed && !software) staticDepth()
     fill.intensity = onPlatform ? 1.31 : 1.63
