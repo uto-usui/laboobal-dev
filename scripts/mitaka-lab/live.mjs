@@ -85,7 +85,7 @@ function observe() {
     })
   }
   window.liveRecord = { frames, inputs }
-  const { loaded, device, speed, width, height } = lab.report()
+  const { loaded, device, speed, width, height, queue } = lab.report()
   return {
     loaded,
     device,
@@ -94,6 +94,11 @@ function observe() {
     height,
     viewport: [innerWidth, innerHeight],
     dpr: devicePixelRatio,
+    warmup: {
+      limit: queue.limit,
+      readyAt: queue.readyAt,
+      submitted: queue.warmup,
+    },
   }
 }
 
@@ -102,6 +107,7 @@ export function analyze(name, { frames, inputs }) {
   const intervals = []
   const turns = []
   const idle = []
+  const speeds = []
   const residuals = []
   const mixed = frames.filter((f) => f.fraction > 0 && f.fraction < 1).length
   if (!mixed) failures.push('補間したコマがない')
@@ -136,19 +142,36 @@ export function analyze(name, { frames, inputs }) {
     )
       turns.push(i)
     previous = delta
-    if (a.ms >= released + 2000 && !a.keys.length && !b.keys.length)
-      idle.push(Math.hypot(...b.head.map((p, k) => p - a.head[k])))
-    if (c && (name === 'toward' || (name === 'cross' && c.ms < released)))
-      residuals.push(
-        Math.hypot(...b.head.map((p, k) => p - (a.head[k] + c.head[k]) / 2)),
+    // 描く間隔が均等とは限らない。壁時計ではなく姿勢の更新時刻で補う。
+    const dt = b.tick - a.tick + (b.fraction - a.fraction)
+    const standing = a.ms >= released + 2000 && !a.keys.length && !b.keys.length
+    if (standing && dt > 0)
+      speeds.push(
+        (60 * Math.hypot(...b.head.map((p, k) => p - a.head[k]))) / dt,
       )
+    if (!c) continue
+    const span = c.tick - a.tick + (c.fraction - a.fraction)
+    if (span <= 0) continue
+    const t = dt / span
+    const error = Math.hypot(
+      ...b.head.map((p, k) => p - (a.head[k] + (c.head[k] - a.head[k]) * t)),
+    )
+    if (standing && !c.keys.length) idle.push(error)
+    if (name === 'toward' || (name === 'cross' && c.ms < released))
+      residuals.push(error)
   }
   if (turns.length) failures.push('連続するコマで逆方向に 5 度以上回った')
   const idlePx = idle.length ? Math.max(...idle) : null
+  const idlePxPerSecond = speeds.length ? Math.max(...speeds) : null
   const towardPx = residuals.length ? Math.max(...residuals) : null
-  if (idlePx > 2) failures.push('停止後の頭の移動が 2 画素を超えた')
+  if (idlePx > 2) failures.push('停止後の頭のずれが 2 画素を超えた')
+  if (idlePxPerSecond > 120)
+    failures.push('停止後の頭の速さが毎秒 120 画素を超えた')
   if (towardPx > 12) failures.push('歩行中の頭のずれが 12 画素を超えた')
-  if (['stop', 'directions', 'cross'].includes(name) && idlePx === null)
+  if (
+    ['stop', 'directions', 'cross'].includes(name) &&
+    (idlePx === null || idlePxPerSecond === null)
+  )
     failures.push('停止後の記録がない')
   if (['toward', 'cross'].includes(name) && towardPx === null)
     failures.push('歩行中の頭の記録がない')
@@ -182,6 +205,7 @@ export function analyze(name, { frames, inputs }) {
     maxTilt,
     turns,
     idlePx,
+    idlePxPerSecond,
     towardPx,
     intervalMs: distribution(intervals),
     failures,
@@ -221,12 +245,15 @@ async function record(browser, url, name, baseline = false) {
     if (baseline) {
       for (const key of features) target.searchParams.set(key, 'old')
       target.searchParams.set('shadow', 'full')
+      target.searchParams.set('wait', '1')
     }
     await page.goto(target.href, { timeout: 120000 })
-    await page.waitForFunction(() => window.lab?.tick > 1, null, {
+    await page.waitForFunction(() => window.lab?.queue.readyAt > 0, null, {
       timeout: 180000,
     })
     const meta = await page.evaluate(observe)
+    if (meta.warmup.limit !== (target.searchParams.get('wait') === '1' ? 1 : 2))
+      throw Error('描画の待ち方が指定と違います')
     if (/SwiftShader|llvmpipe|software rasterizer/i.test(meta.device))
       throw Error('GPU を使っていません')
     if (baseline && meta.loaded.length)
@@ -250,6 +277,8 @@ async function record(browser, url, name, baseline = false) {
       for (const key of keys) await page.keyboard.up(`Arrow${key}`)
     }
     const data = await page.evaluate(() => window.liveRecord)
+    if (await page.evaluate(() => window.lab.queue.losses))
+      throw Error('計測中に WebGL の描画が切れました')
     if (errors.length) throw Error(errors.join('\n'))
     return {
       name,
