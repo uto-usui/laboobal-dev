@@ -59,6 +59,18 @@ python3 scripts/mitaka-lab/lock.py gpu cpu -- node scripts/mitaka-lab/live.mjs h
 
 `stats` は場面ごとに採用した全コマを合わせた値で、`over35` と `over20` はそれぞれ 35 ms と 20 ms を超えた割合（0〜1）、`max` は最長の間隔です。全場面で平均 34.2 ms 以下、`over35` が 5% 以下なら `pass`、通常の判定では 3 回で条件を満たさず全場面で 10% 以下なら 6 回まで測ります。最終的に条件を満たさなければ `fail` です。`fail` と `unknown` は終了コード 1 です。`fps60` は平均 17.5 ms 以下、`over20` が 5% 以下かを示します。動きの検査結果は各回の `results` に別に残します。
 
+## 描画に時間がかかる原因を調べる
+
+`live.mjs --round` で不合格になった操作を、変更前、変更後、変更前の 3 ページで再現します。変更前を 4468 番、変更後を 4321 番で起動した例です。操作は `west`、`toward`、`stop`、`east` から選び、毎回新しい保存先を指定します。同じサーバーの機能を切り替えて比べるときは、変更前の URL に `?skin=old` などを付けます。
+
+```sh
+python3 scripts/mitaka-lab/lock.py gpu cpu -- node scripts/mitaka-lab/cause.mjs http://localhost:4468 http://localhost:4321 toward .work/cause-toward
+```
+
+操作できるまでの待ち時間を 3 秒にそろえ、同じ 10 秒の操作を 12 コマずつ、ページの順を入れ替えながら進めます。`frames.json` に 1 コマの更新開始から描画命令を出し終わるまで（`js`）と、画面の 1 画素を読み戻すまで（`total`）の時間をミリ秒で記録します。毎回描き終わるのを待つので、この時間は実際に操作するときの描画間隔とは異なります。
+
+`result.json` の `total.difference` は、各組の変更後の平均から変更前 2 ページの平均を引いた値の中央値です。変更前同士の差の中央値（`total.noise`）がどちら向きでも 1 ms を超えれば `repeat` で測り直します。それ以外で `difference` が 1 ms を超えれば `increase`、残りは `keep` です。`keep` だけ終了コードが 0 になります。この比較で 30 コマの合否は変えません。
+
 ## 場所と操作を指定する
 
 [見本の 10 秒](http://localhost:4321/lab/mitaka-platform/?mode=sample)では、デモの 98 秒から西へ約 8 m 歩いて止まり、106.5 秒から東へ引き返します。カメラは西を向いたままです。途中で移動キーを押すと自分の操作に切り替わります。開始時点の乗客は指定時刻から動き始めます。開始前の移動は再現しません。
