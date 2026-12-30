@@ -117,6 +117,8 @@ const heel = new Vector3(),
 
 export const restep = 0.3
 const clearance = 0.022
+// 踵から着いた靴の、つま先を下ろす速さを上げてよい加速（rad/s²）。
+const slap = 180
 // 足首から靴の中央まで（m）。
 export const middle = (shoe.heel + shoe.ball) / 2
 // 靴を載せる床の高さ。x、z は靴の中央。段の角をまたぐときは高いほうに載せ、靴が角に
@@ -379,13 +381,17 @@ export function place(
   const flat = Math.abs(next) < 0.035 ? 0 : next - Math.sign(next) * 0.035
   // 着いた足のつま先は、下ろし始めたら上げ直さない。
   const goal = Math.max(flat, Math.min(0, f.pitch))
-  // 踵が着いてから靴底が平らになるまでを、1 コマで飛ばさない。
-  const most = 9 * dt
+  // 踵が着いてから靴底が平らになるまでを、1 コマで飛ばさない。つま先を下ろす速さも急に
+  // 上げない。体に合わせて踵を上げた足に掛けると、踏み直しが遅れる。
+  const quick =
+    f.pitch < 0 ? Math.max(0, f.whirl.pitch) + slap * dt * dt : Infinity
+  const most = Math.min(9 * dt, quick)
   if (end !== f.end && Math.abs(f.pitch) > most)
     f.pitch -= Math.sign(f.pitch) * most
   else {
+    const left = end === f.end ? most : most - Math.abs(f.pitch)
     swap(f, end)
-    f.pitch += Math.min(most, Math.max(-most, goal - f.pitch))
+    f.pitch += Math.min(left, Math.max(-left, goal - f.pitch))
   }
   f.roll *= Math.exp(-dt / 0.04)
   // 体が大きく回ったら、支点の上で靴を回す。踵を上げ始めると許すずれが狭くなるので、
