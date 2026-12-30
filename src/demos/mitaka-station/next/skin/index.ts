@@ -62,13 +62,6 @@ export function skin(source: string) {
   )
   edit('vec3 totalDiffuse =', `${gloss}\n  vec3 totalDiffuse =`)
   edit('float direct=sunlight(worldPoint+N*.004);', 'float direct=skinSun;')
-  // 影は 2 画素おきに読む。読む画素を固定しないと、細い毛の影が 1 画素ごとに変わり、四角いむらになる。
-  edit(
-    'vec2 pixel=q.xy*size-.5;',
-    'vec2 pixel=q.xy*size-.5, cell=floor(pixel*.5+.5)*2.;',
-  )
-  edit('vec2 d=offset-fract(pixel);', 'vec2 d=offset+cell-pixel;')
-  edit('(floor(pixel)+offset+.5)/size', '(cell+offset+.5)/size')
   return source
 }
 
