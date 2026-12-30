@@ -755,6 +755,7 @@ export function lighting(
   software: boolean,
   platformLight?: PlatformLight,
   shadows?: ShadowSaving,
+  cafeHidden?: (eye: T.Vector3) => boolean,
 ) {
   prepareCamera(renderer, camera)
   const depth = sunDepth(renderer, scene, software)
@@ -796,7 +797,14 @@ export function lighting(
   const type = hdr ? T.HalfFloatType : T.UnsignedByteType
   if (!software) captureSurroundings(renderer, scene, material, type)
   const reflected = reflection(renderer, scene, camera, type, common)
-  const windows = windowReflection(renderer, scene, camera, type, common)
+  const windows = windowReflection(
+    renderer,
+    scene,
+    camera,
+    type,
+    common,
+    cafeHidden,
+  )
   const samples = software ? [] : frameSamples(renderer, hdr)
   common.coverage = { value: samples.length > 0 }
   const frame = new T.WebGLRenderTarget(1, 1, {

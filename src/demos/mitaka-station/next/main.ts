@@ -14,6 +14,7 @@ import { preparePeople, type Enqueue } from '../people/prepare'
 import { configurePassengerTextures } from '../people/decoder'
 import { loadStationPassengers } from '../people/station-passengers'
 import { createHero, type HeroOptions } from './hero'
+import { cafeHidden } from './hidden'
 import { shadowSaving } from './shadow'
 import { dt, playback, start } from '../../../../scripts/mitaka-lab/replay'
 import {
@@ -101,6 +102,7 @@ export async function launch() {
     ready: stationReady,
   } = station(scene, software ? undefined : renderer, undefined, settings.light)
   const camera = stationCamera()
+  const full = params.get('shadow') === 'full'
   const render = lighting(
     renderer,
     scene,
@@ -108,7 +110,8 @@ export async function launch() {
     material,
     software,
     settings.light,
-    params.get('shadow') === 'full' ? undefined : shadowSaving(renderer, scene),
+    full ? undefined : shadowSaving(renderer, scene),
+    full ? undefined : cafeHidden,
   )
   const updateCamera = follow(camera)
   const updateTrains = traffic(scene, material.uniforms.bridgeMap)
