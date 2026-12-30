@@ -12,6 +12,68 @@ export function summary(values: number[]) {
   }
 }
 
+export function frameQueue(gl: WebGL2RenderingContext, single: boolean) {
+  const pending: WebGLSync[] = []
+  const warmup: number[] = []
+  let completed = 0
+  let readyAt = 0
+  let losses = 0
+  function limit() {
+    return single || completed < 60 ? 1 : 2
+  }
+  function complete() {
+    if (++completed === 60) readyAt = performance.now()
+  }
+  function poll() {
+    // 同じキューへ送ったので、先頭が未完ならそれより後も待つ。
+    while (pending.length) {
+      const fence = pending[0]
+      const state = gl.clientWaitSync(fence, 0, 0)
+      if (state === gl.TIMEOUT_EXPIRED || gl.isContextLost()) break
+      if (state === gl.WAIT_FAILED) throw Error('描画の完了を確認できません')
+      gl.deleteSync(fence)
+      pending.shift()
+      complete()
+    }
+  }
+  function submit() {
+    if (completed < 60) warmup.push(performance.now())
+    const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
+    if (fence) {
+      pending.push(fence)
+      gl.flush()
+    } else if (!gl.isContextLost()) {
+      gl.finish()
+      while (pending.length) {
+        gl.deleteSync(pending.shift()!)
+        complete()
+      }
+      complete()
+    }
+  }
+  return {
+    submit,
+    available(drain: boolean) {
+      poll()
+      return !gl.isContextLost() && pending.length < (drain ? 1 : limit())
+    },
+    lost() {
+      losses++
+      pending.length = warmup.length = completed = readyAt = 0
+    },
+    report() {
+      return {
+        limit: limit(),
+        completed,
+        pending: pending.length,
+        readyAt,
+        warmup,
+        losses,
+      }
+    },
+  }
+}
+
 export function timing(gl: WebGL2RenderingContext) {
   const timer = gl.getExtension('EXT_disjoint_timer_query_webgl2')
   const pending: WebGLQuery[] = []
