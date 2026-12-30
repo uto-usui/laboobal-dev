@@ -96,15 +96,18 @@ def pairs(points, faces, scan_points, scan_faces):
     return np.array(source), np.array(target)
 
 
-def position_map(points, uv, faces, size):
-    """UV の各画素に当たる頭の表面の位置。面の無い画素は近くの値で埋める。"""
+def position_map(points, uv, faces, size, values=None):
+    """UV の各画素に当たる頭の表面の位置。values を渡すと、位置の代わりにその値を写す。
+
+    面の無い画素は近くの値で埋める。
+    """
     head = (points[faces][:, :, 1] > 1405).all(axis=1)
     faces = faces[head]
     t = uv[faces].astype(np.float64) * size
     # 口の中と眼窩の奥は、外側の皮膚と同じ UV に重なっている。頭の軸から遠い面を残す。
     away = np.hypot(points[faces][:, :, 0], points[faces][:, :, 2] - 22)
     face, bary = raster(t, away, (size, size))
-    where = gather(points[faces], face, bary)
+    where = gather((points if values is None else values)[faces], face, bary)
     covered = face >= 0
     nearest = distance_transform_edt(
         ~covered, return_distances=False, return_indices=True

@@ -102,6 +102,18 @@ def oval(where, at, extent):
     )
 
 
+def fold(where, lips):
+    """小鼻の横から口角の外へ下りる溝の範囲。小鼻と唇は含めない。"""
+    a, y = abs(where[..., 0]), where[..., 1]
+    top, way = np.array((25, 1541)), np.array((12, -21))
+    t = (((a - top[0]) * way[0] + (y - top[1]) * way[1]) / (way @ way)).clip(0, 1)
+    gap = np.hypot(a - top[0] - t * way[0], y - top[1] - t * way[1])
+    wing = ramp(spot(a, y, (16, 1547), (8, 8)), 0.1, 0.4)
+    return (
+        (1 - ramp(gap, 5, 10)) * ramp(where[..., 2], 20, 40) * (1 - wing) * (1 - lips)
+    )
+
+
 def throat(where):
     """首の範囲。横では耳の下まで首なので、正面より高い所まで含める。"""
     y, z = where[..., 1], where[..., 2]
@@ -149,7 +161,7 @@ def borrow(image, trust, down, strength=1.0):
 def main():
     source, folder, out = map(Path, sys.argv[1:4])
     model = hero(source)
-    points, _, uv, faces = model
+    points, normals, uv, faces = model
     found, _, trust, _ = correspond(model, scan(folder / "head.OBJ"))
     where, _ = position_map(points, uv, faces, 1024)
     where = enlarge(where, SIZE)
@@ -229,10 +241,12 @@ def main():
     height = height - blur(height, 1.4)
     cheek = (mask > 0.95) & (where[..., 1] > 1545) & (where[..., 1] < 1572)
     height *= RELIEF / height[cheek].std()
-    height = detail(height.clip(-0.2, 0.13)) * relief
+    groove = fold(where, lips)
+    height = detail(height.clip(-0.2, 0.13)) * relief * (1 - 0.5 * groove)
     # 頬の横では UV が伸びる。頭の表面での実際の長さで傾きを求める。
-    across = np.linalg.norm(np.gradient(blur(where, 1), axis=1), axis=-1).clip(0.05)
-    along = np.linalg.norm(np.gradient(blur(where, 1), axis=0), axis=-1).clip(0.05)
+    right, below = (np.gradient(blur(where, 1), axis=k) for k in (1, 0))
+    across = np.linalg.norm(right, axis=-1).clip(0.05)
+    along = np.linalg.norm(below, axis=-1).clip(0.05)
     slope = np.stack(
         [-np.gradient(height, axis=1) / across, np.gradient(height, axis=0) / along],
         -1,
@@ -241,6 +255,19 @@ def main():
     # 元の法線からは、計算で足した毛穴、額の線、唇の縦の線を除き、鼻と口の広い形だけを使う。
     normal = normal[..., :2] / normal[..., 2:].clip(0.2)
     smooth = np.maximum.reduce([mask, lips, corner])[..., None]
+    normal *= 1 - 0.5 * groove[..., None]
+    # 頭の形にも溝があり、横から日が当たると傷のような筋になる。なだらかな面へ向ける傾きを足して浅く見せる。
+    face, _ = position_map(points, uv, faces, 1024, normals)
+    face = enlarge(face, SIZE)
+    face /= np.linalg.norm(face, axis=-1, keepdims=True)
+    even = blur(face, 5)
+    # シェーダーと同じく、法線に直交する 2 つの向きで傾きを表す。
+    aside = right - (right * face).sum(-1, keepdims=True) * face
+    aside /= np.linalg.norm(aside, axis=-1, keepdims=True).clip(1e-4)
+    frame = np.stack([aside, np.cross(face, aside)], -2)
+    lean = (frame @ even[..., None])[..., 0]
+    lean /= (even * face).sum(-1, keepdims=True).clip(0.2)
+    slope += lean * (0.9 * groove)[..., None]
     slope += blur(normal, 1.3) * smooth + normal * (1 - smooth)
     normal = np.concatenate([slope, np.ones_like(slope[..., :1])], -1)
     normal /= np.linalg.norm(normal, axis=-1, keepdims=True)
