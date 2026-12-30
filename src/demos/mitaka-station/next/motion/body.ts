@@ -137,10 +137,10 @@ export const defaults: Options = {
   free: 0.05,
   ease: 0.25,
   tilt: 0.05,
-  lead: 0.08,
+  lead: 0.05,
   trail: 0.05,
   broad: 3,
-  bow: 0.15,
+  bow: 0.2,
   span: 0.38,
   wave: 12,
   settle: 0.35,
@@ -786,7 +786,9 @@ export function body(
   // 足が、体から見て前にずれている量。
   const before = (i: number) =>
     (feet[i].position.z - aims[i].z) * Math.cos(root.yaw) +
-    (feet[i].position.x - aims[i].x) * Math.sin(root.yaw)
+    (feet[i].position.x - aims[i].x + shifts[i]) * Math.sin(root.yaw)
+  // 立ち姿の足の位置を段の手前に戻した量。体を寄せるときは、戻す前の位置と比べる。
+  const shifts = [0, 0]
   // 足の行き先を段の手前に戻した量。near は、もう片方の足へ寄せる量に含めた分。
   const pulls = [0, 1].map(() => ({ rest: 0, near: 0 }))
   // 開きすぎないように、行き先をもう片方の足へ寄せている量（m）。
@@ -880,9 +882,11 @@ export function body(
       if (!standing) aims[i].copy(world[i])
       const kept = pulls[i],
         pull = { rest: 0, near: 0 }
+      shifts[i] = 0
       if (!entering && !reset) {
         const x = retreat(aims[i], i)
         aims[i].x += x
+        if (standing) shifts[i] = x
         if (standing) pull.near = x
         else {
           pull.rest = x
