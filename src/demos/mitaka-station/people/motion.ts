@@ -51,8 +51,8 @@ function mirrored(clip: Clip): Clip {
   return { ...clip, data: out, mean: average(out, frames) }
 }
 
-export function normalize(pose: Pose) {
-  for (let i = 0; i < root; i += 4) {
+export function normalize(pose: Pose, from = 0, to = root) {
+  for (let i = from; i < to; i += 4) {
     const s =
       1 / Math.hypot(pose[i], pose[i + 1], pose[i + 2], pose[i + 3] || 1e-6)
     pose[i] *= s
@@ -123,6 +123,8 @@ export function add(
   at: number,
   amount: number,
   loop = true,
+  from = 0,
+  to = width,
 ) {
   if (amount <= 0) return
   const { data, frames } = clip
@@ -135,12 +137,12 @@ export function add(
     b = (loop ? (i + 1) % frames : Math.min(frames - 1, i + 1)) * width
   const u = amount * (1 - f),
     v = amount * f
-  for (let k = 0; k < width; k++) out[k] += data[a + k] * u + data[b + k] * v
+  for (let k = from; k < to; k++) out[k] += data[a + k] * u + data[b + k] * v
 }
 
 const q = new T.Quaternion()
-export function apply(pose: Pose, bones: T.Bone[]) {
-  for (let j = 0, k = 0; j < bones.length; j++, k += 4)
-    bones[j].quaternion.copy(q.fromArray(pose, k))
+export function apply(pose: Pose, bones: T.Bone[], from = 0) {
+  for (let j = from; j < bones.length; j++)
+    bones[j].quaternion.copy(q.fromArray(pose, j * 4))
 }
 export const hips = (pose: Pose, out: T.Vector3) => out.fromArray(pose, root)

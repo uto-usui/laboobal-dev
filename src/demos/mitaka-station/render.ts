@@ -824,7 +824,9 @@ export function lighting(
     : occlusion(renderer, camera, { value: frame.depthTexture })
   const history = cavity && temporal(renderer, camera, frame, cavity.texture)
   const picture: T.IUniform<T.Texture> = { value: frame.texture }
-  const ground = software ? undefined : groundShade(renderer, scene)
+  const ground = software
+    ? undefined
+    : groundShade(renderer, scene, Boolean(shadows))
   const inverseView = { value: new T.Matrix4() }
   const exposure: { value: T.Texture | null } = { value: null }
   const texel = new T.Vector2()
@@ -958,9 +960,10 @@ export function lighting(
       common.mirror.value = reflected()
     }
     renderer.setRenderTarget(frame)
-    // 反射を描いた直後は、駅と乗客のワールド行列をそのまま使える。
+    // 反射か、部品を調べる西日の影を描いたあとは、駅と乗客のワールド行列をそのまま使える。
     const auto = scene.matrixWorldAutoUpdate
-    if (common.mirror.value) scene.matrixWorldAutoUpdate = false
+    if (common.mirror.value || (shadows && onPlatform && !software))
+      scene.matrixWorldAutoUpdate = false
     history?.aim(width, height, !reduced)
     try {
       const draw = () => drawStation(scene, renderer, camera, frame, software)
