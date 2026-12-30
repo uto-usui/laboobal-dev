@@ -7,7 +7,7 @@ import { checkLoad, load, machine, fabrics } from './machine.mjs'
 import { distribution, intervals, judge, sequence } from './rounds.mjs'
 
 const east = { yaw: 0, heading: Math.PI / 2 }
-const routes = {
+export const routes = {
   west: { start: {}, keys: [[10000, 'Up']] },
   toward: { start: {}, keys: [[10000, 'Down']] },
   // 西向きの画面では反転しても頭の差が小さい。南向きにして体の向きが 180 度になる歩きも試す。
