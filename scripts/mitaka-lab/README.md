@@ -8,6 +8,27 @@
 
 撮影や計測では[共通のロック](../../docs/mitaka-platform-plan.md#gpu-と-cpu-を順番に使うためのルール)を使います。以下のコマンドは、リポジトリのルートで実行します。
 
+## キー操作中の震えと描く間隔を確かめる
+
+録画用の `manual` では更新の途中の姿勢を描きません。操作中に限って起きる反転は、次のテストと `live` の記録で確かめます。
+
+```sh
+E2E_BASE_URL=http://localhost:4321 pnpm exec playwright test e2e/mitaka-station.spec.ts -g '向きの補間' --output test-results/mitaka-interpolation
+```
+
+このテストはページを開きません。以下は Chrome を開くため、作者が操作していないときに、`uptime` の 1 分の負荷が 18 以下になってから実行します。保存先は毎回新しくします。
+
+```sh
+python3 scripts/mitaka-lab/lock.py gpu -- node scripts/mitaka-lab/live.mjs http://localhost:4321 test-results/live-trial --once toward stop directions
+python3 scripts/mitaka-lab/lock.py gpu --limit 1200 -- node scripts/mitaka-lab/live.mjs http://localhost:4321 test-results/live-all
+```
+
+1600 × 900、画素の倍率 2、歩く速さ 1.4 m/s で、新しい光、動き、上着、ズボン、髪を使います。場面名を省くと、ホームを西へ歩く `west`、カメラに向かって歩く `toward`、歩いて止まり電車を見る `stop`、階段の `up` と `down`、コンコースの `hall` を各 10 秒ずつ 3 回、8 方向の歩きと引き返しの `directions` を 1 回試します。`--once` は各場面を 1 回だけ試します。
+
+各回の JSON にキー操作と、画面に描く瞬間の時刻、更新番号、補間の割合、根元の向きと傾き（度）、頭の位置（画面の左上からの画素）、根元の位置（m）を残します。`summary.json` の `motion` は補間の有無、根元の傾き、向きの反転、キーを離して 2 秒後からの頭の移動を調べた結果です。カメラへ歩くときの頭のずれ `towardPx` は前後のコマの中間からの最大距離です。修正前後の実測で上限を決めるまでは記録だけに使います。
+
+ホームの 3 場面を 3 回ずつ測った場合のみ、それぞれの描画間隔を 3 回分まとめて、[計画の条件](../../docs/mitaka-platform-plan.md#描く速さの目標)で `fps30` と `fps60` を判定します。動きの検査に落ちるか、30 コマの条件を満たさないと終了コードは 1 です。動きの検査結果と描画速度は別々に確認してください。
+
 ## 場所と操作を指定する
 
 [見本の 10 秒](http://localhost:4321/lab/mitaka-platform/?mode=sample)では、デモの 98 秒から西へ約 8 m 歩いて止まり、106.5 秒から東へ引き返します。カメラは西を向いたままです。途中で移動キーを押すと自分の操作に切り替わります。開始時点の乗客は指定時刻から動き始めます。開始前の移動は再現しません。
