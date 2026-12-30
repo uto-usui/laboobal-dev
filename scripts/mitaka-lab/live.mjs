@@ -16,7 +16,7 @@ const routes = {
     keys: [[4000, 'Down'], [6000]],
   },
   east: { start: { x: -66, ...east }, keys: [[10000, 'Down']] },
-  stop: { start: { x: -62, time: 97 }, keys: [[3000, 'Down'], [7000]] },
+  stop: { start: { x: -62, time: 94 }, keys: [[3000, 'Down'], [7000]] },
   up: { start: { x: 20.78, z: 1 }, keys: [[10000, 'Up']] },
   down: { start: { ...east, x: 4.8, y: 6, z: 1 }, keys: [[10000, 'Up']] },
   hall: { start: { ...east, x: -21, y: 6, z: 4.1 }, keys: [[10000, 'Up']] },
@@ -40,6 +40,7 @@ const routes = {
 function observe() {
   const { lab } = window
   const { hero, scene, camera } = lab
+  const { origin, loaded, device, speed, width, height, queue } = lab.report()
   const { root } = hero
   const head = hero.rig.bones.get('head')
   if (!head) throw Error('頭の骨が見つかりません')
@@ -60,7 +61,12 @@ function observe() {
     window.addEventListener(type, (e) => {
       if (type === 'keydown') keys.add(e.code)
       else keys.delete(e.code)
-      inputs.push({ ms: performance.now(), type, code: e.code })
+      inputs.push({
+        ms: performance.now(),
+        stationTime: origin.time + lab.tick / 60,
+        type,
+        code: e.code,
+      })
     })
   scene.onBeforeRender = function (...args) {
     before.apply(this, args)
@@ -85,7 +91,6 @@ function observe() {
     })
   }
   window.liveRecord = { frames, inputs }
-  const { loaded, device, speed, width, height, queue } = lab.report()
   return {
     loaded,
     device,
@@ -234,6 +239,8 @@ async function record(browser, url, name, baseline = false) {
     if (!baseline) target.search = url.search
     for (const [key, value] of Object.entries({
       mode: 'live',
+      // 最初の 60 コマを待つ間も電車が進むので、駅の時計を 3 秒早く始める。
+      time: 95,
       speed: 1.4,
       light: 'new',
       motion: 'new',
