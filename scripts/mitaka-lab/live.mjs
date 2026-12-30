@@ -10,6 +10,11 @@ const east = { yaw: 0, heading: Math.PI / 2 }
 const routes = {
   west: { start: {}, keys: [[10000, 'Up']] },
   toward: { start: {}, keys: [[10000, 'Down']] },
+  // 西向きの画面では反転しても頭の差が小さい。南向きにして体の向きが 180 度になる歩きも試す。
+  cross: {
+    start: { x: -60, yaw: Math.PI / 2, heading: Math.PI },
+    keys: [[4000, 'Down'], [6000]],
+  },
   east: { start: { x: -66, ...east }, keys: [[10000, 'Down']] },
   stop: { start: { x: -62, time: 97 }, keys: [[3000, 'Down'], [7000]] },
   up: { start: { x: 20.78, z: 1 }, keys: [[10000, 'Up']] },
@@ -133,7 +138,7 @@ export function analyze(name, { frames, inputs }) {
     previous = delta
     if (a.ms >= released + 2000 && !a.keys.length && !b.keys.length)
       idle.push(Math.hypot(...b.head.map((p, k) => p - a.head[k])))
-    if (name === 'toward' && c)
+    if (c && (name === 'toward' || (name === 'cross' && c.ms < released)))
       residuals.push(
         Math.hypot(...b.head.map((p, k) => p - (a.head[k] + c.head[k]) / 2)),
       )
@@ -142,9 +147,10 @@ export function analyze(name, { frames, inputs }) {
   const idlePx = idle.length ? Math.max(...idle) : null
   const towardPx = residuals.length ? Math.max(...residuals) : null
   if (idlePx > 2) failures.push('停止後の頭の移動が 2 画素を超えた')
-  if (['stop', 'directions'].includes(name) && idlePx === null)
+  if (towardPx > 12) failures.push('歩行中の頭のずれが 12 画素を超えた')
+  if (['stop', 'directions', 'cross'].includes(name) && idlePx === null)
     failures.push('停止後の記録がない')
-  if (name === 'toward' && towardPx === null)
+  if (['toward', 'cross'].includes(name) && towardPx === null)
     failures.push('歩行中の頭の記録がない')
   const first = frames[0].position
   const last = frames.at(-1).position
@@ -167,7 +173,10 @@ export function analyze(name, { frames, inputs }) {
         )
       )
         failures.push(`操作が記録されていない ${keys.join('+')}`)
-  } else if (Math.abs(last[0] - first[0]) < 1) failures.push('歩いていない')
+  } else if (
+    name === 'cross' ? first[2] - last[2] < 1 : Math.abs(last[0] - first[0]) < 1
+  )
+    failures.push('歩いていない')
   return {
     mixed,
     maxTilt,
@@ -326,7 +335,7 @@ async function main() {
     selected.some((k) => !Object.hasOwn(routes, k))
   )
     throw Error(
-      'live.mjs URL 保存先 [west east toward stop up down hall directions] [--once] または --round [--reference 基準の判定ファイル]',
+      'live.mjs URL 保存先 [west east toward cross stop up down hall directions] [--once] または --round [--reference 基準の判定ファイル]',
     )
   const names = selected.length ? selected : Object.keys(routes)
   const url = new URL(address)
