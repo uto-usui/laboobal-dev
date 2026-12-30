@@ -32,6 +32,7 @@ export interface Database {
     keep: number,
     price: number[],
     skip: Set<number>,
+    narrow: number,
   ): { clip: number; frame: number; cost: number; variant: number }
   feature(clip: number, frame: number): Feature
   // 場面どうしの遠さ。調べるときに使う。
@@ -226,6 +227,18 @@ export function database(
       liking.arm * over(-swing, -0.45, 0.2)
   }
 
+  // 選んだあとの 0.5 秒に、両足が横へいちばん開く幅で決める。
+  const broad = new Float32Array(count)
+  for (let r = 0; r < count; r++) {
+    const c = refs[r * 2],
+      f = refs[r * 2 + 1]
+    const until = Math.min(clips[c].frames - 1, f + 0.5 * clips[c].fps)
+    let most = 0
+    for (let g = f; g <= until; g++)
+      most = Math.max(most, Math.abs(feet[c][g * 6 + 3] - feet[c][g * 6]))
+    broad[r] = over(most, 0.35, 0.1)
+  }
+
   const scaled = new Float32Array(size)
   const ends = clips.map((_, c) => starts[c + 1] ?? count)
   function search(
@@ -234,6 +247,7 @@ export function database(
     keep: number,
     price: number[],
     skip: Set<number>,
+    narrow: number,
   ) {
     let best = Infinity,
       at = 0,
@@ -241,7 +255,7 @@ export function database(
     queries.forEach((query, v) => {
       for (let k = 0; k < size; k++) scaled[k] = query[k] * weight[k]
       const cost = (r: number, limit: number) => {
-        let sum = price[v] + dislike[r]
+        let sum = price[v] + dislike[r] + narrow * broad[r]
         for (let k = 0, i = r * size; k < size; k++, i++) {
           const d = table[i] - scaled[k]
           sum += d * d

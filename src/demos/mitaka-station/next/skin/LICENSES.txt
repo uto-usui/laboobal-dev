@@ -1,0 +1,23 @@
+color.webp と normal.webp
+
+  Infinite, 3D Head Scan by Lee Perry-Smith is licensed under a Creative Commons
+  Attribution 3.0 Unported License. Based on a work at www.triplegangers.com.
+  Permissions beyond the scope of this license may be available at
+  http://www.ir-ltd.net/
+
+  作品名: Infinite, 3D Head Scan
+  作者: Lee Perry-Smith（Infinite-Realities）
+  配布元: http://www.ir-ltd.net/infinite-3d-head-scan-released/
+    （今は開けない。保存されたページ:
+    https://web.archive.org/web/20121203083228/http://www.ir-ltd.net/infinite-3d-head-scan-released/ ）
+  再配布: Morgan McGuire と Guedis Cardenas（Computer Graphics Archive）
+    https://casual-effects.com/data/
+  許諾: Creative Commons Attribution 3.0 Unported
+    https://creativecommons.org/licenses/by/3.0/
+
+  変更した点:
+  - 肌の色の画像と凹凸の画像だけを使った。頭の形は、位置を合わせる計算にだけ使い、配布物に入れていない。
+  - 別の人物の頭の UV に写し直し、2048 px にした。
+  - 眉、ひげ、ほくろ、傷を弱め、明るさと色を、公開されている肌の測定値に合わせた。
+  - 唇、まぶた、鼻の穴、耳、手、髪の下は、このデモの元の画像の色を使った。
+  - 凹凸から法線を作り、このデモの元の法線の、鼻や口の広い起伏と合わせた。
