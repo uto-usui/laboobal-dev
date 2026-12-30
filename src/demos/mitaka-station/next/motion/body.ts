@@ -78,8 +78,12 @@ export interface Options {
   // その避ける動きの、速さ（m/s）と加速（m/s²）の上限。
   veer: number
   rush: number
-  // 止まるとき、両足の真ん中へ体を横に寄せてよい量（m）と、寄せる速さの目安（秒）。
+  // 止まるとき、両足の真ん中へ体を横に寄せてよい量（m）と、寄せる加速の上限（m/s²）。
   sway: number
+  heave: number
+  // 片足で立っている間、浮いた足も入れた両足の真ん中から、体が横に離れてよい量（m）。
+  poise: number
+  // 歩き出したあと、寄せていた分を戻す速さの目安（秒）。
   ease: number
   // 縁の外や柱の中へ出た体を戻す速さの目安（秒）と、加速の上限（m/s²）。
   edge: number
@@ -143,12 +147,14 @@ export const defaults: Options = {
   reach: 0.22,
   veer: 2,
   rush: 40,
-  sway: 0.2,
+  sway: 0.45,
+  heave: 17,
+  poise: 0.06,
   edge: 0.05,
   brake: 30,
   astray: 0.11,
   free: 0.05,
-  ease: 0.25,
+  ease: 0.15,
   tilt: 0.05,
   lead: 0.05,
   trail: 0.05,
@@ -466,6 +472,7 @@ export function body(
       root.z = input.z
       root.yaw = drive.heading
       aside.set(0, 0, 0)
+      drift.x = drift.z = 0
       push.x = push.z = 0
       caught = walked = false
       paused = 0
@@ -660,10 +667,10 @@ export function body(
   // 止まるときは、着いた両足の真ん中へ体を横に寄せる。操作の位置に体を戻すと、足だけが
   // 片側に残り、体が斜めに立つか、着いた足の向こうへ踏み直すことになる。
   function sway(input: Input, dt: number) {
-    const k = 1 - Math.exp(-dt / o.ease)
     if (!halting) {
       walked = true
-      aside.multiplyScalar(1 - k)
+      aside.multiplyScalar(Math.exp(-dt / o.ease))
+      drift.x = drift.z = 0
       caught = false
       return
     }
@@ -677,7 +684,16 @@ export function body(
       dz = root.z - input.z
     const now = dx * cos + dz * sin,
       along = dz * cos - dx * sin
-    const to = clamp(now + mean(beside), -o.sway, o.sway),
+    let want = now + mean(beside)
+    // 着いた足だけに合わせると、浮いた足が着いたときに体が片側へ残る。
+    if (down.length < 2) {
+      const [a, b] = feet.map(
+        ({ position: p }) => (p.x - root.x) * cos + (p.z - root.z) * sin,
+      )
+      const rest = (a + b) / 2 - (want - now)
+      want += Math.sign(rest) * Math.max(0, Math.abs(rest) - o.poise)
+    }
+    const to = clamp(want, -o.sway, o.sway),
       // 止まりかけはまだ前へ進んでいるので、前後には立ち姿に入ってから寄せる。
       on =
         walked && db.clips[clip].stand
@@ -688,12 +704,26 @@ export function body(
       sz = spot.z - input.z
     const side = sx * cos + sz * sin,
       front = on && sz * cos - sx * sin
-    caught ||= Math.abs(side - to) > 0.01
-    if (down.length < 2) return
-    aside.set(side * cos - front * sin, 0, side * sin + front * cos)
-    const step = on && front - along
-    root.x += ((side - now) * cos - step * sin) * k
-    root.z += ((side - now) * sin + step * cos) * k
+    caught ||= Math.abs(side - want) > 0.01
+    const both = down.length > 1
+    // 着いた足が体の反対側に残ったまま片足で立つと、倒れかけて見える。
+    const closer = side * now >= 0 && Math.abs(side) <= Math.abs(now)
+    if (!both && closer && !drift.x && !drift.z) return
+    if (both) aside.set(side * cos - front * sin, 0, side * sin + front * cos)
+    const across = side - now,
+      step = both && on ? front - along : 0
+    // 体を急に動かさないよう、加速に上限を付け、行き先で止まれる速さまでにする。
+    const x = across * cos - step * sin,
+      z = across * sin + step * cos,
+      far = Math.hypot(x, z),
+      speed = Math.min(far / 0.03, Math.sqrt(1.4 * o.heave * far))
+    const ax = (far && (x / far) * speed) - drift.x,
+      az = (far && (z / far) * speed) - drift.z
+    const cut = Math.min(1, (o.heave * dt) / (Math.hypot(ax, az) || 1))
+    drift.x += ax * cut
+    drift.z += az * cut
+    root.x += drift.x * dt
+    root.z += drift.z * dt
   }
 
   // 別の動きの途中から始める。姿勢の差は切り替えと同じように消し、床の足は残す。
@@ -759,6 +789,7 @@ export function body(
     loose.fill(false)
     hugs.fill(0)
     aside.set(0, 0, 0)
+    drift.x = drift.z = 0
     push.x = push.z = 0
     caught = false
     walked ||=
@@ -795,6 +826,8 @@ export function body(
   let walked = false
   // 操作の位置から見た、体を寄せる先。
   const aside = new Vector3()
+  // 体を寄せている速さ（m/s）。
+  const drift = { x: 0, z: 0 }
   const away = (i: number) =>
     Math.hypot(feet[i].position.x - aims[i].x, feet[i].position.z - aims[i].z)
   // 足が、体から見て横にずれている量。
