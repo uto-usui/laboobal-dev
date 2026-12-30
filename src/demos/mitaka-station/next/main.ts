@@ -14,6 +14,7 @@ import { preparePeople, type Enqueue } from '../people/prepare'
 import { configurePassengerTextures } from '../people/decoder'
 import { loadStationPassengers } from '../people/station-passengers'
 import { createHero, type HeroOptions } from './hero'
+import { shadowSaving } from './shadow'
 import { dt, playback, start } from '../../../../scripts/mitaka-lab/replay'
 import {
   testInput,
@@ -107,6 +108,7 @@ export async function launch() {
     material,
     software,
     settings.light,
+    params.get('shadow') === 'full' ? undefined : shadowSaving(renderer, scene),
   )
   const updateCamera = follow(camera)
   const updateTrains = traffic(scene, material.uniforms.bridgeMap)
