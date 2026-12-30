@@ -92,12 +92,24 @@ function layerOf(
   return layer
 }
 
+// three は描くたびに骨も 1 本ずつたどる。描く物に続かない骨は、そこで止める。
+// 骨の位置は visible に関係なく計算されるので、姿勢は変わらない。
+// あとから骨に物を付けるときは、その骨と親の骨を表示に戻す（hands.ts の attachPhone）。
+function skipBones(node: T.Object3D): boolean {
+  let drawn = !(node instanceof T.Bone)
+  for (const child of node.children) if (skipBones(child)) drawn = true
+  if (!drawn) node.visible = false
+  return drawn
+}
+
 export function actors(
   library: Library,
   material: T.ShaderMaterial,
   software: boolean,
   light?: PlatformLight,
   prepareHero?: (root: T.Object3D) => void,
+  // 渡すと、乗客の骨を描画のたびにたどらない。
+  lean = false,
 ) {
   const {
     sunShadow,
@@ -111,6 +123,7 @@ export function actors(
   return (seed = 0, id?: number, fitting?: (() => void)[]) => {
     const person = library.create(seed, id, fitting)
     if (id === undefined) prepareHero?.(person.root)
+    else if (lean) skipBones(person.root)
     transient.add(person.root)
     const meshes: T.SkinnedMesh[] = []
     person.root.traverse((o) => {
