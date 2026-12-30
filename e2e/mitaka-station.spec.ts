@@ -79,6 +79,30 @@ import {
   riceFixtures,
 } from '../src/demos/mitaka-station/store-layout'
 import { move, passBy, type Walker } from '../src/demos/mitaka-station/movement'
+import { between } from '../src/demos/mitaka-station/next/hero'
+
+test('mitaka-station の主人公は向きの補間を繰り返しても傾いたり反転したりしない', () => {
+  const root = new Group()
+  const poses = between(root, [])
+  const step = Math.PI / 12
+  for (const sign of [1, -1]) {
+    for (let i = 1; i <= 24; i++) {
+      const yaw = sign * i * step
+      // 実際の更新と同じく、前の描画で戻した x と z は書き換えない。
+      root.rotation.y = yaw
+      poses.keep()
+      for (const t of [0.5, 1]) {
+        poses.view(t)
+        const up = new Vector3(0, 1, 0).applyQuaternion(root.quaternion)
+        expect(up.y).toBeCloseTo(1, 8)
+        const forward = new Vector3(0, 0, 1).applyQuaternion(root.quaternion)
+        const delta =
+          Math.atan2(forward.x, forward.z) - (yaw - sign * step * (1 - t))
+        expect(Math.atan2(Math.sin(delta), Math.cos(delta))).toBeCloseTo(0, 8)
+      }
+    }
+  }
+})
 
 test('mitaka-station の改札の手前で止まり、改札沿いには歩ける', () => {
   const west = { x: -23, y: height, z: -5 }

@@ -1,6 +1,6 @@
 # 主人公のズボンの布を計算する
 
-[上着](../README.md)と同じ `solve.c` で、ズボンの膝の裏と裾を収録ごとに計算し、ホームのページで再生できる形に書き出します。今は試しの段階で、`next/cloth/trousers/` に置く `cloth.bin.gzip` と `cloth.json` はコミットしていません。2 つが無いとき、ズボンは今までどおり骨だけで動きます。
+[上着](../README.md)と同じ `solve.c` で、ズボンの膝の裏と裾を収録ごとに計算し、ホームのページで再生できる形に書き出します。書き出した `cloth.bin.gzip`（1.78 MB）と `cloth.json` は `next/cloth/trousers/` に置いてあります。上着と同じく、絵で合格したものだけをコミットします。2 つが無いとき、ズボンは今までどおり骨だけで動きます。
 
 ## 用意するもの
 
@@ -24,10 +24,11 @@ uv run $T/count.py pants-walk pants-walk-m
 uv run $T/draw.py walk.jpg 111,147,201 160,40 pants-walk:bone pants-walk
 
 # 圧縮して書き出す
-uv run $T/store.py 64 src/demos/mitaka-station/next/cloth/trousers pants-walk pants-walk-m --check 48,96
+# 出力先を next/cloth/trousers/ にすると、コミット済みの全収録の布を上書きする。ページで見るために 2 つのファイルをそこへコピーしたときは、見たあと git restore で戻す
+uv run $T/store.py 64 .work/pack/trousers pants-walk pants-walk-m --check 48,96
 
 # ../record.mjs で取り出したページの姿勢（足を床に留めたあと）に着せて、突き抜けと切り替わりを数える
-uv run $T/page.py src/demos/mitaka-station/next/cloth/trousers pants c2.json
+uv run $T/page.py .work/pack/trousers pants c2.json
 
 # 上着の計算と重ねて、交差が増えていないかを見る
 uv run $T/over.py <上着の計算があるフォルダ> pants-walk=<上着の計算の名前>

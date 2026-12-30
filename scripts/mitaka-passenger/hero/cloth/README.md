@@ -1,6 +1,6 @@
 # 主人公の上着の布を計算する
 
-収録した動きに合わせて上着の布を計算し、新しいホームのページで再生できる形に書き出します。今は試しの段階で、書き出した `cloth.bin.gzip` と `cloth.json` はコミットしていません。2 つのファイルが無いときや読み込めなかったとき、ページは今の上着のまま動きます。
+収録した動きに合わせて上着の布を計算し、新しいホームのページで再生できる形に書き出します。書き出した `cloth.bin.gzip`（3.65 MB）と `cloth.json` は `next/cloth/` に置いてあります。計算し直すたびに数 MB が履歴に残るので、試しの書き出しはコミットせず、絵で合格したものだけを入れます。2 つのファイルが無いときや読み込めなかったとき、ページは今の上着のまま動きます。
 
 ## 用意するもの
 
@@ -31,7 +31,8 @@ uv run $C/check.py walk walk-m
 uv run $C/clips.py a 1/3
 
 # 圧縮して書き出す。--check で主成分の数ごとの誤差を出す
-uv run $C/pack.py 112 src/demos/mitaka-station/next/cloth walk walk-m --check 64,112
+# 出力先を next/cloth/ にすると、コミット済みの全収録の布を上書きする。ページで見るために 2 つのファイルを next/cloth/ へコピーしたときは、見たあと git restore で戻す
+uv run $C/pack.py 112 .work/pack/jacket walk walk-m --check 64,112
 ```
 
 計算とブラウザでの撮影は、[計画のロック](../../../../docs/mitaka-platform-plan.md#gpu-と-cpu-を順番に使うためのルール)を取ってから実行します。
