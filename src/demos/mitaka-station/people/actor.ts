@@ -7,6 +7,7 @@ import { westLight } from './light'
 import { inMirror, transient } from '../reflection'
 import { height } from '../layout'
 import { skipHistory } from '../moving'
+import type { FarBodies } from '../next/far'
 
 type Library = {
   create(
@@ -110,6 +111,8 @@ export function actors(
   prepareHero?: (root: T.Object3D) => void,
   // 渡すと、乗客の骨を描画のたびにたどらない。
   lean = false,
+  // 渡すと、一番粗い形で描く距離の人を、返された 1 つのメッシュで描く。
+  farBody?: FarBodies,
 ) {
   const {
     sunShadow,
@@ -308,6 +311,30 @@ export function actors(
     }
     let previous = 0
     let simplifyHead = false
+    let whole: T.SkinnedMesh | undefined
+    let tried = false
+    // 部品を一番粗い形にしてから合わせる。作れない人は、部品のまま描く。
+    function mergeParts() {
+      if (tried || !farBody || id === undefined) return
+      tried = true
+      for (const part of parts) part(3, 1, true, false)
+      const visible = meshes.filter((m) => m.visible)
+      const local = light?.actor?.(
+        visible[0],
+        new T.MeshStandardMaterial(),
+        person.root,
+        id,
+      )
+      whole = farBody(visible, (program) => {
+        westLight(program, shadows)
+        local?.compile(program)
+      })
+      if (!whole) return
+      whole.frustumCulled = true
+      whole.boundingSphere = bound
+      whole.visible = false
+      person.root.add(whole)
+    }
     function show(distance: number, alpha: number) {
       person.root.visible = alpha > 0
       if (!person.root.visible) return
@@ -332,13 +359,26 @@ export function actors(
         level === 0 && d > (simplifyHead || previous > 0 ? 0.98 : 1.15)
       previous = level
       person.activity?.show(alpha, level)
+      const merged = level === 3 && alpha === 1
+      if (merged) mergeParts()
+      if (whole) {
+        whole.visible = merged
+        if (merged) {
+          for (const mesh of meshes) mesh.visible = false
+          // 透ける毛先に奥の人を残すため、遠い人から順に描く。近くの人の体よりは後にする。
+          whole.renderOrder = -2.5 - distance / 1000
+          return
+        }
+      }
       for (const part of parts)
         part(level, alpha, person.root.position.y < height - 1, simplifyHead)
     }
     return {
       ...person,
       show,
+      ...(farBody && { mergeParts }),
       dispose() {
+        whole?.geometry.dispose()
         for (const mesh of meshes)
           for (const child of mesh.children) {
             if (child instanceof T.SkinnedMesh) child.material.dispose()

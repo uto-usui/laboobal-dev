@@ -58,6 +58,10 @@ export function preparePeople(
     }
     actor.update(0, height, 0, 0, 0)
     await pause()
+    if (actor.mergeParts) {
+      actor.mergeParts()
+      await pause()
+    }
     actor.show(distance, 1)
     const maps = new Set<T.Texture>()
     actor.root.traverseVisible((obj) => {
