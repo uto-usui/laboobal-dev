@@ -65,6 +65,9 @@ export interface Options {
   // 広ければ踏み直す（m）。
   narrow: number
   apart: number
+  // 両足が着いて 1 秒を過ぎたあとの、narrow の代わり（m）。間隔は体の向きから測るので、
+  // 立っている間に向きが少し変わるだけで、narrow を下回ることがある。
+  close: number
   // 立ち姿で踏み直すとき、もう片方もこれより離れていたら続けて踏み直す（m）。
   stray: number
   // 止まってから brief 秒までは、つま先の向きがこれよりずれて着いた足も踏み直す
@@ -146,6 +149,7 @@ export const defaults: Options = {
   fore: 0.08,
   narrow: 0.15,
   apart: 0.25,
+  close: 0.12,
   stray: 0.12,
   bent: 0.35,
   brief: 1.5,
@@ -1150,7 +1154,8 @@ export function body(
     if ((stand || idle) && feet[0].planted && feet[1].planted) {
       const dx = feet[1].position.x - feet[0].position.x,
         dz = feet[1].position.z - feet[0].position.z
-      const close = dx * cos - dz * sin < o.narrow
+      const settled = Math.min(feet[0].held, feet[1].held) > 1
+      const close = dx * cos - dz * sin < (settled ? o.close : o.narrow)
       // 段の手前に戻される足は、踏み直しても外へ出られない。間を空けるときは、もう片方を動かす。
       const [mine, others] = [turn, 1 - turn].map((k) =>
         Math.abs(pulls[k].near),
