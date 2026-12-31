@@ -11,7 +11,19 @@ export const preview = { motion: 'new', cloth: 'new', hair: 'new', skin: 'new' }
 type Step = { id: string; title: string; focus: string }
 type Picture = { label: string; src: string }
 type Movie = Picture & { silhouette?: string }
-export type Still = Step & { kind: 'still'; pictures: Picture[] }
+type Source = {
+  file: string
+  title: string
+  author: string
+  href: string
+  time: string
+  license?: { name: string; href: string; changes: string }
+}
+export type Still = Step & {
+  kind: 'still'
+  pictures: Picture[]
+  source?: Source
+}
 export type Clip = Step & { kind: 'clip'; pictures: Movie[] }
 export type Scene =
   | Still
@@ -78,7 +90,59 @@ export const speed: Scene = {
   focus:
     '新しいホームでは「ゆっくり歩く」に決めました。今のデモと同じ速さも「速めに歩く」で試せます。速めに歩くと、体の動きが操作より遅れ、引き返したあとに膝が少し曲がったままになります。',
 }
-const references: (Still | Clip)[] = []
+const local = import.meta.glob<string>(
+  '/.work/mitaka-compare/*.{jpg,png,webp,mp4}',
+  {
+    query: '?url',
+    eager: true,
+    import: 'default',
+  },
+)
+const references: Still[] = []
+function reference(id: string, title: string, focus: string, source: Source) {
+  const src = local[`/.work/mitaka-compare/${source.file}`]
+  if (!src) return
+  references.push({
+    id,
+    title,
+    focus,
+    source,
+    kind: 'still',
+    pictures: [
+      { label: title, src },
+      { label: versions[1], src: trainAfter },
+    ],
+  })
+}
+reference(
+  'daylight',
+  '越中大門駅の映像',
+  '線路側の明るさと、屋根の下の暗さを見比べてください。昼と夕方で影の向きは違いますが、暗いところでも柱や梁の形が見えますか。',
+  {
+    file: 'etchu-daimon-0m30s5.jpg',
+    title: '【UE5】etchū-daimon station - 越中大門駅',
+    author: 'Lorenzo Drago（subjectn）',
+    href: 'https://www.youtube.com/watch?v=2paNFnw1wRs',
+    time: '動画の 0:30.5',
+  },
+)
+reference(
+  'platform',
+  '三鷹駅の写真',
+  '銀色の車体と橙の帯、屋根の裏の配管や梁、床のタイルの汚れを見比べてください。写真は昼の東向きで、3 番線の電車は写真では右、新しいホームでは左に見えます。',
+  {
+    file: 'mitaka-platform-3-4.jpg',
+    title: 'JR East Mitaka Station Platform 3・4, Mitaka City 20240127',
+    author: 'Mister0124',
+    href: 'https://commons.wikimedia.org/wiki/File:JR_East_Mitaka_Station_Platform_3%E3%83%BB4,_Mitaka_City_20240127.jpg',
+    time: '2024-01-27 12:08 撮影',
+    license: {
+      name: 'CC BY-SA 4.0',
+      href: 'https://creativecommons.org/licenses/by-sa/4.0/',
+      changes: '上下を切り、縮小した写真です。',
+    },
+  },
+)
 const runback = {
   label: '前回の動画',
   src: film('runback-after'),
@@ -137,7 +201,11 @@ const all: {
       },
     ],
   },
-  { title: '見本と見比べる', question: '', scenes: references },
+  {
+    title: '見本と見比べる',
+    question: '新しいホームは見本に近づいていますか',
+    scenes: references,
+  },
   {
     title: '直すか決める',
     question: '案と違うところだけ教えてください',
