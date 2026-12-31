@@ -21,6 +21,7 @@ import pose
 import simulate
 from envelope import normals
 from measure import loop, signed
+from shirt import Shirt
 from sleeve import Sleeves
 
 # 検査するコマの間隔
@@ -39,6 +40,7 @@ LIMIT = {
     # ページに出る形で測る。袖口を骨に留め、太さを戻したあと
     "前腕の袖の太さ 最小 %": -85,
     "袖の表より外に出た手 cm²": 1,
+    "上着の外に出た T シャツ cm²": 1,
 }
 
 
@@ -108,12 +110,12 @@ def measure(name):
     # 配布中のモデルは、上着の下の胴と上腕の面を持たないので、体は遮る物に入れない
     first = len(rest), len(rest) + len(M["check_v"])
     solid = flat(np.concatenate([t, lid(M), *(M[f"{k}_f"] + o for k, o in zip(("check", "tee"), first))]), np.int32)
-    sleeves, rings, tidy = Sleeves(M, lib), envelope.rings(M), envelope.tidy(M)
+    sleeves, shirt, rings, tidy, tee = Sleeves(M, lib), Shirt(M, lib), envelope.rings(M), envelope.tidy(M), envelope.tee(M)
     rows = []
     for i, f in enumerate(look):
         R, T = S["R"][f], S["T"][f]
         D = tidy @ (pose.unskin(x[f : f + 1], M["w"], R[None], T[None])[0] - M["v"])
-        plain, worn, _ = envelope.wear(M, None, None, D, R, T, 0, rings)
+        plain, worn, _ = envelope.wear(M, None, None, D, R, T, 0, rings, 1, tee)
         page, old = envelope.dress(M, plain, worn, R, T, 1), envelope.dress(M, plain, plain, R, T)
         P = pierce(lib, x[f], e, t)
         a, b = np.sort(np.stack([layer[e[P[:, 0], 0]], layer[t[P[:, 1], 0]]], 1), 1).T
@@ -140,6 +142,7 @@ def measure(name):
                 (np.einsum("va,va->v", normals(x[f].astype(float), M["tris"])[back], np.einsum("vab,vb->va", pose.blend(S["R"][f], S["T"][f], M["w"][back])[0], base[back])) < 0).sum(),
                 -sleeves.girth(page, old, R, T),
                 sleeves.bare(page, R, T),
+                shirt.outside(page, R, T)[0],
             ]
         )
     return name, look, np.array(rows, float)

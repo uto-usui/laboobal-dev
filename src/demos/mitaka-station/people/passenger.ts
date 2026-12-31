@@ -92,10 +92,6 @@ function leg(find: (name: string) => T.Bone, side: string, shoe?: Heel) {
       .copy(thigh.position)
       .applyQuaternion(pelvis.quaternion)
       .add(pelvis.position)
-    pole
-      .copy(calf.position)
-      .applyQuaternion(thigh.quaternion)
-      .applyQuaternion(pelvis.quaternion)
     last.copy(target)
     target.set(f.x, f.y + rise, f.z)
     // 階段と床の境目や、踵を余分に上げていた足を離すときは、描いていた姿勢との差を
@@ -184,12 +180,16 @@ function leg(find: (name: string) => T.Bone, side: string, shoe?: Heel) {
     orient.setFromEuler(boot)
     // 接地の支点は靴底の角度で求め、初期の傾きは骨にだけ加える。
     if (shoe) orient.setFromEuler(boot.set(pitch + shoe.pitch, f.yaw, 0, 'YXZ'))
-    toe.rotation.x = -Math.max(0, pitch) * (support ? 1 : 0.35)
   }
   function hipLimit() {
     return room
   }
   function solve(pelvis: T.Bone, dy: number) {
+    pole
+      .copy(calf.position)
+      .applyQuaternion(thigh.quaternion)
+      .applyQuaternion(pelvis.quaternion)
+    toe.rotation.x = -Math.max(0, pitch) * (support ? 1 : 0.35)
     hip.y += dy
     direction.subVectors(target, hip)
     const d = clamp(
@@ -445,6 +445,7 @@ export async function loadPassengerRig(url = baseUrl) {
     const walkBlend = new Spring()
     const paceBlend = new Spring()
     const hip = new T.Vector3()
+    let write = () => {}
     let elapsed = 0,
       yawLast = 0,
       yLast = 0,
@@ -452,7 +453,9 @@ export async function loadPassengerRig(url = baseUrl) {
       glide = 0,
       vx = 0,
       vz = 0
-    function update(
+    // 足の着き方、ばね、腰の位置は前の値を使って進むので、更新のたびに求める。
+    // ほかの骨は前の値を使わないので、描く直前に settle() で 1 回だけ書けばよい。
+    function advance(
       x: number,
       y: number,
       z: number,
@@ -493,8 +496,6 @@ export async function loadPassengerRig(url = baseUrl) {
       }
       const beat = state.phase + glide
 
-      pose.fill(0)
-      center.fill(0)
       let i = 0
       while (i < gaits.length - 2 && pace > gaits[i + 1].speed) i++
       const between = clamp(
@@ -502,51 +503,64 @@ export async function loadPassengerRig(url = baseUrl) {
         0,
         1,
       )
-      for (const [clip, amount] of [
-        [gaits[i], weight * (1 - between)],
-        [gaits[i + 1], weight * between],
-      ] as const) {
-        add(pose, clip, beat, amount)
-        for (let k = 0; k < center.length; k++)
-          center[k] += clip.mean[k] * amount
-      }
+      const slower = gaits[i],
+        faster = gaits[i + 1]
       const sprint = T.MathUtils.smoothstep(pace, 1.95, 3)
-      if (accent) {
-        const mix = style.mix * (1 - sprint)
-        for (let k = 0; k < width; k++) {
-          pose[k] *= 1 - mix
-          center[k] = center[k] * (1 - mix) + accent.mean[k] * weight * mix
+      // from から to の手前までの値だけを混ぜる。
+      const blend = (from: number, to: number) => {
+        pose.fill(0, from, to)
+        center.fill(0, from, to)
+        for (const [clip, amount] of [
+          [slower, weight * (1 - between)],
+          [faster, weight * between],
+        ] as const) {
+          add(pose, clip, beat, amount, true, from, to)
+          for (let k = from; k < to; k++) center[k] += clip.mean[k] * amount
         }
-        add(pose, accent, beat, weight * mix)
-      }
-      // 腕、背骨、腰の左右の振れ幅を、平均の姿勢を中心に人ごとに変える。
-      for (const [j, part] of parts.entries()) {
-        if (!part) continue
-        const at = j * 4
-        if (part === 'trunk') {
-          // 傾きまで強めると頭が左右に揺れる。縦の軸のひねりだけを強める。
-          pose[at + 1] =
-            center[at + 1] + (pose[at + 1] - center[at + 1]) * style.twist
-          continue
+        if (accent) {
+          const mix = style.mix * (1 - sprint)
+          for (let k = from; k < to; k++) {
+            pose[k] *= 1 - mix
+            center[k] = center[k] * (1 - mix) + accent.mean[k] * weight * mix
+          }
+          add(pose, accent, beat, weight * mix, true, from, to)
         }
-        const gain = style.arms * (1 + 0.22 * sprint)
-        for (let k = at; k < at + 4; k++)
-          pose[k] = center[k] + (pose[k] - center[k]) * gain
+        // 腕、背骨、腰の左右の振れ幅を、平均の姿勢を中心に人ごとに変える。
+        for (let at = from; at < Math.min(to, hipsAt); at += 4) {
+          const part = parts[at / 4]
+          if (!part) continue
+          if (part === 'trunk') {
+            // 傾きまで強めると頭が左右に揺れる。縦の軸のひねりだけを強める。
+            pose[at + 1] =
+              center[at + 1] + (pose[at + 1] - center[at + 1]) * style.twist
+            continue
+          }
+          const gain = style.arms * (1 + 0.22 * sprint)
+          for (let k = at; k < at + 4; k++)
+            pose[k] = center[k] + (pose[k] - center[k]) * gain
+        }
+        if (to > hipsAt)
+          pose[hipsAt] =
+            center[hipsAt] + (pose[hipsAt] - center[hipsAt]) * style.sway
+        add(
+          pose,
+          rest,
+          (elapsed * rest.fps) / rest.frames + seed * 7,
+          1 - weight,
+          true,
+          from,
+          to,
+        )
+        normalize(pose, from, Math.min(to, hipsAt))
       }
-      pose[hipsAt] =
-        center[hipsAt] + (pose[hipsAt] - center[hipsAt]) * style.sway
-      add(pose, rest, (elapsed * rest.fps) / rest.frames + seed * 7, 1 - weight)
       const walking = weight * (1 - sprint)
       const runningWeight = weight * sprint
-      normalize(pose)
-      for (const { bone, rotation } of fixed) bone.quaternion.copy(rotation)
-      hands.bones.forEach((bone, i) => {
-        bone.position.copy(placed[i])
-      })
-      apply(pose, bones)
+      // 表の先頭の骨が腰。腰だけは、足の計算に使うのでここで書く。
+      blend(0, 4)
+      blend(hipsAt, width)
+      pelvis.quaternion.fromArray(pose)
       pelvis.position.copy(hips(pose, hip))
       const swing = Math.cos(beat * 2 * Math.PI - 0.22)
-      for (const [bone, delta] of deltas) bone.quaternion.multiply(delta)
       // 体の重さ。発進では腰が足より遅れ、止まるときは前へ行き過ぎてから戻る。
       const jerk = (spring: Spring, change: number) => {
         spring.velocity -= 0.85 * change
@@ -606,18 +620,6 @@ export async function loadPassengerRig(url = baseUrl) {
       pelvis.position.y += 0.018 * walking + 0.007 * (1 - weight)
       pelvis.rotateX(0.3 * lean)
       pelvis.rotateZ(roll * 0.25)
-      chest.rotateX(0.7 * lean)
-      chest.rotateZ(roll * 0.6)
-      chest.rotateY(0.3 * turn)
-      neck.rotateX(-0.6 * lean)
-      neck.rotateZ(-0.7 * roll)
-      neck.rotateY(0.45 * turn)
-      // 振り出す腕の側の肩を前へ送る。収録の鎖骨はほとんど動かない。
-      for (const [i, clavicle] of clavicles.entries()) {
-        const forward = (i ? -1 : 1) * swing * weight
-        clavicle.rotateY((i ? -1 : 1) * 0.085 * forward)
-        clavicle.rotateZ((i ? 1 : -1) * 0.03 * runningWeight)
-      }
       // 立っている間は片脚に体重を預け、7〜12 秒ごとに踏み替える。
       const turnover = elapsed / (7.4 + 4.3 * ((seed * 13.7) % 1)) + seed * 5.3
       const favour =
@@ -632,40 +634,9 @@ export async function loadPassengerRig(url = baseUrl) {
       pelvis.position.y -= 0.006 * Math.abs(lop)
       pelvis.rotateZ(0.15 * lop)
       pelvis.rotateY(-0.12 * lop)
-      spine.rotateZ(-0.18 * lop)
-      chest.rotateZ(-0.075 * lop)
-      chest.rotateY(0.08 * lop)
-      neck.rotateZ(0.055 * lop)
-      // 体重を預けた側の腕は下がり、反対の腕は肘が少し曲がる。
-      for (const [i, joint] of joints.entries()) {
-        const bend = (1 - weight) * (0.09 + 0.13 * (i ? -lop : lop))
-        joint.elbow.rotateX(-Math.max(0, bend))
-        // 腕は重さで垂れる。加減速で胸を傾けた分は肩で戻す。
-        joint.upper.rotateX(
-          0.4 * Math.max(0, bend) - 0.75 * clamp(0.034 * tilt, -0.24, 0.3),
-        )
-      }
-      if (!dress) {
-        // 足を止めたときは首から小さく周囲を見て、視線に少し遅れて胸を向ける。
-        const still = 1 - weight
-        const glance =
-          still *
-          (0.037 * Math.sin(elapsed * 0.89) + 0.022 * Math.sin(elapsed * 1.7))
-        const breath = still * Math.sin(elapsed * 1.53)
-        chest.rotateX(-0.008 * breath)
-        chest.rotateY(0.24 * glance)
-        neck.rotateX(0.018 * still + 0.005 * breath)
-        neck.rotateY(0.76 * glance)
-      }
-      hands.pose(elapsed, beat, weight, runningWeight)
-      if (passenger) activity?.pose(passenger, time, dt, state, reset)
-      hands.align()
-      expression.look(
-        passenger ? time : elapsed,
-        (activity?.look ?? 0) + 0.4 * turn,
-        activity?.tilt ?? 0,
-        activity?.speaking,
-      )
+      const carry = passenger
+        ? activity?.advance(passenger, time, dt, state, reset)
+        : undefined
       sway?.(dt, beat, weight, turn, tilt)
       for (const [i, limb] of legs.entries())
         limb.prepare(
@@ -703,35 +674,97 @@ export async function loadPassengerRig(url = baseUrl) {
       }
       const dy = recovery.value
       pelvis.position.y += dy
-      for (const [i, limb] of legs.entries()) {
-        const bend = limb.solve(pelvis, dy)
-        const joint = joints[i]
-        for (const set of joint.kneeFolds) set(clamp(bend / 1.2, 0, 1))
-      }
-      if (palm) {
-        // 歩幅を変えず、手首が腰の幅に入るときだけ上腕を外へ開く。
-        // 骨盤の向きを基準にし、前に振った手は胴から離れるほど補正を弱める。
-        for (const [i, wrist] of palm.entries()) {
-          const sign = i === 0 ? -1 : 1
-          pelvis.worldToLocal(wrist.getWorldPosition(wristPoint))
-          const clear =
-            0.239 +
-            0.027 * state.amount -
-            0.045 * T.MathUtils.smoothstep(Math.abs(wristPoint.z), 0.11, 0.24)
-          const gap = clear - sign * wristPoint.x
-          const push = 0.5 * (gap + Math.hypot(gap, 0.009))
-          joints[i].upper.rotateZ(sign * clamp(push / 0.49, 0, 0.25))
+      write = () => {
+        blend(4, hipsAt)
+        for (const { bone, rotation } of fixed) bone.quaternion.copy(rotation)
+        hands.bones.forEach((bone, i) => {
+          bone.position.copy(placed[i])
+        })
+        apply(pose, bones, 1)
+        for (const [bone, delta] of deltas) bone.quaternion.multiply(delta)
+        chest.rotateX(0.7 * lean)
+        chest.rotateZ(roll * 0.6)
+        chest.rotateY(0.3 * turn)
+        neck.rotateX(-0.6 * lean)
+        neck.rotateZ(-0.7 * roll)
+        neck.rotateY(0.45 * turn)
+        // 振り出す腕の側の肩を前へ送る。収録の鎖骨はほとんど動かない。
+        for (const [i, clavicle] of clavicles.entries()) {
+          const forward = (i ? -1 : 1) * swing * weight
+          clavicle.rotateY((i ? -1 : 1) * 0.085 * forward)
+          clavicle.rotateZ((i ? 1 : -1) * 0.03 * runningWeight)
         }
+        spine.rotateZ(-0.18 * lop)
+        chest.rotateZ(-0.075 * lop)
+        chest.rotateY(0.08 * lop)
+        neck.rotateZ(0.055 * lop)
+        // 体重を預けた側の腕は下がり、反対の腕は肘が少し曲がる。
+        for (const [i, joint] of joints.entries()) {
+          const bend = (1 - weight) * (0.09 + 0.13 * (i ? -lop : lop))
+          joint.elbow.rotateX(-Math.max(0, bend))
+          // 腕は重さで垂れる。加減速で胸を傾けた分は肩で戻す。
+          joint.upper.rotateX(
+            0.4 * Math.max(0, bend) - 0.75 * clamp(0.034 * tilt, -0.24, 0.3),
+          )
+        }
+        if (!dress) {
+          // 足を止めたときは首から小さく周囲を見て、視線に少し遅れて胸を向ける。
+          const still = 1 - weight
+          const glance =
+            still *
+            (0.037 * Math.sin(elapsed * 0.89) + 0.022 * Math.sin(elapsed * 1.7))
+          const breath = still * Math.sin(elapsed * 1.53)
+          chest.rotateX(-0.008 * breath)
+          chest.rotateY(0.24 * glance)
+          neck.rotateX(0.018 * still + 0.005 * breath)
+          neck.rotateY(0.76 * glance)
+        }
+        hands.pose(elapsed, beat, weight, runningWeight)
+        carry?.()
+        hands.align()
+        expression.look(
+          passenger ? time : elapsed,
+          (activity?.look ?? 0) + 0.4 * turn,
+          activity?.tilt ?? 0,
+          activity?.speaking,
+        )
+        for (const [i, limb] of legs.entries()) {
+          const bend = limb.solve(pelvis, dy)
+          const joint = joints[i]
+          for (const set of joint.kneeFolds) set(clamp(bend / 1.2, 0, 1))
+        }
+        if (palm) {
+          // 歩幅を変えず、手首が腰の幅に入るときだけ上腕を外へ開く。
+          // 骨盤の向きを基準にし、前に振った手は胴から離れるほど補正を弱める。
+          for (const [i, wrist] of palm.entries()) {
+            const sign = i === 0 ? -1 : 1
+            pelvis.worldToLocal(wrist.getWorldPosition(wristPoint))
+            const clear =
+              0.239 +
+              0.027 * state.amount -
+              0.045 * T.MathUtils.smoothstep(Math.abs(wristPoint.z), 0.11, 0.24)
+            const gap = clear - sign * wristPoint.x
+            const push = 0.5 * (gap + Math.hypot(gap, 0.009))
+            joints[i].upper.rotateZ(sign * clamp(push / 0.49, 0, 0.25))
+          }
+        }
+        root.updateMatrixWorld(true)
+        activity?.hold()
+        for (const joint of joints)
+          for (const set of joint.elbowFolds)
+            set(clamp(0.32 + Math.abs(joint.elbow.quaternion.x) * 2, 0, 1))
       }
-      root.updateMatrixWorld(true)
-      activity?.hold()
-      for (const joint of joints)
-        for (const set of joint.elbowFolds)
-          set(clamp(0.32 + Math.abs(joint.elbow.quaternion.x) * 2, 0, 1))
+    }
+    const settle = () => write()
+    function update(...args: Parameters<typeof advance>) {
+      advance(...args)
+      settle()
     }
     return {
       root,
       update,
+      advance,
+      settle,
       activity,
       feet: legs.map((l) => l.foot),
       state,

@@ -46,6 +46,8 @@ export function crowd(
   camera: T.PerspectiveCamera,
   create: ActorFactory,
   enqueue?: Enqueue,
+  // 渡すと、骨を書く処理をここに溜める。描く側が、描く直前に 1 回ずつ呼ぶ。
+  later?: Set<() => void>,
 ) {
   const people = passengers()
   const separate = spacing(people)
@@ -89,6 +91,7 @@ export function crowd(
     )
     shadow.count = 0
     for (const actor of actors) if (actor) actor.root.visible = false
+    later?.clear()
     waiting.length = 0
     const timetable = Array.from({ length: 6 }, (_, i) => service(i + 1, time))
     for (const [i, p] of people.entries()) {
@@ -158,7 +161,7 @@ export function crowd(
         accept(actor)
       }
       const standing = p.ramp && !p.beltRoute?.walking
-      actor.update(
+      actor[later ? 'advance' : 'update'](
         x,
         y,
         z,
@@ -170,6 +173,7 @@ export function crowd(
         p,
         time,
       )
+      later?.add(actor.settle)
       actor.show(distance, alpha)
       if (y === 0 || y === height) {
         matrix.makeRotationY(facing).setPosition(x, y + 0.046, z)

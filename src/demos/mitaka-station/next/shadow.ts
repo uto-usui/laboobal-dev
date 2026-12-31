@@ -47,6 +47,19 @@ const same = (s: Still) =>
       s.count === s.copies.count)) &&
   s.matrix.equals(s.node.matrixWorld)
 
+// 影は 1 つの材質で描く。しわや複製の有無が違う部品を交互に描くと、そのたびにシェーダーを選び直す。
+const kindOf = ({ object, geometry }: T.RenderItem) =>
+  (geometry?.morphAttributes.position?.length ?? 0) * 4 +
+  (object instanceof T.InstancedMesh
+    ? object.instanceColor
+      ? 3
+      : 2
+    : object instanceof T.SkinnedMesh
+      ? 1
+      : 0)
+const byKind = (a: T.RenderItem, b: T.RenderItem) =>
+  kindOf(a) - kindOf(b) || a.id - b.id
+
 // 選んだ部品を使い回せる距離。主人公がこれだけ動いたら選び直す。
 const slack = 0.3
 
@@ -158,8 +171,10 @@ export function shadowSaving(renderer: T.WebGLRenderer, scene: T.Scene) {
     try {
       scene.children = [...lights, ...parts]
       scene.matrixWorldAutoUpdate = false
+      renderer.setOpaqueSort(byKind)
       renderer.render(scene, light)
     } finally {
+      renderer.setOpaqueSort(null)
       scene.children = children
       scene.matrixWorldAutoUpdate = matrixWorldAutoUpdate
     }
