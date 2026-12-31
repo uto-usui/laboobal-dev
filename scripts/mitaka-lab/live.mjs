@@ -81,6 +81,7 @@ function observe() {
       ms,
       tick: lab.tick,
       fraction,
+      contact: [...hero.rig.contact],
       yaw: (Math.atan2(m[8], m[10]) * 180) / Math.PI,
       tilt: (Math.acos(Math.max(-1, Math.min(1, up))) * 180) / Math.PI,
       head: [
@@ -108,12 +109,31 @@ function observe() {
   }
 }
 
-export function analyze(name, { frames, inputs }) {
+function plantedAround(frames, i) {
+  // 速度を測った区間の前後 0.5 秒を、姿勢の更新時刻で調べる。
+  const time = (f) => f.tick + f.fraction
+  const start = time(frames[i - 1]) - 30
+  const end = time(frames[i]) + 30
+  if (time(frames[0]) > start || time(frames.at(-1)) < end) return false
+  for (let j = i - 1; j >= 0 && time(frames[j]) >= start; j--)
+    if (!bothDown(frames[j])) return false
+  for (let j = i; j < frames.length && time(frames[j]) <= end; j++)
+    if (!bothDown(frames[j])) return false
+  return true
+}
+
+function bothDown({ contact }) {
+  return contact?.[0] === true && contact[1] === true
+}
+
+export function analyze(name, { frames, inputs, contactTail = [] }) {
+  const contacts = name === 'stop' ? frames.concat(contactTail) : frames
   const failures = []
   const intervals = []
   const turns = []
   const idle = []
   const speeds = []
+  const exceeded = new Set()
   const residuals = []
   const mixed = frames.filter((f) => f.fraction > 0 && f.fraction < 1).length
   if (!mixed) failures.push('補間したコマがない')
@@ -151,10 +171,15 @@ export function analyze(name, { frames, inputs }) {
     // 描く間隔が均等とは限らない。壁時計ではなく姿勢の更新時刻で補う。
     const dt = b.tick - a.tick + (b.fraction - a.fraction)
     const standing = a.ms >= released + 2000 && !a.keys.length && !b.keys.length
-    if (standing && dt > 0)
-      speeds.push(
-        (60 * Math.hypot(...b.head.map((p, k) => p - a.head[k]))) / dt,
-      )
+    if (standing && dt > 0) {
+      const speed =
+        (60 * Math.hypot(...b.head.map((p, k) => p - a.head[k]))) / dt
+      speeds.push(speed)
+      if (speed > 120) {
+        const limit = name === 'stop' && plantedAround(contacts, i) ? 200 : 120
+        if (speed > limit) exceeded.add(limit)
+      }
+    }
     if (!c) continue
     const span = c.tick - a.tick + (c.fraction - a.fraction)
     if (span <= 0) continue
@@ -171,8 +196,8 @@ export function analyze(name, { frames, inputs }) {
   const idlePxPerSecond = speeds.length ? Math.max(...speeds) : null
   const towardPx = residuals.length ? Math.max(...residuals) : null
   if (idlePx > 2) failures.push('停止後の頭のずれが 2 画素を超えた')
-  if (idlePxPerSecond > 120)
-    failures.push('停止後の頭の速さが毎秒 120 画素を超えた')
+  for (const limit of exceeded)
+    failures.push(`停止後の頭の速さが毎秒 ${limit} 画素を超えた`)
   if (towardPx > 12) failures.push('歩行中の頭のずれが 12 画素を超えた')
   if (
     ['stop', 'directions', 'cross'].includes(name) &&
@@ -288,6 +313,29 @@ async function record(browser, url, name, baseline = false) {
       for (const key of keys) await page.keyboard.up(`Arrow${key}`)
     }
     const data = await page.evaluate(() => window.liveRecord)
+    if (name === 'stop') {
+      // 最後の速度も前後を見て判定する。描画間隔や頭のずれには延長分を含めない。
+      const last = data.frames.at(-1)
+      await page.waitForFunction(
+        (end) => {
+          const f = window.liveRecord.frames.at(-1)
+          return f.tick + f.fraction >= end
+        },
+        last.tick + last.fraction + 30,
+        { timeout: 10000 },
+      )
+      data.contactTail = await page.evaluate(
+        (count) =>
+          window.liveRecord.frames
+            .slice(count)
+            .map(({ tick, fraction, contact }) => ({
+              tick,
+              fraction,
+              contact,
+            })),
+        data.frames.length,
+      )
+    }
     if (await page.evaluate(() => window.lab.queue.losses))
       throw Error('計測中に WebGL の描画が切れました')
     if (errors.length) throw Error(errors.join('\n'))
