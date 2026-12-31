@@ -117,6 +117,8 @@ const heel = new Vector3(),
 
 export const restep = 0.3
 const clearance = 0.022
+// 踵から着いた靴の、つま先を下ろす速さを上げてよい加速（rad/s²）。
+const slap = 180
 // 足首から靴の中央まで（m）。
 export const middle = (shoe.heel + shoe.ball) / 2
 // 靴を載せる床の高さ。x、z は靴の中央。段の角をまたぐときは高いほうに載せ、靴が角に
@@ -183,6 +185,8 @@ export function place(
   under: (x: number, z: number) => number,
   // ここに着くと段や縁にかかる量（x）。
   shun: (x: number, z: number, yaw: number) => number,
+  // ホームの縁の内側へ戻す量（z）。
+  brink: (z: number) => number,
   dt: number,
 ) {
   f.pace.subVectors(f.position, f.last)
@@ -244,7 +248,7 @@ export function place(
     f.step = Math.max(0, f.step - dt)
     f.position.copy(wanted).add(f.offset)
     f.yaw = yaw + f.turn
-    avoid(f, beside, side, facing, reach, veer, rush, shun, dt)
+    avoid(f, beside, side, facing, reach, veer, rush, shun, brink, dt)
     // 行き先が飛んだときに足を急に動かさない。届かない分は差に移す。
     slip.subVectors(f.position, f.last).setY(0)
     const moved = slip.length()
@@ -258,7 +262,7 @@ export function place(
     }
     // 速さを急に変えないので、行き先で止まれる速さを超えると、外へ行きすぎてから戻る。
     // 行き先も動いているので、その動きとの差で比べる。
-    bypass(f, wanted, beside, side, facing, reach, shun)
+    bypass(f, wanted, beside, side, facing, reach, shun, brink)
     const left = slip.add(wanted).sub(f.last).sub(f.trend).setY(0).length()
     slip.subVectors(f.position, f.last).sub(f.trend).setY(0)
     const going = slip.length(),
@@ -269,6 +273,17 @@ export function place(
       slip.multiplyScalar(safe / going - 1)
       f.position.add(slip)
       f.offset.add(slip)
+    }
+    // 縁へ向かう足も、縁の手前で止まれる速さまでにする。away は縁までの距離で、1 m より
+    // 遠ければ 1。
+    const way = Math.sign(f.position.z - f.last.z),
+      away = Math.max(0, 1 - Math.abs(brink(f.last.z + way)))
+    const quick =
+      Math.abs(f.position.z - f.last.z) -
+      Math.max(0, Math.sqrt(2 * halt * away) * dt - 0.5 * halt * dt * dt)
+    if (quick > 0) {
+      f.position.z -= way * quick
+      f.offset.z -= way * quick
     }
     // 逆向きにも、1 コマで動きを変えない。
     slip.subVectors(f.last, f.position).setY(0)
@@ -366,13 +381,17 @@ export function place(
   const flat = Math.abs(next) < 0.035 ? 0 : next - Math.sign(next) * 0.035
   // 着いた足のつま先は、下ろし始めたら上げ直さない。
   const goal = Math.max(flat, Math.min(0, f.pitch))
-  // 踵が着いてから靴底が平らになるまでを、1 コマで飛ばさない。
-  const most = 9 * dt
+  // 踵が着いてから靴底が平らになるまでを、1 コマで飛ばさない。つま先を下ろす速さも急に
+  // 上げない。体に合わせて踵を上げた足に掛けると、踏み直しが遅れる。
+  const quick =
+    f.pitch < 0 ? Math.max(0, f.whirl.pitch) + slap * dt * dt : Infinity
+  const most = Math.min(9 * dt, quick)
   if (end !== f.end && Math.abs(f.pitch) > most)
     f.pitch -= Math.sign(f.pitch) * most
   else {
+    const left = end === f.end ? most : most - Math.abs(f.pitch)
     swap(f, end)
-    f.pitch += Math.min(most, Math.max(-most, goal - f.pitch))
+    f.pitch += Math.min(left, Math.max(-left, goal - f.pitch))
   }
   f.roll *= Math.exp(-dt / 0.04)
   // 体が大きく回ったら、支点の上で靴を回す。踵を上げ始めると許すずれが狭くなるので、
@@ -465,6 +484,7 @@ function bypass(
   facing: number,
   reach: number,
   shun: (x: number, z: number, yaw: number) => number,
+  brink: (z: number) => number,
 ) {
   slip.set(0, 0, 0)
   if (other) {
@@ -497,6 +517,7 @@ function bypass(
   // 段にかかると、靴の先が段の中を通るか、着けずに宙で待つことになる。下の段から
   // 戻す足は、寄せると段の角を通り抜ける。
   if (f.from > -0.01) slip.x += shun(at.x + slip.x, at.z + slip.z, f.yaw)
+  slip.z += brink(at.z + slip.z)
 }
 
 // 振り出している足を、着いている足 other の外側へ通す。靴を避ける量は reach（m）まで。
@@ -510,9 +531,10 @@ function avoid(
   veer: number,
   rush: number,
   shun: (x: number, z: number, yaw: number) => number,
+  brink: (z: number) => number,
   dt: number,
 ) {
-  bypass(f, f.position, other, side, facing, reach, shun)
+  bypass(f, f.position, other, side, facing, reach, shun, brink)
   // 行き先のほうが外へ動いた分は、避ける量から引く。両方が足されると、足が外へ
   // 開いてから戻る。
   const out = f.dodge.length()
