@@ -150,7 +150,6 @@ footer {
   padding-block: 16px;
 }
 #choices,
-#response-options,
 #zoom-choices {
   display: flex;
   overflow-x: auto;
@@ -437,9 +436,6 @@ fieldset {
   max-width: 52em;
   text-wrap: balance;
 }
-#response-options {
-  color: var(--text);
-}
 #play {
   background: var(--sun);
   color: var(--base);
@@ -622,8 +618,6 @@ figure button span {
   }
 }
 #feedback,
-#choice-question,
-#motion-note,
 .reply {
   padding: 10px var(--pad);
   color: var(--muted);
@@ -631,15 +625,8 @@ figure button span {
   text-align: center;
   text-wrap: balance;
 }
-#feedback,
-#choice-question,
-#motion-note {
+#feedback {
   padding-bottom: 0;
-}
-#choice-question {
-  font-size: 18px;
-  color: var(--text);
-  font-weight: 600;
 }
 .reply {
   border-top: 1px solid var(--line);
@@ -661,7 +648,6 @@ figure button span {
 }
 @media (max-width: 700px) {
   #feedback,
-  #motion-note,
   .reply {
     font-size: 13px;
   }

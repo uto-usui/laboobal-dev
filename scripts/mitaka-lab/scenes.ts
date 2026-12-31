@@ -6,8 +6,7 @@ import backBefore from './assets/light/old/E1.jpg?url'
 import backAfter from './assets/light/new/E1.jpg?url'
 
 export const versions = ['今のデモ', '新しいホーム']
-export const motions = ['今の動き', '新しい動き']
-export const preview = { motion: 'new', cloth: 'old', hair: 'old', skin: 'old' }
+export const preview = { motion: 'new', cloth: 'new', hair: 'new', skin: 'new' }
 
 type Step = { id: string; title: string; focus: string }
 type Picture = { label: string; src: string }
@@ -18,7 +17,7 @@ export type Scene =
   | Still
   | Clip
   | (Step & { kind: 'notes' })
-  | (Step & { kind: 'walk' | 'speed' | 'response' })
+  | (Step & { kind: 'walk' | 'speed' })
 
 function light(
   id: string,
@@ -72,77 +71,50 @@ function film(name: string) {
   if (!url) throw Error(`動画が見つかりません: ${name}`)
   return url
 }
-function movement(id: string, title: string, focus: string): Clip {
-  return {
-    id,
-    title,
-    kind: 'clip',
-    focus,
-    pictures: ['before', 'after'].map((side, i) => ({
-      label: motions[i],
-      src: film(`${id}-${side}`),
-      silhouette: film(`${id}-outline-${side}`),
-    })),
-  }
+export const speed: Scene = {
+  id: 'speed',
+  kind: 'speed',
+  title: '歩く速さ',
+  focus:
+    '新しいホームでは「ゆっくり歩く」に決めました。今のデモと同じ速さも「速めに歩く」で試せます。速めに歩くと、体の動きが操作より遅れ、引き返したあとに膝が少し曲がったままになります。',
 }
-const motion: Clip[] = [
-  movement(
-    'face',
-    '立ち止まって電車を見る',
-    '立ち止まったあとの顔の向きに注目してください。',
-  ),
-  movement(
-    'turn',
-    '歩いて引き返す',
-    '引き返すときの足の踏み替えと、体の回り方に注目してください。',
-  ),
-]
-const speed: Scene[] = [
-  {
-    id: 'speed',
-    kind: 'speed',
-    title: '歩く速さ',
-    focus:
-      '新しいホームでは「ゆっくり歩く」に決めました。今のデモと同じ速さも「速めに歩く」で試せます。速めに歩くと、体の動きが操作より遅れ、引き返したあとに膝が少し曲がったままになります。',
-  },
-]
 const references: (Still | Clip)[] = []
+const runback = {
+  label: '前回の動画',
+  src: film('runback-after'),
+  silhouette: film('runback-outline-after'),
+}
 const issues: Scene[] = [
   {
     id: 'runback',
     kind: 'clip',
     title: '走って引き返す',
     focus:
-      '2.0〜2.6 秒あたりで、一度立ち止まったように体が起きます。気になりますか。',
-    pictures: [
-      {
-        label: motions[1],
-        src: film('runback-after'),
-        silhouette: film('runback-outline-after'),
-      },
-    ],
-  },
-  {
-    id: 'response',
-    kind: 'response',
-    title: '止まってから引き返す',
-    focus:
-      '立ち止まってから、今と反対の向きへ歩いてみてください。動き出しが遅いと感じますか。',
-  },
-  {
-    id: 'reverse',
-    kind: 'response',
-    title: '止まらずに引き返す',
-    focus:
-      '歩いている途中で、立ち止まらずに反対の向きへ歩いてみてください。逆へ進み始めるまでの間を長く感じますか。',
+      '引き返す途中で体が一度まっすぐ起きます。直すには動きを追加で収録するか、足運びを変える必要があるので、このままにする案です。',
+    pictures: [runback],
   },
   {
     id: 'half',
     kind: 'clip',
     title: '階段で引き返す',
     focus:
-      '階段の途中で向き直るときに、足が段の上を滑ります。「足元をスローで見る」を押して見てください。気にならなければ、このままにします。',
-    pictures: [{ label: motions[1], src: film('half-after') }],
+      '向き直るときに足が段の上を滑ります。階段の光を調整するときに一緒に直す案です。',
+    pictures: [{ label: '前回の動画', src: film('half-after') }],
+  },
+  {
+    id: 'arms',
+    kind: 'clip',
+    title: '走って止まるときの腕',
+    focus:
+      '動画の最後に、曲げていた腕が急に下がります。今のデモと同じ速さなので、このままにする案です。',
+    pictures: [runback],
+  },
+  {
+    ...lighting[0],
+    id: 'sky',
+    title: '西の空の色',
+    focus:
+      '西の空が今のデモより薄い色に見えます。空の色はこのままにする案です。',
   },
 ]
 
@@ -161,16 +133,14 @@ const all: {
         kind: 'walk',
         title: 'ホームを歩く',
         focus:
-          'まずは自由に歩いてみてください。駅の光と主人公の動きを変えました。服、髪、肌は今のデモと同じものを使い、服のつやと人物の影を調整しました。',
+          '服、髪、肌も新しくなりました。自由に歩いて、カメラを回して前からも見てください。動きは十分に滑らかですか。ほかに気になるところはありますか。',
       },
     ],
   },
-  { title: '動きを見比べる', question: '駅を歩く人に見えるか', scenes: motion },
-  { title: '歩く速さ', question: '歩く速さを試す', scenes: speed },
   { title: '見本と見比べる', question: '', scenes: references },
   {
     title: '直すか決める',
-    question: 'このままにするか、直すか',
+    question: '案と違うところだけ教えてください',
     scenes: issues,
   },
   {
