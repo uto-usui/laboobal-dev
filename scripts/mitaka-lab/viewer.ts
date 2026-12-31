@@ -3,7 +3,7 @@ import {
   chapters,
   preview,
   versions,
-  motions,
+  speed as speedScene,
   type Scene,
   type Still,
 } from './scenes'
@@ -16,7 +16,6 @@ const walk = get('#walk')
 const frame = get<HTMLIFrameElement>('iframe')
 const compare = get('#compare')
 const choices = get('#choices')
-const responseOptions = get('#response-options')
 const pair = get('.pair')
 const title = get('h1')
 const next = get<HTMLAnchorElement>('#continue')
@@ -39,6 +38,9 @@ get('nav').append(...nav)
 const menu = get<HTMLSelectElement>('#chapters')
 for (const chapter of chapters)
   menu.add(new Option(chapter.title, chapter.scenes[0].id))
+const speedOption = new Option(speedScene.title, speedScene.id)
+speedOption.hidden = true
+menu.add(speedOption)
 menu.onchange = () => {
   location.hash = menu.value
 }
@@ -69,7 +71,6 @@ function select(
 function live(scene: Scene) {
   const remembered = history.state?.mitaka
   const speed = scene.kind === 'speed'
-  const response = scene.kind === 'response'
   let pace: 1.4 | 1.7 = 1.4
   const applySpeed = () => {
     const target = frame.contentWindow as
@@ -85,8 +86,8 @@ function live(scene: Scene) {
   frame.addEventListener('mitaka-ready', ready)
   release = () => frame.removeEventListener('mitaka-ready', ready)
   select(
-    response ? responseOptions : choices,
-    speed ? ['ゆっくり歩く', '速めに歩く'] : response ? motions : versions,
+    choices,
+    speed ? ['ゆっくり歩く', '速めに歩く'] : versions,
     remembered?.id === scene.id ? remembered.index : speed ? 0 : 1,
     (i) => {
       history.replaceState(
@@ -109,10 +110,9 @@ function live(scene: Scene) {
         speed: String(pace),
         ...preview,
       })
-      if (response) params.set('motion', i ? 'new' : 'old')
-      else if (!speed && !i) current(params)
+      if (!speed && !i) current(params)
       frame.dataset.scene = scene.id
-      frame.title = `三鷹駅を歩く　${speed ? scene.title : response ? motions[i] : versions[i]}`
+      frame.title = `三鷹駅を歩く　${speed ? scene.title : versions[i]}`
       frame.src = `/lab/mitaka-platform/?${params}`
     },
   )
@@ -185,10 +185,24 @@ function show() {
     0,
     pages.findIndex((p) => p.scene.id === location.hash.slice(1)),
   )
-  const { scene, chapter } = pages[index]
+  const speed = location.hash === '#speed'
+  const { scene, chapter } = speed
+    ? {
+        scene: speedScene,
+        chapter: {
+          title: '歩く速さ',
+          question: '',
+          scenes: [speedScene],
+          extra: true,
+        },
+      }
+    : pages[index]
   const candidate = pages[(index + 1) % pages.length]
-  const following =
-    !chapter.extra && candidate.chapter.extra ? pages[0] : candidate
+  const following = speed
+    ? pages.find((p) => p.scene.kind === 'notes')!
+    : !chapter.extra && candidate.chapter.extra
+      ? pages[0]
+      : candidate
   const notes = scene.kind === 'notes'
   const walking = !notes && !('pictures' in scene)
   get('#notes-list').hidden = !notes
@@ -198,16 +212,12 @@ function show() {
   controls.hidden = true
   get('#hint').hidden = !walking
   get('#feedback').hidden = scene.kind !== 'walk'
-  get('#motion-note').hidden = !(
-    (scene.kind === 'clip' && scene.pictures.length === 2) ||
-    scene.kind === 'response'
-  )
-  get('#choice-question').hidden = scene.kind !== 'response'
   get('#optional').hidden = !notes
   const name = get('#scene-name')
   name.hidden = scene.kind !== 'clip' && scene.kind !== 'still'
   name.textContent = scene.title
   document.title = `${scene.title} ｜ 三鷹駅`
+  if (speed) menu.value = speedScene.id
   nav.forEach((item, i) => {
     if (chapters[i] === chapter) {
       item.setAttribute('aria-current', 'page')
@@ -225,7 +235,6 @@ function show() {
   pair.replaceChildren()
   const pace = get('#pace')
   pace.hidden = !walking
-  responseOptions.hidden = scene.kind !== 'response'
   if (!pace.hidden) get('#pace p').textContent = scene.focus || chapter.question
   choices.append(
     ...chapter.scenes.map((s) => {
