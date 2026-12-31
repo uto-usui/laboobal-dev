@@ -17,6 +17,7 @@ const frame = get<HTMLIFrameElement>('iframe')
 const compare = get('#compare')
 const choices = get('#choices')
 const pair = get('.pair')
+const credit = get('#credit')
 const title = get('h1')
 const next = get<HTMLAnchorElement>('#continue')
 const dialog = get<HTMLDialogElement>('dialog')
@@ -173,6 +174,29 @@ function enlarge(scene: Still, index: number) {
   )
   dialog.showModal()
 }
+function showCredit(source: Still['source']) {
+  credit.hidden = !source
+  credit.replaceChildren()
+  if (!source) return
+  const { title, href, author, time, license, file } = source
+  function external(text: string, url: string) {
+    const a = document.createElement('a')
+    a.href = url
+    a.textContent = text
+    a.target = '_blank'
+    a.rel = 'noopener noreferrer'
+    return a
+  }
+  credit.append(external(title, href), '　', author, '　', time)
+  if (license)
+    credit.append(
+      '　',
+      external(license.name, license.href),
+      '　',
+      license.changes,
+    )
+  credit.append(document.createElement('br'), file)
+}
 get('#close').onclick = () => dialog.close()
 dialog.onclick = (e) => {
   if (e.target === dialog) dialog.close()
@@ -204,6 +228,8 @@ function show() {
       ? pages[0]
       : candidate
   const notes = scene.kind === 'notes'
+  showCredit(scene.kind === 'still' ? scene.source : undefined)
+  pair.classList.toggle('portrait', scene.id === 'daylight')
   const walking = !notes && !('pictures' in scene)
   get('#notes-list').hidden = !notes
   get('#focus').hidden = notes
