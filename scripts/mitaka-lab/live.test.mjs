@@ -54,6 +54,75 @@ test('停止して 2 秒後から、描く間隔が長くても等速の動き�
   assert.equal(analyze('stop', r).failures.length, 2)
 })
 
+function standing(speed) {
+  const r = recording(Array(120).fill(0))
+  for (const [i, f] of r.frames.entries()) {
+    f.tick = 180 + i
+    f.ms = 3000 + (1000 * i) / 60
+    f.contact = [true, true]
+    f.head = [i < 45 ? 0 : speed / 60, 450]
+  }
+  return r
+}
+
+test('踏み直しの毎秒198画素は不合格、両足を着けた体重移動の毎秒170画素は合格', () => {
+  const step = standing(198)
+  step.frames[45].contact[0] = false
+  assert.deepEqual(analyze('stop', step).failures, [
+    '停止後の頭の速さが毎秒 120 画素を超えた',
+  ])
+  const weight = analyze('stop', standing(170))
+  assert.equal(weight.idlePxPerSecond, 170)
+  assert.deepEqual(weight.failures, [])
+  assert.deepEqual(analyze('stop', standing(200)).failures, [])
+  assert.deepEqual(analyze('stop', standing(201)).failures, [
+    '停止後の頭の速さが毎秒 200 画素を超えた',
+  ])
+})
+
+test('速度を測る区間の前後ちょうど0.5秒まで、どちらの足が離れても数える', () => {
+  for (const [i, side] of [
+    [14, 0],
+    [75, 1],
+  ]) {
+    const r = standing(170)
+    r.frames[i].contact[side] = false
+    assert.equal(analyze('stop', r).failures.length, 1)
+    r.frames[i].fraction += i === 14 ? -0.1 : 0.1
+    assert.deepEqual(analyze('stop', r).failures, [])
+  }
+})
+
+test('最後の0.5秒も後続の接地を確認し、延長分を描画間隔に含めない', () => {
+  const r = standing(170)
+  r.contactTail = r.frames.splice(50)
+  const result = analyze('stop', r)
+  assert.deepEqual(result.failures, [])
+  assert.equal(result.intervalMs.count, 49)
+  r.contactTail[12].contact[1] = false
+  assert.equal(analyze('stop', r).failures.length, 1)
+  r.contactTail = []
+  assert.equal(analyze('stop', r).failures.length, 1)
+})
+
+test('最高速の体重移動とは別に、記録の末尾にある踏み直しも検出する', () => {
+  const r = standing(190)
+  r.contactTail = r.frames.splice(90)
+  r.frames.at(-1).head[0] += 150 / 60
+  assert.deepEqual(analyze('stop', r).failures, [])
+  r.frames.at(-1).contact = [true, false]
+  const result = analyze('stop', r)
+  assert.equal(result.idlePxPerSecond, 190)
+  assert.deepEqual(result.failures, ['停止後の頭の速さが毎秒 120 画素を超えた'])
+})
+
+test('接地の記録がない場合と stop 以外は従来の上限を使う', () => {
+  const r = standing(170)
+  assert.ok(analyze('west', r).failures.length)
+  delete r.frames[46].contact
+  assert.ok(analyze('stop', r).failures.length)
+})
+
 test('歩行中も前後のコマの時刻と位置で補い、ずれた距離を画素で記録する', () => {
   const r = recording([0, 0, 0])
   r.frames[1].head = [803, 454]
