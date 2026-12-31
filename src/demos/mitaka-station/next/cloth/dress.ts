@@ -2,6 +2,7 @@ import * as T from 'three'
 import type { HeroOptions } from '../hero'
 import type { Clip } from '../types'
 import { decode, type Info, type Library } from './library'
+import { clearShirt, reachIn } from './shirt'
 import { wear } from './wear'
 
 export type File = () => Promise<string>
@@ -29,6 +30,10 @@ async function unzip(response: Response) {
 }
 
 type Own = (o: T.Object3D) => o is T.SkinnedMesh
+const named =
+  (name: string): Own =>
+  (o): o is T.SkinnedMesh =>
+    o instanceof T.SkinnedMesh && o.name.split('__').at(-1) === name
 
 // 表示用の頂点を、粗い布の三角形に結ぶ値。restThickness の服では、初期姿勢での三角形からの隔たりも持つ。
 function bind(root: T.Object3D, library: Library, own: Own) {
@@ -99,11 +104,13 @@ function surface(library: Library) {
       amount: number,
       clear: number,
       body: ReturnType<typeof wear>,
+      clean?: (shape: Float32Array) => void,
     ) {
       live.value = amount > 0 || clear > 0 ? 1 : 0
       if (!live.value) return
       share.value = amount
       library.shape(coef, amount, shape)
+      clean?.(shape)
       body.update(shape, amount, clear)
       write(body.plain, 0)
       library.normals(body.plain, normal)
@@ -198,10 +205,12 @@ function surface(library: Library) {
   }
 }
 
-// 1 枚の服を、計算した布で動かす。name は hero.glb のメッシュの名前、files は pack.py が書き出した 2 つのファイル。
+// 1 枚の服を、計算した布で動かす。name は hero.glb のメッシュの名前、files は pack.py が書き出した 2 つのファイル、
+// under は中に着ている服のメッシュの名前。
 export async function dress(
   name: string,
   files: [File, File],
+  under?: string,
 ): Promise<
   Pick<HeroOptions, 'prepare' | 'cloth' | 'view' | 'vertex'> | undefined
 > {
@@ -211,8 +220,7 @@ export async function dress(
     return undefined
   })
   if (!library) return
-  const own: Own = (o): o is T.SkinnedMesh =>
-    o instanceof T.SkinnedMesh && o.name.split('__').at(-1) === name
+  const own = named(name)
   const { components } = library
   const skin = surface(library)
   const target = new Float32Array(components)
@@ -229,18 +237,27 @@ export async function dress(
   // 今の足運びへ移り始めたときの、布と押し出しの割合。
   let leaving: [number, number] | null = null
   let body: ReturnType<typeof wear> | undefined
+  let clean: ReturnType<typeof clearShirt> | undefined,
+    arms: ReturnType<typeof reachIn> | undefined
   let drawn = -1,
     tick = 0,
     at = 1
 
   return {
-    prepare: (root) => bind(root, library, own),
+    prepare(root) {
+      bind(root, library, own)
+      root.traverse((o) => {
+        if (under && !clean && named(under)(o))
+          clean = clearShirt(o.geometry.getAttribute('position'), library)
+      })
+    },
     cloth(frame, rig) {
       if (!body) {
         for (const mesh of rig.materials.keys())
           if (own(mesh)) {
             mesh.onBeforeRender = paint
             body = wear(library, mesh)
+            if (clean) arms = reachIn(mesh)
           }
       }
       tick++
@@ -299,6 +316,8 @@ export async function dress(
     for (let k = 0; k < components; k++)
       mixed[k] = last[k] + (now[k] - last[k]) * at
     const mix = ([a, b]: number[]) => a + (b - a) * at
-    skin.draw(mixed, mix(amounts), mix(clears), body)
+    skin.draw(mixed, mix(amounts), mix(clears), body, (shape) => {
+      if (clean && arms) clean(shape, arms())
+    })
   }
 }

@@ -2,7 +2,7 @@
 # requires-python = ">=3.12"
 # dependencies = ["numpy", "scipy"]
 # ///
-"""record.mjs が書き出した骨の姿勢に、書き出した布 (cloth.bin.gzip) を着せて、パンツの突き抜けと形の飛びを数える。
+"""record.mjs が書き出した骨の姿勢に、書き出した布 (cloth.bin.gzip) を着せて、パンツと T シャツの突き抜け、形の飛びを数える。
 
     uv run replay.py <布のフォルダ> <record.mjs の出力> [布の名前]
 """
@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import envelope
 import pose
 from check import flat, library, ptr
+from shirt import Shirt
 from sleeve import Sleeves
 
 
@@ -139,21 +140,31 @@ if __name__ == "__main__":
     envelope.SLOPE, envelope.REACH, envelope.ASIDE = hull["slope"], hull["reach"], hull.get("aside", 1)
     thick = cloth.info.get("restThickness", False)
     pants = {i: around(lib, pose.skin(M["check_v"], M["check_w"], R[i : i + 1], T[i : i + 1])[0], M["check_f"], R[i], T[i]) for i in look}
-    # 骨だけ、布、布を押し出したもの
+    # 中に T シャツを着ているのは上着だけ
+    shirt, tee = (Shirt(M, lib), envelope.tee(M)) if rings else (None, None)
+    # 骨だけ、布、布を押し出したもの（ページと同じ）
     ways = {"骨だけ": (0, False), "布": (1, False), "布を押し出す": (1, True)}
     for name, (use, clear) in ways.items():
-        hit, X, arm = [], [], []
+        hit, X, arm, out = [], [], [], []
         for i in range(len(R)):
-            plain, x, _ = envelope.wear(M, at, pick, use * cloth.shape(coef[i], amount[i]), R[i], T[i], clear * cloth.clear[i], rings, use * amount[i])
+            plain, x, _ = envelope.wear(M, at, pick, use * cloth.shape(coef[i], amount[i]), R[i], T[i], clear * cloth.clear[i], rings, use * amount[i], tee if clear else None)
             # 1 コマの動きから体の移動を除くため、腰の座標で残す
             X.append((x[: int(M["jacket"])] - T[i, envelope.PELVIS]) @ R[i, envelope.PELVIS])
-            if i in pants:
+            if shirt and i >= 30 or i in pants:
                 page, old = envelope.dress(M, plain, x, R[i], T[i], thick * use * amount[i]), envelope.dress(M, plain, plain, R[i], T[i])
+            # T シャツが出るのは 0.1 秒ほどのことがあるので、全コマで数える
+            if shirt and i >= 30:
+                out.append(shirt.outside(page, R[i], T[i]))
+            if i in pants:
                 hit.append(outside(around(lib, page, coat, R[i], T[i]), pants[i]))
                 arm.append((sleeves.girth(page, old, R[i], T[i]), sleeves.bare(page, R[i], T[i])))
         hit, arm = np.array(hit), np.array(arm)
         a, d = hit.argmax(0)
         print(f"{name}: 上着より外へ出たパンツ 平均 {hit[:, 0].mean():.1f} cm²、最大 {hit[a, 0]:.1f} cm²（{look[a]} コマ目）、最も深い所 {hit[d, 1]:.1f} mm（{look[d]} コマ目）")
+        if shirt:
+            out = np.array(out)
+            a = out[:, 0].argmax()
+            print(f"    上着の外に出た T シャツ 1 cm² を超えたコマ {(out[:, 0] > 1).sum()} / {len(out)}、最大 {out[a, 0]:.1f} cm²、深さ {out[a, 1]:.0f} mm（{a + 30} コマ目）")
         a, d = arm[:, 0].argmin(), arm[:, 1].argmax()
         print(f"    前腕の袖の太さ（骨だけの袖に対して） 平均 {arm[:, 0].mean():.0f}%、最小 {arm[a, 0]:.0f}%（{look[a]} コマ目）。袖の表より外に出た手 平均 {arm[:, 1].mean():.2f} cm²、最大 {arm[d, 1]:.1f} cm²（{look[d]} コマ目）")
     # 1 コマで形がどれだけ動くか。画面に出す形（押し出したあと）で、切り替わりの跳ねを見る
