@@ -14,6 +14,7 @@ import { preparePeople, type Enqueue } from '../people/prepare'
 import { configurePassengerTextures } from '../people/decoder'
 import { loadStationPassengers } from '../people/station-passengers'
 import { createHero, type HeroOptions } from './hero'
+import { farBodies } from './far'
 import { cafeHidden } from './hidden'
 import { shadowSaving } from './shadow'
 import { upperHidden } from './upper'
@@ -153,6 +154,7 @@ export async function launch() {
     settings.light,
     settings.hero.prepare,
     !full,
+    full || software ? undefined : farBodies(),
   )
   const hero = createHero(create, scene, settings.hero, test)
   scene.add(hero.root)
