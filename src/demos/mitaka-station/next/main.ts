@@ -152,6 +152,7 @@ export async function launch() {
     software,
     settings.light,
     settings.hero.prepare,
+    !full,
   )
   const hero = createHero(create, scene, settings.hero, test)
   scene.add(hero.root)

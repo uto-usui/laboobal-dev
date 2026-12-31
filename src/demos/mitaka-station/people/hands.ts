@@ -56,6 +56,10 @@ export function attachPhone(hand: T.Bone, shell: T.Object3D) {
   shell.position.set(0.04189, -0.10603, 0.00768)
   shell.quaternion.set(0.56032, 0.39895, 0.6908, 0.22289).normalize()
   hand.add(shell)
+  // 描く物に続かない骨は、乗客を作ったときに非表示にしてある。
+  shell.traverseAncestors((node) => {
+    if (node instanceof T.Bone) node.visible = true
+  })
 }
 
 const mobile = rightGrip(
