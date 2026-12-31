@@ -39,6 +39,14 @@ const clothGloss = /* glsl */ `
   }
 `
 
+// 輪郭では画素の中心が三角形の外に出て、細い面の色や法線が極端な値になる。
+// three.js が後で展開する include にも効くよう、varying の定義をこの材質だけで替える。
+function centroid(source: string, direction: 'out' | 'in') {
+  return `#undef varying
+#define varying centroid ${direction}
+${source.replaceAll('centroid varying', 'varying')}`
+}
+
 export function actor(field: Field, material: MeshStandardMaterial) {
   const cloth = material.name === 'HeroShell' || material.name === 'HeroTrouser'
   const skin = material.defines?.PASSENGER_SKIN === 1
@@ -103,7 +111,8 @@ export function actor(field: Field, material: MeshStandardMaterial) {
           '$1$2,.88*(1.-fieldWeight));',
         )
       }
-      program.fragmentShader = lightGLSL + source
+      program.vertexShader = centroid(program.vertexShader, 'out')
+      program.fragmentShader = centroid(lightGLSL + source, 'in')
     },
   }
 }
