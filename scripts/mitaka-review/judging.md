@@ -138,28 +138,38 @@ python3 scripts/mitaka-lab/lock.py gpu -- node scripts/mitaka-lab/measure.mjs "$
 ```
 
 - 前回の元の大きさの絵が手元に無ければ、担当の作業フォルダの絵を使うか、前回のコミットで撮り直します。2027-01-01 までの元の大きさの絵は、作業フォルダと一緒に削除しました。`progress/` の絵は縮小して圧縮してあるので、並べて見るのに使い、細かい測定には使いません
-- 膝、手の幅、足首の間隔、頭の向き、階段、反応の時間を測るスクリプトは、リポジトリに入っていません。次の「動きを測る」を見てください
+- 足のずれ、膝、足首の間隔、頭の向き、階段、反応の時間を測るスクリプトは、[motion/](motion/) にあります。次の「動きを測る」の手順で使います
 - Cycles の絵は、光の担当に頼みます。これまでの 9 画角は[記録](../../src/demos/mitaka-station/progress/r52-platform/README.md#光)に入っています
 - 画角によって、動画は始めの部分を除いてあります（M1 は 0.5 秒、M2 は 0.3 秒、I1、P3、C2、C3 は 1 秒）。判定文には、動画の名前と動画の中の時刻を書きます。担当が作った動画とは始まりが違うので、時刻をそのまま当てはめません
 
 ### 動きを測る
 
-2027-01-01 に作業を止め、担当ごとの作業フォルダを削除しました。下のコマンドが使う `.work/tools/` のスクリプトは git に入れていないので、手元に残っていなければ、[動きの数値の条件](#動きの数値の条件)に書いた測り方で作り直します。コマンドは、何を引数に取っていたかの記録として残します。平らな床での足のずれは、リポジトリにある `scripts/mitaka-lab/measure.mjs` で測れます。
+スクリプトは [motion/](motion/) にあり、リポジトリのルートで動かします。ブラウザを使うもの（`real.mjs`、`stairs.mjs`、`react.mjs`）は `localhost:4321` に決め打ちなので、先に `pnpm dev --port 4321` でサーバーを起動します。`real.mjs` と `stairs.mjs` は、結果を `.work/` の JSON にも書き出すので、先に `.work/` を作ります。
 
-スクリプトが残っているときは、自分の作業フォルダの `.work/tools/` にコピーして使います。結果は `.work/` に書き出されます。ブラウザを使うものは `localhost:4321` に決め打ちなので、自分の作業フォルダのサーバーを `pnpm dev --port 4321` で起動します。
+[動きの数値の条件](#動きの数値の条件)のうち、曲がって止まる 288 通りや、縁、柱、階段の端のそばで止まる操作など、操作を何通りにも変えて数えるスクリプトは入っていません。必要になったら、平らな床の操作は `trial.ts` の `run()` を使い、縁や階段のそばの操作は `cross.ts` の `tests` に足して作ります。
 
 ```sh
+# 歩きの足のずれ、体の遅れ、両足が離れる時間。ブラウザは使わない
+node --import ./scripts/mitaka-review/motion/hook.mjs scripts/mitaka-review/motion/trial.ts 1.4
+
 # 引き返したあとの膝。ブラウザは使わない
-node --import ./.work/tools/hook.mjs .work/tools/knee.ts src/demos/mitaka-station/next/motion 1.4
+node --import ./scripts/mitaka-review/motion/hook.mjs scripts/mitaka-review/motion/knee.ts src/demos/mitaka-station/next/motion 1.4
 
 # 3.3 秒でキーを離し、そのあと立ち続ける操作。.work/ad-rest.json に 1 コマごとの値が出る
-python3 scripts/mitaka-lab/lock.py gpu -- node .work/tools/real.mjs ad-rest rest 1.4 new 1 39
+python3 scripts/mitaka-lab/lock.py gpu -- node scripts/mitaka-review/motion/real.mjs ad-rest rest 1.4 new 1 39
+
+# 階段の足のずれ。下り、上り、途中で引き返す操作を、開始位置をずらした 48 通りで、今のデモ（old）と比べる
+python3 scripts/mitaka-lab/lock.py gpu -- node scripts/mitaka-review/motion/stairs.mjs ad-stairs down,up,half 1.4 old,new 48
+
+# キーを押してからの反応。押す時刻をずらした 16 通りで、今のデモと比べる
+python3 scripts/mitaka-lab/lock.py gpu -- node scripts/mitaka-review/motion/react.mjs M1,M2,turn90,turn180,P3-1.4,G3-1.4 1.4 16
 ```
 
 - 膝の合否には、表示の「AD の区間」の平均を使います。「計画の測り方」は計画を直す前の区間で、踏ん張りの深さを比べるために残してあります
 - 止まったあとの足の間隔は、キーを離して 1 秒後から数えます。[動きの数値の条件](#動きの数値の条件)を外れた時間が、続けて 0.5 秒を超えたら不合格です。キーを離した時刻と、最後の一歩が終わった時刻も記録します
 - 出力の名前は `ad-` で始めます
-- 膝のコマンドは動かして、担当の報告と同じ値になることを確かめました。`real.mjs` は、この文書を書いたときに GPU が空かず、引数をコードで確かめただけです
+- 操作の名前と中身は、ブラウザを使うものは `cross.ts` の `tests`、使わないものは `trial.ts` の `tests` にあります
+- スクリプトは 2027-01-01 に、動きの担当の作業フォルダから移しました。計算は変えていません。移したあとは、ブラウザを使わないものが読み込めることだけを確かめ、計測は流していません。始めに膝のコマンドと、ブラウザを使うものを 1 つずつ流して、動くことを確かめてください
 
 ## 光の測る位置と目安
 
