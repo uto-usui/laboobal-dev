@@ -48,6 +48,17 @@ uv run $C/pack.py 112 .work/pack/jacket walk walk-m --check 64,112
 | `compare.py`              | 計算どうしを収録の同じ時刻で比べる。再生速度を変えたときの差を見る                   |
 | `through.py`              | 表示用の頂点がパンツに入った数を、圧縮の前後で比べる                                 |
 | `record.mjs`、`replay.py` | ページで歩かせた骨の姿勢を取り出し、書き出した布を着せて突き抜けと切り替わりを数える |
+| `random.mjs`、`count.py`  | 種から決まる操作を何百本も歩かせ、上着の外へ出た T シャツを全コマで数える            |
+
+動きか、ページで布を戻す処理を変えたら、`random.mjs` と `count.py` で数え直します。計画や判定の記録にある「種 42」は、`random.mjs` に渡す種の番号です。これまでの判定では、1.4 m/s で 8 秒の操作を種 1〜320 で流し、1 cm² を超えるコマが 0 になることを条件にしました。
+
+```sh
+# 開発サーバーを立ててから記録する。320 本で約 400 MB になるので、数え終えたら消す
+python3 scripts/mitaka-lab/lock.py gpu -- node $C/random.mjs http://localhost:4321 .work/random 1 320
+
+# ロックは 600 秒で処理を止めるので、40 本ずつ、320 まで範囲を変えて流す
+python3 scripts/mitaka-lab/lock.py cpu -- uv run $C/count.py src/demos/mitaka-station/next/cloth .work/random 1 40
+```
 
 ## 仕組み
 
