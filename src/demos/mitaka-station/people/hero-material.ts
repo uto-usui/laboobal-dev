@@ -1,5 +1,6 @@
 import * as T from 'three'
 import type { GLTFParser } from 'three/addons/loaders/GLTFLoader.js'
+import { cloth, isHeroCloth } from './hero-cloth'
 import { hair } from './hero-hair'
 import { diffusion, skin } from './hero-skin'
 import { eyes } from './hero-eyes'
@@ -9,7 +10,12 @@ export type Shader = T.WebGLProgramParametersWithUniforms
 // extras はテクスチャ番号ではなく images の添字。GLB の既存のバッファと
 // KTX2 デコーダーを使い、色変換をかけずに元の UV に重ねる。
 export async function portrait(parser: GLTFParser, textures: Set<T.Texture>) {
-  const { skin: response, trim } = parser.json.asset.extras.portrait
+  const {
+    skin: response,
+    trim,
+    complexion,
+    sheen,
+  } = parser.json.asset.extras.portrait
   // 値を材質ごとの uniform に渡し、同じプログラムを別の人物にも使う。
   const skinResponse = new T.Vector3().fromArray(response)
   const haircut = new T.Vector2().fromArray(trim)
@@ -98,6 +104,8 @@ export async function portrait(parser: GLTFParser, textures: Set<T.Texture>) {
           '#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= 1.86;',
         )
       }
+    } else if (isHeroCloth(name)) {
+      mat.onBeforeCompile = (program) => cloth(program, name)
     } else if (name === 'HairCards') {
       if (extras('HairCards').longHair && mat.map) {
         mat.map.anisotropy = 8
@@ -105,11 +113,11 @@ export async function portrait(parser: GLTFParser, textures: Set<T.Texture>) {
         if (tint) mat.color.fromArray(tint)
         mat.defines = { ...mat.defines, LONG_HAIR: 1 }
       }
-      mat.onBeforeCompile = (program) => hair(program, flow, haircut)
+      mat.onBeforeCompile = (program) => hair(program, flow, haircut, sheen)
     } else if (name === 'Skin') {
       mat.defines = { ...mat.defines, PASSENGER_SKIN: 1 }
       mat.onBeforeCompile = (program) =>
-        skin(program, scatter, cavity, skinResponse, bare)
+        skin(program, scatter, cavity, skinResponse, bare, complexion)
     } else if (name === 'Eye' || name === 'Cornea' || name === 'Tear') {
       if (name === 'Cornea') {
         mat.transparent = true

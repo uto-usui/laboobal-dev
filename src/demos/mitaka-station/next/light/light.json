@@ -1,0 +1,29 @@
+{
+  "strengths": {
+    "bounce": 1.0,
+    "lamps": 1.0,
+    "sky": 1.0
+  },
+  "encoding": "RGB16F-LE",
+  "units": "m, linear RGB radiance from a white Lambertian surface",
+  "origins": [[-125, 0, -25], [-125, 0, -6]],
+  "extent": [105.0, 5.0, 12.0],
+  "grid": {
+    "size": [210, 10, 24],
+    "spacing": [0.5, 0.5, 0.5],
+    "directions": ["+x", "-x", "+y", "-y", "+z", "-z"],
+    "order": "z, direction, island, y, x, rgb",
+    "invalid": "inside a solid or unlit on all sides, nearest valid center by metric distance",
+    "replaced": 1145,
+    "aboveRoof": "copy the cell directly below",
+    "lowered": 10560
+  },
+  "floor": {
+    "size": [1050, 120],
+    "spacing": 0.1,
+    "y": 0.035,
+    "offsetBytes": 3628800,
+    "order": "island, z, x, rgb"
+  },
+  "samples": "cell centers"
+}

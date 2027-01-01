@@ -16,6 +16,7 @@ import {
   diffusion,
   skin,
 } from '../../src/demos/mitaka-station/people/hero-skin.ts'
+import { portrait as wardrobe } from './hero/wardrobe/outfit.mjs'
 
 test('個別モデルの GLB で色の画像は sRGB、法線と毛流れはリニア', () => {
   for (const number of [11, 18, 33, 35]) {
@@ -38,6 +39,8 @@ test('個別モデルの GLB で色の画像は sRGB、法線と毛流れはリ�
       version: 1,
       skin: profile.skin.response,
       trim: [profile.hair.temple, profile.hair.nape],
+      // 主人公は髪と服を作り直しているので、その値で上書きする。
+      ...(number === 11 ? wardrobe : {}),
     })
     const skin = doc.materials.find((m) => m.name === 'Skin')
     assert.deepEqual(skin.extras.iris, profile.skin.iris)

@@ -1,0 +1,210 @@
+<template id="workbench">
+  <div class="workbench">
+    <header>
+      <strong>ホームの10秒</strong>
+      <button type="button" id="old">現行</button>
+      <button type="button" id="next">変更後</button>
+      <button type="button" id="movie">録画を並べる</button>
+      <label><input type="checkbox" id="sample" checked>見本の操作</label>
+      <label><input type="checkbox" id="outline">シルエット</label>
+    </header>
+    <iframe title="三鷹駅を歩く"></iframe>
+    <section hidden>
+      <p>
+        同じ操作で撮った動画を選んでください。シルエットの比較には、シルエットで撮った動画を使います。
+      </p>
+      <div class="pair">
+        {['現行', '変更後'].map((name) => (
+          <label>
+            {name} <input type="file" accept="video/*" />
+            <video muted playsinline></video>
+          </label>
+        ))}
+      </div>
+      <div class="controls">
+        <button type="button" id="play" disabled>再生</button>
+        <select aria-label="再生速度">
+          <option value="1">等速</option>
+          <option value="0.5">1/2 倍速</option>
+          <option value="0.25">1/4 倍速</option>
+        </select>
+        <input
+          type="range"
+          min="0"
+          value="0"
+          step="0.016666666666666666"
+          aria-label="再生位置"
+          disabled
+        >
+        <output>0.00 秒</output>
+      </div>
+    </section>
+  </div>
+</template>
+<script>
+  import { current, pairHair } from './features'
+  if (new URLSearchParams(location.search).has('tools')) {
+    document.body.replaceChildren(
+      document
+        .querySelector<HTMLTemplateElement>('#workbench')!
+        .content.cloneNode(true),
+    )
+    const frame = document.querySelector('iframe')!
+    const movies = document.querySelector('section')!
+    const videos = Array.from(document.querySelectorAll('video'))
+    const play = document.querySelector<HTMLButtonElement>('#play')!
+    const seek = document.querySelector<HTMLInputElement>('[type=range]')!
+    const rate = document.querySelector('select')!
+    const clock = document.querySelector('output')!
+    const sample = document.querySelector<HTMLInputElement>('#sample')!
+    const outline = document.querySelector<HTMLInputElement>('#outline')!
+    const buttons = document.querySelectorAll('header button')
+    let selected = 'next'
+    function pause() {
+      for (const v of videos) v.pause()
+      play.textContent = '再生'
+    }
+    function show(id: string) {
+      pause()
+      selected = id
+      for (const button of buttons)
+        button.setAttribute('aria-pressed', String(button.id === id))
+      const movie = id === 'movie'
+      frame.hidden = movie
+      movies.hidden = !movie
+      sample.disabled = outline.disabled = movie
+      if (movie) {
+        frame.src = 'about:blank'
+        return
+      }
+      const params = new URLSearchParams(location.search)
+      params.set('mode', sample.checked ? 'sample' : 'live')
+      if (outline.checked) params.set('silhouette', '1')
+      else params.delete('silhouette')
+      if (id === 'old') current(params)
+      pairHair(params)
+      frame.src = `/lab/mitaka-platform/?${params}`
+    }
+    frame.onload = () => {
+      if (!frame.hidden) frame.contentWindow?.focus()
+    }
+    for (const button of buttons)
+      button.addEventListener('click', () => show(button.id))
+    sample.onchange = outline.onchange = () => show(selected)
+    show(selected)
+    function position(t: number) {
+      for (const v of videos) if (v.readyState) v.currentTime = t
+      seek.value = String(t)
+      clock.value = `${t.toFixed(2)} 秒`
+    }
+    document
+      .querySelectorAll<HTMLInputElement>('[type=file]')
+      .forEach((input, i) => {
+        const video = videos[i]
+        input.onchange = () => {
+          const file = input.files?.[0]
+          if (!file) return
+          pause()
+          play.disabled = seek.disabled = true
+          if (video.src) URL.revokeObjectURL(video.src)
+          video.src = URL.createObjectURL(file)
+        }
+        video.onloadedmetadata = () => {
+          if (!videos.every((v) => Number.isFinite(v.duration))) return
+          seek.max = String(Math.min(...videos.map((v) => v.duration)))
+          play.disabled = seek.disabled = false
+          position(0)
+        }
+        video.onended = pause
+      })
+    seek.oninput = () => {
+      pause()
+      position(seek.valueAsNumber)
+    }
+    rate.onchange = () => {
+      for (const v of videos) v.playbackRate = Number(rate.value)
+    }
+    function sync() {
+      const [a, b] = videos
+      if (a.paused) return
+      if (Math.abs(a.currentTime - b.currentTime) > 1 / 30)
+        b.currentTime = a.currentTime
+      seek.value = String(a.currentTime)
+      clock.value = `${a.currentTime.toFixed(2)} 秒`
+      requestAnimationFrame(sync)
+    }
+    play.onclick = async () => {
+      if (!videos[0].paused) {
+        pause()
+        position(videos[0].currentTime)
+        return
+      }
+      if (videos.some((v) => v.ended)) position(0)
+      play.textContent = '停止'
+      await Promise.all(videos.map((v) => v.play()))
+      sync()
+    }
+  }
+</script>
+<style>
+  .workbench {
+    margin: 0;
+    background: #191a1c;
+    color: #ededec;
+    font: 14px system-ui;
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+  }
+  header,
+  .controls {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    flex-wrap: wrap;
+    padding: 12px;
+  }
+  button,
+  select {
+    font: inherit;
+    background: #33363b;
+    color: white;
+    border: 1px solid #606468;
+    border-radius: 6px;
+    padding: 6px 12px;
+  }
+  [aria-pressed="true"] {
+    background: #ffe7ad;
+    color: #251d13;
+  }
+  iframe {
+    flex: 1;
+    border: 0;
+    width: 100%;
+    min-height: 0;
+  }
+  section {
+    margin: auto 2vw;
+  }
+  .pair {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  video {
+    display: block;
+    width: 100%;
+    max-height: 65dvh;
+    background: black;
+    margin-top: 8px;
+  }
+  input[type="range"] {
+    flex: 1;
+  }
+  input[type="file"] {
+    max-width: 80%;
+  }
+  output {
+    font-variant-numeric: tabular-nums;
+  }
+</style>

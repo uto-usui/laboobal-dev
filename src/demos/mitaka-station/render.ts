@@ -1,8 +1,10 @@
+import type { Box } from './boxes'
 import { windowReflection } from './cafe-glass'
 import { entrance, lantern } from './atrium-layout'
 import * as T from 'three'
+import type { ShadowSaving } from './next/shadow'
 import { drawStation } from './architectural-materials'
-import { createFullscreenScene, FULLSCREEN_VERTEX } from '../../shared/gl'
+import { FULLSCREEN_VERTEX } from '../../shared/gl'
 import { closeShadow } from './people/light'
 import { patinaGLSL, residue, trafficWear } from './patina'
 import {
@@ -11,10 +13,16 @@ import {
   reflection,
   sunDepth,
 } from './reflection'
+import { depthGLSL, depthType, prepareCamera, reversedDepth } from './depth'
+import { fullscreen } from './fullscreen'
 import { probeOrigin, probeSize } from './irradiance'
 import { scuffs, surface, surfaceGLSL } from './surface'
 import { shadeGLSL } from './bridge'
+import { graniteGLSL } from './granite'
+import { groundShade, groundShadeGLSL } from './ground-shade'
 import { meter, lensGLSL } from './lens'
+import { occlusion } from './occlusion'
+import { temporal } from './temporal'
 import {
   bays,
   blocks,
@@ -112,6 +120,8 @@ export function architecture() {
     uniforms: {
       feet: { value: feet },
       mirror: { value: null },
+      mirrorDepth: { value: null },
+      mirrorInverse: { value: new T.Matrix4() },
       cafeMirror: { value: null },
       cafeVisible: { value: false },
       cafeProjection: { value: new T.Matrix4() },
@@ -188,6 +198,7 @@ export function architecture() {
         }
         return shadow/9.;
       }
+      ${graniteGLSL}
       void main(){
         // MSAA で細い部材の輪郭を描くとき、三角形の外まで法線が補間されることがある。
         n=faceNormal*inversesqrt(max(dot(faceNormal,faceNormal),1e-8));
@@ -200,12 +211,12 @@ export function architecture() {
         vec4 wear=texture2D(surfaceMap,plane*.104);
         bool hall=p.y>5.92 && abs(p.z)<26. && p.x<${bays[0].east}+.1 && p.x>-39.;
         bool stone=coating.z==1. && n.y>.99&&(abs(p.y-6.)<.004||abs(p.y)<.004);
-        float plaza=stone && hall && p.x<7.16?smoothstep(-15.,-7.,p.x)*smoothstep(-14.,-9.,p.z):0.;
-        if(stone&&hall&&p.x<0.&&p.z< -16.){
-          plaza=max(plaza,smoothstep(-12.,-7.,p.x)*smoothstep(16.,19.,-p.z));
+        if(stone && hall && p.x<7.16){
+          float haze=1.-exp(-dist*dist*.000013);
+          gl_FragColor=vec4(mix(granite(p,view,dist),vec3(.382,.378,.367),haze),1.);
+          return;
         }
-        float tileSize=plaza>0. || (hall && p.x< -18.) ? .60 : .48;
-        vec3 floorGlow=vec3(0.);
+        const float tileSize=.48;
         float metal=coating.x;
         vec4 dust=texture2D(surfaceMap,plane*.317);
         vec3 marks=texture2D(depositMap,plane/7.23+.131*wear.rg*.06).rgb;
@@ -219,7 +230,7 @@ export function architecture() {
         vec2 slopes=(micro.rg-.5)*mix(.06,.19,float(stone))+(wear.rg-.5)*.028;
         vec3 N=normalize(n+(abs(n.y)>.7?vec3(slopes.x,0.,slopes.y):(abs(n.x)>.7?vec3(0.,slopes.y,slopes.x):vec3(slopes,0.))));
         float roughness=clamp(coating.y+(wear.a-.5)*.48+(micro.a-.5)*.23,.19,.94);
-        if(stone)roughness=clamp(roughness-.061*plaza-.205*track-.1*rain+.135*(dust.g-.5),.18,.91);
+        if(stone)roughness=clamp(roughness-.205*track-.1*rain+.135*(dust.g-.5),.18,.91);
         vec3 f0=mix(vec3(.04),tint,metal);
         vec3 warm=vec3(1.,.692,.39);
         vec3 cool=vec3(.47,.64,.87);
@@ -249,7 +260,7 @@ export function architecture() {
             float shade=texture2D(hallShade,p.xz/64.+.5).r;
             vec2 q=p.xz/tileSize;
             float scratch=grain(floor(p.xz*128.))-.5;
-            float tile=mix(paving(p.xz,tileSize,micro,dust),1.,plaza);
+            float tile=paving(p.xz,tileSize,micro,dust);
             // 反射方向と天井の交点。石の表面の小さな凹凸で映り込みがにじむ。
             vec2 hit=p.xz-view.xz*4.2/max(.07,view.y);
             hit+=.043*(grain(floor(q))-.5)+slopes*1.45;
@@ -270,20 +281,6 @@ export function architecture() {
             vec3 reflection=textureLod(mirror,uv+slopes*.042,blur).rgb;
             float reflectance=(.038+.26*edge)*(.46+1.5*track+.79*rain);
             color+=min(reflection,vec3(1.45))*reflectance*(1.5-wear.a);
-            // 映り込んだ天井灯はにじみだけを残し、光源の強さには上限を設ける。
-            floorGlow=clamp(reflection-.27,0.,1.85)*(.098+.125*edge)*shade;
-            // 改札の両側は自由通路の連続灯と、窓口の明るい内壁が床に返る。
-            float entranceLight=(1.-smoothstep(-28.,-17.5,p.x))*(1.-smoothstep(7.,17.,abs(p.z)));
-            float gateStrip=soft(lane(p.x+33.073,3.454),1.16);
-            vec3 gateStone=tint*vec3(1.15,1.083,.994)*(.91+.168*gateStrip);
-            gateStone*=.944+.197*(micro.r-.5)+.282*scratch;
-            gateStone+=vec3(.086,.071,.057)*soft(p.x+26.,2.7);
-            float grout=min(lane(p.x+.04,.6),lane(p.z,.6));
-            float seam=1.-smoothstep(.0009,.0031+fwidth(grout)*.677,grout);
-            gateStone*=1.-.51*seam*min(1.,.005/max(.0005,fwidth(grout)));
-            gateStone+=.12*min(reflection,vec3(1.72))*(.51+.39*edge);
-            gateStone*=vec3(1.,.977,.958)*(.833+.166*gateStrip+.048*scratch);
-            color=mix(color,gateStone+.35*color,entranceLight*.87);
             color*=shade*shade;
           }else if(abs(n.y)<.1){
             color*=.3+.7*smoothstep(0.,1.,y);
@@ -295,7 +292,7 @@ export function architecture() {
             if(p.x>7.1 && p.x<7.55 && y<2.84 && abs(p.z)>6. && y>1.42)
               color+=tint*warm*.29;
           }
-          if(y>4.04 && n.y<-.9 && tint.r>.85 && tint.b>.59) color=ivory*2.4;
+          if(y>4.04 && n.y<-.9 && tint.r>.85 && tint.b>.59) color=ivory*3.;
           if(tint.b>.63 && tint.g>.56 && tint.r<.28) color=tint*2.;
           if(y<.05 && tint.r>.7 && tint.b<.14)color=tint*ivory*(.79+.25*light);
         }else{
@@ -418,7 +415,7 @@ export function architecture() {
           float trackDark=.35*track+.13*rain;
           float residue=clamp(mark*2.5*(.64+track),0.,.77);
           color*=1.-trackDark-.1*smoothstep(.51,.72,wear.b)+.41*(dust.b-.5);
-          // 広場は切り出した石ごとの微細な斑点。ホームは線路方向に伸びる摩耗と研磨跡。
+          // コンコースは石ごとの斑点。ホームは線路方向に伸びる摩耗と研磨跡。
           vec2 slab=floor(p.xz/(hall?tileSize:.32));
           float batch=grain(slab+vec2(17.,-36.))-.5;
           if(hall){
@@ -437,27 +434,8 @@ export function architecture() {
             color*=1.+fade*(.122*batch+.64*shine-.16*rainEdge);
             color+=vec3(.94,.79,.56)*max(0.,shine-.012)*(.047+.072*track);
           }
-          if(plaza>0.){
-            float line=graniteJoint(p.xz/tileSize);
-            // 色むらは縮小した石の模様から拾い、細粒は遠方で弱める。
-            float grit=texture2D(surfaceMap,p.xz*.56).b-.5;
-            float fleck=(grain(floor(p.xz*357.))-.5)*(1.-smoothstep(3.6,8.,dist));
-            float worn=track*(.08+.23*wear.b)+.09*rain;
-            float mineral=.725+.158*batch+.18*(dust.a-.5)+.16*(micro.b-.5)+grit*.47+fleck*.385;
-            float shade=texture2D(hallShade,p.xz/64.+.5).r;
-            float roof=soft(p.z+3.4,7.1);
-            vec3 diffuse=vec3(.95,.946,.935)*(1.+.14*roof)*(1.-.218*smoothstep(-1.,4.5,p.x));
-            diffuse+=vec3(.065,.022,.008)*soft(p.x-6.5,4.);
-            // 床の上で乳白板の光と、乗降口の両脇からの暖かい反射が重なる。
-            vec2 opening=p.xz-vec2(${entrance.x},${entrance.z});
-            float landing=soft(opening.x,2.18)*soft(opening.y,4.72);
-            diffuse+=landing*vec3(.295,.155,.134)+.138*irradiance(p,n)*landing;
-            vec3 granite=diffuse*max(.08,mineral-worn)*(.13+.87*shade);
-            color=mix(color,(granite+.25*color+floorGlow)*(1.-.464*line),plaza);
-          }
           color*=1.-residue;
           color=mix(color,vec3(.029,.022,.019)*(.64+micro.a),gum*(hall?.46:.81));
-          if(hall&&p.x<-26.)color*=.61+.39*smoothstep(1.45,1.51,abs(p.x+27.97));
         }
         if(hall&&p.y>10.5&&abs(p.z+5.)<5.&&p.x>7.2){
           float landing=1.-smoothstep(1.96,2.18,abs(p.z+3.93));
@@ -730,8 +708,43 @@ function frameSamples(renderer: T.WebGLRenderer, hdr: boolean) {
   const supported = (format: number): Int32Array =>
     gl.getInternalformatParameter(gl.RENDERBUFFER, format, gl.SAMPLES) ?? []
   const color = supported(hdr ? gl.RGBA16F : gl.RGBA8)
-  const depth = supported(gl.DEPTH_COMPONENT24)
+  const depth = supported(
+    reversedDepth(renderer) ? gl.DEPTH_COMPONENT32F : gl.DEPTH_COMPONENT24,
+  )
   return [4, 2].filter((n) => color.includes(n) && depth.includes(n))
+}
+
+export interface PlatformLight {
+  actor?(
+    mesh: T.SkinnedMesh,
+    material: T.MeshStandardMaterial,
+    root: T.Object3D,
+    id?: number,
+  ):
+    | {
+        key: string
+        compile(program: T.WebGLProgramParametersWithUniforms): void
+        update?(position: T.Vector3): void
+      }
+    | undefined
+  architecture?(material: T.ShaderMaterial): void
+  place?(
+    surface: T.ShaderMaterial,
+    station: T.ShaderMaterial,
+    base: T.MeshStandardMaterial,
+  ): void
+  sunMask?(surface: T.ShaderMaterial, station: T.ShaderMaterial): void
+  sky?(material: T.ShaderMaterial): void
+  platformBoxes?(box: Box): Box
+  trains?(scene: T.Scene, station: T.ShaderMaterial): void
+  lights?(
+    lights: {
+      fill: T.HemisphereLight
+      rim: T.DirectionalLight
+      key: T.DirectionalLight
+    },
+    camera: T.PerspectiveCamera,
+  ): void
 }
 
 export function lighting(
@@ -740,7 +753,12 @@ export function lighting(
   camera: T.PerspectiveCamera,
   material: T.ShaderMaterial,
   software: boolean,
+  platformLight?: PlatformLight,
+  shadows?: ShadowSaving,
+  cafeHidden?: (eye: T.Vector3) => boolean,
+  upperHidden?: (camera: T.Camera, draw: () => void) => void,
 ) {
+  prepareCamera(renderer, camera)
   const depth = sunDepth(renderer, scene, software)
   const common = material.uniforms
   const near = software ? undefined : closeShadow(renderer, scene)
@@ -756,10 +774,11 @@ export function lighting(
   common.sunMatrix.value = depth.matrix
   // ソフトウェア描画でも使えるよう、最初の深度には駅の共通部分だけを残す。
   const dome = sky(scene)
+  platformLight?.sky?.(dome.material)
   const staticDepth = () => {
     dome.visible = false
     try {
-      captureBuilding(scene, material, depth.draw)
+      captureBuilding(scene, material, () => depth.draw())
     } finally {
       dome.visible = true
     }
@@ -778,13 +797,20 @@ export function lighting(
   const hdr = renderer.extensions.has('EXT_color_buffer_float')
   const type = hdr ? T.HalfFloatType : T.UnsignedByteType
   if (!software) captureSurroundings(renderer, scene, material, type)
-  const reflected = reflection(renderer, scene, camera, type)
-  const windows = windowReflection(renderer, scene, camera, type, common)
+  const reflected = reflection(renderer, scene, camera, type, common)
+  const windows = windowReflection(
+    renderer,
+    scene,
+    camera,
+    type,
+    common,
+    cafeHidden,
+  )
   const samples = software ? [] : frameSamples(renderer, hdr)
   common.coverage = { value: samples.length > 0 }
   const frame = new T.WebGLRenderTarget(1, 1, {
     type,
-    depthTexture: new T.DepthTexture(1, 1),
+    depthTexture: new T.DepthTexture(1, 1, depthType(renderer)),
   })
   const bloom = new T.WebGLRenderTarget(1, 1, {
     type,
@@ -793,6 +819,15 @@ export function lighting(
     minFilter: T.LinearMipmapLinearFilter,
   })
   const measure = meter(renderer, frame.texture, type)
+  const cavity = software
+    ? undefined
+    : occlusion(renderer, camera, { value: frame.depthTexture })
+  const history = cavity && temporal(renderer, camera, frame, cavity.texture)
+  const picture: T.IUniform<T.Texture> = { value: frame.texture }
+  const ground = software
+    ? undefined
+    : groundShade(renderer, scene, Boolean(shadows))
+  const inverseView = { value: new T.Matrix4() }
   const exposure: { value: T.Texture | null } = { value: null }
   const texel = new T.Vector2()
   const previous = new T.Matrix4()
@@ -801,16 +836,19 @@ export function lighting(
   const sunPosition = new T.Vector3()
   let first = true
   const pass = (code: string) =>
-    createFullscreenScene(
+    fullscreen(
       new T.ShaderMaterial({
         uniforms: {
-          picture: { value: frame.texture },
+          picture,
           exposure,
           glow: { value: bloom.texture },
           depthMap: { value: frame.depthTexture },
           texel: { value: texel },
           previousFrame: { value: reprojection },
           sunPosition: { value: sunPosition },
+          groundMap: { value: ground?.texture ?? null },
+          groundArea: ground?.area ?? { value: null },
+          inverseView,
         },
         vertexShader: FULLSCREEN_VERTEX,
         fragmentShader: `
@@ -836,22 +874,13 @@ export function lighting(
     }`)
   const finish = pass(`
     ${hash}
+    ${depthGLSL}
     float depthAt(vec2 uv){
-      return .045/(1.-texture2D(depthMap,uv).r*(1.-.045/365.));
+      return eyeDistance(texture2D(depthMap,uv).r);
     }
     ${lensGLSL}
-    float occlusion(float distanceToEye){
-      float amount=0.;
-      float r=clamp(62./distanceToEye,2.,28.);
-      for(int i=0;i<6;i++){
-        float a=2.4*float(i);
-        vec2 pos=texel*vec2(cos(a),sin(a))*r*(.26+float(i)*.15);
-        vec2 gap=distanceToEye-vec2(depthAt(vUv+pos),depthAt(vUv-pos));
-        vec2 ao=smoothstep(vec2(.003),vec2(.085),gap)*(1.-smoothstep(vec2(.16),vec2(.75),gap));
-        amount+=(ao.x+ao.y)*smoothstep(.002,.062,gap.x+gap.y);
-      }
-      return clamp(1.-amount*.088,.46,1.);
-    }
+    uniform mat4 inverseView;
+    ${software ? '' : groundShadeGLSL}
     void main(){
       vec3 c=texture2D(picture,vUv).rgb;
       vec3 a=texture2D(picture,vUv+vec2(.55,.55)*texel).rgb;
@@ -869,7 +898,7 @@ export function lighting(
       }
       float dist=depthAt(vUv);
       // 前の視点に投影した位置の差を使う。文字を追えるように、にじみは数画素に留める。
-      vec4 prev=previousFrame*vec4(vUv*2.-1.,texture2D(depthMap,vUv).r*2.-1.,1.);
+      vec4 prev=previousFrame*vec4(vUv*2.-1.,clipDepth(texture2D(depthMap,vUv).r),1.);
       vec2 shift=clamp(.15*(prev.xy/max(.01,prev.w)+1.-vUv*2.),-4.*texel,4.*texel);
       c=focus(dist,shift,c);
       if(sunPosition.z>0.){
@@ -881,7 +910,18 @@ export function lighting(
         }
         c+=vec3(.98,.54,.21)*.011*glow*exp(-4.8*length(toward))*sunPosition.z;
       }
-      c*=occlusion(dist);
+      ${
+        software
+          ? ''
+          : `
+      float raw=texture2D(depthMap,vUv).r;
+      if(!isEmpty(raw)){
+        vec4 at=inverseView*vec4(vUv*2.-1.,clipDepth(raw),1.);
+        float people=underPeople(at.xyz/at.w);
+        float glowing=smoothstep(1.05,1.7,max(c.r,max(c.g,c.b)));
+        c*=mix(people,1.,glowing);
+      }`
+      }
       c+=bloom*vec3(.015,.013,.012);
       vec2 center=vUv-.5;
       float radial=dot(center,center);
@@ -891,19 +931,21 @@ export function lighting(
       #include <colorspace_fragment>
       gl_FragColor.rgb+=(grain(gl_FragCoord.xy)-.5)*.012;
     }`)
-  return (reduced: boolean, changed = false) => {
+  return (reduced: boolean, changed = false, elapsed?: number) => {
     const { width, height } = renderer.domElement
+    if (first) platformLight?.trains?.(scene, material)
     const onPlatform = camera.position.y < 5.5
     // ホームでは列車と歩行者も西日を遮る。屋内では静止物の環境光を使う。
     if (onPlatform && !software) {
       dome.visible = false
-      depth.draw()
+      depth.draw(shadows?.sun)
       center.lerpVectors(feet[0], feet[1], 0.5)
-      near?.draw(center)
+      near?.draw(center, shadows?.near)
       dome.visible = true
     } else if (changed && !software) staticDepth()
     fill.intensity = onPlatform ? 1.31 : 1.63
     rim.intensity = onPlatform ? 2.12 : 1.32
+    platformLight?.lights?.({ fill, rim, key }, camera)
     // 高解像度ではサンプル用の色と深度だけで100MBを超えるので、対応していれば2点で描く。
     frame.samples =
       (width * height > 1600000 ? samples.at(-1) : samples[0]) ?? 0
@@ -918,18 +960,28 @@ export function lighting(
       common.mirror.value = reflected()
     }
     renderer.setRenderTarget(frame)
-    // 反射を描いた直後は、駅と乗客のワールド行列をそのまま使える。
+    // 反射か、部品を調べる西日の影を描いたあとは、駅と乗客のワールド行列をそのまま使える。
     const auto = scene.matrixWorldAutoUpdate
-    if (common.mirror.value) scene.matrixWorldAutoUpdate = false
+    if (common.mirror.value || (shadows && onPlatform && !software))
+      scene.matrixWorldAutoUpdate = false
+    history?.aim(width, height, !reduced)
     try {
-      drawStation(scene, renderer, camera, frame, software)
+      const draw = () => drawStation(scene, renderer, camera, frame, software)
+      if (upperHidden) upperHidden(camera, draw)
+      else draw()
+      // 本体を描き終えた後なら、駅全体の行列を計算し直さずに人の影を描ける。
+      scene.matrixWorldAutoUpdate = false
+      center.lerpVectors(feet[0], feet[1], 0.5)
+      ground?.draw(center)
     } finally {
+      history?.restore()
       scene.matrixWorldAutoUpdate = auto
     }
     current.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
     if (first || reduced || software) reprojection.identity()
     else reprojection.copy(current).invert().premultiply(previous)
     previous.copy(current)
+    inverseView.value.copy(current).invert()
     first = false
     sunPosition.set(-1, 0.17, 0.14).add(camera.position).project(camera)
     const light =
@@ -937,7 +989,9 @@ export function lighting(
         ? Math.max(0, camera.matrixWorld.elements[8])
         : 0
     sunPosition.set(0.5 + sunPosition.x * 0.5, 0.5 + sunPosition.y * 0.5, light)
-    exposure.value = measure(reduced || software)
+    cavity?.draw(width, height, center)
+    if (history) picture.value = history.draw(width, height, !reduced)
+    exposure.value = measure(reduced || software, elapsed)
     renderer.setRenderTarget(bloom)
     renderer.render(extract.scene, extract.camera)
     renderer.setRenderTarget(null)

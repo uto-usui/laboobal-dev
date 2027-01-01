@@ -268,15 +268,16 @@ function central(face: Front) {
   const donut = face(kiosk.x, -8.4, north)
   const rolls = face(rollsShop.x, 2, south)
   const rear = face(16.1, kiosk.z, west)
-  eave(donut, kiosk.w, 'donut', 0.26)
-  eave(rolls, rollsShop.w, 'gimbap', -0.45)
-  eave(rear, kiosk.d)
+  // 角で出会う軒と柱は 5 mm ほど引く。隣の面とそろえると、2 つの絵が入れ替わって点滅する。
+  eave(donut, kiosk.w - 0.01, 'donut', 0.26)
+  eave(rolls, rollsShop.w - 0.01, 'gimbap', -0.45)
+  eave(rear, kiosk.d - 0.01)
   rear.add(0, 1.25, -0.084, kiosk.d, 2.5, 0.157, 0xdac4a3, 'wood')
   rear.add(0, 0.076, 0, kiosk.d, 0.152, 0.028, 0x554238, 'wood')
   for (let i = -3; i <= 3; i++)
     rear.add((i * kiosk.d) / 7, 1.32, 0, 0.012, 2.34, 0.015, 0x886c52, 'wood')
   const returnWall = face(13.15, rollsShop.z, west)
-  eave(returnWall, rollsShop.d)
+  eave(returnWall, rollsShop.d - 0.01)
   returnWall.add(0, 1.25, -0.07, rollsShop.d, 2.5, 0.14, ivory)
   for (const [f, w] of [
     [donut, kiosk.w],
@@ -284,7 +285,7 @@ function central(face: Front) {
   ] as const) {
     lights(f, w, -0.64)
     for (const s of [-1, 1])
-      f.add(s * (w / 2 - 0.14), 1.25, -0.14, 0.28, 2.5, 0.28, steel)
+      f.add(s * (w / 2 - 0.143), 1.25, -0.137, 0.28, 2.5, 0.28, steel)
   }
   kitchen(face(17.36, -8.4, north), 2.14, 4.18)
   kitchen(face(15.83, 2, south), 5.29, 4.1, true)

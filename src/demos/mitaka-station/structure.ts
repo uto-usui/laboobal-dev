@@ -123,8 +123,8 @@ export function structure(box: Box, platform: Box) {
   for (const r of ramps) {
     if (r.belt || enclosed(r)) continue
     for (const side of [-1, 1]) {
-      // 扉近くの壁に点検口と戸当たりを入れる。
-      const front = r.z + side * (r.width / 2 + 0.023)
+      // 扉近くの壁に点検口と戸当たりを入れる。壁と同じ面に置くと、表と裏が入れ替わって点滅する。
+      const front = r.z + side * (r.width / 2 + 0.027)
       for (const d of [1.94, 4.42, 6.9]) {
         const x = r.top + r.sign * d
         box(x, 1.09, front, 2.42, 2.035, 0.04, surface(0x625f57, 'enamel'))

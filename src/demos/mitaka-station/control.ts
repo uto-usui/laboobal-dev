@@ -53,7 +53,7 @@ export function controller(initialHeading: number) {
     face(dx: number, dz: number, dt: number, reduced: boolean) {
       const turn = Math.atan2(dx, dz) - yaw.value
       const target = yaw.value + Math.atan2(Math.sin(turn), Math.cos(turn))
-      return reduced ? yaw.reset(target) : yaw.follow(target, 26, dt)
+      return reduced ? yaw.reset(target) : yaw.follow(target, 12, dt)
     },
   }
 }

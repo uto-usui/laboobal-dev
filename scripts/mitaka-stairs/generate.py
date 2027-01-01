@@ -368,7 +368,10 @@ def flight(top, z, direction, local):
                 )
             panel("Aluminium", wall - e * 0.027 + Y * 8.239, (0.082, 4.481, 0.151))
         length = 9.05 if measured else 11 if local else 11.35
-        panel("Concrete", wall + e * length * 0.5 + Y * 2.99, (length, 6.02, 0.086))
+        # 広場の床（高さ 6 m）と上端をそろえると、床と重なって点滅する。
+        panel(
+            "Concrete", wall + e * length * 0.5 + Y * 2.985, (length, 6.01, 0.086)
+        )
         for i in range(10):
             d = length / 10
             at = wall + e * (i + 0.5) * d
@@ -383,7 +386,7 @@ def flight(top, z, direction, local):
                 tint=0.955 + 0.044 * cos(i * 6.81),
             )
             panel("Kick", at + Y * 0.036, (d - 0.003, 0.094, 0.109))
-        panel("Steel", wall + e * length + Y * 2.99, (0.067, 6.02, 0.124))
+        panel("Steel", wall + e * length + Y * 2.9835, (0.067, 6.007, 0.124))
         if opening > 6:
             panel(
                 "Ivory",
@@ -514,9 +517,13 @@ def flight(top, z, direction, local):
         # 奥の幕板を開口の途中にせず、床の小口と背面で結ぶ。
         panel(
             "Plaster",
-            o + Y * (5.981 if enclosed else 5.439) + e * 0.274,
-            (0.55, 2.161 if enclosed else 1.086, 3.939),
+            o + Y * (5.4405 if enclosed else 5.439) + e * 0.274,
+            (0.55, 1.08 if enclosed else 1.086, 3.939),
         )
+        if enclosed:
+            # 床から上は内側の化粧板だけにする。床下と同じ厚みで立ち上げると、
+            # 囲いの端のステンレス板と幅木を外側から覆ってしまう。
+            panel("Plaster", o + Y * 6.521 + e * 0.112, (0.226, 1.081, 3.939))
         if not enclosed:
             member(
                 "Satin",

@@ -1,5 +1,6 @@
 import * as T from 'three'
-import { createFullscreenScene, FULLSCREEN_VERTEX } from '../../shared/gl'
+import { FULLSCREEN_VERTEX } from '../../shared/gl'
+import { fullscreen } from './fullscreen'
 
 // 画面中央を重めに測光し、発光する看板や黒い柱が入っても一瞬で明るさが変わらないようにする。
 // テクスチャを読み戻さず、1画素のバッファを交互に使って前の露出を保持する。
@@ -16,7 +17,7 @@ export function meter(
     last: { value: previous.texture },
     fraction: { value: 1 },
   }
-  const pass = createFullscreenScene(
+  const pass = fullscreen(
     new T.ShaderMaterial({
       uniforms,
       vertexShader: FULLSCREEN_VERTEX,
@@ -44,11 +45,23 @@ export function meter(
     }),
   )
   let lastTime = 0
-  return (still: boolean) => {
-    const now = performance.now()
+  return (still: boolean, elapsed?: number) => {
+    const now =
+      elapsed === undefined ? performance.now() : lastTime + elapsed * 1000
+    if (lastTime === 0 && elapsed !== undefined) {
+      // 新旧の録画はどちらも露出補正 0 段から始める。
+      const target = renderer.getRenderTarget()
+      const color = renderer.getClearColor(new T.Color())
+      const alpha = renderer.getClearAlpha()
+      renderer.setRenderTarget(previous)
+      renderer.setClearColor(new T.Color(0.54 / 1.46, 0, 0), 1)
+      renderer.clearColor()
+      renderer.setClearColor(color, alpha)
+      renderer.setRenderTarget(target)
+    }
     uniforms.last.value = previous.texture
     uniforms.fraction.value =
-      still || lastTime === 0
+      still || (lastTime === 0 && elapsed === undefined)
         ? 1
         : 1 - Math.exp(-Math.min(100, now - lastTime) / 410)
     lastTime = now
@@ -86,7 +99,8 @@ export const lensGLSL = /* glsl */ `
     float light=dot(c,vec3(.2126,.7152,.0722));
     c*=mix(vec3(.965,.992,1.035),vec3(1.04,1.,.96),smoothstep(.07,.73,light));
     c=max(vec3(0.),c-.0037);
-    vec3 curve=(c*(2.22*c+.115))/(c*(2.27*c+.81)+.196);
+    // 白い壁と点いている照明の差が残るよう、明るい側をゆるやかに詰めて白を照明のために空ける。
+    vec3 curve=(c*(2.30*c+.055))/(c*(2.30*c+1.02)+.215);
     float y=dot(curve,vec3(.2126,.7152,.0722));
     curve=mix(vec3(y),curve,.901-.17*smoothstep(.65,.99,y));
     return curve+vec3(.0013,.0022,.0036);

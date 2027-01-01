@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { wayfinding } from './wayfinding'
+import { clipAtMirror, prepareCamera } from './depth'
 import { height } from './layout'
 
 // 窓の手前で反射した視線に合わせて店外の駅を描く。
@@ -10,6 +11,7 @@ export function windowReflection(
   camera: T.PerspectiveCamera,
   type: T.TextureDataType,
   uniforms: T.ShaderMaterial['uniforms'],
+  hidden?: (eye: T.Vector3) => boolean,
 ) {
   const pane = 24.833
   const target = new T.WebGLRenderTarget(1, 1, {
@@ -18,6 +20,7 @@ export function windowReflection(
     minFilter: T.LinearMipmapLinearFilter,
   })
   const reflected = new T.PerspectiveCamera()
+  prepareCamera(renderer, reflected)
   const frame = new T.Box3(
     new T.Vector3(-10.375, 6.13, pane - 0.012),
     new T.Vector3(-2.366, 9.228, pane + 0.012),
@@ -25,13 +28,12 @@ export function windowReflection(
   const frustum = new T.Frustum()
   const direction = new T.Vector3()
   const plane = new T.Plane()
-  const clip = new T.Vector4(),
-    far = new T.Vector4()
   const matrix = uniforms.cafeProjection.value as T.Matrix4
   return () => {
     uniforms.cafeMirror.value = null
     uniforms.cafeVisible.value = false
     if (camera.position.z >= pane - 0.04) return
+    if (hidden?.(camera.position)) return
     camera.updateMatrixWorld()
     matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
     if (!frustum.setFromProjectionMatrix(matrix).intersectsBox(frame)) return
@@ -46,18 +48,7 @@ export function windowReflection(
     plane.normal.set(0, 0, -1)
     plane.constant = pane - 0.022
     plane.applyMatrix4(reflected.matrixWorldInverse)
-    const { x, y, z } = plane.normal
-    clip.set(x, y, z, plane.constant)
-    far
-      .set(Math.sign(x), Math.sign(y), 1, 1)
-      .applyMatrix4(camera.projectionMatrixInverse)
-    clip.multiplyScalar(2 / clip.dot(far))
-    const m = reflected.projectionMatrix.copy(camera.projectionMatrix).elements
-    m[2] = clip.x
-    m[6] = clip.y
-    m[10] = clip.z + 1
-    m[14] = clip.w
-    reflected.projectionMatrixInverse.copy(reflected.projectionMatrix).invert()
+    clipAtMirror(reflected, camera, plane)
     matrix.multiplyMatrices(
       reflected.projectionMatrix,
       reflected.matrixWorldInverse,

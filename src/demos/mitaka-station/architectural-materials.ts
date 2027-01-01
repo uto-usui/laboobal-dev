@@ -261,7 +261,11 @@ export function registerGlass(scene: T.Scene, glass: T.Mesh, zones: T.Box3[]) {
       uniform vec2 size;
       void main(){
         vec2 uv=gl_FragCoord.xy/size;
-        if(texture2D(depth,uv).r<gl_FragCoord.z)discard;
+        float front=texture2D(depth,uv).r-gl_FragCoord.z;
+        #ifdef USE_REVERSED_DEPTH_BUFFER
+          front=-front;
+        #endif
+        if(front<0.)discard;
         gl_FragColor=vec4(texture2D(picture,uv).rgb,1.);
       }`,
   })

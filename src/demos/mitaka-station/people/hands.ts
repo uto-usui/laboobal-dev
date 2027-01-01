@@ -56,6 +56,10 @@ export function attachPhone(hand: T.Bone, shell: T.Object3D) {
   shell.position.set(0.04189, -0.10603, 0.00768)
   shell.quaternion.set(0.56032, 0.39895, 0.6908, 0.22289).normalize()
   hand.add(shell)
+  // 描く物に続かない骨は、乗客を作ったときに非表示にしてある。
+  shell.traverseAncestors((node) => {
+    if (node instanceof T.Bone) node.visible = true
+  })
 }
 
 const mobile = rightGrip(
@@ -128,12 +132,16 @@ export function fingerCenters(skin: T.SkinnedMesh) {
   return { offset, positions }
 }
 
+// 手のひらを腿へ向ける角度と、指の曲がりの倍率。GLB に書いた人物だけに使う。
+export type Rest = { turn: number; curl: number }
+
 export function relaxedHands(
   find: (name: string) => T.Bone,
   centers: Map<string, T.Vector3>,
   seed: number,
   scale: number,
   grip?: 'l' | 'r',
+  settle: Rest = { turn: -0.16, curl: 1 },
 ) {
   const bones: T.Bone[] = []
   const shifted = new Map<T.Bone, T.Vector3>()
@@ -168,11 +176,16 @@ export function relaxedHands(
         // 腕の振りから少し遅れて手首を返す。走るときにも拳は握り込まない。
         const swing = sign * weight * Math.cos(phase * 2 * Math.PI - 0.63)
         const rest = (1 - weight) * Math.sin(time * 1.83 + seed * 17 + sign)
-        const flex = 1 + bias + 0.14 * swing + 0.049 * rest + 0.49 * run
+        const flex =
+          settle.curl + bias + 0.14 * swing + 0.049 * rest + 0.49 * run
         if (!carrying) {
           wrist.rotateY(
             sign *
-              (-0.671 + bias + 0.19 * weight - 0.093 * swing + 0.041 * rest),
+              (settle.turn +
+                bias +
+                0.19 * weight -
+                0.093 * swing +
+                0.041 * rest),
           )
           wrist.rotateX(0.016 + 0.061 * swing + 0.041 * run)
           wrist.rotateZ(sign * (0.126 - 0.035 * swing))

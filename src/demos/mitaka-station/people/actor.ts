@@ -1,3 +1,4 @@
+import type { PlatformLight } from '../render'
 import { skinDetail } from './skin-detail'
 import * as T from 'three'
 import type { loadPassenger } from './passenger'
@@ -5,6 +6,8 @@ import { detail, hairLayers } from './detail'
 import { westLight } from './light'
 import { inMirror, transient } from '../reflection'
 import { height } from '../layout'
+import { skipHistory } from '../moving'
+import type { FarBodies } from '../next/far'
 
 type Library = {
   create(
@@ -72,7 +75,8 @@ function layerOf(
     surface.defines.HAIR_DEPTH = 1
   surface.onBeforeCompile = mat.onBeforeCompile
   surface.customProgramCacheKey = mat.customProgramCacheKey
-  surface.blending = depthOnly ? T.NoBlending : T.NormalBlending
+  if (depthOnly) surface.blending = T.NoBlending
+  else skipHistory(surface, true)
   surface.colorWrite = !depthOnly
   surface.transparent = !depthOnly
   surface.depthWrite = depthOnly
@@ -89,10 +93,26 @@ function layerOf(
   return layer
 }
 
+// three は描くたびに骨も 1 本ずつたどる。描く物に続かない骨は、そこで止める。
+// 骨の位置は visible に関係なく計算されるので、姿勢は変わらない。
+// あとから骨に物を付けるときは、その骨と親の骨を表示に戻す（hands.ts の attachPhone）。
+function skipBones(node: T.Object3D): boolean {
+  let drawn = !(node instanceof T.Bone)
+  for (const child of node.children) if (skipBones(child)) drawn = true
+  if (!drawn) node.visible = false
+  return drawn
+}
+
 export function actors(
   library: Library,
   material: T.ShaderMaterial,
   software: boolean,
+  light?: PlatformLight,
+  prepareHero?: (root: T.Object3D) => void,
+  // 渡すと、乗客の骨を描画のたびにたどらない。
+  lean = false,
+  // 渡すと、一番粗い形で描く距離の人を、返された 1 つのメッシュで描く。
+  farBody?: FarBodies,
 ) {
   const {
     sunShadow,
@@ -105,6 +125,8 @@ export function actors(
   const shadows = { sunShadow, sunMatrix, nearShadow, nearMatrix }
   return (seed = 0, id?: number, fitting?: (() => void)[]) => {
     const person = library.create(seed, id, fitting)
+    if (id === undefined) prepareHero?.(person.root)
+    else if (lean) skipBones(person.root)
     transient.add(person.root)
     const meshes: T.SkinnedMesh[] = []
     person.root.traverse((o) => {
@@ -158,11 +180,14 @@ export function actors(
       const cropped =
         sharedHair && /__(fade|salt-pepper|thinning)__/.test(mesh.name)
       if (sharedSkin || cropped) mat.side = T.FrontSide
-      mat.customProgramCacheKey = () => `westLight-${masked}-${key}`
+      const local = light?.actor?.(mesh, mat, person.root, id)
+      mat.customProgramCacheKey = () =>
+        `westLight-${masked}-${key}${local ? '-' + local.key : ''}`
       mat.onBeforeCompile = (program, context) => {
         original(program, context)
         if (eye) program.uniforms.eyeHall = eye
         westLight(program, shadows)
+        local?.compile(program)
         // 毛束の切り抜きには元のテクスチャだけを使う。残った画素を肌や服と同じ濃さで合成する。
         if (masked) {
           program.fragmentShader = program.fragmentShader
@@ -217,6 +242,7 @@ export function actors(
         simplifyHead: boolean,
       ) => {
         // 角膜を全身の深度に含めると、虹彩と白目が奥に隠れる。
+        local?.update?.(person.root.position)
         if (eye) eye.value = (outside ? outsideMap : insideMap).value
         if (name === 'Cornea') {
           mesh.visible = level === 0 && alpha === 1
@@ -242,6 +268,7 @@ export function actors(
           mesh.visible = alpha === 1 && level === 0
           mat.transparent = true
           mat.depthWrite = false
+          if (!software) skipHistory(mat, true)
           return
         }
         const fading = alpha < 1
@@ -257,7 +284,8 @@ export function actors(
         // 生え際をサンプルごとに抜くと中距離で規則的な点が並ぶため、
         // 先に描いた肌に髪の色を直接混ぜる。芯の深度と描画順は保つ。
         mat.alphaToCoverage = coverage && !fading && !tips && !sharedHair
-        if (tips || sharedHair)
+        if (!software) skipHistory(mat, fading || Boolean(tips) || sharedHair)
+        else if (tips || sharedHair)
           mat.blending = fading ? T.NormalBlending : T.CustomBlending
         // 横切る人にも肌を先に描き、深度を残さなかった薄い部分を上に重ねる。
         mesh.renderOrder = fading ? fadeOrder : tips ? 4 : solidOrder
@@ -283,6 +311,30 @@ export function actors(
     }
     let previous = 0
     let simplifyHead = false
+    let whole: T.SkinnedMesh | undefined
+    let tried = false
+    // 部品を一番粗い形にしてから合わせる。作れない人は、部品のまま描く。
+    function mergeParts() {
+      if (tried || !farBody || id === undefined) return
+      tried = true
+      for (const part of parts) part(3, 1, true, false)
+      const visible = meshes.filter((m) => m.visible)
+      const local = light?.actor?.(
+        visible[0],
+        new T.MeshStandardMaterial(),
+        person.root,
+        id,
+      )
+      whole = farBody(visible, (program) => {
+        westLight(program, shadows)
+        local?.compile(program)
+      })
+      if (!whole) return
+      whole.frustumCulled = true
+      whole.boundingSphere = bound
+      whole.visible = false
+      person.root.add(whole)
+    }
     function show(distance: number, alpha: number) {
       person.root.visible = alpha > 0
       if (!person.root.visible) return
@@ -307,13 +359,26 @@ export function actors(
         level === 0 && d > (simplifyHead || previous > 0 ? 0.98 : 1.15)
       previous = level
       person.activity?.show(alpha, level)
+      const merged = level === 3 && alpha === 1
+      if (merged) mergeParts()
+      if (whole) {
+        whole.visible = merged
+        if (merged) {
+          for (const mesh of meshes) mesh.visible = false
+          // 透ける毛先に奥の人を残すため、遠い人から順に描く。近くの人の体よりは後にする。
+          whole.renderOrder = -2.5 - distance / 1000
+          return
+        }
+      }
       for (const part of parts)
         part(level, alpha, person.root.position.y < height - 1, simplifyHead)
     }
     return {
       ...person,
       show,
+      ...(farBody && { mergeParts }),
       dispose() {
+        whole?.geometry.dispose()
         for (const mesh of meshes)
           for (const child of mesh.children) {
             if (child instanceof T.SkinnedMesh) child.material.dispose()

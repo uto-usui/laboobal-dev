@@ -2,7 +2,7 @@ import * as T from 'three'
 
 // 順に糸の間隔 (mm)、毛羽の反射、細かい折りじわの深さ、糸の濃淡。
 // 色を替える乗客の上着は、同じ材質名でも型紙ごとに生地が異なる。
-const yarn: Record<string, T.Vector4> = {
+export const yarn: Record<string, T.Vector4> = {
   woven: new T.Vector4(0.94, 0.014, 0.45, 0.12),
   wool: new T.Vector4(1.25, 0.026, 0.24, 0.15),
   nylon: new T.Vector4(0.72, 0.007, 0.88, 0.09),
@@ -10,7 +10,7 @@ const yarn: Record<string, T.Vector4> = {
   knit: new T.Vector4(2.58, 0.038, 0.21, 0.19),
 }
 
-function textile(part: string, material: string) {
+export function textile(part: string, material: string) {
   switch (material) {
     case 'Shell':
       if (part === 'blouson') return 'nylon'
@@ -82,8 +82,7 @@ function valleys(geometry: T.BufferGeometry) {
 
 const vary =
   'varying vec2 weaveUv; varying vec3 panelPoint; varying float occlusion;\n'
-const thread = `
-uniform vec4 yarn;
+export const wrinkles = `
 float ridge(float t) {
   return exp(-t*t);
 }
@@ -127,6 +126,8 @@ float wrinkles(vec3 p) {
   return cloth+.55*warp+.43*weave;
 }
 `
+const thread = `
+uniform vec4 yarn;${wrinkles}`
 
 export function fabric(mesh: T.SkinnedMesh, mat: T.MeshStandardMaterial) {
   const [, part] = mesh.name.split('__')

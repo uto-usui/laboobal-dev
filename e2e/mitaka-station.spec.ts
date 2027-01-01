@@ -48,6 +48,7 @@ import {
   HalfFloatType,
   type WebGLRenderer,
 } from 'three'
+import { prepareCamera } from '../src/demos/mitaka-station/depth'
 import { follow } from '../src/demos/mitaka-station/camera'
 import {
   escalator,
@@ -78,6 +79,30 @@ import {
   riceFixtures,
 } from '../src/demos/mitaka-station/store-layout'
 import { move, passBy, type Walker } from '../src/demos/mitaka-station/movement'
+import { between } from '../src/demos/mitaka-station/next/hero'
+
+test('mitaka-station の主人公は向きの補間を繰り返しても傾いたり反転したりしない', () => {
+  const root = new Group()
+  const poses = between(root, [])
+  const step = Math.PI / 12
+  for (const sign of [1, -1]) {
+    for (let i = 1; i <= 24; i++) {
+      const yaw = sign * i * step
+      // 実際の更新と同じく、前の描画で戻した x と z は書き換えない。
+      root.rotation.y = yaw
+      poses.keep()
+      for (const t of [0.5, 1]) {
+        poses.view(t)
+        const up = new Vector3(0, 1, 0).applyQuaternion(root.quaternion)
+        expect(up.y).toBeCloseTo(1, 8)
+        const forward = new Vector3(0, 0, 1).applyQuaternion(root.quaternion)
+        const delta =
+          Math.atan2(forward.x, forward.z) - (yaw - sign * step * (1 - t))
+        expect(Math.atan2(Math.sin(delta), Math.cos(delta))).toBeCloseTo(0, 8)
+      }
+    }
+  }
+})
 
 test('mitaka-station の改札の手前で止まり、改札沿いには歩ける', () => {
   const west = { x: -23, y: height, z: -5 }
@@ -375,45 +400,48 @@ test('mitaka-station の東通路で各エレベーターの扉まで進み、�
   }
 })
 
-test('mitaka-station は床が映るときだけ反射を描き、通常の描画に表示を引き継がない', () => {
-  const scene = new Scene()
-  const camera = new PerspectiveCamera(55, 1.6, 0.045, 365)
-  camera.position.y = height + 1.57
-  const train = new Group()
-  const hidden = new Group()
-  hidden.visible = false
-  scene.add(train, hidden)
-  for (const group of [train, hidden]) {
-    inMirror.set(group, (active) => {
-      group.visible = !active
-    })
-  }
-  let calls = 0
-  const renderer = {
-    domElement: { width: 1280, height: 800 },
-    setRenderTarget() {},
-    render() {
-      calls++
-      expect(train.visible).toBe(false)
-      if (calls === 2) throw new Error('描画中断')
-    },
-  } as unknown as WebGLRenderer
-  const draw = reflection(renderer, scene, camera, HalfFloatType)
-  camera.rotation.x = Math.PI / 3
-  expect(draw()).toBeNull()
-  expect(calls).toBe(0)
-  // 少し上を向いても、画面の下に床が残る。
-  camera.rotation.x = Math.PI / 12
-  expect(draw()).not.toBeNull()
-  expect(train.visible).toBe(true)
-  expect(hidden.visible).toBe(false)
-  expect(draw).toThrow('描画中断')
-  expect(train.visible).toBe(true)
-  expect(hidden.visible).toBe(false)
-  camera.position.y = 1.57
-  expect(draw()).toBeNull()
-  expect(calls).toBe(2)
-})
+for (const reversedDepthBuffer of [false, true])
+  test(`mitaka-station は床が映るときだけ反射を描き、通常の描画に表示を引き継がない（奥行きの反転: ${reversedDepthBuffer}）`, () => {
+    const scene = new Scene()
+    const camera = new PerspectiveCamera(55, 1.6, 0.045, 365)
+    camera.position.y = height + 1.57
+    const train = new Group()
+    const hidden = new Group()
+    hidden.visible = false
+    scene.add(train, hidden)
+    for (const group of [train, hidden]) {
+      inMirror.set(group, (active) => {
+        group.visible = !active
+      })
+    }
+    let calls = 0
+    const renderer = {
+      capabilities: { reversedDepthBuffer },
+      domElement: { width: 1280, height: 800 },
+      setRenderTarget() {},
+      render() {
+        calls++
+        expect(train.visible).toBe(false)
+        if (calls === 2) throw new Error('描画中断')
+      },
+    } as unknown as WebGLRenderer
+    prepareCamera(renderer, camera)
+    const draw = reflection(renderer, scene, camera, HalfFloatType)
+    camera.rotation.x = Math.PI / 3
+    expect(draw()).toBeNull()
+    expect(calls).toBe(0)
+    // 少し上を向いても、画面の下に床が残る。
+    camera.rotation.x = Math.PI / 12
+    expect(draw()).not.toBeNull()
+    expect(train.visible).toBe(true)
+    expect(hidden.visible).toBe(false)
+    expect(draw).toThrow('描画中断')
+    expect(train.visible).toBe(true)
+    expect(hidden.visible).toBe(false)
+    camera.position.y = 1.57
+    expect(draw()).toBeNull()
+    expect(calls).toBe(2)
+  })
 
 test('mitaka-station の昇降路で別のシーンにガラスを加えても発車標が同じ区画に付く', () => {
   const scene = new Scene()
@@ -819,8 +847,8 @@ test('mitaka-station の歩行と走行で靴を着いた位置から滑らせ�
             z +
             body.depth *
               (forward -
-                0.078 * Math.sin(f.pitch) +
-                pivot * (Math.cos(f.pitch) - 1))
+                Math.cos(f.yaw) *
+                  (0.078 * Math.sin(f.pitch) + pivot * (1 - Math.cos(f.pitch))))
           ground = Math.max(
             ground,
             Math.abs(y - 0.078 * Math.cos(f.pitch) - pivot * Math.sin(f.pitch)),
@@ -897,7 +925,10 @@ test('mitaka-station で左右に切り返して後退するときは、前の�
     const pose = gait()
     let x = 0,
       z = 0,
-      reach = 0
+      reach = 0,
+      dragged = 0
+    const slides = [0, 0]
+    let last: number[][][] | undefined
     const drive = controller(Math.PI / 2)
     const dt = 1 / fps
     for (const [dx, dz, ticks] of [
@@ -914,11 +945,38 @@ test('mitaka-station で左右に切り返して後退するときは、前の�
         if (Math.hypot(drive.x, drive.z) * dt > 0.0001)
           drive.face(drive.x, drive.z, dt, false)
         stride(pose, body, x, height, z, drive.heading, dt)
-        for (const foot of pose.legs) reach = Math.max(reach, Math.abs(foot.x))
+        // 踵と母指球のうち、動きの小さいほうを支点とみなす。
+        const soles = pose.legs.map((foot) =>
+          [-0.064, 0.12].map((at) => {
+            const reach =
+              at * Math.cos(foot.pitch) - 0.078 * Math.sin(foot.pitch)
+            return [
+              foot.worldX + reach * Math.sin(foot.facing),
+              foot.worldZ + reach * Math.cos(foot.facing),
+            ]
+          }),
+        )
+        pose.legs.forEach((foot, i) => {
+          reach = Math.max(reach, Math.abs(foot.x))
+          slides[i] =
+            foot.planted && last
+              ? slides[i] +
+                Math.min(
+                  ...soles[i].map(([px, pz], k) =>
+                    Math.hypot(px - last![i][k][0], pz - last![i][k][1]),
+                  ),
+                )
+              : 0
+          dragged = Math.max(dragged, slides[i])
+        })
+        last = soles
       }
     }
-    expect(reach).toBeLessThan(0.21)
-    expect(pose.pivot).toBe(0)
+    // 横幅を狭く保つと、踏み直すまで床の足を引きずる。脚が届く 30 cm までは許し、
+    // 引きずった長さを直接測る。
+    expect(reach).toBeLessThan(0.3)
+    expect(dragged).toBeLessThan(fps < 30 ? 0.3 : 0.2)
+    expect(pose.legs.some((foot) => foot.planted)).toBe(true)
   }
 })
 

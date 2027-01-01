@@ -3,6 +3,7 @@ import { clamp, damp, lerp } from '../../../shared/math'
 import { strapGrip, toteClearance } from './luggage'
 import { attachPhone, handsetSize, rightFingers } from './hands'
 import { height, nearestIsland } from '../layout'
+import { skipHistory } from '../moving'
 import type { Passenger } from '../passengers'
 import type { gait } from '../gait'
 
@@ -24,6 +25,7 @@ function phone(hand: T.Bone) {
   )
   const glass = new T.Mesh(screen, new T.MeshBasicMaterial({ color: 0x7d9caf }))
   glass.position.z = 0.005
+  for (const { material } of [shell, glass]) skipHistory(material, false)
   shell.add(glass)
   attachPhone(hand, shell)
   return {
@@ -97,7 +99,8 @@ export function commuter(root: T.Object3D, seed: number, load: Load) {
     bone.quaternion.slerp(target, amount)
   }
 
-  function pose(
+  // 返した関数を呼ぶと、進めた値で骨を書く。
+  function advance(
     p: Passenger,
     time: number,
     dt: number,
@@ -197,64 +200,59 @@ export function commuter(root: T.Object3D, seed: number, load: Load) {
     // 腕の振りと体重移動を同じ歩調に乗せる。荷物の側は肩を動かす量を抑える。
     const stride =
       state.amount * Math.cos(state.phase * 2 * Math.PI - 0.14 - 0.26 * lean)
-    const shift = idle * (0.65 * lead + 0.35 * Math.sin(clock * 0.88))
-    pelvis.position.x += 0.038 * shift + 0.006 * lean * stride
-    pelvis.rotateZ(0.052 * shift)
-    chest.rotateZ(
-      -0.076 * shift + lean * 0.025 + 0.018 * stride * (energy - 0.5),
-    )
-    chest.rotateY(0.23 * look + 0.105 * talk * lead)
-    chest.rotateX(
-      0.031 +
-        0.05 * energy +
-        reading * 0.092 +
-        (load.strap === 'both' ? 0.069 : 0),
-    )
-    neck.rotateX(tilt * 0.46)
-    neck.rotateY(look * 0.32)
-    head.rotateX(tilt * 0.54 - 0.045)
-    head.rotateY(look * 0.45)
-    head.rotateZ(0.03 * Math.sin(clock) + 0.055 * talk * lead)
-
-    for (const [i, arm] of arms.entries()) {
-      const { upper, lower, sign, wrist } = arm
-      const free = !arm.grip && !arm.strap
-      // 速さによる腕振りは基準体に含まれる。荷物の側だけ振りを抑える。
-      const swing =
-        stride *
-        sign *
-        (free ? 0.11 * (energy - 0.5) + 0.031 * state.rhythm : -0.055)
-      arm.shoulder.rotateZ(
-        sign * (arm.strap ? 0.082 : arm.grip ? -0.075 : 0.02 * lean),
-      )
-      upper.rotateX(swing + 0.054 * lean)
-      if (free) lower.rotateX(-0.12 * energy - 0.085 * Math.cos(clock) * idle)
-      if (arm.grip) {
-        upper.rotateZ(sign * 0.027)
-        upper.rotateX(-0.092 * stride * sign)
-      }
-      if (i === 0) {
-        aim(upper, grasp, 0.12, 0.04, -0.095)
-        aim(lower, grasp, -2.24, 0.39, -0.16)
-        aim(wrist, grasp, -0.38, 0.12, 0.1)
-        aim(upper, reach, -0.92, -0.15, -0.18)
-        aim(lower, reach, -0.27, 0.087, 0)
-        aim(wrist, reach, 0.54, 0.78, 0.2)
-        aim(upper, talk, -0.32 + 0.12 * Math.sin(clock * 3), 0.15, -0.19)
-        aim(lower, talk, -1.73 + 0.24 * Math.cos(clock * 2), 0.16, 0.093)
-        aim(wrist, talk, -0.23, 0.61 + 0.28 * Math.cos(clock), 0.04)
-        aim(upper, reading, -0.37, 0.12, -0.04)
-        aim(lower, reading, -1.59, 0.35, 0.01)
-        aim(wrist, reading, -0.28, -0.81, 0.15)
-      }
-    }
-    curl(reading, grasp, clock)
+    pelvis.position.x += 0.006 * lean * stride
     if (reading > 0.12) mobile ??= phone(arms[0].wrist)
     mobile?.show(reading > 0.12)
+    return () => {
+      chest.rotateZ(lean * 0.025 + 0.018 * stride * (energy - 0.5))
+      chest.rotateY(0.23 * look + 0.105 * talk * lead)
+      chest.rotateX(
+        0.03 * energy + reading * 0.092 + (load.strap === 'both' ? 0.069 : 0),
+      )
+      neck.rotateX(tilt * 0.46)
+      neck.rotateY(look * 0.32)
+      head.rotateX(tilt * 0.54 - 0.045)
+      head.rotateY(look * 0.45)
+      head.rotateZ(0.03 * Math.sin(clock) + 0.055 * talk * lead)
+
+      for (const [i, arm] of arms.entries()) {
+        const { upper, lower, sign, wrist } = arm
+        const free = !arm.grip && !arm.strap
+        // 速さによる腕振りは基準体に含まれる。荷物の側だけ振りを抑える。
+        const swing =
+          stride *
+          sign *
+          (free ? 0.11 * (energy - 0.5) + 0.031 * state.rhythm : -0.055)
+        arm.shoulder.rotateZ(
+          sign * (arm.strap ? 0.082 : arm.grip ? -0.075 : 0.02 * lean),
+        )
+        upper.rotateX(swing + 0.054 * lean)
+        if (free) lower.rotateX(-0.12 * energy - 0.085 * Math.cos(clock) * idle)
+        if (arm.grip) {
+          upper.rotateZ(sign * 0.027)
+          upper.rotateX(-0.092 * stride * sign)
+        }
+        if (i === 0) {
+          aim(upper, grasp, 0.12, 0.04, -0.095)
+          aim(lower, grasp, -2.24, 0.39, -0.16)
+          aim(wrist, grasp, -0.38, 0.12, 0.1)
+          aim(upper, reach, -0.92, -0.15, -0.18)
+          aim(lower, reach, -0.27, 0.087, 0)
+          aim(wrist, reach, 0.54, 0.78, 0.2)
+          aim(upper, talk, -0.32 + 0.12 * Math.sin(clock * 3), 0.15, -0.19)
+          aim(lower, talk, -1.73 + 0.24 * Math.cos(clock * 2), 0.16, 0.093)
+          aim(wrist, talk, -0.23, 0.61 + 0.28 * Math.cos(clock), 0.04)
+          aim(upper, reading, -0.37, 0.12, -0.04)
+          aim(lower, reading, -1.59, 0.35, 0.01)
+          aim(wrist, reading, -0.28, -0.81, 0.15)
+        }
+      }
+      curl(reading, grasp, clock)
+    }
   }
   return {
     bones,
-    pose,
+    advance,
     get look() {
       return look
     },

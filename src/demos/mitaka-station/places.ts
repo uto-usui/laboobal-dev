@@ -1,3 +1,4 @@
+import type { PlatformLight } from './render'
 import { eastLight, eastGlass } from './east-light'
 import { platformLight, platformGlass } from './platform-light'
 import { stairLight } from './stair-light'
@@ -822,6 +823,10 @@ function shade(
     vertexColors: true,
     transparent: source.transparent,
     depthWrite: !source.transparent || source.name === 'LiftGlass',
+    // 通路のタイルが売り場の下まで続き、同じ高さで重なる。売り場の床を手前にする。
+    polygonOffset: source.name === 'FloorClay',
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
     vertexShader: stationVertex,
     fragmentShader,
     uniforms: {
@@ -860,6 +865,7 @@ export async function loadPlace(
   load: SectionLoader,
   site: keyof typeof areas,
   material: T.ShaderMaterial,
+  platform?: PlatformLight,
 ) {
   const { url, zone } = areas[site]
   const { scene: root } = await load(url)
@@ -872,6 +878,13 @@ export async function loadPlace(
     const base = node.material as T.MeshStandardMaterial
     if (site === 'stairs' && base.name === 'LocalEast') board = base.map
     node.material = shade(base, material, light, zone)
+    if (
+      site === 'platform' ||
+      (site === 'stairs' && ['PlatformStone', 'Tarmac'].includes(base.name))
+    ) {
+      platform?.place?.(node.material, material, base)
+      platform?.sunMask?.(node.material, material)
+    }
     // 複製を含む売り場をまとめて送ると、1 コマの途中で WebGL が切れる。描画順は変えずに区切る。
     const triangles =
       ((node.geometry.index?.count ?? node.geometry.attributes.position.count) /

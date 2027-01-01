@@ -54,7 +54,8 @@ def templates():
     for j in range(2):
         f.round("Cable", 0, -0.537 + j * 0.034, 0.258, 0.016, 4.452, X, n=24)
     m.part = "PanelLine"
-    f.box("SafetyOchre", 0, 0.012, 0, 0.036, 0.006, 1.42, 0.0023)
+    # 床の塗装。浮かせると側面と下の影が 1 画素前後で見え隠れし、遠くで点滅する。
+    f.box("SafetyOchre", 0, -0.003, 0, 0.036, 0.003, 1.42, 0.0014)
     m.part = "ArrowUp"
     f.local(0, 0.012, 0, tilt=-pi / 2).mark("ArrowStop", 0, 0, 0, 0.244, 0.244)
     m.part = "PatchTile"

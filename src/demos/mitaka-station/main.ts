@@ -17,6 +17,7 @@ import { move, type Walker, type Obstacle } from './movement'
 import { preparePeople } from './people/prepare'
 import { actors, type ActorFactory } from './people/actor'
 import { loadStationPassengers as loadPassenger } from './people/station-passengers'
+import { stationCamera } from './depth'
 import { feet, lighting } from './render'
 import { loading } from './loading'
 import { photo } from './photo'
@@ -27,6 +28,7 @@ const canvas = stage.querySelector('canvas')!
 let dirty = true
 const gl = createGlStage(canvas, {
   antialias: false,
+  reversedDepthBuffer: true,
   onRestore: () => {
     dirty = true
   },
@@ -88,7 +90,7 @@ async function start(
       dirty = true
     },
   })
-  const camera = new T.PerspectiveCamera(55, 1, 0.045, 365)
+  const camera = stationCamera()
   const render = lighting(renderer, scene, camera, material, software)
   const updateCamera = follow(camera)
   const updateTrains = traffic(scene, material.uniforms.bridgeMap)
