@@ -244,6 +244,9 @@ export function models(scene: T.Scene, hero = false) {
   function stretch(x: number, y: number, z: number) {
     root.scale(factor.set(x, y, z))
   }
+  function rotateX(angle: number) {
+    root.multiply(turn.makeRotationX(angle))
+  }
   function rotate(q: T.Quaternion) {
     root.multiply(turn.makeRotationFromQuaternion(q))
   }
@@ -418,6 +421,7 @@ export function models(scene: T.Scene, hero = false) {
     at,
     stretch,
     rotate,
+    rotateX,
     place,
     slope,
     contact,

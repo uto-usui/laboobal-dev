@@ -15,6 +15,7 @@ import {
 } from './lanes'
 
 type Surface = {
+  plant?: (p: Point) => boolean
   poly: Polygon
   color: number
   y: number
@@ -270,7 +271,7 @@ function bridge(m: Models, w: number, d: number) {
 }
 
 // 芝の葉は、同じ場所にいつも同じ並びで生える。
-export function lawn(m: Models, poly: Polygon) {
+export function lawn(m: Models, { poly, plant }: Surface) {
   const xs = poly.map((p) => p.x),
     zs = poly.map((p) => p.z)
   const step = 0.62
@@ -282,7 +283,9 @@ export function lawn(m: Models, poly: Polygon) {
       const u = x + a * step,
         v = z + b * step
       const thick = Math.sin(u * 0.9) * Math.cos(v * 1.1) + a
-      if (thick < 0.1 || !contains(poly, pt(u, v), 0.18)) continue
+      const p = pt(u, v)
+      if (thick < 0.1 || (plant && !plant(p)) || !contains(poly, p, 0.18))
+        continue
       const bloom = b > 0.88
       const s = bloom ? 0.19 + 0.08 * a : 0.42 + 0.3 * b
       m.place(

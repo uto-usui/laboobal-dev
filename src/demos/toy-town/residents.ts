@@ -81,8 +81,13 @@ export function residents(plan: Plan) {
       }
     }
     if (o.kind === 'parasol') {
-      add('chat', { x: o.p.x - 6.31, z: o.p.z + 0.59 }, 1.4)
-      add('chat', { x: o.p.x - 4.89, z: o.p.z + 1.18 }, -1.88)
+      // 写真館の窓の前を空け、向かいの歩道で話す。
+      const { x, z } =
+        i === -1 && j === -1
+          ? { x: -6.8, z: 2.96 }
+          : { x: o.p.x - 6.31, z: o.p.z + 0.59 }
+      add('chat', { x, z }, 1.4)
+      add('chat', { x: x + 1.42, z: z + 0.59 }, -1.88)
     }
   }
   const street = plan.roads.find((r) => r.rank === 'main' && !r.bridge)

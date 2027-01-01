@@ -1,39 +1,23 @@
 import { Vector3, type OrthographicCamera, type Vector2 } from 'three'
 import { clamp } from '../../shared/math'
-import {
-  names,
-  storybook,
-  type Target,
-  type Pages,
-  type Topic,
-} from './encounters'
+import { names, type Target } from './encounters'
+import type { Listening, startStory } from './story-view'
+import type { createPanel } from './dialog'
 import type { Play } from './sound'
-
-// 本文は初めてその種類の相手と話すときにだけ取得する。
-const files = import.meta.glob<string>('./assets/talk/*.json', {
-  query: '?url&no-inline',
-  import: 'default',
-  eager: true,
-})
-const cache = new Map<Topic, Promise<Pages>>()
-function load(topic: Topic) {
-  let data = cache.get(topic)
-  if (!data) {
-    data = fetch(files[`./assets/talk/${topic}.json`]).then((response) => {
-      if (!response.ok) throw new Error(String(response.status))
-      return response.json() as Promise<Pages>
-    })
-    cache.set(topic, data)
-    data.catch(() => cache.delete(topic))
-  }
-  return data
-}
+import { bicycle } from './storefront'
+import { plan } from './district'
+import { contains, waterfront } from './lanes'
+import type { Town } from './town'
+import type { Passage } from './rooms'
 
 export function conversation(
   canvas: HTMLCanvasElement,
   play: Play,
   unlock: () => void,
   resume: () => void,
+  town: Town,
+  passage: Passage,
+  redraw: () => void,
 ) {
   const prompt = document.querySelector<HTMLButtonElement>('.talk-prompt')!
   const marker = document.querySelector<HTMLElement>('.speaker-mark')!
@@ -42,20 +26,25 @@ export function conversation(
   const dialog = document.querySelector<HTMLDialogElement>('.conversation')!
   const label = dialog.querySelector('strong')!
   const line = dialog.querySelector('p')!
-  const next = dialog.querySelector<HTMLButtonElement>('.advance')!
-  const cancel = dialog.querySelector<HTMLButtonElement>('.dismiss')!
-  const choose = storybook()
+  const turn = dialog.querySelector<HTMLButtonElement>('.turn')!
+  const controls = dialog.querySelector<HTMLElement>('#controls')!
+  const pocket = document.querySelector<HTMLButtonElement>('.pocket')!
+  let panel: ReturnType<typeof createPanel> | undefined
   const point = new Vector3()
-  let current: Target | undefined
-  let request = 0,
-    page = 0,
-    shown = 0
-  let pages: string[] = []
-  let letters: string[] = []
+  let current: Target | Listening | undefined
+  let route: ReturnType<typeof startStory> | undefined
+  let requested = false
+  let request = 0
   let reduced = false
   function pointAtSpeaker(camera: OrthographicCamera, view: Vector2) {
     if (!current) return
-    point.set(current.x, current.height, current.z).project(camera)
+    const speaker =
+      dialog.open && current.topic === 'story'
+        ? route?.speaker(panel?.who)
+        : current
+    marker.hidden = !speaker
+    if (!speaker) return
+    point.set(speaker.x, speaker.height, speaker.z).project(camera)
     point.x = ((1 + point.x) * view.x) / 2
     point.y = ((1 - point.y) * view.y) / 2
     marker.style.left = `${clamp(point.x, 12, view.x - 12)}px`
@@ -64,19 +53,39 @@ export function conversation(
   let side = 1
   let flat = 0
   function mark(
-    target: Target | undefined,
+    target: Target | Listening | undefined,
     camera: OrthographicCamera,
     view: Vector2,
     actor: Vector2,
     hat: number,
   ) {
+    // 初回の街を描いたあとに読む。失敗しても住人との会話は独立して開ける。
+    if (!requested) {
+      requested = true
+      import('./story-view')
+        .then(({ startStory }) => {
+          route = startStory(town, passage, point.clone(), {
+            bicycle,
+            plan,
+            contains,
+            waterfront,
+          })
+          redraw()
+        })
+        .catch(() => {})
+    }
+    route?.guide(camera, view, actor, hat - 1.93)
     if (!target) {
       current = undefined
       prompt.hidden = true
       return
     }
     const renamed = current?.topic !== target.topic
-    if (renamed) {
+    const marked = target.topic === 'story'
+    if (renamed && marked) {
+      action.textContent = '聞く'
+      prompt.setAttribute('aria-label', '会話を聞く')
+    } else if (renamed && !marked) {
       const inspect = [
         'sign',
         'post',
@@ -91,10 +100,11 @@ export function conversation(
         names[target.topic] + (inspect ? 'を調べる' : 'と話す'),
       )
     }
+    prompt.classList.toggle('guest', marked)
     current = target
     pointAtSpeaker(camera, view)
     const x = point.x
-    const y = clamp(point.y - 12, 56, view.y - 72)
+    const y = clamp(point.y - (marked ? 46 : 12), 56, view.y - 72)
     // 帽子と札が重なるときだけ横に逃がす。真上を通るときの左右の振れを抑える。
     point.set(actor.x, hat, actor.y).project(camera)
     const headX = ((1 + point.x) * view.x) / 2
@@ -123,75 +133,93 @@ export function conversation(
     const tip = clamp(x - left, root - 13, root + 13)
     tail.setAttribute('d', `M${root - 8} 0L${tip} 12L${root + 8} 0`)
   }
-  function write(count: number) {
-    const text = letters
-    const before = Math.floor(shown)
-    shown = Math.min(count, text.length)
-    if (before === Math.floor(shown)) return
-    line.textContent = text.slice(0, Math.floor(shown)).join('')
-    if (!reduced) play('talk')
-    if (shown === text.length) {
-      if (page < pages.length - 1) next.textContent = '次へ ▸'
-      else {
-        // 最後のページでもキー操作は会話の箱で受け取る。
-        if (document.activeElement === next)
-          dialog.focus({ preventScroll: true })
-        next.hidden = true
-      }
-      line.setAttribute('aria-label', pages[page])
-    }
-  }
-  function start() {
-    shown = 0
-    letters = Array.from(pages[page])
-    next.textContent = '全文を表示'
-    line.removeAttribute('aria-label')
-    write(reduced ? Infinity : 1)
-  }
   function close() {
     request++
+    panel?.clear()
+    // 次の描画までにキーを続けて押しても、直前の場面を開き直さない。
+    if (current?.topic === 'story') prompt.hidden = true
     dialog.close()
+    if (dialog.contains(pocket)) dialog.before(pocket)
+    pocket.setAttribute('aria-expanded', 'false')
     canvas.focus({ preventScroll: true })
     resume()
   }
-  function advance(byKey = false) {
-    if (!pages.length) return
-    if (shown < letters.length) write(Infinity)
-    else if (page < pages.length - 1) {
-      page++
-      start()
-    } else if (byKey) close()
-  }
-  async function open() {
-    if (!current || dialog.open || !prompt.getClientRects().length) return
-    const target = current,
-      id = ++request
+  async function show(target?: Target | Listening) {
+    if (dialog.open) return
+    const id = ++request
+    const active = () => id === request
     unlock()
-    play('talk')
-    label.textContent = names[target.topic]
+    if (target) play('talk')
+    dialog.classList.toggle('contents', !target)
+    dialog.setAttribute('aria-label', target ? '会話' : 'ポケット')
+    controls.textContent = target
+      ? '画面を押すか、E、Enter、スペースで進みます。最後のページでもう一度押すと閉じます。Escで途中でも閉じられます。'
+      : ''
+    if (!target) {
+      // モーダルの外にあるボタンは操作できないため、一覧を開いている間だけ中に移す。
+      dialog.append(pocket)
+      pocket.setAttribute('aria-expanded', 'true')
+    }
+    label.textContent = target
+      ? target.topic === 'story'
+        ? ''
+        : names[target.topic]
+      : 'ポケット'
+    label.hidden = marker.hidden = target?.topic === 'story'
     line.removeAttribute('aria-label')
-    line.textContent = '…'
-    next.hidden = false
-    next.textContent = '読み込み中'
-    page = 0
-    pages = []
+    line.textContent = ''
+    turn.hidden = true
+    dialog.setAttribute('aria-busy', 'true')
     dialog.showModal()
+    dialog.focus({ preventScroll: true })
     try {
-      const data = await load(target.topic)
-      // 通信中に閉じたときは、次の人の会話を上書きしない。
-      if (id !== request) return
-      pages = choose(target, data)
-      start()
+      if (!panel) {
+        const { createPanel } = await import('./dialog')
+        if (!active()) return
+        panel = createPanel(
+          dialog,
+          play,
+          close,
+          (page) => {
+            if (route?.turn(page)) redraw()
+          },
+          () => !!route?.troupe.entering,
+        )
+      }
+      await panel.show(target, active, reduced, route?.story)
     } catch {
-      if (id !== request) return
-      pages = ['読み込めませんでした。もう一度お試しください。']
-      start()
-      write(Infinity)
+      if (!active()) return
+      line.textContent = '読み込めませんでした。もう一度お試しください。'
+      turn.hidden = false
+      turn.setAttribute('aria-label', '閉じる')
+    } finally {
+      if (active()) dialog.removeAttribute('aria-busy')
     }
   }
-  next.addEventListener('click', () => advance())
-  line.addEventListener('click', () => advance())
-  cancel.addEventListener('click', close)
+  function open() {
+    if (current && prompt.getClientRects().length) void show(current)
+  }
+  pocket.addEventListener('click', (event) => {
+    event.stopPropagation()
+    if (dialog.open) close()
+    else void show()
+  })
+  dialog.addEventListener('click', (event) => {
+    if (dialog.hasAttribute('aria-busy')) return
+    if (panel?.reading) panel.advance()
+    else if (!turn.hidden || !panel) close()
+    else {
+      // dialog は背景を押したときも dialog 自身に click を送る。
+      const r = dialog.getBoundingClientRect()
+      if (
+        event.clientX < r.left ||
+        event.clientX > r.right ||
+        event.clientY < r.top ||
+        event.clientY > r.bottom
+      )
+        close()
+    }
+  })
   dialog.addEventListener('cancel', (event) => {
     event.preventDefault()
     close()
@@ -199,12 +227,8 @@ export function conversation(
   window.addEventListener('keydown', (e) => {
     if (e.isComposing || e.ctrlKey || e.altKey || e.metaKey) return
     const talk = e.code === 'KeyE' || e.key.toLowerCase() === 'e'
-    if (dialog.open) {
-      if (!talk && (e.target === cancel || !['Enter', ' '].includes(e.key)))
-        return
-      e.preventDefault()
-      if (!e.repeat) advance(true)
-    } else if (
+    if (
+      !dialog.open &&
       current &&
       (talk || e.key === 'Enter') &&
       (e.target === canvas ||
@@ -215,6 +239,9 @@ export function conversation(
     }
   })
   return {
+    get route() {
+      return route
+    },
     prompt,
     open,
     mark,
@@ -222,7 +249,8 @@ export function conversation(
     tick(dt: number, reduce: boolean) {
       reduced = reduce
       if (!dialog.open) return false
-      if (pages.length) write(reduced ? Infinity : shown + dt * 27)
+      panel?.tick(dt, reduce)
+      if (route?.talk(dt)) redraw()
       return true
     },
   }

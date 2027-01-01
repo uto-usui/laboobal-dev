@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs'
 import { devices, expect, test, webkit } from '@playwright/test'
+import { finish, readStory } from './toy-town-reading'
 
 test.use({
   ...devices['iPhone 14'],
@@ -34,7 +35,7 @@ test('toy-town の札の文字を WebKit でタップすると会話が開き、
   await expect(dialog).toBeVisible()
   await expect(dialog.locator('strong')).toHaveText('ベンチの人')
   await expect(dialog.locator('#words')).toHaveAttribute('aria-label', /.+/)
-  await dialog.getByRole('button', { name: '会話を閉じる' }).tap()
+  await finish(page, () => page.touchscreen.tap(120, 120))
   await expect(prompt).toBeVisible()
   await page.mouse.move(x, y)
   await page.mouse.down()
@@ -42,4 +43,12 @@ test('toy-town の札の文字を WebKit でタップすると会話が開き、
   await expect(prompt).toBeHidden({ timeout: 10000 })
   await page.mouse.up()
   await expect(dialog).toBeHidden()
+})
+
+test('toy-town で青い鳥の券を指さし、受け取った花と聞いた話をポケットで見る', async ({
+  page,
+}) => {
+  test.setTimeout(180000)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await readStory(page, true)
 })

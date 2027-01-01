@@ -64,6 +64,7 @@ export const exitMat = { center: depth - 0.51, length: 1.2 }
 
 const zero = new Vector2()
 export class Room {
+  readonly exit = exitMat.center
   furniture: Piece[] = []
   solids: Solid[] = []
   lit = new Set<Piece>()
